@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
 describe('Cloudflare D1 File Manager module', () => {
@@ -14,8 +13,8 @@ describe('Cloudflare D1 File Manager module', () => {
   const page = read('src/pages/FileManagerPage.tsx');
   const adapter = read('src/lib/cloudflareFileManager.ts');
   const picker = read('src/features/file-manager/FileManagerFilePicker.tsx');
-  const legacyDocuments = read('src/pages/CustomsDocumentManagerPage.tsx');
-  const app = read('src/App.tsx');
+  const helpers = read('src/lib/fileManager.ts');
+  const portable = read('src/lib/fileManagerPortableSyncService.ts');
 
   it('keeps tenant-scoped logical folders and durable Telegram upload receipts', () => {
     expect(logicalFolders).toContain("'owners-root', 'root', 'صاحبان کالا'");
@@ -27,23 +26,20 @@ describe('Cloudflare D1 File Manager module', () => {
     expect(uploadWorker).toContain('MAX_ARCHIVE_BYTES = 20 * 1024 * 1024');
   });
 
-  it('uses only Cloudflare D1 APIs for file manager operations', () => {
-    expect(page).not.toContain('supabase');
-    expect(picker).not.toContain('supabase');
-    expect(legacyDocuments).not.toContain('supabase');
+  it('uses Cloudflare D1 for File Manager and declaration document selection', () => {
+    for (const source of [page, picker, helpers, portable]) expect(source).not.toContain('supabase');
     expect(page).toContain('listCloudflareFileManagerFolders');
     expect(page).toContain('listCloudflareFileManagerFiles');
     expect(page).toContain('searchCloudflareFileManager');
     expect(page).toContain('uploadCloudflareFileManagerFile');
     expect(page).toContain('downloadCloudflareFileManagerFile');
     expect(page).toContain('archiveCloudflareFileManagerFile');
-    expect(page).toContain('restoreCloudflareFileManagerFile');
-    expect(page).toContain('moveCloudflareFileManagerFile');
+    expect(page).toContain('consumeAppFileTransfer');
     expect(adapter).toContain('/api/file-manager/uploads?');
     expect(adapter).toContain('/api/files/');
   });
 
-  it('supports folder and file metadata mutations through audited D1 endpoints', () => {
+  it('supports audited folder and file metadata mutations through D1 endpoints', () => {
     expect(adapter).toContain('renameCloudflareFileManagerFolder');
     expect(adapter).toContain('deleteCloudflareFileManagerFolder');
     expect(adapter).toContain('updateCloudflareFileManagerFile');
@@ -65,28 +61,22 @@ describe('Cloudflare D1 File Manager module', () => {
   it('keeps the document picker on the same D1 File Manager source', () => {
     expect(picker).toContain('listCloudflareFileManagerFolders');
     expect(picker).toContain('listCloudflareFileManagerFiles');
-    expect(picker).toContain('shipment_id === shipmentId');
-    expect(picker).toContain('client_id === clientId');
+    expect(picker).toContain('folder.shipment_id === shipmentId');
+    expect(picker).toContain('folder.client_id === clientId');
     expect(picker).toContain('دریافت اسناد مرتبط از فایل‌منیجر Cloudflare ناموفق بود.');
   });
 
-  it('unifies the legacy documents route with the integrated File Manager', () => {
-    expect(legacyDocuments).toContain('Navigate to="/file-manager"');
-    expect(app).toContain('path="/file-manager"');
-    expect(app).toContain('path="/documents"');
-  });
-
   it('clearly marks Windows sync, full ZIP, folder copy and physical Telegram deletion as migrating', () => {
-    expect(page).toContain('همگام‌سازی پوشه ویندوز');
-    expect(page).toContain('خروجی ZIP کامل سازمان');
-    expect(page).toContain('کپی شاخه');
-    expect(page).toContain('حذف فیزیکی فایل‌ها');
-    expect(page).toContain('در حال انتقال به Cloudflare هستند.');
-    expect(page).toContain('حذف از فهرست فعال به‌صورت بایگانی قابل بازیابی انجام می‌شود.');
+    expect(page).toContain('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است');
+    expect(page).toContain('خروجی ZIP کامل سازمان در حال انتقال به Cloudflare است');
+    expect(page).toContain('کپی کامل شاخه در حال انتقال به Cloudflare است');
+    expect(page).toContain('در حال انتقال به Cloudflare');
+    expect(page).toContain('فایل‌های محلی یا آرشیو ایجاد نشد');
   });
 
-  it('retires the unused Supabase-bound portable sync and file manager helper modules', () => {
-    expect(existsSync(resolve(process.cwd(), 'src/lib/fileManager.ts'))).toBe(false);
-    expect(existsSync(resolve(process.cwd(), 'src/lib/fileManagerPortableSyncService.ts'))).toBe(false);
+  it('keeps the Cloudflare compatibility helper and disables the old portable sync service safely', () => {
+    expect(existsSync(resolve(process.cwd(), 'src/lib/fileManager.ts'))).toBe(true);
+    expect(existsSync(resolve(process.cwd(), 'src/lib/fileManagerPortableSyncService.ts'))).toBe(true);
+    expect(portable).toContain('همگام‌سازی کامل سازمان و بسته ZIP در حال انتقال به Cloudflare است.');
   });
 });

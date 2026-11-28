@@ -50,7 +50,7 @@ describe('Cloudflare File Manager frontend adapter', () => {
       ok: false, error: 'INTERNAL_DATABASE_DETAIL',
     }), { status: 500 })));
     await expect(listCloudflareFileManagerFolders()).rejects.toMatchObject({
-      message: 'عملیات فایل‌منیجر انجام نشد. لطفاً دوباره تلاش کنید.',
+      message: 'عملیات فایل‌منیجر انجام نشد. لطفاً بعداً دوباره تلاش کنید.',
     });
   });
 });
