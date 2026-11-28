@@ -1,3 +1,5 @@
+import { buildClientFileManagerFolderStatements, buildShipmentFileManagerFolderStatements } from './shipments-file-manager';
+
 export interface ClientD1Statement {
   bind(...values: unknown[]): ClientD1Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -242,7 +244,7 @@ export const handleClientsApi = async (
       updated_at: now,
     };
     try {
-      await db.batch([
+      const statements = [
         db.prepare(
           'INSERT INTO clients ' +
           '(id, organization_id, name, national_id, notes, created_at, updated_at, file_manager_search_text) ' +
@@ -253,7 +255,11 @@ export const handleClientsApi = async (
           input.name + ' ' + input.nationalId, profile.organization_id, input.nationalId,
         ),
         audit(db, request, profile, 'create', clientId, null, record, now),
-      ]);
+      ];
+      statements.push(...buildClientFileManagerFolderStatements(db, {
+        clientId, organizationId: profile.organization_id, now,
+      }));
+      await db.batch(statements);
       const saved = await getClient(db, clientId, profile.organization_id);
       if (saved) return json({ ok: true, client: saved }, 201);
       const duplicate = await db.prepare(
@@ -281,7 +287,13 @@ export const handleClientsApi = async (
         notes: input.notes,
         updated_at: now,
       };
-      await db.batch([
+      const linkedShipmentIds = input.name !== before.name
+        ? (await db.prepare(
+            'SELECT s.id FROM shipments s LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id ' +
+            'WHERE s.organization_id=? AND COALESCE(s.client_id,c.client_id)=? ORDER BY s.created_at,s.id',
+          ).bind(profile.organization_id, id).all<{ id: string }>()).results.map(row => row.id)
+        : [];
+      const statements = [
         db.prepare(
           'UPDATE clients SET name = ?, national_id = ?, notes = ?, updated_at = ?, file_manager_search_text = ? ' +
           'WHERE id = ? AND organization_id = ? AND NOT EXISTS ' +
@@ -291,7 +303,16 @@ export const handleClientsApi = async (
           id, profile.organization_id, profile.organization_id, input.nationalId, id,
         ),
         audit(db, request, profile, 'update', id, before, after, now),
-      ]);
+      ];
+      statements.push(...buildClientFileManagerFolderStatements(db, {
+        clientId: id, organizationId: profile.organization_id, now,
+      }));
+      for (const shipmentId of linkedShipmentIds) {
+        statements.push(...buildShipmentFileManagerFolderStatements(db, {
+          shipmentId, organizationId: profile.organization_id, now,
+        }));
+      }
+      await db.batch(statements);
       const saved = await getClient(db, id, profile.organization_id);
       if (!saved) return fail('CLIENT_NOT_FOUND', 404);
       if (saved.national_id !== input.nationalId) return fail('CLIENT_NATIONAL_ID_EXISTS', 409);
