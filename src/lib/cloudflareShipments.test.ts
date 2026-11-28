@@ -104,3 +104,17 @@ describe('Cloudflare shipments frontend adapter', () => {
     });
   });
 });
+
+  it('loads shipment registration-order options through the shared Cloudflare adapter', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ok: true,
+      items: [{ id: 'order-1', client_id: 'client-1', order_number: 'ORD-1', is_closed: false, case_id: null }],
+      total: 1, limit: 100, offset: 0,
+    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await cloudflareShipmentsApi.registrationOrders({ limit: 100 });
+    expect(fetchMock.mock.calls[0][0]).toContain('/api/shipments/registration-orders?');
+    expect(fetchMock.mock.calls[0][1].credentials).toBe('same-origin');
+    expect(result.items[0].order_number).toBe('ORD-1');
+  });

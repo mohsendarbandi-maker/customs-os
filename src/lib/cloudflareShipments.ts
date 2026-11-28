@@ -56,6 +56,18 @@ export interface CloudflareShipmentInput {
   cargoDescription?: string | null;
 }
 
+export interface CloudflareShipmentRegistrationOrder {
+  id: string;
+  client_id: string | null;
+  order_number: string;
+  is_closed: boolean;
+  case_id: string | null;
+  bank_name?: string | null;
+  bank_branch?: string | null;
+  bank_branch_code?: string | null;
+  payment_instrument_code?: string | null;
+}
+
 export interface CloudflareShipmentsListResponse {
   ok: true;
   items: CloudflareShipmentRecord[];
@@ -140,6 +152,14 @@ export const cloudflareShipmentsApi = {
     query.set('offset', String(Math.max(0, options.offset ?? 0)));
     if (options.search?.trim()) query.set('search', options.search.trim());
     return request<CloudflareShipmentsListResponse>('/api/shipments?' + query.toString());
+  },
+  registrationOrders: (options: { limit?: number; offset?: number } = {}) => {
+    const query = new URLSearchParams();
+    query.set('limit', String(Math.min(100, Math.max(1, options.limit ?? 100))));
+    query.set('offset', String(Math.max(0, options.offset ?? 0)));
+    return request<{ ok: true; items: CloudflareShipmentRegistrationOrder[]; total: number; limit: number; offset: number }>(
+      '/api/shipments/registration-orders?' + query.toString(),
+    );
   },
   get: (id: string) => request<{ ok: true; shipment: CloudflareShipmentRecord }>(
     '/api/shipments/' + encodeURIComponent(id),

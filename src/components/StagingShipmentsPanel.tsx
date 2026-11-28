@@ -1,36 +1,16 @@
 import React from 'react';
 import { RefreshCw, Plus, Save, Pencil, X, Ship, Search, AlertCircle } from 'lucide-react';
+import { cloudflareClientsApi } from '../lib/cloudflareClients';
+import {
+  cloudflareShipmentsApi,
+  type CloudflareShipmentInput,
+  type CloudflareShipmentRecord,
+  type CloudflareShipmentRegistrationOrder,
+} from '../lib/cloudflareShipments';
 
 type ClientOption = { id: string; name: string; national_id?: string | null };
-type RegistrationOrderOption = { id: string; client_id: string | null; order_number: string; is_closed: boolean; case_id: string | null; bank_name?: string | null; bank_branch?: string | null; bank_branch_code?: string | null; payment_instrument_code?: string | null };
-type Shipment = {
-  id: string;
-  organization_id: string;
-  case_id: string | null;
-  registration_order_id: string | null;
-  client_id: string | null;
-  client_name: string | null;
-  vessel_id: string | null;
-  vessel_name: string | null;
-  shipping_line: string | null;
-  bill_of_lading_no: string | null;
-  bill_of_lading_year: number | null;
-  voyage_no: string | null;
-  origin_port: string | null;
-  destination_port: string | null;
-  cargo_count: number | null;
-  cargo_count_unit: string | null;
-  net_weight_kg: number | null;
-  gross_weight_kg: number | null;
-  current_status: string | null;
-  current_location: string | null;
-  display_name: string | null;
-  registration_order_no: string | null;
-  customs_regime: string | null;
-  sata_code: string | null;
-  cargo_description: string | null;
-  created_at: string;
-};
+type RegistrationOrderOption = CloudflareShipmentRegistrationOrder;
+type Shipment = CloudflareShipmentRecord;
 type ShipmentForm = {
   clientId: string;
   shippingLine: string;
@@ -54,8 +34,6 @@ type ShipmentForm = {
   sataCode: string;
   cargoDescription: string;
 };
-type ApiList<T> = { ok: true; items: T[]; total: number };
-type ApiError = { error?: string; message?: string };
 const emptyForm: ShipmentForm = {
   clientId: '', shippingLine: '', billOfLading: '', billOfLadingYear: String(new Date().getFullYear()),
   voyageNo: '', vesselName: '', vesselImo: '', vesselFlag: '', originPort: '', destinationPort: '',
@@ -77,39 +55,6 @@ const regimes = [
 const inputClass = 'w-full min-h-11 rounded-xl border app-border bg-[var(--surface-2)] px-3 py-2 text-sm outline-none focus:border-[var(--primary)]';
 const labelClass = 'block text-xs font-bold app-muted mb-1.5';
 const toNumber = (value: string) => Number(value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[٬,]/g, '').trim());
-const errorMessages: Record<string, string> = {
-  UNAUTHORIZED: 'نشست ورود معتبر نیست؛ دوباره وارد شوید.',
-  FORBIDDEN: 'اجازه ثبت محموله برای این حساب وجود ندارد.',
-  CLIENT_NOT_FOUND: 'صاحب کالا در همین سازمان پیدا نشد.',
-  REGISTRATION_ORDER_CLOSED: 'ثبت سفارش انتخاب‌شده بسته شده است.',
-  REGISTRATION_ORDER_CLIENT_MISMATCH: 'صاحب کالا با ثبت سفارش یکسان نیست.',
-  CASE_CLIENT_MISMATCH: 'صاحب کالا با پرونده انتخاب‌شده یکسان نیست.',
-  DUPLICATE_BILL_OF_LADING: 'این شماره بارنامه با همین خط کشتیرانی و سال قبلاً ثبت شده است.',
-  GROSS_WEIGHT_BELOW_NET_WEIGHT: 'وزن ناخالص نمی‌تواند از وزن خالص کمتر باشد.',
-  SHIPMENTS_API_NOT_READY: 'سرویس محموله یا ساختار D1 آماده نیست.',
-};
-const messageFor = (code: string) => errorMessages[code] || code || 'عملیات انجام نشد.';
-const requestJson = async <T,>(url: string, init: RequestInit = {}): Promise<T> => {
-  const response = await fetch(url, {
-    ...init,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: {
-      Accept: 'application/json',
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init.headers,
-    },
-  });
-  let body: Record<string, unknown>;
-  try { body = await response.json() as Record<string, unknown>; }
-  catch { throw new Error('پاسخ نامعتبر از سرویس محموله دریافت شد.'); }
-  if (!response.ok) {
-    const code = typeof body.error === 'string' ? body.error : 'REQUEST_FAILED';
-    throw new Error(messageFor(code));
-  }
-  return body as T;
-};
-
 const Field = ({ label, value, onChange, placeholder = '', type = 'text', dir = 'rtl', disabled = false }:{
   label: string; value: string; onChange: (value: string) => void; placeholder?: string;
   type?: string; dir?: 'rtl' | 'ltr'; disabled?: boolean;
@@ -143,14 +88,14 @@ export const StagingShipmentsPanel: React.FC = () => {
     setError('');
     try {
       const [shipmentData, clientData, orderData] = await Promise.all([
-        requestJson<ApiList<Shipment>>('/api/shipments?limit=200&offset=0'),
-        requestJson<ApiList<ClientOption>>('/api/clients?limit=100&offset=0'),
-        requestJson<ApiList<RegistrationOrderOption>>('/api/shipments/registration-orders?limit=100&offset=0'),
+        cloudflareShipmentsApi.list({ limit: 200, offset: 0 }),
+        cloudflareClientsApi.list({ limit: 100, offset: 0 }),
+        cloudflareShipmentsApi.registrationOrders({ limit: 100, offset: 0 }),
       ]);
-      setShipments(shipmentData.items || []);
-      setTotal(shipmentData.total || 0);
-      setClients(clientData.items || []);
-      setRegistrationOrders(orderData.items || []);
+      setShipments(shipmentData.items);
+      setTotal(shipmentData.total);
+      setClients(clientData.items);
+      setRegistrationOrders(orderData.items);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'بارگذاری اطلاعات محموله‌ها ناموفق بود.');
     } finally {
@@ -250,10 +195,9 @@ export const StagingShipmentsPanel: React.FC = () => {
     };
     setSaving(true);
     try {
-      await requestJson<{ ok: true; shipment: Shipment }>(
-        selectedId ? '/api/shipments/' + encodeURIComponent(selectedId) : '/api/shipments',
-        { method: selectedId ? 'PATCH' : 'POST', body: JSON.stringify(payload) },
-      );
+      const input = payload as CloudflareShipmentInput;
+      if (selectedId) await cloudflareShipmentsApi.update(selectedId, input);
+      else await cloudflareShipmentsApi.create(input);
       setNotice(selectedId ? 'تغییرات محموله در D1 ذخیره شد.' : 'محموله جدید و پرونده مرتبط در D1 ثبت شدند.');
       setSelectedId('');
       setForm(emptyForm);
