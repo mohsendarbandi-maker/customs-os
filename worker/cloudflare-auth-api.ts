@@ -75,8 +75,14 @@ const ALLOWED_ROLES = new Set<Role>(['owner', 'admin', 'broker', 'accountant', '
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Legacy D1 profiles use TEXT identifiers; they are not required to be UUIDs.
 // Keep identity safe without rejecting the existing tenant-bound profile key.
-const isSafeProfileId = (value: string) =>
-  value.length > 0 && value.length <= 128 && value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value);
+const isSafeProfileId = (value: string) => {
+  if (value.length === 0 || value.length > 128 || value.trim() !== value) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+};
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const json = (body: unknown, status = 200, headersInit: HeadersInit = {}) => {
