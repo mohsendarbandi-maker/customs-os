@@ -8,6 +8,7 @@ const referenceCss = read('src/styles/mobile-reference-redesign.css');
 const main = read('src/main.tsx');
 const shell = read('src/components/AppShell.tsx');
 const detail = read('src/pages/CaseStagePage.tsx');
+const transfer = read('src/components/CloudflareTransferNotice.tsx');
 const shipment = read('src/pages/ShipmentFirstPage.tsx');
 const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
 
@@ -46,6 +47,6 @@ describe('reference-led ocean mobile redesign', () => {
 
   it('marks the unmigrated case detail view with the Cloudflare transfer notice', () => {
     expect(detail).toContain('CloudflareTransferNotice');
-    expect(detail).toContain('در حال انتقال به Cloudflare');
+    expect(transfer).toContain('در حال انتقال به Cloudflare');
   });
 });
