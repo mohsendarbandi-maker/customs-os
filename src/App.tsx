@@ -1,6 +1,6 @@
 import React,{lazy,Suspense} from 'react';
 import { LoginPage } from './pages/LoginPage';
-import { isCloudflareMode } from './lib/recoveryHost';
+import { isCloudflareMode, isCloudflareMigrationStagingHost } from './lib/recoveryHost';
 import { StagingWorkspacePage } from './pages/StagingWorkspacePage';
 import { DesktopHomePage } from './pages/DesktopHomePage';
 import { BrowserRouter,Routes,Route,Navigate,useSearchParams,useLocation } from 'react-router-dom';
@@ -84,12 +84,21 @@ const CLOUDFLARE_D1_READY_PREFIXES = [
 ];
 
 function isCloudflareD1RouteReady(pathname: string): boolean {
+  // These API routes are currently deployed only on the isolated migration
+  // Worker. The production "customs" Worker has not yet been bound to D1 or
+  // given these routes, so never expose D1-backed pages there as if they worked.
+  if (!isCloudflareMigrationStagingHost()) return false;
+
   return CLOUDFLARE_D1_READY_ROUTES.has(pathname) ||
     CLOUDFLARE_D1_READY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
 function CloudflareTransferPage({ pathname }: { pathname: string }) {
   const labels: Array<[string, string]> = [
+    ['/login', 'ورود و احراز هویت'],
+    ['/reminders/login', 'ورود به یادآورها'],
+    ['/', 'فضای کاری اصلی'],
+
     ['/operations', 'عملیات گمرکی'],
     ['/finance', 'مالی و حسابداری'],
     ['/erp', 'ERP و مدیریت یکپارچه'],
@@ -129,9 +138,9 @@ function CloudflareTransferPage({ pathname }: { pathname: string }) {
           API و فرآیند کامل این بخش هنوز در Cloudflare D1 آماده و تأیید نشده است.
           تا تکمیل جایگزین، این صفحه به‌جای اجرای درخواست‌های قدیمی نمایش داده می‌شود.
         </p>
-        <a href="/" className="mt-6 inline-flex items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-3 text-sm font-bold text-white">
-          بازگشت به فضای کاری
-        </a>
+        <button type="button" onClick={() => window.history.back()} className="mt-6 inline-flex items-center justify-center rounded-xl bg-[var(--primary)] px-5 py-3 text-sm font-bold text-white">
+          بازگشت
+        </button>
       </section>
     </main>
   );

@@ -6,6 +6,16 @@ const CLOUDFLARE_CUSTOM_DOMAINS = new Set([
   'reminders.darbandicommercial.ir',
 ]);
 
+const isMigrationStagingHostname = (hostname: string): boolean =>
+  hostname.startsWith('customs-os-migration-staging.') &&
+  hostname.endsWith('.workers.dev');
+
+/** True only when the isolated migration Worker host is active. */
+export const isCloudflareMigrationStagingHost = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  return isMigrationStagingHostname(window.location.hostname.toLowerCase());
+};
+
 /**
  * Returns true when the current browser host must use the same-origin
  * Cloudflare Worker/D1 runtime. Local development hosts intentionally remain
@@ -15,7 +25,5 @@ export const isCloudflareMode = (): boolean => {
   if (typeof window === 'undefined') return false;
 
   const hostname = window.location.hostname.toLowerCase();
-  return CLOUDFLARE_CUSTOM_DOMAINS.has(hostname) ||
-    (hostname.startsWith('customs-os-migration-staging.') &&
-      hostname.endsWith('.workers.dev'));
+  return CLOUDFLARE_CUSTOM_DOMAINS.has(hostname) || isMigrationStagingHostname(hostname);
 };

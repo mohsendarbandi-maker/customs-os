@@ -104,6 +104,8 @@ describe('Cloudflare migration foundation', () => {
   it('allows D1-backed routes and shows a transfer page for modules still awaiting D1 APIs', () => {
     const app = read('../src/App.tsx');
     expect(app).toContain('function isCloudflareD1RouteReady(pathname: string)');
+    expect(app).toContain('if (!isCloudflareMigrationStagingHost()) return false;');
+    expect(app).toContain("['/login', 'ورود و احراز هویت']");
     expect(app).toContain("'/registration-orders'");
     expect(app).toContain("'/settings/security'");
     expect(app).toContain('<CloudflareTransferPage pathname={location.pathname} />');

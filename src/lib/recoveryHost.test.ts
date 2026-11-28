@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isCloudflareMode } from './recoveryHost';
+import { isCloudflareMigrationStagingHost, isCloudflareMode } from './recoveryHost';
 
 const setHostname = (hostname: string) => {
   vi.stubGlobal('window', { location: { hostname } });
@@ -40,8 +40,21 @@ describe('Cloudflare mode host detection', () => {
     expect(isCloudflareMode()).toBe(false);
   });
 
+  it('limits D1-ready route eligibility to the isolated migration Worker host', () => {
+    setHostname('customs-os-migration-staging.account.workers.dev');
+    expect(isCloudflareMigrationStagingHost()).toBe(true);
+
+    setHostname('darbandicommercial.ir');
+    expect(isCloudflareMode()).toBe(true);
+    expect(isCloudflareMigrationStagingHost()).toBe(false);
+
+    setHostname('localhost');
+    expect(isCloudflareMigrationStagingHost()).toBe(false);
+  });
+
   it('returns false when executed without a browser window', () => {
     vi.stubGlobal('window', undefined);
     expect(isCloudflareMode()).toBe(false);
+    expect(isCloudflareMigrationStagingHost()).toBe(false);
   });
 });
