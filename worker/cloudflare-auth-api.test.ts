@@ -228,7 +228,7 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
           return { meta: { changes: previous ? 1 : 0 } };
         }
         if (sql.startsWith('INSERT INTO customs_os_auth_credentials')) {
-          const [user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, password_iterations] = values as [string, string, string, string, string, number, string, string, string];
+          const [user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, password_iterations, password_reset_required] = values as [string, string, string, string, string, number, number, string, string, string];
           this.credential = {
             user_id,
             email_normalized,
@@ -238,7 +238,7 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
             password_iterations,
             failed_attempts: 0,
             locked_until: null,
-            password_reset_required: 0,
+            password_reset_required,
           };
           return { meta: { changes: 1 } };
         }
@@ -482,8 +482,15 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     expect(loginChallenge.bootstrap_required).not.toBe(true);
     const loginResponse = await completeLogin(db, loginChallenge, email, password);
     expect(loginResponse.status).toBe(200);
-    const body = await loginResponse.json() as { authenticated: boolean; user: { id: string }; profile: { organization_id: string; role: string } };
+    const body = await loginResponse.json() as {
+      authenticated: boolean;
+      user: { id: string };
+      profile: { organization_id: string; role: string };
+      password_reset_required: boolean;
+    };
     expect(body.authenticated).toBe(true);
+    expect(body.password_reset_required).toBe(true);
+    expect(db.credential?.password_reset_required).toBe(1);
     expect(body.user.id).toBe(db.profiles[0].id);
     expect(body.profile).toMatchObject({
       organization_id: db.profiles[0].organization_id,
