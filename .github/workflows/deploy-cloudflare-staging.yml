@@ -655,19 +655,109 @@ jobs:
           jq -e '.error == "UNAUTHORIZED"' "$work_dir/unauthenticated.json" >/dev/null
 
           if [ -z "${CUSTOMS_ADMIN_PASSWORD:-}" ]; then
-            echo "::warning::Staging schema, SPA shell, and unauthenticated authorization were verified. Login, authenticated permit API, and 22-shipment list remain unverified because CUSTOMS_ADMIN_PASSWORD is unavailable in this Preview environment."
-            exit 0
+            echo "::error::CUSTOMS_ADMIN_PASSWORD is required to verify the requested administrator login; refusing to mark staging authentication as verified."
+            exit 1
           fi
+          export BASE_URL="$base" WORK_DIR="$work_dir"
+          node --input-type=module <<'NODE'
+          import { pbkdf2Sync, createHmac } from 'node:crypto';
+          import { writeFileSync } from 'node:fs';
 
-          jq -n --arg password "$CUSTOMS_ADMIN_PASSWORD" \
-            '{email:"admin@darbandicommercial.ir",password:$password}' > "$work_dir/login.json"
-          login_code="$(curl --silent --show-error --max-time 25 --output "$work_dir/login-response.json" \
-            --cookie-jar "$work_dir/cookies.txt" --write-out '%{http_code}' \
-            --header "Origin: $base" --header 'Content-Type: application/json' \
-            --data-binary @"$work_dir/login.json" "$base/api/auth/login")"
-          rm -f "$work_dir/login.json"
-          test "$login_code" = "200"
-          jq -e '.authenticated == true and .profile.role == "owner"' "$work_dir/login-response.json" >/dev/null
+          const base = process.env.BASE_URL;
+          const workDir = process.env.WORK_DIR;
+          const password = process.env.CUSTOMS_ADMIN_PASSWORD;
+          const email = 'admin@darbandicommercial.ir';
+          if (!password || password.length < 12) throw new Error('Admin bootstrap password is unavailable or violates the minimum password policy.');
+
+          async function request(path, body) {
+            const response = await fetch(base + path, {
+              method: 'POST',
+              headers: { Origin: base, 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify(body),
+              cache: 'no-store',
+              signal: AbortSignal.timeout(30000),
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { response, payload };
+          }
+
+          let challengeResult = await request('/api/auth/challenge', { email });
+          if (!challengeResult.response.ok) {
+            throw new Error('Admin challenge failed with HTTP ' + challengeResult.response.status + ': ' + (challengeResult.payload.error || 'unknown'));
+          }
+          let challenge = challengeResult.payload;
+          const derive = (salt) => pbkdf2Sync(
+            password,
+            Buffer.from(salt, 'hex'),
+            challenge.iterations,
+            32,
+            'sha256',
+          );
+
+          if (challenge.bootstrap_required === true) {
+            const verifier = derive(challenge.salt);
+            const enrollment = await request('/api/auth/bootstrap', {
+              email,
+              password,
+              new_verifier: verifier.toString('hex'),
+              new_salt: challenge.salt,
+              new_iterations: challenge.iterations,
+            });
+            if (!enrollment.response.ok &&
+                !(enrollment.response.status === 409 && enrollment.payload.error === 'ADMIN_ALREADY_ENROLLED')) {
+              throw new Error('Existing-admin enrollment failed with HTTP ' + enrollment.response.status + ': ' + (enrollment.payload.error || 'unknown'));
+            }
+            challengeResult = await request('/api/auth/challenge', { email });
+            if (!challengeResult.response.ok) {
+              throw new Error('Post-enrollment challenge failed with HTTP ' + challengeResult.response.status);
+            }
+            challenge = challengeResult.payload;
+          }
+
+          if (challenge.iterations !== 600000 || !/^[0-9a-f]{64}$/i.test(challenge.salt || '') ||
+              !/^[0-9a-f]{64}$/i.test(challenge.challenge || '') || !challenge.challenge_id) {
+            throw new Error('Staging returned an invalid native-auth challenge.');
+          }
+          const verifier = derive(challenge.salt);
+          const proofMessage = [
+            'customs-os-auth-proof-v1',
+            'login',
+            email,
+            String(challenge.challenge_id).toLowerCase(),
+            String(challenge.challenge).toLowerCase(),
+          ].join('\\n');
+          const proof = createHmac('sha256', verifier).update(proofMessage).digest('hex');
+          const login = await request('/api/auth/login', {
+            email,
+            challenge_id: challenge.challenge_id,
+            challenge: challenge.challenge,
+            proof,
+          });
+          if (!login.response.ok || login.payload.authenticated !== true ||
+              !['owner', 'admin'].includes(login.payload.profile?.role)) {
+            throw new Error('Native Cloudflare admin login failed with HTTP ' + login.response.status + ': ' + (login.payload.error || 'invalid response'));
+          }
+
+          const setCookie = login.response.headers.get('set-cookie') || '';
+          const match = setCookie.match(/(?:^|;\\s*)customs_os_session=([0-9a-f]{64})/i);
+          if (!match) throw new Error('Native login did not issue the expected HttpOnly session cookie.');
+          const token = match[1];
+          const hostname = new URL(base).hostname;
+          const expiry = Math.floor(Date.now() / 1000) + 12 * 60 * 60;
+          const cookieJar = [
+            '# Netscape HTTP Cookie File',
+            hostname + '\\tFALSE\\t/\\tTRUE\\t' + expiry + '\\tcustoms_os_session\\t' + token,
+            '',
+          ].join('\\n');
+          writeFileSync(workDir + '/cookies.txt', cookieJar, { mode: 0o600 });
+          writeFileSync(workDir + '/login-response.json', JSON.stringify({
+            authenticated: true,
+            role: login.payload.profile.role,
+            organization_id: login.payload.profile.organization_id,
+            session_id_present: Boolean(login.payload.session_id),
+          }));
+          console.log('Native Cloudflare admin enrollment/login succeeded; cookie and password were not logged.');
+          NODE
 
           restore_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/restored-session.json" \
             --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/session")"
