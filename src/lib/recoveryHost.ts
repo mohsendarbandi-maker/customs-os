@@ -1,12 +1,21 @@
-export const isCloudflareRecoveryHost = (): boolean => isCloudflareStagingHost();
+const CLOUDFLARE_CUSTOM_DOMAINS = new Set([
+  'darbandicommercial.ir',
+  'www.darbandicommercial.ir',
+  'mobile.darbandicommercial.ir',
+  'chat.darbandicommercial.ir',
+  'reminders.darbandicommercial.ir',
+]);
 
-// Only the isolated workers.dev migration hostname uses the temporary staging
-// workspace and its single-admin D1 session. Production custom domains continue
-// using the current production authentication flow until multi-user D1 Auth passes
-// its import, authorization, session, and regression gates.
-export const isCloudflareStagingHost = (): boolean => {
+/**
+ * Returns true when the current browser host must use the same-origin
+ * Cloudflare Worker/D1 runtime. Local development hosts intentionally remain
+ * outside Cloudflare mode.
+ */
+export const isCloudflareMode = (): boolean => {
   if (typeof window === 'undefined') return false;
+
   const hostname = window.location.hostname.toLowerCase();
-  return hostname.startsWith('customs-os-migration-staging.') &&
-    hostname.endsWith('.workers.dev');
+  return CLOUDFLARE_CUSTOM_DOMAINS.has(hostname) ||
+    (hostname.startsWith('customs-os-migration-staging.') &&
+      hostname.endsWith('.workers.dev'));
 };
