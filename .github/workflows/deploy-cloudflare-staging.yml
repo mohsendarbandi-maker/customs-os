@@ -827,6 +827,25 @@ jobs:
 
           echo "Staging schema, SPA asset, owner login, session restore, device list/current-session marker, logout revocation, case permits GET, case-exit readiness GET, registration-order list/detail/allocations GET, and 22 existing shipments verified. No operational rows were written."
 
+      - name: Verify the native login page on an iPhone 13 Pro Max viewport
+        uses: actions/checkout@v4
+
+      - name: Setup Node for mobile browser authentication smoke
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright for the Staging browser smoke
+        run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+
+      - name: Install Chromium for the Staging browser smoke
+        run: npx playwright install chromium
+
+      - name: Verify real mobile UI login, session restore and logout
+        env:
+          BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
+        run: node scripts/cloudflare-auth-mobile-smoke.mjs
+
       - name: Verify native login UI on iPhone 13 Pro Max viewport
         env:
           BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
