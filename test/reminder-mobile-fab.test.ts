@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-const css = fs.readFileSync(path.resolve(__dirname, '../src/styles/mobile-chat-calendar-fix.css'), 'utf8');
-describe('reminder mobile floating action', () => {
-  it('positions the add button outside document flow with safe-area spacing above the dock', () => {
-    const fab = css.slice(css.indexOf('The reminder FAB was only given mobile dimensions'));
-    expect(fab).toContain('position: fixed !important');
-    expect(fab).toContain('bottom: calc(92px + env(safe-area-inset-bottom)) !important');
-    expect(fab).toContain('z-index: 240 !important');
-    expect(fab).toContain('inset-inline-end: 16px !important');
-    expect(fab).toContain('min-width: 56px !important');
-  });
+const root=path.resolve(__dirname,'..');
+const read=(p:string)=>fs.readFileSync(path.join(root,p),'utf8');
+describe('reminder mobile action migration boundary',()=>{
+ it('does not render a working create button or form before the D1 write API exists',()=>{
+  const page=read('src/features/reminders/RemindersPage.tsx');
+  const button=read('src/features/reminders/AddReminderButton.tsx');
+  expect(page).toContain('CloudflareTransferNotice');
+  expect(button).toContain('disabled');
+  expect(button).toContain('یادآور در حال انتقال');
+  expect(page).not.toContain('setComposerOpen');
+ });
+ it('keeps the reminder bottom-navigation destination discoverable',()=>{
+  const shell=read('src/components/AppShell.tsx');
+  expect(shell).toContain("go('/reminders')");
+ });
 });
