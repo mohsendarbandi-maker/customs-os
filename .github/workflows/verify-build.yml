@@ -25,8 +25,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr
+      VITE_CUSTOMS_AUTH_BACKEND: cloudflare
       PGHOST: 127.0.0.1
       PGPORT: 5432
       PGUSER: postgres
