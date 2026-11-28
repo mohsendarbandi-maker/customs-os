@@ -17,6 +17,26 @@ const supabaseUrl = isLocalDevelopment
   : (typeof window !== 'undefined' ? window.location.origin : configuredSupabaseUrl);
 export const SUPABASE_AUTH_STORAGE_KEY = 'customs-os-auth-v3';
 
+// Native-auth builds must not let a previous provider session be restored by
+// any still-unmigrated compatibility callsite. Clear the current storage key
+// from localStorage, sessionStorage and the asynchronous IndexedDB fallback
+// before any lazy client can initialize. This is local-only; it performs no
+// provider request and is a no-op for builds that still use the legacy backend.
+if (
+  typeof window !== 'undefined' &&
+  env.VITE_CUSTOMS_AUTH_BACKEND?.trim().toLowerCase() === 'cloudflare'
+) {
+  try {
+    localStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY);
+  } catch {
+    // The durable adapter below also attempts to clear its IndexedDB fallback.
+  }
+  void authSessionStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY).catch((error) => {
+    console.warn('[Auth] failed to clear legacy session for Cloudflare-native auth:', error);
+  });
+}
+
 type CachedRestResponse = {
   status: number;
   headers: Array<[string, string]>;
