@@ -60,7 +60,7 @@ type TestChallenge = {
 type TestSourceProfile = {
   id: string;
   organization_id: string;
-  email: string;
+  email: string | null;
   full_name: string;
   role: 'owner' | 'admin';
   is_active: number;
@@ -132,11 +132,11 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
         throw new Error('Unexpected auth D1 first query: ' + sql);
       },
       all: async <T>() => {
-        if (sql.includes('FROM profiles') && sql.includes('lower(email) = ?')) {
-          const [email, organizationId] = values as string[];
+        if (sql.includes('FROM profiles') && sql.includes('organization_id = ?')) {
+          const [organizationId] = values as string[];
           return {
             results: this.profiles.filter(item =>
-              item.email.toLowerCase() === email && item.organization_id === organizationId && item.is_active === 1
+              item.organization_id === organizationId && item.is_active === 1
             ).slice(0, 2) as T[],
           };
         }
@@ -293,7 +293,7 @@ const makeAdminDatabase = () => {
   db.profiles.push({
     id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
     organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
-    email: 'admin@darbandicommercial.ir',
+    email: null,
     full_name: 'مدیر سامانه',
     role: 'owner',
     is_active: 1,
