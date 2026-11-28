@@ -83,14 +83,23 @@ export const PwaLifecycle: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    // The iOS install guide must never cover authentication or account-security
+    // forms. Show it only on the signed-in home route, where it cannot block
+    // the login or mandatory password-upgrade controls.
+    if (location.pathname !== '/') {
+      setIosGuide(false);
+      return;
+    }
     try {
-      if (isIos() && !standalone() && localStorage.getItem('customs-os-ios-install-dismissed') !== '1') {
-        setIosGuide(true);
-      }
+      setIosGuide(
+        isIos() &&
+        !standalone() &&
+        localStorage.getItem('customs-os-ios-install-dismissed') !== '1',
+      );
     } catch (error) {
       console.warn('[PWA] localStorage unavailable:', error);
     }
-  }, []);
+  }, [location.pathname]);
 
   const install = async () => {
     if (!installEvent) return;
