@@ -100,6 +100,7 @@ class FakeD1 implements ShipmentsD1Database {
   orders: Row[] = [];
   shipments: Row[] = [];
   customs: Row[] = [];
+  offices: Row[] = [];
   queries: Array<{ sql: string; values: unknown[] }> = [];
   batches: string[][] = [];
   prepare(sql: string) { return new FakeStatement(sql, this); }
@@ -182,7 +183,7 @@ class FakeD1 implements ShipmentsD1Database {
   }
   all<T>(sql: string, values: unknown[]): { results: T[] } {
     this.queries.push({ sql, values });
-    if (sql.startsWith('SELECT id,client_id,order_number,case_id,is_closed,bank_name')) {
+    if (sql.startsWith('SELECT id,client_id,order_number,order_date,status,case_id,is_closed,value_amount')) {
       const organization = String(values[0]);
       const limit = Number(values[1]);
       const offset = Number(values[2]);
@@ -192,6 +193,21 @@ class FakeD1 implements ShipmentsD1Database {
         .slice(offset, offset + limit)
         .map(row => ({ ...row }));
       return { results: results as T[] };
+    }
+    if (sql.startsWith('SELECT id,name,national_id FROM clients')) {
+      return { results: this.clients.filter(row => row.organization_id === values[0]) as T[] };
+    }
+    if (sql.startsWith('SELECT id,name,imo_number,flag_code,shipping_line_id FROM vessels')) {
+      return { results: this.vessels.filter(row => row.organization_id === values[0]) as T[] };
+    }
+    if (sql.startsWith('SELECT id,name,name_fa FROM shipping_lines')) {
+      return { results: this.lines.filter(row => row.organization_id === values[0]) as T[] };
+    }
+    if (sql.startsWith('SELECT id,code,name,city,is_active FROM customs_offices')) {
+      return { results: this.offices.filter(row => row.organization_id === values[0]) as T[] };
+    }
+    if (sql.startsWith('SELECT id,registration_order_no FROM cases')) {
+      return { results: this.cases.filter(row => row.organization_id === values[0]) as T[] };
     }
     if (sql.startsWith('SELECT s.id,s.organization_id')) {
       const organization = String(values[0]);
@@ -263,7 +279,8 @@ describe('Cloudflare D1 shipments API', () => {
     const db = new FakeD1();
     db.orders = [
       { id: 'order-a', organization_id: organizationId, client_id: 'client-a', order_number: 'ORD-1',
-        case_id: 'case-a', is_closed: 0, bank_name: 'Bank A', bank_branch: 'Main',
+        order_date: '2026-10-12', status: 'received', case_id: 'case-a', is_closed: 0,
+        value_amount: 250000, currency: 'USD', net_weight_kg: 1000, gross_weight_kg: 1100, bank_name: 'Bank A', bank_branch: 'Main',
         bank_branch_code: '001', payment_instrument_code: 'LC-1', created_at: '2026-01-01' },
       { id: 'order-private', organization_id: 'another-org', client_id: 'client-private', order_number: 'PRIVATE',
         case_id: null, is_closed: 0, bank_name: null, bank_branch: null,
@@ -278,6 +295,47 @@ describe('Cloudflare D1 shipments API', () => {
     expect(db.queries.every(query => query.values.includes(organizationId))).toBe(true);
     expect(db.queries.every(query => !query.sql.includes('registration_order_external_allocations'))).toBe(true);
   });
+  it('returns organization-scoped clients, vessels, shipping lines and customs offices for the shipment form', async () => {
+    const db = new FakeD1();
+    db.clients.push({ id: 'client-private', organization_id: 'another-org', name: 'مشتری خصوصی' });
+    db.vessels = [
+      { id: 'vessel-a', organization_id: organizationId, name: 'کشتی الف', imo_number: '1234567', flag_code: 'PA', shipping_line_id: 'line-a' },
+      { id: 'vessel-private', organization_id: 'another-org', name: 'کشتی خصوصی' },
+    ];
+    db.lines = [
+      { id: 'line-a', organization_id: organizationId, name: 'خط کشتیرانی', name_fa: 'خط الف' },
+      { id: 'line-private', organization_id: 'another-org', name: 'خط خصوصی', name_fa: null },
+    ];
+    db.offices = [
+      { id: 'office-a', organization_id: organizationId, code: '120', name: 'گمرک بندرعباس', city: 'بندرعباس', is_active: 1 },
+      { id: 'office-private', organization_id: 'another-org', code: '999', name: 'گمرک خصوصی', city: 'شهر دیگر', is_active: 1 },
+    ];
+    db.cases = [
+      { id: 'case-a', organization_id: organizationId, registration_order_no: 'ORD-1' },
+      { id: 'case-private', organization_id: 'another-org', registration_order_no: 'PRIVATE' },
+    ];
+    const url = urlFor('/api/shipments/reference-data');
+    const response = await handleShipmentsApi(request('GET', url.pathname), db, url, profile);
+    const body = await response.json() as {
+      ok: boolean;
+      clients: Array<{ id: string }>;
+      vessels: Array<{ id: string }>;
+      shippingLines: Array<{ id: string }>;
+      customsOffices: Array<{ id: string; is_active: boolean }>;
+      cases: Array<{ id: string }>;
+      dataScope: string;
+    };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.clients.map(item => item.id)).toEqual(['client-a']);
+    expect(body.vessels.map(item => item.id)).toEqual(['vessel-a']);
+    expect(body.shippingLines.map(item => item.id)).toEqual(['line-a']);
+    expect(body.customsOffices).toEqual([expect.objectContaining({ id: 'office-a', is_active: true })]);
+    expect(body.cases.map(item => item.id)).toEqual(['case-a']);
+    expect(body.dataScope).toBe('authenticated_organization_only');
+    expect(db.queries.every(query => query.values.includes(organizationId))).toBe(true);
+  });
+
   it('blocks inactive and unsupported roles before any query', async () => {
     const db = new FakeD1();
     const url = urlFor('/api/shipments');
