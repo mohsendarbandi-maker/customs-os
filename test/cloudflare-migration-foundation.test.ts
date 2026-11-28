@@ -65,25 +65,28 @@ describe('Cloudflare migration foundation', () => {
     expect(worker).toContain("SCHEMA_INSPECTION_UNAVAILABLE");
   });
 
-  it('shows the recovery workspace only on the dedicated migration worker host', () => {
+  it('uses the D1 workspace on every configured Cloudflare application host', () => {
     const app = read('../src/App.tsx');
     const host = read('../src/lib/recoveryHost.ts');
-    expect(app).toContain('isCloudflareStagingHost() ? <StagingWorkspacePage/> : <DesktopHomePage/>');
-    expect(app).not.toContain('isCloudflareRecoveryHost() ? <StagingWorkspacePage/>');
+    expect(app).toContain('isCloudflareMode() ? <StagingWorkspacePage/> : <DesktopHomePage/>');
+    expect(host).toContain('export const isCloudflareMode = (): boolean =>');
+    expect(host).toContain("'darbandicommercial.ir'");
+    expect(host).toContain("'www.darbandicommercial.ir'");
+    expect(host).toContain("'mobile.darbandicommercial.ir'");
+    expect(host).toContain("'chat.darbandicommercial.ir'");
+    expect(host).toContain("'reminders.darbandicommercial.ir'");
     expect(host).toContain("hostname.startsWith('customs-os-migration-staging.')");
-    expect(host).toContain("isCloudflareRecoveryHost = (): boolean => isCloudflareStagingHost()");
-    expect(host).not.toContain("hostname === 'darbandicommercial.ir'");
-    expect(host).not.toContain("hostname === 'mobile.darbandicommercial.ir'");
+    expect(host).toContain("hostname.endsWith('.workers.dev')");
   });
 
-  it('blocks unported application routes on the isolated workers.dev staging host', () => {
+  it('allows D1-backed routes and shows a transfer page for modules still awaiting D1 APIs', () => {
     const app = read('../src/App.tsx');
-    const host = read('../src/lib/recoveryHost.ts');
-    expect(host).toContain("startsWith('customs-os-migration-staging.')");
-    expect(host).toContain("endsWith('.workers.dev')");
-    expect(app).toContain('isCloudflareStagingHost() && location.pathname !==');
-    expect(app).toContain('<StagingRouteBoundary><Routes>');
-    expect(app).toContain('</Routes></StagingRouteBoundary>');
+    expect(app).toContain('function isCloudflareD1RouteReady(pathname: string)');
+    expect(app).toContain("'/registration-orders'");
+    expect(app).toContain("'/settings/security'");
+    expect(app).toContain('<CloudflareTransferPage pathname={location.pathname} />');
+    expect(app).toContain('<CloudflareModeRouteBoundary><Routes>');
+    expect(app).toContain('</Routes></CloudflareModeRouteBoundary>');
   });
 
   it('compares the migration import manifest with actual D1 table row counts', () => {
@@ -250,17 +253,18 @@ describe('Supabase dependency inventory completeness', () => {
   });
 });
 
-describe('Cloudflare Staging device session workspace', () => {
-  it('exposes only the dedicated security settings page beyond recovery and login', () => {
+describe('Cloudflare Mode device session workspace', () => {
+  it('keeps D1 session security reachable in Cloudflare mode', () => {
     const app = read('../src/App.tsx');
-    expect(app).toContain("location.pathname === '/settings/security'");
-    expect(app).toContain('!isAllowedStagingSecurityRoute');
-    expect(app).toContain("location.pathname !== '/' && location.pathname !== '/login'");
+    expect(app).toContain("'/settings/security'");
+    expect(app).toContain('!isCloudflareD1RouteReady(location.pathname)');
+    expect(app).toContain('<CloudflareTransferPage pathname={location.pathname} />');
   });
 
-  it('does not load legacy Supabase settings tables on the Staging security page', () => {
+  it('does not load legacy Supabase settings tables or expose their save action in Cloudflare mode', () => {
     const settings = read('../src/pages/SettingsEnterprisePage.tsx');
-    expect(settings).toContain("if(isCloudflareStagingHost()&&current==='security')return;");
+    expect(settings).toContain('if(isCloudflareMode())return;');
+    expect(settings).toContain('{!isCloudflareMode()&&<button onClick={save}');
     expect(settings).toContain('<SessionManagementPanel/>');
   });
 
@@ -274,7 +278,7 @@ describe('Cloudflare Staging device session workspace', () => {
 describe('Cloudflare Staging session revocation lifecycle', () => {
   it('checks the D1-backed session on foreground and at a bounded interval', () => {
     const lifecycle = read('../src/components/SessionLifecycle.tsx');
-    expect(lifecycle).toContain('isCloudflareStagingHost()');
+    expect(lifecycle).toContain('isCloudflareMode()');
     expect(lifecycle).toContain("fetch('/api/auth/session'");
     expect(lifecycle).toContain('60_000');
     expect(lifecycle).toContain("payload.authenticated === false");
