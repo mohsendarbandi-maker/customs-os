@@ -29,6 +29,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+      - name: Validate preview Worker bundle without deploying
+        run: npx wrangler@4 deploy --dry-run --config wrangler.jsonc
       - name: Publish isolated recovery app assets to staging branch
         if: github.ref == 'refs/heads/rebuild/cloudflare-free-first'
         shell: bash
