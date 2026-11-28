@@ -18,9 +18,35 @@ try {
   const page = await context.newPage();
   const blockedLegacyRequests = [];
   const nativeAuthRequests = [];
+  const nativeAuthResponses = [];
   const pageErrors = [];
+  const failedRequests = [];
+  const consoleErrors = [];
   page.on('pageerror', (error) => {
-    if (new URL(page.url()).pathname === '/login') pageErrors.push(error.name || 'PageError');
+    pageErrors.push(error.name || 'PageError');
+  });
+  page.on('requestfailed', (request) => {
+    const url = new URL(request.url());
+    if (url.origin === baseUrl || url.hostname.endsWith('.workers.dev')) {
+      failedRequests.push({ path: url.pathname, method: request.method(), error: request.failure()?.errorText || 'request_failed' });
+    }
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 240));
+  });
+  page.on('response', async (response) => {
+    const url = new URL(response.url());
+    if (url.origin !== baseUrl || !url.pathname.startsWith('/api/auth/')) return;
+    let payload = {};
+    try { payload = await response.json(); } catch { /* no JSON body */ }
+    nativeAuthResponses.push({
+      path: url.pathname,
+      status: response.status(),
+      authenticated: typeof payload.authenticated === 'boolean' ? payload.authenticated : null,
+      ok: typeof payload.ok === 'boolean' ? payload.ok : null,
+      error: typeof payload.error === 'string' ? payload.error : null,
+      passwordResetRequired: typeof payload.password_reset_required === 'boolean' ? payload.password_reset_required : null,
+    });
   });
 
   await context.route('**/*', async (route) => {
@@ -115,7 +141,19 @@ try {
     return { status: response.status, payload: await response.json() };
   });
   if (sessionState.status !== 200 || sessionState.payload?.authenticated !== true) {
-    throw new Error('The browser did not restore an authenticated D1 session after login.');
+    const visibleError = await page.locator('[role="alert"]').allTextContents().catch(() => []);
+    throw new Error('The browser did not restore an authenticated D1 session after login: ' + JSON.stringify({
+      path: new URL(page.url()).pathname,
+      sessionHttpStatus: sessionState.status,
+      sessionAuthenticated: sessionState.payload?.authenticated === true,
+      sessionError: typeof sessionState.payload?.error === 'string' ? sessionState.payload.error : null,
+      nativeAuthResponses,
+      failedRequests,
+      blockedLegacyRequestCount: blockedLegacyRequests.length,
+      visibleErrors: visibleError.map(value => value.slice(0, 180)),
+      pageErrors,
+      consoleErrors: consoleErrors.slice(-8),
+    }));
   }
 
   const destination = new URL(page.url()).pathname;
