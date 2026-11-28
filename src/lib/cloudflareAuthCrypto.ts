@@ -89,6 +89,7 @@ export async function createCloudflareAuthProof(
     password,
     challenge.salt,
     challenge.iterations,
+    minimumPasswordLength,
   );
   const hmacKey = await crypto.subtle.importKey(
     'raw',
