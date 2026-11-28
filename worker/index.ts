@@ -5,12 +5,16 @@ import { handleCasesApi, type CasesD1Database } from './cases-api';
 import { handleCaseSelectorApi, type CaseSelectorD1Database } from './case-selector-api';
 import { handleClientsApi, type ClientD1Database } from './clients-api';
 import { handleRegistrationOrdersApi, type RegistrationOrderD1Database } from './registration-orders-api';
+import { handleFileManagerApi, type FileManagerD1Database } from './file-manager-api';
+import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
+import { handleTelegramFileDownload } from './telegram-files-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
   CUSTOMS_AUTH_DB: CloudflareAppDatabase;
   TURN_API_TOKEN_V2?: string;
   TURN_KEY_ID_V2?: string;
+  TELEGRAM_BOT_TOKEN?: string;
 }
 
 const BUILD_SIGNATURE = '20261107-ocean-adaptive-mobile-v5';
@@ -514,6 +518,42 @@ export default {
         return handleCasesApi(request, env.CUSTOMS_AUTH_DB as unknown as CasesD1Database, url, profile);
       } catch {
         return json({ ok: false, error: 'CASES_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // File Manager metadata and folder operations are served by D1. Binary uploads
+    // and downloads are relayed through Telegram by the Worker, never stored locally.
+    if (
+      url.pathname === '/api/file-manager' ||
+      url.pathname.startsWith('/api/file-manager/') ||
+      /^\/api\/files\/[^/]+\/download$/.test(url.pathname)
+    ) {
+      try {
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+        const database = env.CUSTOMS_AUTH_DB as unknown as FileManagerD1Database;
+        if (url.pathname === '/api/file-manager/archive-status' && request.method === 'GET') {
+          return getFileManagerArchiveStatus(database, profile);
+        }
+        if (url.pathname === '/api/file-manager/uploads') {
+          return handleFileManagerUpload(
+            request,
+            { MIGRATION_DB: database, TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN },
+            url,
+            profile,
+          );
+        }
+        if (/^\/api\/files\/[^/]+\/download$/.test(url.pathname)) {
+          return handleTelegramFileDownload(
+            request,
+            { MIGRATION_DB: database, TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN },
+            url,
+            profile,
+          );
+        }
+        return handleFileManagerApi(request, database, url, profile);
+      } catch {
+        return json({ ok: false, error: 'FILE_MANAGER_API_UNAVAILABLE' }, 503);
       }
     }
 

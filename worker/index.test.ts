@@ -453,3 +453,102 @@ describe('Cloudflare Worker D1 registration-order routing', () => {
     expect(database.calls.some(call => call.sql.includes('FROM cases WHERE organization_id') && call.values[0] === 'org-1')).toBe(true);
   });
 });
+
+describe('Cloudflare Worker D1 File Manager routing', () => {
+  const token = 'file-manager-session-token';
+  const sessionRow = {
+    user_id: 'owner-1',
+    session_id: 'session-1',
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    revoked_at: null,
+  };
+  const profileRow = {
+    id: 'owner-1', organization_id: 'org-1', role: 'owner', is_active: 1, client_id: null,
+  };
+
+  function appDatabase() {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const database = {
+      calls,
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async first<T>() {
+                calls.push({ sql, values });
+                if (sql.includes('FROM customs_admin_sessions')) return sessionRow as unknown as T;
+                if (sql.includes('FROM profiles')) return profileRow as unknown as T;
+                if (sql.includes('FROM file_manager_files WHERE organization_id=?')) {
+                  return {
+                    eligible_records: 0, distinct_chat_ids: 0, distinct_connection_ids: 0,
+                    chat_id: null, connection_id: null,
+                  } as T;
+                }
+                throw new Error('Unexpected first query: ' + sql);
+              },
+              async all<T>() {
+                calls.push({ sql, values });
+                if (sql.includes('FROM file_manager_folders f LEFT JOIN file_manager_files m')) return { results: [] as T[] };
+                throw new Error('Unexpected all query: ' + sql);
+              },
+              async run() { calls.push({ sql, values }); return { meta: { changes: 1 } }; },
+            };
+          },
+        };
+      },
+      async batch(statements: unknown[]) { return statements.map(() => ({ success: true })); },
+    };
+    return database;
+  }
+
+  it('requires an authenticated D1 session before listing File Manager folders', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/file-manager/folders'),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(401);
+    expect(database.calls).toHaveLength(0);
+  });
+
+  it('serves File Manager folders and aggregate archive status from D1', async () => {
+    const database = appDatabase();
+    const headers = { cookie: 'customs_os_session=' + token, accept: 'application/json' };
+    const folders = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/file-manager/folders', { headers }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(folders.status).toBe(200);
+    expect(await folders.json()).toMatchObject({ ok: true, folders: [] });
+    const status = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/file-manager/archive-status', { headers }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({
+      ok: true, configured: false, sourceRecords: 0, binaryStorage: 'telegram',
+    });
+    expect(database.calls.some(call => call.sql.includes('FROM file_manager_folders'))).toBe(true);
+    expect(database.calls.some(call => call.sql.includes('FROM file_manager_files WHERE organization_id=?'))).toBe(true);
+  });
+
+  it('does not report upload success when the Telegram secret is absent', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/file-manager/uploads', {
+        method: 'POST',
+        headers: {
+          cookie: 'customs_os_session=' + token,
+          'content-type': 'application/pdf',
+          'x-file-name': 'test.pdf',
+          'x-file-size': '3',
+          'idempotency-key': 'upload-test-key',
+        },
+        body: new Uint8Array([1, 2, 3]),
+      }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ ok: false, error: 'TELEGRAM_NOT_CONFIGURED' });
+  });
+});
