@@ -57,10 +57,19 @@ type TestChallenge = {
   expires_at: string;
   consumed_at: string | null;
 };
+type TestSourceProfile = {
+  id: string;
+  organization_id: string;
+  email: string;
+  full_name: string;
+  role: 'owner' | 'admin';
+  is_active: number;
+};
 
 class MemoryAuthD1 implements CloudflareAuthDatabase {
   credential: TestCredential | null = null;
   principal: TestPrincipal | null = null;
+  profiles: TestSourceProfile[] = [];
   sessions: TestSession[] = [];
   challenges: TestChallenge[] = [];
   attempts = new Map<string, { window_started_at: string; attempts: number }>();
@@ -123,6 +132,14 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
         throw new Error('Unexpected auth D1 first query: ' + sql);
       },
       all: async <T>() => {
+        if (sql.includes('FROM profiles') && sql.includes('lower(email) = ?')) {
+          const [email, organizationId] = values as string[];
+          return {
+            results: this.profiles.filter(item =>
+              item.email.toLowerCase() === email && item.organization_id === organizationId && item.is_active === 1
+            ).slice(0, 2) as T[],
+          };
+        }
         if (sql.includes('FROM customs_os_auth_sessions WHERE user_id')) {
           const [currentHash, userId, now] = values as string[];
           const results = this.sessions
@@ -210,6 +227,35 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
           if (previous) previous.attempts = Math.min(previous.attempts + 1, 100);
           return { meta: { changes: previous ? 1 : 0 } };
         }
+        if (sql.startsWith('INSERT INTO customs_os_auth_credentials')) {
+          const [user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, password_iterations] = values as [string, string, string, string, string, number, string, string, string];
+          this.credential = {
+            user_id,
+            email_normalized,
+            password_verifier_encrypted,
+            password_verifier_iv,
+            password_salt,
+            password_iterations,
+            failed_attempts: 0,
+            locked_until: null,
+            password_reset_required: 0,
+          };
+          return { meta: { changes: 1 } };
+        }
+        if (sql.startsWith('INSERT INTO customs_os_auth_principals')) {
+          const [user_id, organization_id, role, , full_name, , is_active, verified_at] = values as [string, string, string, null, string, null, number, string, string, string];
+          this.principal = {
+            user_id,
+            organization_id,
+            role,
+            client_id: null,
+            full_name,
+            phone: null,
+            is_active,
+            verified_at,
+          };
+          return { meta: { changes: 1 } };
+        }
         if (sql.startsWith('INSERT INTO customs_os_auth_audit_events')) {
           this.audit.push({ event_type: String(values[3]), target_user_id: String(values[2]) });
           return { meta: { changes: 1 } };
@@ -242,6 +288,19 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
   }
 }
 
+const makeAdminDatabase = () => {
+  const db = new MemoryAuthD1();
+  db.profiles.push({
+    id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
+    organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
+    email: 'admin@darbandicommercial.ir',
+    full_name: 'مدیر سامانه',
+    role: 'owner',
+    is_active: 1,
+  });
+  return db;
+};
+
 const makeReadyDatabase = async () => {
   const db = new MemoryAuthD1();
   const verifier = await deriveCloudflarePasswordVerifier('Strong-Password-2026!');
@@ -271,7 +330,11 @@ const makeReadyDatabase = async () => {
   return db;
 };
 
-const makeChallenge = async (db: CloudflareAuthDatabase) => {
+const makeChallenge = async (
+  db: CloudflareAuthDatabase,
+  email = 'OWNER@example.com',
+  bootstrapPassword?: string,
+) => {
   const request = new Request('https://darbandicommercial.ir/api/auth/challenge', {
     method: 'POST',
     headers: {
@@ -279,18 +342,25 @@ const makeChallenge = async (db: CloudflareAuthDatabase) => {
       'content-type': 'application/json',
       'cf-connecting-ip': TEST_IP,
     },
-    body: JSON.stringify({ email: 'OWNER@example.com' }),
+    body: JSON.stringify({ email }),
   });
   const response = await handleCloudflareAuthApi(
-    request, db, new URL(request.url), { AUTH_PEPPER: TEST_PEPPER },
+    request,
+    db,
+    new URL(request.url),
+    { AUTH_PEPPER: TEST_PEPPER, AUTH_BOOTSTRAP_PASSWORD: bootstrapPassword },
   );
   if (!response.ok) throw new Error('Could not create login challenge: ' + response.status);
   return await response.json() as CloudflareAuthChallenge;
 };
 
-const completeLogin = async (db: CloudflareAuthDatabase, challenge: CloudflareAuthChallenge) => {
-  const email = 'OWNER@example.com';
-  const proof = await createCloudflareAuthProof(email, 'login', challenge, 'Strong-Password-2026!');
+const completeLogin = async (
+  db: CloudflareAuthDatabase,
+  challenge: CloudflareAuthChallenge,
+  email = 'OWNER@example.com',
+  password = 'Strong-Password-2026!',
+) => {
+  const proof = await createCloudflareAuthProof(email, 'login', challenge, password);
   const request = new Request('https://darbandicommercial.ir/api/auth/login', {
     method: 'POST',
     headers: {
@@ -366,6 +436,92 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     expect(second.salt).toBe(first.salt);
     expect(first.iterations).toBe(600_000);
     expect(db.challenges).toHaveLength(2);
+  });
+
+  it('enrolls and logs in the one existing administrator profile without creating another profile', async () => {
+    const db = makeAdminDatabase();
+    const email = 'admin@darbandicommercial.ir';
+    const password = 'Strong-Password-2026!';
+    const challenge = await makeChallenge(db, email, password);
+    expect(challenge.bootstrap_required).toBe(true);
+
+    const verifier = await deriveCloudflarePasswordVerifier(password, challenge.salt, challenge.iterations);
+    const bootstrapRequest = new Request('https://darbandicommercial.ir/api/auth/bootstrap', {
+      method: 'POST',
+      headers: {
+        origin: 'https://darbandicommercial.ir',
+        'content-type': 'application/json',
+        'cf-connecting-ip': TEST_IP,
+      },
+      body: JSON.stringify({
+        email,
+        password,
+        new_verifier: verifier.verifier,
+        new_salt: verifier.salt,
+        new_iterations: verifier.iterations,
+      }),
+    });
+    const bootstrapResponse = await handleCloudflareAuthApi(
+      bootstrapRequest,
+      db,
+      new URL(bootstrapRequest.url),
+      { AUTH_PEPPER: TEST_PEPPER, AUTH_BOOTSTRAP_PASSWORD: password },
+    );
+    expect(bootstrapResponse.status).toBe(201);
+    expect(await bootstrapResponse.json()).toMatchObject({ ok: true, enrolled: true });
+    expect(db.profiles).toHaveLength(1);
+    expect(db.credential?.user_id).toBe(db.profiles[0].id);
+    expect(db.principal?.user_id).toBe(db.profiles[0].id);
+    expect(db.principal?.organization_id).toBe(db.profiles[0].organization_id);
+    expect(db.audit.map(item => item.event_type)).toContain('credential_enrolled');
+
+    const loginChallenge = await makeChallenge(db, email, password);
+    expect(loginChallenge.bootstrap_required).not.toBe(true);
+    const loginResponse = await completeLogin(db, loginChallenge, email, password);
+    expect(loginResponse.status).toBe(200);
+    const body = await loginResponse.json() as { authenticated: boolean; user: { id: string }; profile: { organization_id: string; role: string } };
+    expect(body.authenticated).toBe(true);
+    expect(body.user.id).toBe(db.profiles[0].id);
+    expect(body.profile).toMatchObject({
+      organization_id: db.profiles[0].organization_id,
+      role: 'owner',
+    });
+    expect(db.profiles).toHaveLength(1);
+    expect(db.sessions).toHaveLength(1);
+  });
+
+  it('refuses admin enrollment when no matching existing active profile exists', async () => {
+    const db = new MemoryAuthD1();
+    const email = 'admin@darbandicommercial.ir';
+    const password = 'Strong-Password-2026!';
+    const challenge = await makeChallenge(db, email, password);
+    const verifier = await deriveCloudflarePasswordVerifier(password, challenge.salt, challenge.iterations);
+    const request = new Request('https://darbandicommercial.ir/api/auth/bootstrap', {
+      method: 'POST',
+      headers: {
+        origin: 'https://darbandicommercial.ir',
+        'content-type': 'application/json',
+        'cf-connecting-ip': TEST_IP,
+      },
+      body: JSON.stringify({
+        email,
+        password,
+        new_verifier: verifier.verifier,
+        new_salt: verifier.salt,
+        new_iterations: verifier.iterations,
+      }),
+    });
+    const response = await handleCloudflareAuthApi(
+      request,
+      db,
+      new URL(request.url),
+      { AUTH_PEPPER: TEST_PEPPER, AUTH_BOOTSTRAP_PASSWORD: password },
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'ADMIN_PROFILE_NOT_ELIGIBLE' });
+    expect(db.credential).toBeNull();
+    expect(db.principal).toBeNull();
+    expect(db.profiles).toHaveLength(0);
   });
 
   it('creates a tenant-scoped session for a verified active account and restores it from a subdomain', async () => {
