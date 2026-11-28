@@ -570,16 +570,20 @@ async function bootstrapAdmin(
       '(user_id, organization_id, role, client_id, full_name, phone, is_active, verified_at, created_at, updated_at) ' +
       'VALUES (?, ?, ?, NULL, ?, NULL, 1, ?, ?, ?)',
     ).bind(sourceProfile.id, ADMIN_ORGANIZATION_ID, sourceProfile.role, sourceProfile.full_name || '', createdAt, createdAt, createdAt),
+    db.prepare(
+      'INSERT INTO customs_os_auth_audit_events ' +
+      '(id, actor_user_id, target_user_id, event_type, session_id, request_id, details_json, created_at) ' +
+      'VALUES (?, ?, ?, ?, NULL, ?, ?, ?)',
+    ).bind(
+      crypto.randomUUID(),
+      sourceProfile.id,
+      sourceProfile.id,
+      'credential_enrolled',
+      requestId(request),
+      JSON.stringify({ email, organization_id: ADMIN_ORGANIZATION_ID, profile_id: sourceProfile.id, method: 'one_time_admin_bootstrap' }),
+      createdAt,
+    ),
   ]);
-  await writeEvent(
-    db,
-    sourceProfile.id,
-    sourceProfile.id,
-    'credential_enrolled',
-    null,
-    request,
-    { email, organization_id: ADMIN_ORGANIZATION_ID, profile_id: sourceProfile.id, method: 'one_time_admin_bootstrap' },
-  );
   return json({ ok: true, enrolled: true }, 201);
 }
 
