@@ -380,7 +380,7 @@ jobs:
           import { randomBytes } from 'node:crypto';
           import { execFileSync } from 'node:child_process';
           const config = 'wrangler.migration-staging.jsonc';
-          const raw = execFileSync('npx', ['wrangler@4', 'secret', 'list', '--config', config], {
+          const raw = execFileSync('npx', ['wrangler@4', 'secret', 'list', '--config', config, '--format', 'json'], {
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'inherit'],
           });
