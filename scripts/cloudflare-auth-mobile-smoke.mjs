@@ -39,8 +39,19 @@ try {
   });
   page.on('request', (request) => {
     const url = new URL(request.url());
+    const host = url.hostname.toLowerCase();
+    const legacyProviderHost = host === 'supabase.co' || host.endsWith('.supabase.co');
+    const legacyProviderPath = /^\/(?:auth\/v1|rest\/v1|storage\/v1|realtime\/v1|functions\/v1|graphql\/v1)(?:\/|$)/i.test(url.pathname);
+    if ((legacyProviderHost || legacyProviderPath) && new URL(page.url()).pathname === '/login') {
+      blockedLegacyRequests.push({
+        host: legacyProviderHost ? 'supabase.co' : 'same-origin',
+        path: url.pathname,
+      });
+    }
     if (url.pathname.startsWith('/api/auth/')) {
       authRequestLifecycle.push({ phase: 'started', path: url.pathname, method: request.method(), at: Date.now() });
+      authRequestEvents.push({ host: url.hostname, path: url.pathname, method: request.method() });
+      if (url.origin === baseUrl) nativeAuthRequests.push(url.pathname);
     }
   });
   page.on('requestfinished', (request) => {
@@ -94,34 +105,18 @@ try {
     } catch { /* retain status-only evidence when a response has no JSON body */ }
   });
 
-  await context.route('**/*', async (route) => {
-    const requestUrl = new URL(route.request().url());
-    const host = requestUrl.hostname.toLowerCase();
-    const legacyProviderHost = host === 'supabase.co' || host.endsWith('.supabase.co');
-    const legacyProviderPath = /^\/(?:auth\/v1|rest\/v1|storage\/v1|realtime\/v1|functions\/v1|graphql\/v1)(?:\/|$)/i.test(requestUrl.pathname);
-    if (legacyProviderHost || legacyProviderPath) {
-      // Block provider traffic for the entire browser run. Only fail the login
-      // smoke if the legacy path is attempted while the login page is active;
-      // unrelated dashboard modules are being migrated separately.
-      if (new URL(page.url()).pathname === '/login') {
-        blockedLegacyRequests.push({
-          host: legacyProviderHost ? 'supabase.co' : 'same-origin',
-          path: requestUrl.pathname,
-        });
-      }
-      await route.abort('blockedbyclient');
-      return;
-    }
-    if (requestUrl.pathname.startsWith('/api/auth/')) {
-      authRequestEvents.push({
-        host: requestUrl.hostname,
-        path: requestUrl.pathname,
-        method: route.request().method(),
-      });
-      if (requestUrl.origin === baseUrl) nativeAuthRequests.push(requestUrl.pathname);
-    }
-    await route.continue();
+  // Intercept only legacy provider destinations. Do not route-intercept
+  // same-origin /api/auth requests: WebKit must deliver those requests directly
+  // to the Worker so this smoke tests the real browser networking path.
+  await context.route(/^https?:\/\/[^/]*\.supabase\.co\//i, async (route) => {
+    await route.abort('blockedbyclient');
   });
+  await context.route(
+    /^https?:\/\/[^/]+\/(?:auth\/v1|rest\/v1|storage\/v1|realtime\/v1|functions\/v1|graphql\/v1)(?:\/|$)/i,
+    async (route) => {
+      await route.abort('blockedbyclient');
+    },
+  );
 
   const response = await page.goto(baseUrl + '/login', {
     waitUntil: 'domcontentloaded',
