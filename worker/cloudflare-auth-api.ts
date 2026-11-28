@@ -577,11 +577,11 @@ async function bootstrapAdmin(
     db.prepare(
       'INSERT INTO customs_os_auth_credentials ' +
       '(user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, ' +
-      'password_iterations, password_reset_required, password_changed_at, created_at, updated_at) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'password_iterations, password_changed_at, created_at, updated_at) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).bind(
       sourceProfile.id, email, encrypted.password_verifier_encrypted, encrypted.password_verifier_iv,
-      salt, iterations, password.length < 12 ? 1 : 0, createdAt, createdAt, createdAt,
+      salt, iterations, createdAt, createdAt, createdAt,
     ),
     db.prepare(
       'INSERT INTO customs_os_auth_principals ' +
