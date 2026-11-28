@@ -846,14 +846,3 @@ jobs:
           BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
         run: node scripts/cloudflare-auth-mobile-smoke.mjs
 
-      - name: Verify native login UI on iPhone 13 Pro Max viewport
-        env:
-          BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
-          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --no-save --no-audit --no-fund playwright@1.55.0
-          npx playwright install chromium
-          node scripts/cloudflare-auth-mobile-smoke.mjs
-
