@@ -580,14 +580,27 @@ const archiveFile = async (
   if (!before) return fail('FILE_NOT_FOUND',404);
   if (before.is_archived) return fail('FILE_ALREADY_ARCHIVED',409);
   const after = { ...serializeFile(before), is_archived:true };
-  const results = await db.batch([
+  const statements: FileManagerD1Statement[] = [
     db.prepare(
-      'UPDATE file_manager_files SET is_archived=1 WHERE id=? AND organization_id=? AND COALESCE(is_archived,0)=0',
+      'UPDATE file_manager_files SET is_archived=1 WHERE id=? AND organization_id=? AND COALESCE(is_archived,0)=0 ' +
+      'AND (shipment_document_id IS NULL OR EXISTS (SELECT 1 FROM shipment_documents sd WHERE sd.id=file_manager_files.shipment_document_id AND sd.organization_id=file_manager_files.organization_id AND COALESCE(sd.is_archived,0)=0))',
     ).bind(id,profile.organization_id),
-    insertAuditIfChanged(db,request,profile,'update','file_manager_file',id,serializeFile(before),after),
-  ]);
+  ];
+  if (before.shipment_document_id) {
+    statements.push(db.prepare(
+      'UPDATE shipment_documents SET is_archived=1,archived_at=?,archived_by=?,archive_reason=? ' +
+      'WHERE id=? AND organization_id=? AND shipment_id=? AND COALESCE(is_archived,0)=0',
+    ).bind(new Date().toISOString(),profile.id,'Archived from File Manager',before.shipment_document_id,profile.organization_id,before.shipment_id));
+  }
+  statements.push(insertAuditIfChanged(db,request,profile,'update','file_manager_file',id,serializeFile(before),after));
+  const results = await db.batch(statements);
   const update = results[0] as { meta?: { changes?: number } } | undefined;
-  if (!update?.meta?.changes) return fail('FILE_ARCHIVE_CONFLICT',409);
+  const linkedDocumentUpdate = before.shipment_document_id
+    ? results[1] as { meta?: { changes?: number } } | undefined
+    : null;
+  if (!update?.meta?.changes || (before.shipment_document_id && !linkedDocumentUpdate?.meta?.changes)) {
+    return fail('FILE_ARCHIVE_CONFLICT',409);
+  }
   return json({ok:true,archived:true,file:after});
 };
 
@@ -602,14 +615,27 @@ const restoreFile = async (
   if (!before) return fail('FILE_NOT_FOUND',404);
   if (!before.is_archived) return fail('FILE_NOT_ARCHIVED',409);
   const after = { ...serializeFile(before), is_archived:false };
-  const results = await db.batch([
+  const statements: FileManagerD1Statement[] = [
     db.prepare(
-      'UPDATE file_manager_files SET is_archived=0 WHERE id=? AND organization_id=? AND COALESCE(is_archived,0)=1',
+      'UPDATE file_manager_files SET is_archived=0 WHERE id=? AND organization_id=? AND COALESCE(is_archived,0)=1 ' +
+      'AND (shipment_document_id IS NULL OR EXISTS (SELECT 1 FROM shipment_documents sd WHERE sd.id=file_manager_files.shipment_document_id AND sd.organization_id=file_manager_files.organization_id AND COALESCE(sd.is_archived,0)=1))',
     ).bind(id,profile.organization_id),
-    insertAuditIfChanged(db,request,profile,'update','file_manager_file',id,serializeFile(before),after),
-  ]);
+  ];
+  if (before.shipment_document_id) {
+    statements.push(db.prepare(
+      'UPDATE shipment_documents SET is_archived=0,archived_at=NULL,archived_by=NULL,archive_reason=NULL ' +
+      'WHERE id=? AND organization_id=? AND shipment_id=? AND COALESCE(is_archived,0)=1',
+    ).bind(before.shipment_document_id,profile.organization_id,before.shipment_id));
+  }
+  statements.push(insertAuditIfChanged(db,request,profile,'update','file_manager_file',id,serializeFile(before),after));
+  const results = await db.batch(statements);
   const update = results[0] as { meta?: { changes?: number } } | undefined;
-  if (!update?.meta?.changes) return fail('FILE_RESTORE_CONFLICT',409);
+  const linkedDocumentUpdate = before.shipment_document_id
+    ? results[1] as { meta?: { changes?: number } } | undefined
+    : null;
+  if (!update?.meta?.changes || (before.shipment_document_id && !linkedDocumentUpdate?.meta?.changes)) {
+    return fail('FILE_RESTORE_CONFLICT',409);
+  }
   return json({ok:true,restored:true,file:after});
 };
 

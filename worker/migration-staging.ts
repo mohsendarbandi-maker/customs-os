@@ -5,6 +5,7 @@ import { handleCustomsDeclarationWorkflowApi } from './customs-declaration-workf
 import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleShipmentTrackingApi } from './shipment-tracking-api';
+import { handleShipmentDocumentsApi } from './shipment-documents-api';
 import { handleCaseSelectorApi } from './case-selector-api';
 import { handleDeviceSessionsApi } from './device-sessions-api';
 import { handleRegistrationOrdersApi } from './registration-orders-api';
@@ -1244,6 +1245,12 @@ export default {
       if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
       if (!profile.is_active || !['owner', 'admin', 'broker'].includes(profile.role)) return json({ error: 'FORBIDDEN' }, 403);
       return handleClientsApi(request, env, url, profile);
+    }
+
+    if (url.pathname.startsWith('/api/shipments/') && url.pathname.endsWith('/documents')) {
+      if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      if (!await getSession(request, env)) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleShipmentDocumentsApi(request, env.MIGRATION_DB, url, profile);
     }
 
     if (url.pathname.startsWith('/api/shipments/') &&

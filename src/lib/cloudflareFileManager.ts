@@ -74,6 +74,50 @@ export async function listCloudflareFileManagerFolders(): Promise<{ folders: Clo
   return request('/api/file-manager/folders');
 }
 
+export type CloudflareShipmentDocument = {
+  id: string;
+  organization_id: string;
+  shipment_id: string;
+  uploaded_by: string | null;
+  document_name: string;
+  original_file_name: string | null;
+  storage_path: string | null;
+  mime_type: string | null;
+  file_size_bytes: number;
+  created_at: string;
+  updated_at: string | null;
+  extraction_status: string | null;
+  extraction_error: string | null;
+  extraction_started_at: string | null;
+  extraction_completed_at: string | null;
+  is_archived: boolean;
+  archived_at: string | null;
+  archived_by: string | null;
+  archive_reason: string | null;
+  storage_backend: string | null;
+  file_asset_id: string | null;
+  folder_id: string | null;
+  telegram_message_id: string | null;
+  telegram_archive_requested: boolean;
+  document_type: string | null;
+  document_number: string | null;
+  issue_date: string | null;
+  issue_date_shamsi: string | null;
+  invoice_amount: string | null;
+  invoice_currency: string | null;
+  operation_sections: string[];
+  tags: string[];
+  file_manager_file_id: string | null;
+  file_manager_is_archived: boolean | null;
+};
+
+export async function listCloudflareShipmentDocuments(
+  shipmentId: string,
+): Promise<{ shipment_id: string; documents: CloudflareShipmentDocument[]; total: number }> {
+  if (!shipmentId) throw new Error('شناسه محموله معتبر نیست.');
+  return request('/api/shipments/' + encodeURIComponent(shipmentId) + '/documents');
+}
+
 export async function listCloudflareFileManagerFiles(
   folderId: string,
   limit = 100,
@@ -124,6 +168,7 @@ export type CloudflareFileManagerArchiveStatus = {
 };
 
 export type CloudflareFileManagerUpload = {
+  shipmentDocumentId: string | null;
   fileAssetId: string;
   externalMessageId: string;
   sizeBytes: number;
@@ -232,7 +277,8 @@ export async function uploadCloudflareFileManagerFile(
     typeof body.fileAssetId !== 'string' ||
     typeof body.externalMessageId !== 'string' ||
     typeof body.folderId !== 'string' ||
-    typeof body.uploadJobId !== 'string'
+    typeof body.uploadJobId !== 'string' ||
+    (input.shipmentId ? typeof body.shipmentDocumentId !== 'string' : body.shipmentDocumentId !== null)
   ) throw new CloudflareFileManagerError('INVALID_FILE_MANAGER_UPLOAD_RECEIPT', 502);
   return body as unknown as CloudflareFileManagerUpload;
 }
