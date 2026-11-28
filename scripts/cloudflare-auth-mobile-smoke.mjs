@@ -15,9 +15,30 @@ try {
     locale: 'fa-IR',
     reducedMotion: 'reduce',
   });
+  const blockedLegacyRequests = [];
+  const nativeAuthRequests = [];
+  await context.route('**/*', async (route) => {
+    const requestUrl = new URL(route.request().url());
+    const host = requestUrl.hostname.toLowerCase();
+    const legacyProviderHost = host === 'supabase.co' || host.endsWith('.supabase.co');
+    const legacyProviderPath = /^\/(?:auth\/v1|rest\/v1|storage\/v1|realtime\/v1|functions\/v1|graphql\/v1)(?:\/|$)/i.test(requestUrl.pathname);
+    if (legacyProviderHost || legacyProviderPath) {
+      blockedLegacyRequests.push({
+        host: legacyProviderHost ? 'supabase.co' : 'same-origin',
+        path: requestUrl.pathname,
+      });
+      await route.abort('blockedbyclient');
+      return;
+    }
+    if (requestUrl.origin === baseUrl && requestUrl.pathname.startsWith('/api/auth/')) {
+      nativeAuthRequests.push(requestUrl.pathname);
+    }
+    await route.continue();
+  });
+
   const page = await context.newPage();
   const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('pageerror', (error) => pageErrors.push(error.name || 'PageError'));
 
   const response = await page.goto(baseUrl + '/login', {
     waitUntil: 'domcontentloaded',
@@ -95,6 +116,15 @@ try {
     return payload.authenticated === false;
   });
   if (!loggedOut) throw new Error('The mobile login smoke-test session remained active after logout.');
+  if (blockedLegacyRequests.length > 0) {
+    throw new Error('The mobile login UI attempted legacy Supabase traffic: ' +
+      JSON.stringify(blockedLegacyRequests));
+  }
+  if (!nativeAuthRequests.includes('/api/auth/challenge') ||
+      !nativeAuthRequests.includes('/api/auth/login') ||
+      !nativeAuthRequests.includes('/api/auth/session')) {
+    throw new Error('The browser did not complete the expected Cloudflare-native challenge/login/session flow.');
+  }
   if (pageErrors.length > 0) throw new Error('Browser runtime errors: ' + pageErrors.join(' | '));
 
   console.log(JSON.stringify({
@@ -106,6 +136,8 @@ try {
     nativeD1Login: true,
     postLoginPath: destination,
     logoutRevokedSession: true,
+    nativeAuthRequests: [...new Set(nativeAuthRequests)].sort(),
+    blockedLegacyRequests: blockedLegacyRequests.length,
     passwordOrCookieLogged: false,
   }));
   await context.close();
