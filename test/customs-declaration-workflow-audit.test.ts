@@ -23,11 +23,9 @@ describe('customs declaration workflow audit history', () => {
     expect(auditMigration).toContain('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER');
   });
 
-  it('shows the latest events for the active declaration in the workflow UI', () => {
-    expect(component).toContain("from('customs_declaration_workflow_events')");
-    expect(component).toContain(".eq('declaration_id',declarationId)");
-    expect(component).toContain('سوابق تغییرات عملیات گمرکی');
-    expect(component).toContain('changed_fields');
-    expect(component).toContain('refreshHistory()');
+  it('keeps declaration workflow history disabled until its D1 audit API is available', () => {
+    expect(component).not.toContain('supabase');
+    expect(component).toContain('CloudflareTransferNotice');
+    expect(component).toContain('title="گردش‌کار اظهارنامه"');
   });
 });

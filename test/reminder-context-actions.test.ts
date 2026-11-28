@@ -12,9 +12,11 @@ describe('contextual reminder actions', () => {
     expect(read('src/pages/FinanceShipmentPage.tsx')).toContain('entityType="shipments" entityId={s.id}');
   });
 
-  it('links reminders to the actual source document table while document workflow is still legacy', () => {
-    expect(read('src/pages/CustomsDocumentManagerPage.tsx')).toContain('entityType={d.source} entityId={d.id}');
-    expect(read('src/pages/CustomsDocumentManagerPage.tsx')).toContain("source: 'shipment_documents' | 'customs_documents'");
+  it('keeps document workflow reminders disabled while the legacy document manager is migrating', () => {
+    const documents = read('src/pages/CustomsDocumentManagerPage.tsx');
+    expect(documents).not.toContain('supabase');
+    expect(documents).not.toContain('AddReminderButton');
+    expect(documents).toContain('CloudflareTransferNotice');
   });
 
   it('defers case-aware reminders until their D1 API exists and retains invoice-specific reminders', () => {
@@ -25,7 +27,7 @@ describe('contextual reminder actions', () => {
   });
 
   it('reuses the existing AddReminderButton and does not add another create path', () => {
-    for (const file of ['src/pages/FinanceShipmentPage.tsx','src/pages/CustomsDocumentManagerPage.tsx','src/pages/FinancePage.tsx']) {
+    for (const file of ['src/pages/FinanceShipmentPage.tsx','src/pages/FinancePage.tsx']) {
       expect(read(file)).toContain('features/reminders/AddReminderButton');
     }
     expect(read('src/pages/ShipmentFirstPage.tsx')).not.toContain('features/reminders/AddReminderButton');

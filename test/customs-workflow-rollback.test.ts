@@ -7,10 +7,10 @@ const component = fs.readFileSync(path.join(root, 'src/components/CustomsDeclara
 const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261017070000_customs_workflow_rollback.sql'), 'utf8');
 
 describe('customs workflow rollback', () => {
-  it('uses the existing workflow snapshot audit trail instead of a parallel history store', () => {
-    expect(component).toContain("from('customs_declaration_workflow_events')");
-    expect(component).toContain('previous_snapshot');
-    expect(component).toContain("rpc('rollback_customs_declaration_workflow'");
+  it('keeps rollback unavailable until the workflow and audit APIs are migrated to D1', () => {
+    expect(component).not.toContain('supabase');
+    expect(component).toContain('CloudflareTransferNotice');
+    expect(component).toContain('title="گردش‌کار اظهارنامه"');
     expect(migration).toContain('public.customs_declaration_workflow_events');
     expect(migration).toContain('previous_snapshot');
   });
@@ -29,9 +29,9 @@ describe('customs workflow rollback', () => {
     expect(migration).toContain('REVOKE ALL ON FUNCTION public.rollback_customs_declaration_workflow(uuid) FROM PUBLIC, anon');
   });
 
-  it('exposes rollback only when the latest saved change has a previous snapshot', () => {
-    expect(component).toContain('const canRollback=!!history[0]?.previous_snapshot');
-    expect(component).toContain('بازگردانی آخرین تغییر');
-    expect(component).toContain("history[0].event_type!=='rollback'");
+  it('does not expose a rollback control while the D1 workflow API is unavailable', () => {
+    expect(component).not.toContain('canRollback');
+    expect(component).not.toContain('بازگردانی آخرین تغییر');
+    expect(component).toContain('CloudflareTransferNotice');
   });
 });

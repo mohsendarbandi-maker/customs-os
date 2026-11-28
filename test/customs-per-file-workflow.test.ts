@@ -26,11 +26,10 @@ describe('per-file customs document lifecycle', () => {
     expect(manager).toContain('documentType,documentName:displayName,tags,operationSections:draft.operationSections,idempotencyKey,');
     expect(read('src/lib/cloudflareFileManager.ts')).toContain('operation_sections: JSON.stringify(input.operationSections.slice(0, 20))');
   });
-  it('stores each file’s section extraction separately and prevents extraction before assignment', () => {
-    expect(ai).toContain('if(!isCustomsDocumentAssignedToSection(file.operationSections,section))');
-    expect(ai).toContain('operation_section:section');
-    expect(ai).toContain('onConflict:\'declaration_id,source_key,operation_section\'');
-    expect(ai).toContain('extractAllAssigned');
+  it('disables per-operation AI extraction until its D1 extraction endpoint is ready', () => {
+    expect(ai).not.toContain('supabase');
+    expect(ai).toContain('CloudflareTransferNotice');
+    expect(ai).toContain('title="استخراج هوشمند اسناد گمرکی"');
     expect(migration).toContain('create table if not exists public.customs_document_extractions');
     expect(migration).toContain('unique (declaration_id,source_key,operation_section)');
   });

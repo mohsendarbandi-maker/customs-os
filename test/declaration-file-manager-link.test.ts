@@ -9,12 +9,11 @@ describe('declaration documents reuse canonical File Manager records', () => {
   const baseMigration = read('supabase/migrations/20261025213000_declaration_file_manager_file_link.sql');
   const scopeMigration = read('supabase/migrations/20261025224500_enforce_declaration_file_manager_scope.sql');
 
-  it('lets stage 3 choose an existing file rather than requiring another upload', () => {
-    expect(registration).toContain('FileManagerFilePicker');
-    expect(registration).toContain('از فایل‌منیجر');
-    expect(registration).toContain('setSelectedFileManagerFile(picked)');
-    expect(registration).toContain('p_file_name:selectedFileManagerFile.original_name');
-    expect(registration).toContain('p_storage_path:selectedPath');
+  it('disables declaration-to-file linking until a D1 declaration API exists', () => {
+    expect(registration).not.toContain('supabase');
+    expect(registration).not.toContain('FileManagerFilePicker');
+    expect(registration).toContain('CloudflareTransferNotice');
+    expect(registration).toContain('title="ثبت اظهارنامه"');
   });
 
   it('limits selection to the selected shipment and that shipment owner folder using D1 APIs', () => {
@@ -27,10 +26,10 @@ describe('declaration documents reuse canonical File Manager records', () => {
     expect(picker).not.toContain('supabase');
   });
 
-  it('stores a canonical File Manager reference, not a duplicate binary', () => {
+  it('preserves the canonical D1 File Manager reference schema while the declaration UI is disabled', () => {
     expect(baseMigration).toContain('declaration_file_manager_file_id uuid');
     expect(baseMigration).toContain('references public.file_manager_files(id)');
-    expect(registration).toContain("update({declaration_file_manager_file_id:selectedFileManagerFile.id})");
+    expect(registration).not.toContain('declaration_file_manager_file_id');
     expect(picker).not.toContain('supabase.storage');
   });
 
