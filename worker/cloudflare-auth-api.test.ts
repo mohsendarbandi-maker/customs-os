@@ -671,24 +671,36 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
 
     const cookie = loginResponse.headers.get('set-cookie')?.split(';')[0] ?? '';
     expect(cookie).toMatch(/^customs_os_session=[0-9a-f]{64}$/);
-    expect(loginResponse.headers.get('set-cookie')).toContain('HttpOnly');
-    expect(loginResponse.headers.get('set-cookie')).toContain('Secure');
+    const setCookie = loginResponse.headers.get('set-cookie') || '';
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('Secure');
+    expect(setCookie).toContain('SameSite=Lax');
+    expect(setCookie).toContain('Path=/');
+    expect(setCookie).toContain('Domain=.darbandicommercial.ir');
 
-    const sessionRequest = new Request('https://chat.darbandicommercial.ir/api/auth/session', {
-      headers: { cookie },
-    });
-    const sessionResponse = await handleCloudflareAuthApi(
-      sessionRequest,
-      db,
-      new URL(sessionRequest.url),
-      { AUTH_PEPPER: TEST_PEPPER },
-    );
-    expect(sessionResponse.status).toBe(200);
-    expect(await sessionResponse.json()).toMatchObject({
-      authenticated: true,
-      user: { id: 'owner-1', email: 'owner@example.com' },
-      profile: { organization_id: 'org-1', role: 'owner' },
-    });
+    // The same protected session must restore on every first-party app hostname.
+    for (const hostname of [
+      'darbandicommercial.ir',
+      'mobile.darbandicommercial.ir',
+      'chat.darbandicommercial.ir',
+      'reminders.darbandicommercial.ir',
+    ]) {
+      const sessionRequest = new Request(`https://${hostname}/api/auth/session`, {
+        headers: { cookie },
+      });
+      const sessionResponse = await handleCloudflareAuthApi(
+        sessionRequest,
+        db,
+        new URL(sessionRequest.url),
+        { AUTH_PEPPER: TEST_PEPPER },
+      );
+      expect(sessionResponse.status).toBe(200);
+      expect(await sessionResponse.json()).toMatchObject({
+        authenticated: true,
+        user: { id: 'owner-1', email: 'owner@example.com' },
+        profile: { organization_id: 'org-1', role: 'owner' },
+      });
+    }
 
     const replay = await completeLogin(db, challenge);
     expect(replay.status).toBe(401);
