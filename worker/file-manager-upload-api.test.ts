@@ -83,6 +83,7 @@ class FakeD1 implements FileManagerD1Database {
 
   async first<T>(sql: string, values: unknown[]): Promise<T | null> {
     if (sql.includes('COUNT(DISTINCT')) return this.destination as T;
+    if (sql.includes('FROM shipments WHERE id=?')) return (values[0] === this.folder.shipment_id && values[1] === this.folder.organization_id ? { id: values[0] } : null) as T | null;
     if (sql.includes('FROM file_manager_folders WHERE id=?')) return this.folder as T;
     if (sql.includes('FROM file_manager_upload_jobs WHERE organization_id=?')) return this.job as T | null;
     if (sql.includes('FROM file_manager_files WHERE id=?')) return this.storedFile as T | null;
