@@ -192,7 +192,7 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
         }
         if (sql.startsWith('UPDATE customs_os_auth_credentials SET password_verifier_encrypted')) {
           const [encrypted, iv, salt, iterations, changedAt, updatedAt, userId] = values as [
-            string, string, string, string, number, string, string
+            string, string, string, number, string, string, string
           ];
           if (!this.credential || this.credential.user_id !== userId) return { meta: { changes: 0 } };
           this.credential.password_verifier_encrypted = encrypted;
