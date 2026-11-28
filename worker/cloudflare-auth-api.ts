@@ -434,7 +434,17 @@ async function readActiveSession(db: CloudflareAuthDatabase, token: string, nowI
 export async function resolveCloudflareAuthSession(request: Request, db: CloudflareAuthDatabase) {
   const token = readCookie(request);
   if (!token) return null;
-  return readActiveSession(db, token, new Date().toISOString());
+  const active = await readActiveSession(db, token, new Date().toISOString());
+  if (!active) return null;
+
+  // Operational APIs must remain unavailable until a legacy short password
+  // has been upgraded. The dedicated password-change and logout routes use
+  // readActiveSession directly, so the owner can still recover the account.
+  const credential = await db.prepare(
+    'SELECT password_reset_required FROM customs_os_auth_credentials WHERE user_id = ? LIMIT 1',
+  ).bind(active.userId).first<{ password_reset_required: number | boolean }>();
+  if (!credential || Boolean(credential.password_reset_required)) return null;
+  return active;
 }
 
 async function createUnknownAccountSalt(pepper: string, email: string) {
@@ -577,11 +587,11 @@ async function bootstrapAdmin(
     db.prepare(
       'INSERT INTO customs_os_auth_credentials ' +
       '(user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, ' +
-      'password_iterations, password_changed_at, created_at, updated_at) ' +
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'password_iterations, password_reset_required, password_changed_at, created_at, updated_at) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).bind(
       sourceProfile.id, email, encrypted.password_verifier_encrypted, encrypted.password_verifier_iv,
-      salt, iterations, createdAt, createdAt, createdAt,
+      salt, iterations, password.length < 12 ? 1 : 0, createdAt, createdAt, createdAt,
     ),
     db.prepare(
       'INSERT INTO customs_os_auth_principals ' +
