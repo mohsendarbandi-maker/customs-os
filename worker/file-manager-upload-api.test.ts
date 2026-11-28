@@ -75,6 +75,7 @@ class FakeD1 implements FileManagerD1Database {
   };
   job: Job | null = null;
   storedFile: Record<string, unknown> | null = null;
+  shipmentDocuments: Array<Record<string, unknown>> = [];
   runs: Array<{ sql: string; values: unknown[] }> = [];
   batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
 
@@ -137,18 +138,28 @@ class FakeD1 implements FileManagerD1Database {
       return { sql:item.sql,values:item.values };
     });
     this.batches.push(prepared);
+    const shipmentDocument = prepared.find((item) => item.sql.includes('INSERT OR IGNORE INTO shipment_documents'));
+    if (shipmentDocument) {
+      this.shipmentDocuments.push({
+        id:shipmentDocument.values[0],organization_id:shipmentDocument.values[1],
+        shipment_id:shipmentDocument.values[2],uploaded_by:shipmentDocument.values[3],
+        document_name:shipmentDocument.values[4],file_asset_id:shipmentDocument.values[12],
+        folder_id:shipmentDocument.values[13],telegram_message_id:shipmentDocument.values[14],
+      });
+    }
     const insert = prepared.find((item) => item.sql.includes('INSERT OR IGNORE INTO file_manager_files'));
     if (insert) {
       this.storedFile = {
         id:insert.values[0],
         file_asset_id:insert.values[4],
         external_message_id:insert.values[8],
+        shipment_document_id:insert.values[12],
         size_bytes:insert.values[7],
-        operation_sections:insert.values[13],
+        operation_sections:insert.values[14],
       };
     }
     if (this.job) this.job.status='stored';
-    return [{ meta: { changes: 1 } },{ meta: { changes: 1 } },{ meta: { changes: 1 } }];
+    return prepared.map(() => ({ meta: { changes: 1 } }));
   }
 }
 
@@ -213,12 +224,18 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(db.job?.operation_sections).toBe(JSON.stringify(['evaluation','exit']));
     expect(db.storedFile?.file_asset_id).toBe(body.fileAssetId);
     expect(db.storedFile?.operation_sections).toBe(JSON.stringify(['evaluation','exit']));
+    expect(db.shipmentDocuments).toHaveLength(1);
+    expect(db.shipmentDocuments[0].id).toBe(body.fileAssetId);
+    expect(db.shipmentDocuments[0].shipment_id).toBe(db.folder.shipment_id);
+    expect(db.storedFile?.shipment_document_id).toBe(db.shipmentDocuments[0].id);
     const uploadLedger = db.runs.find((item) => item.sql.startsWith('INSERT OR IGNORE INTO file_manager_upload_jobs'));
     expect(uploadLedger?.sql).toContain('tags,operation_sections,status');
     expect(uploadLedger?.values).toHaveLength(17);
     const fileInsert = db.batches[0].find((item) => item.sql.includes('INSERT OR IGNORE INTO file_manager_files'));
     expect(fileInsert?.sql).toContain('storage_path,operation_sections,is_archived');
-    expect(fileInsert?.values).toHaveLength(19);
+    expect(fileInsert?.values).toHaveLength(20);
+    expect(fileInsert?.values[12]).toBe(db.shipmentDocuments[0].id);
+    expect(fileInsert?.values[14]).toBe(JSON.stringify(['evaluation','exit']));
   });
 
   it('refuses an ambiguous legacy Telegram destination before sending any bytes', async () => {
