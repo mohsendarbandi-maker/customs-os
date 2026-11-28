@@ -82,6 +82,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - name: Validate native-auth mobile smoke script syntax before D1 writes
+        run: node --check scripts/cloudflare-auth-mobile-smoke.mjs
       - name: Unit tests
         run: npm test
       - name: Verify Cloudflare D1 case permits migration with SQLite
