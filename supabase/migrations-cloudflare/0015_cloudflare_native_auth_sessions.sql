@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS customs_os_auth_audit_events (
   actor_user_id TEXT NOT NULL,
   target_user_id TEXT NOT NULL,
   event_type TEXT NOT NULL CHECK (
-    event_type IN ('login', 'logout', 'session_revoked', 'other_sessions_revoked', 'password_changed')
+    event_type IN ('login', 'logout', 'session_revoked', 'other_sessions_revoked', 'password_changed', 'credential_enrolled')
   ),
   session_id TEXT,
   request_id TEXT,
