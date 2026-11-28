@@ -76,6 +76,8 @@ export const LoginPage: React.FC = () => {
           ADMIN_ALREADY_ENROLLED: 'حساب مدیر قبلاً راه‌اندازی شده است؛ صفحه را تازه‌سازی و دوباره وارد شوید.',
           ACCOUNT_NOT_READY_OR_DISABLED: 'این حساب هنوز فعال‌سازی یا تأیید نشده است.',
           AUTH_STORAGE_UNAVAILABLE: 'سرویس ورود موقتاً در دسترس نیست.',
+          AUTH_REQUEST_TIMEOUT: 'پاسخ سرور ورود در زمان مقرر دریافت نشد؛ اتصال را بررسی کنید و دوباره تلاش کنید.',
+          AUTH_NETWORK_UNAVAILABLE: 'ارتباط با سرویس ورود برقرار نشد؛ اتصال اینترنت را بررسی کنید.',
           PASSWORD_POLICY: 'رمز عبور باید حداقل ۱۲ نویسه داشته باشد.',
         };
         setError(messages[err.code] || 'ورود انجام نشد. دوباره تلاش کنید.');
