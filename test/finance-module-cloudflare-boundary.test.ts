@@ -12,13 +12,16 @@ describe('finance module Cloudflare migration boundary', () => {
     'src/pages/CustomsAccountingVoucherPrintPage.tsx',
     'src/pages/PaymentRequestPrintPage.tsx',
     'src/features/finance/ShipmentCostsPanel.tsx',
+    'src/pages/EnterpriseERPPage.tsx',
   ];
 
   it('removes Supabase from finance pages and panels until equivalent D1 APIs exist', () => {
     for (const path of sources) {
       const source = read(path);
       expect(source, path).not.toContain('supabase');
-      expect(source, path).toContain('CloudflareTransferNotice');
+      if (path !== 'src/pages/EnterpriseERPPage.tsx') {
+        expect(source, path).toContain('CloudflareTransferNotice');
+      }
     }
   });
 
@@ -37,5 +40,14 @@ describe('finance module Cloudflare migration boundary', () => {
     ]) {
       expect(read(path), path).not.toContain('supabase');
     }
+  });
+
+  it('does not fabricate financial dashboard metrics or link users into unavailable finance operations', () => {
+    const erp = read('src/pages/EnterpriseERPPage.tsx');
+    expect(erp).toContain('آمار مالی فعلاً نمایش داده نمی‌شود');
+    expect(erp).toContain('در حال انتقال');
+    expect(erp).not.toMatch(/supabase|finance_invoices|finance_payments/);
+    expect(erp).not.toContain('stats.shipments');
+    expect(erp).not.toContain('setStats');
   });
 });
