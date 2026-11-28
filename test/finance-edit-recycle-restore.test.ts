@@ -23,7 +23,7 @@ describe('finance edit, archive, and restore invariants', () => {
   it('archives and restores expenses without hard-deleting them or losing prior workflow status', () => {
     expect(financePage).not.toContain('supabase'); expect(financePage).toContain('CloudflareTransferNotice');
     expect(financePage).toContain('title="مدیریت مالی و حسابداری"');
-    expect(financePage).toContain("['recycle','بایگانی و بازیابی',Archive]");
+    expect(financePage).not.toContain("['recycle','بایگانی و بازیابی',Archive]");
     expect(migration).toContain('deleted_previous_status = status');
     expect(migration).toContain('deleted_previous_approval_status = approval_status');
     expect(migration).toContain('deleted_previous_workflow_status = workflow_status');

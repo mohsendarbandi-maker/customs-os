@@ -43,11 +43,10 @@ describe('maritime six-screen mobile reference', () => {
     expect(design).toContain('.shipment-first-page input');
   });
 
-  it('adds data-backed shipment detail progress and facts', () => {
-    expect(shipmentDetail).toContain('shipment-detail-maritime-hero');
-    expect(shipmentDetail).toContain('shipment-detail-progress');
-    expect(shipmentDetail).toContain('s.net_weight_kg');
-    expect(design).toContain('.shipment-detail-progress-step');
+  it('clearly disables finance shipment detail until its D1 API exists', () => {
+    expect(shipmentDetail).not.toContain('supabase');
+    expect(shipmentDetail).toContain('CloudflareTransferNotice');
+    expect(shipmentDetail).toContain('title="مالی محموله"');
   });
 
   it('hides the overdue tab and opens the reminders timeline on the Open tab by default', () => {

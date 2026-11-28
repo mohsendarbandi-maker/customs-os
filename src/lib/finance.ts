@@ -45,6 +45,8 @@ export const triggerPointLabel = (value: string) =>
   value === 'mid_process' ? 'میانه فرآیند' :
   value === 'final_settlement' ? 'تسویه نهایی' : value || '—';
 
+export const calculateBaseAmount = (amount: number, rate: number) => Math.round(amount * rate * 100) / 100;
+
 export const calculateOutstanding = (ourCompanyCosts: number, profit: number, received: number) =>
   Math.max(0, Number(ourCompanyCosts || 0) + Number(profit || 0) - Number(received || 0));
 

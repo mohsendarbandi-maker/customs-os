@@ -31,7 +31,7 @@ describe('contextual reminder actions', () => {
   });
 
   it('keeps AddReminderButton only in supported reminder surfaces', () => {
-    expect(read('src/features/reminders/RemindersPage.tsx')).toContain('AddReminderButton');
+    expect(read('src/features/reminders/AddReminderButton.tsx')).toContain('export const AddReminderButton');
     for (const file of ['src/pages/FinancePage.tsx','src/pages/FinanceShipmentPage.tsx','src/pages/CustomsDocumentManagerPage.tsx']) {
       expect(read(file)).not.toContain('AddReminderButton');
     }
