@@ -5,6 +5,7 @@ import {
   getCloudflareAuthSession,
   getCloudflareDeviceSessions,
   revokeCloudflareDeviceSession,
+  revokeOtherCloudflareDeviceSessions,
   signInWithCloudflarePassword,
   signOutFromCloudflare,
 } from './cloudflareAuthClient';
@@ -177,6 +178,17 @@ describe('Cloudflare auth browser client', () => {
       '/api/auth/devices',
       '/api/auth/devices/550e8400-e29b-41d4-a716-446655440000',
     ]);
+  });
+
+  it('revokes other devices through the native same-origin endpoint', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true, revoked_count: 2 }));
+    globalThis.fetch = fetchMock as typeof fetch;
+    await expect(revokeOtherCloudflareDeviceSessions()).resolves.toMatchObject({ ok: true, revoked_count: 2 });
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/devices/revoke-others', expect.objectContaining({
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    }));
   });
 
   it('rejects malformed device session ids before making a network request', async () => {
