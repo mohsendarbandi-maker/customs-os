@@ -37,6 +37,7 @@
   "secrets": {
     "required": [
       "CUSTOMS_ADMIN_PASSWORD",
+      "AUTH_PEPPER",
       "GEMINI_API_KEY",
       "TELEGRAM_BOT_TOKEN"
     ]
