@@ -285,6 +285,20 @@ describe('Cloudflare Staging session revocation lifecycle', () => {
     const lifecycle = read('../src/components/SessionLifecycle.tsx');
     expect(lifecycle).toContain('A network interruption is not proof');
   });
+
+  it('uses the D1-backed session lifecycle when the native Cloudflare auth backend is enabled', () => {
+    const lifecycle = read('../src/components/SessionLifecycle.tsx');
+    expect(lifecycle).toContain('isCloudflareNativeAuthEnabled()');
+    expect(lifecycle).toContain('getCloudflareAuthSession()');
+    expect(lifecycle).toContain('payload.authenticated === false');
+    expect(lifecycle).toContain('60_000');
+  });
+
+  it('does not start legacy Supabase settings synchronization with native Cloudflare auth', () => {
+    const bridge = read('../src/components/SettingsPersistenceBridge.tsx');
+    expect(bridge).toContain('isCloudflareNativeAuthEnabled()');
+    expect(bridge).toContain('isCloudflareRecoveryHost()||isCloudflareNativeAuthEnabled()');
+  });
 });
 
 
