@@ -19,6 +19,7 @@ export interface CloudflareAuthDatabase {
 }
 export interface CloudflareAuthEnvironment {
   AUTH_PEPPER?: string;
+  AUTH_BOOTSTRAP_PASSWORD?: string;
 }
 
 type Role = 'owner' | 'admin' | 'broker' | 'accountant' | 'warehouse' | 'client';
@@ -61,6 +62,8 @@ type SessionRow = {
 };
 
 const COOKIE_NAME = 'customs_os_session';
+const ADMIN_EMAIL = 'admin@darbandicommercial.ir';
+const ADMIN_ORGANIZATION_ID = 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd';
 const SESSION_SECONDS = 12 * 60 * 60;
 const CHALLENGE_SECONDS = 120;
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
@@ -104,6 +107,15 @@ export const normalizeAuthEmail = (value: string) =>
   value.normalize('NFKC').trim().toLowerCase();
 const validEmail = (value: string) =>
   value.length >= 3 && value.length <= 320 && EMAIL_PATTERN.test(value);
+const constantTimeEqual = (left: string, right: string) => {
+  const a = encoder.encode(left);
+  const b = encoder.encode(right);
+  let difference = a.length ^ b.length;
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    difference |= (a[index] || 0) ^ (b[index] || 0);
+  }
+  return difference === 0;
+};
 const isValidPepper = (value: string | undefined) =>
   typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
 
@@ -346,7 +358,7 @@ async function writeEvent(
   db: CloudflareAuthDatabase,
   actorUserId: string,
   targetUserId: string,
-  eventType: 'login' | 'logout' | 'session_revoked' | 'other_sessions_revoked' | 'password_changed',
+  eventType: 'login' | 'logout' | 'session_revoked' | 'other_sessions_revoked' | 'password_changed' | 'credential_enrolled',
   sessionId: string | null,
   request: Request,
   details: Record<string, unknown> = {},
@@ -409,6 +421,12 @@ async function readActiveSession(db: CloudflareAuthDatabase, token: string, nowI
   };
 }
 
+export async function resolveCloudflareAuthSession(request: Request, db: CloudflareAuthDatabase) {
+  const token = readCookie(request);
+  if (!token) return null;
+  return readActiveSession(db, token, new Date().toISOString());
+}
+
 async function createUnknownAccountSalt(pepper: string, email: string) {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -457,7 +475,112 @@ async function createLoginChallenge(
     ? credential.password_iterations
     : PASSWORD_ITERATIONS;
   const challenge = await createChallengeRecord(db, email, 'login', ipHash, credential?.user_id || null);
-  return json({ ...challenge, salt, iterations });
+  return json({
+    ...challenge,
+    salt,
+    iterations,
+    bootstrap_required: !credential && email === ADMIN_EMAIL && Boolean(env.AUTH_BOOTSTRAP_PASSWORD),
+  });
+}
+
+async function bootstrapAdmin(
+  request: Request,
+  db: CloudflareAuthDatabase,
+  url: URL,
+  env: CloudflareAuthEnvironment,
+) {
+  if (request.method !== 'POST') return fail('METHOD_NOT_ALLOWED', 405);
+  if (!sameOrigin(request, url)) return fail('ORIGIN_FORBIDDEN', 403);
+  if (!isValidPepper(env.AUTH_PEPPER) || !env.AUTH_BOOTSTRAP_PASSWORD) return fail('AUTH_BOOTSTRAP_NOT_CONFIGURED', 503);
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (contentLength > 8_192) return fail('REQUEST_TOO_LARGE', 413);
+
+  let body: {
+    email?: unknown;
+    password?: unknown;
+    new_verifier?: unknown;
+    new_salt?: unknown;
+    new_iterations?: unknown;
+  };
+  try {
+    const parsed: unknown = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('INVALID_REQUEST', 400);
+    body = parsed as typeof body;
+  } catch { return fail('INVALID_REQUEST', 400); }
+
+  const email = typeof body.email === 'string' ? normalizeAuthEmail(body.email) : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const verifier = typeof body.new_verifier === 'string' ? body.new_verifier : '';
+  const salt = typeof body.new_salt === 'string' ? body.new_salt : '';
+  const iterations = Number(body.new_iterations);
+  if (email !== ADMIN_EMAIL || !validEmail(email) || password.length < 12 || password.length > 256 ||
+      !/^[0-9a-f]{64}$/i.test(verifier) || !/^[0-9a-f]{64}$/i.test(salt) ||
+      iterations !== PASSWORD_ITERATIONS || !constantTimeEqual(password, env.AUTH_BOOTSTRAP_PASSWORD)) {
+    return fail('INVALID_CREDENTIALS', 401);
+  }
+
+  const candidates = await db.prepare(
+    'SELECT id, organization_id, email, full_name, role, is_active FROM profiles ' +
+    'WHERE lower(email) = ? AND organization_id = ? AND role IN (\'owner\', \'admin\') AND is_active = 1 LIMIT 2',
+  ).bind(email, ADMIN_ORGANIZATION_ID).all<{
+    id: string;
+    organization_id: string;
+    email: string | null;
+    full_name: string | null;
+    role: string;
+    is_active: number | boolean;
+  }>();
+  if (candidates.results.length !== 1) return fail('ADMIN_PROFILE_NOT_ELIGIBLE', 409);
+  const sourceProfile = candidates.results[0];
+  if (!UUID_PATTERN.test(sourceProfile.id) || sourceProfile.organization_id !== ADMIN_ORGANIZATION_ID ||
+      normalizeAuthEmail(sourceProfile.email || '') !== ADMIN_EMAIL ||
+      (sourceProfile.role !== 'owner' && sourceProfile.role !== 'admin') ||
+      (sourceProfile.is_active !== 1 && sourceProfile.is_active !== true)) {
+    return fail('ADMIN_PROFILE_NOT_ELIGIBLE', 409);
+  }
+
+  const existingCredential = await db.prepare(
+    'SELECT user_id, email_normalized FROM customs_os_auth_credentials ' +
+    'WHERE user_id = ? OR email_normalized = ? LIMIT 1',
+  ).bind(sourceProfile.id, email).first<{ user_id: string; email_normalized: string }>();
+  const existingPrincipal = await db.prepare(
+    'SELECT user_id FROM customs_os_auth_principals WHERE user_id = ? LIMIT 1',
+  ).bind(sourceProfile.id).first<{ user_id: string }>();
+  if (existingCredential || existingPrincipal) return fail('ADMIN_ALREADY_ENROLLED', 409);
+
+  const createdAt = new Date().toISOString();
+  const encrypted = await encryptCloudflareVerifierForStorage(
+    env.AUTH_PEPPER,
+    sourceProfile.id,
+    email,
+    verifier,
+  );
+  await db.batch([
+    db.prepare(
+      'INSERT INTO customs_os_auth_credentials ' +
+      '(user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, ' +
+      'password_iterations, password_changed_at, created_at, updated_at) ' +
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(
+      sourceProfile.id, email, encrypted.password_verifier_encrypted, encrypted.password_verifier_iv,
+      salt, iterations, createdAt, createdAt, createdAt,
+    ),
+    db.prepare(
+      'INSERT INTO customs_os_auth_principals ' +
+      '(user_id, organization_id, role, client_id, full_name, phone, is_active, verified_at, created_at, updated_at) ' +
+      'VALUES (?, ?, ?, NULL, ?, NULL, 1, ?, ?, ?)',
+    ).bind(sourceProfile.id, ADMIN_ORGANIZATION_ID, sourceProfile.role, sourceProfile.full_name || '', createdAt, createdAt, createdAt),
+  ]);
+  await writeEvent(
+    db,
+    sourceProfile.id,
+    sourceProfile.id,
+    'credential_enrolled',
+    null,
+    request,
+    { email, organization_id: ADMIN_ORGANIZATION_ID, profile_id: sourceProfile.id, method: 'one_time_admin_bootstrap' },
+  );
+  return json({ ok: true, enrolled: true }, 201);
 }
 
 async function login(
@@ -832,6 +955,7 @@ export async function handleCloudflareAuthApi(
   env: CloudflareAuthEnvironment = {},
 ): Promise<Response> {
   try {
+    if (url.pathname === '/api/auth/bootstrap') return await bootstrapAdmin(request, db, url, env);
     if (url.pathname === '/api/auth/challenge') return await createLoginChallenge(request, db, url, env);
     if (url.pathname === '/api/auth/login') return await login(request, db, url, env);
     if (url.pathname === '/api/auth/session') return await getSession(request, db, url);
