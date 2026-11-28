@@ -839,10 +839,11 @@ jobs:
         run: npm install --no-save --no-audit --no-fund playwright@1.55.0
 
       - name: Install Chromium for the Staging browser smoke
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Verify real mobile UI login, session restore and logout
         env:
           BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
+          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
         run: node scripts/cloudflare-auth-mobile-smoke.mjs
 
