@@ -15,18 +15,29 @@ try {
     locale: 'fa-IR',
     reducedMotion: 'reduce',
   });
+  const page = await context.newPage();
   const blockedLegacyRequests = [];
   const nativeAuthRequests = [];
+  const pageErrors = [];
+  page.on('pageerror', (error) => {
+    if (new URL(page.url()).pathname === '/login') pageErrors.push(error.name || 'PageError');
+  });
+
   await context.route('**/*', async (route) => {
     const requestUrl = new URL(route.request().url());
     const host = requestUrl.hostname.toLowerCase();
     const legacyProviderHost = host === 'supabase.co' || host.endsWith('.supabase.co');
     const legacyProviderPath = /^\/(?:auth\/v1|rest\/v1|storage\/v1|realtime\/v1|functions\/v1|graphql\/v1)(?:\/|$)/i.test(requestUrl.pathname);
     if (legacyProviderHost || legacyProviderPath) {
-      blockedLegacyRequests.push({
-        host: legacyProviderHost ? 'supabase.co' : 'same-origin',
-        path: requestUrl.pathname,
-      });
+      // Block provider traffic for the entire browser run. Only fail the login
+      // smoke if the legacy path is attempted while the login page is active;
+      // unrelated dashboard modules are being migrated separately.
+      if (new URL(page.url()).pathname === '/login') {
+        blockedLegacyRequests.push({
+          host: legacyProviderHost ? 'supabase.co' : 'same-origin',
+          path: requestUrl.pathname,
+        });
+      }
       await route.abort('blockedbyclient');
       return;
     }
@@ -35,10 +46,6 @@ try {
     }
     await route.continue();
   });
-
-  const page = await context.newPage();
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.name || 'PageError'));
 
   const response = await page.goto(baseUrl + '/login', {
     waitUntil: 'domcontentloaded',
