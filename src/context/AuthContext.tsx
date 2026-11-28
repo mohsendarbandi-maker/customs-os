@@ -901,6 +901,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       user,
       session,
       profile,
+      passwordResetRequired,
       loading,
       needsOnboarding,
       error,
