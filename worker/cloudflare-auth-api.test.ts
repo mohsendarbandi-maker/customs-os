@@ -545,6 +545,48 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     expect(operationalSession).toBeNull();
   });
 
+  it('allows full operations access immediately when the initial admin passphrase meets the password policy', async () => {
+    const db = makeAdminDatabase();
+    const email = 'admin@darbandicommercial.ir';
+    const password = 'Strong-Admin-Passphrase-2026!';
+    const challenge = await makeChallenge(db, email, password);
+    const verifier = await deriveCloudflarePasswordVerifier(password, undefined, undefined, 1);
+    const request = new Request('https://darbandicommercial.ir/api/auth/bootstrap', {
+      method: 'POST',
+      headers: {
+        origin: 'https://darbandicommercial.ir',
+        'content-type': 'application/json',
+        'cf-connecting-ip': TEST_IP,
+      },
+      body: JSON.stringify({
+        email,
+        password,
+        new_verifier: verifier.verifier,
+        new_salt: verifier.salt,
+        new_iterations: verifier.iterations,
+      }),
+    });
+    const enrolled = await handleCloudflareAuthApi(
+      request,
+      db,
+      new URL(request.url),
+      { AUTH_PEPPER: TEST_PEPPER, AUTH_BOOTSTRAP_PASSWORD: password },
+    );
+    expect(enrolled.status).toBe(201);
+    expect(db.profiles).toHaveLength(1);
+    expect(db.credential?.password_reset_required).toBe(0);
+
+    const loginChallenge = await makeChallenge(db, email);
+    const login = await completeLogin(db, loginChallenge, email, password);
+    expect(login.status).toBe(200);
+    expect(await login.json()).toMatchObject({ password_reset_required: false });
+    const cookie = login.headers.get('set-cookie')?.split(';')[0] || '';
+    await expect(resolveCloudflareAuthSession(
+      new Request('https://darbandicommercial.ir/api/cases', { headers: { cookie } }),
+      db,
+    )).resolves.toMatchObject({ userId: db.profiles[0].id });
+  });
+
   it('allows one uniquely eligible legacy profile with a missing email field but does not create another profile', async () => {
     const db = makeAdminDatabase('legacy-admin-without-email', null);
     const email = 'admin@darbandicommercial.ir';
