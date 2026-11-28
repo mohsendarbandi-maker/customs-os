@@ -121,6 +121,25 @@ describe('Cloudflare auth browser client', () => {
     } satisfies Partial<CloudflareAuthError>);
   });
 
+  it('times out a stalled native auth request instead of leaving the login form pending', async () => {
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn((_input: RequestInfo | URL, init: RequestInit = {}) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      }),
+    ) as typeof fetch;
+
+    const pending = getCloudflareAuthSession();
+    const assertion = expect(pending).rejects.toMatchObject({
+      name: 'CloudflareAuthError',
+      code: 'AUTH_REQUEST_TIMEOUT',
+      status: 408,
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await assertion;
+    vi.useRealTimers();
+  });
+
   it('uses the authenticated session email for password-change proof and only sends a derived verifier', async () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
