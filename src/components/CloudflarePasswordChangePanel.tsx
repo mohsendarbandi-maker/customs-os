@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 const fieldClass = 'mt-1 w-full rounded-xl border app-border bg-[var(--surface-2)] px-3 py-3 text-sm outline-none focus:ring-2 focus:ring-[var(--primary)]';
 
 export function CloudflarePasswordChangePanel() {
-  const { refreshProfile } = useAuth();
+  const { refreshProfile, passwordResetRequired } = useAuth();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -60,6 +60,11 @@ export function CloudflarePasswordChangePanel() {
 
   return (
     <section className="rounded-2xl border app-border bg-[var(--surface)] p-4 sm:p-5 space-y-4">
+      {passwordResetRequired && (
+        <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-3 text-xs text-amber-800">
+          رمز فعلی قدیمی است. برای دسترسی به بخش‌های عملیاتی سامانه، باید آن را به رمز جدید حداقل ۱۲ نویسه‌ای تغییر دهید.
+        </p>
+      )}
       <div>
         <h3 className="text-sm font-bold">تغییر رمز عبور</h3>
         <p className="mt-1 text-xs app-muted">رمز جدید حداقل ۱۲ نویسه داشته باشد. رمز در مرورگر ذخیره نمی‌شود.</p>
