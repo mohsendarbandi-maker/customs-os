@@ -141,6 +141,13 @@ const getSession = async (request: Request, env: Env): Promise<ActiveStageSessio
   // In particular, this prevents a short-password account from bypassing the
   // D1 password-reset gate through an older browser cookie.
   if (hasNativeAuthCookie(request)) return null;
+  // Once the native administrator credential exists, no legacy static-admin
+  // session on any other device may continue to authorize operational APIs.
+  const nativeCredential = await env.MIGRATION_DB.prepare(
+    'SELECT user_id FROM customs_os_auth_credentials LIMIT 1',
+  ).first<{ user_id: string }>().catch(() => null);
+  if (nativeCredential) return null;
+
   const token = readCookie(request);
   if (!token) return null;
   const tokenHash = await sha256(token);
