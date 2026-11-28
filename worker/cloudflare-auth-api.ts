@@ -591,7 +591,7 @@ async function bootstrapAdmin(
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).bind(
       sourceProfile.id, email, encrypted.password_verifier_encrypted, encrypted.password_verifier_iv,
-      salt, iterations, 0, createdAt, createdAt, createdAt,
+      salt, iterations, password.length < 12 ? 1 : 0, createdAt, createdAt, createdAt,
     ),
     db.prepare(
       'INSERT INTO customs_os_auth_principals ' +
