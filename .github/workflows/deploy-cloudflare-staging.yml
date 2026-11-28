@@ -414,7 +414,10 @@ jobs:
             "SET password_reset_required = 1 " +
             "WHERE email_normalized = 'admin@darbandicommercial.ir' " +
             "AND password_reset_required = 0 " +
-            "AND password_changed_at = created_at";
+            "AND NOT EXISTS (" +
+            "SELECT 1 FROM customs_os_auth_audit_events AS audit " +
+            "WHERE audit.target_user_id = customs_os_auth_credentials.user_id " +
+            "AND audit.event_type = 'password_changed')";
           const output = execFileSync('npx', [
             'wrangler@4', 'd1', 'execute', 'customs-os-migration-staging',
             '--remote', '--config', configPath, '--command', sql, '--json',
