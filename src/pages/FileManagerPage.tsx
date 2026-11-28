@@ -225,14 +225,6 @@ export const FileManagerPage: React.FC = () => {
   },[organizationId,folders]);
 
   useEffect(() => { void loadFolders(); }, [loadFolders]);
-  useEffect(() => {
-    let active = true;
-    void getSavedSyncDirectoryHandle().then((handle) => {
-      if (active) setSyncDirectoryName(handle?.name || '');
-    }).catch(() => { if (active) setSyncDirectoryName(''); });
-    return () => { active = false; };
-  }, []);
-
   const incomingTransferId = params.get('fileTransfer');
   useEffect(() => {
     if (!incomingTransferId || handledTransferIds.current.has(incomingTransferId)) return;
@@ -559,7 +551,7 @@ export const FileManagerPage: React.FC = () => {
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600"><MessageCircle size={18}/></span>
           <div className="min-w-0">
-            <div className="text-sm font-bold">آرشیو تلگرام: {archiveDestinationStatus==='checking'?'در حال بررسی…':true?(cloudflareArchiveStatus?.configured?'مقصد D1 تأیید شد ('+cloudflareArchiveStatus.sourceRecords+' رکورد منبع)':'مقصد D1 هنوز قابل‌تأیید نیست'):archiveDestination?.displayName||'در دسترس نیست'}</div>
+            <div className="text-sm font-bold">آرشیو تلگرام: {archiveDestinationStatus==='checking'?'در حال بررسی…':cloudflareArchiveStatus?.configured?'مقصد D1 تأیید شد ('+cloudflareArchiveStatus.sourceRecords+' رکورد منبع)':'مقصد D1 هنوز قابل‌تأیید نیست'}</div>
           </div>
         </div>
         {!true&&['owner','admin'].includes(role)&&<Link to="/settings/messengers" className="shrink-0 rounded-lg border app-border px-3 py-2 text-xs">تنظیم مقصد</Link>}
