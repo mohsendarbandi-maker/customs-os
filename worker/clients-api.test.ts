@@ -23,7 +23,9 @@ class FakeStatement implements ClientD1Statement {
 
 class FakeD1 implements ClientD1Database {
   clients: StoredClient[] = [];
+  shipments: Array<{ id: string; organization_id: string; client_id: string | null; case_id: string | null; created_at: string }> = [];
   audit: Array<Record<string, unknown>> = [];
+  writeQueries: Array<{ sql: string; values: unknown[] }> = [];
   dependencies: Record<string, number> = {
     cases: 0, shipments: 0, registration_orders: 0, customs_documents: 0,
     file_manager_files: 0, file_manager_folders: 0, finance_cost_items: 0,
@@ -72,6 +74,9 @@ class FakeD1 implements ClientD1Database {
   }
 
   all<T>(sql: string, values: unknown[]): { results: T[] } {
+    if (sql.startsWith('SELECT s.id FROM shipments s LEFT JOIN cases c')) {
+      return { results: this.shipments.filter(row => row.organization_id === values[0] && row.client_id === values[1]).map(row => ({ id: row.id })) as T[] };
+    }
     const search = sql.includes('AND (name LIKE ? OR national_id LIKE ?)');
     const rows = this.filtered(values, sql);
     const limit = Number(values[search ? 3 : 1]);
@@ -96,6 +101,7 @@ class FakeD1 implements ClientD1Database {
   }
 
   run(sql: string, values: unknown[], previousChanges = 0): number {
+    this.writeQueries.push({ sql, values });
     if (sql.startsWith('INSERT INTO clients')) {
       const [id, orgId, name, nationalId, notes, createdAt, updatedAt, searchText, duplicateOrg, duplicateNationalId] = values;
       if (this.clients.some((row) => row.organization_id === duplicateOrg && row.national_id === duplicateNationalId)) return 0;
@@ -138,6 +144,7 @@ class FakeD1 implements ClientD1Database {
       }
       return 1;
     }
+    if (sql.includes('file_manager_folders') || sql.includes('file_manager_files') || sql.includes('UPDATE customs_documents')) return 1;
     throw new Error('Unexpected write query: ' + sql);
   }
 }
@@ -196,6 +203,8 @@ describe('Cloudflare D1 clients API', () => {
     expect(db.audit).toHaveLength(1);
     expect(db.audit[0].action).toBe('create');
     expect(body.client.id).toBe(db.clients[0].id);
+    expect(db.writeQueries.some(query => query.sql.includes("folder_key='owners-root'"))).toBe(true);
+    expect(db.writeQueries.some(query => query.sql.includes('INSERT INTO file_manager_folders') && query.sql.includes("folder_type='client'"))).toBe(true);
   });
 
   it('updates with before/after audit values and rejects duplicate national IDs', async () => {
@@ -217,6 +226,22 @@ describe('Cloudflare D1 clients API', () => {
     expect(updated.status).toBe(200);
     expect(body.client.name).toBe('جدید');
     expect(db.audit.some((entry) => entry.action === 'update')).toBe(true);
+  });
+
+  it('renames the owner folder and resynchronizes linked shipment paths in the same D1 batch', async () => {
+    const db = new FakeD1();
+    db.clients.push({ id: 'client-a', organization_id: 'org-a', name: 'نام قدیم', national_id: '12345', notes: null, created_at: null, updated_at: null, file_manager_search_text: '' });
+    db.shipments.push({ id: 'shipment-a', organization_id: 'org-a', client_id: 'client-a', case_id: null, created_at: '2026-11-28' });
+    const url = new URL('https://staging.example/api/clients/client-a');
+    const response = await handleClientsApi(
+      request('PATCH', url.pathname, { name: 'نام جدید', nationalId: '12345', notes: '' }),
+      { MIGRATION_DB: db }, url, profile,
+    );
+    expect(response.status).toBe(200);
+    expect(db.clients[0].name).toBe('نام جدید');
+    expect(db.writeQueries.some(query => query.sql.includes("folder_type='client'"))).toBe(true);
+    expect(db.writeQueries.some(query => query.sql.includes('UPDATE file_manager_folders') && query.sql.includes('shipment_id'))).toBe(true);
+    expect(db.writeQueries.some(query => query.sql.includes('UPDATE file_manager_files'))).toBe(true);
   });
 
   it('does not reveal a record belonging to another organization', async () => {
