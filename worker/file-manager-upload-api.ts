@@ -231,6 +231,12 @@ const completeUploadJob = async (
     'SELECT relative_path FROM file_manager_folders WHERE id=? AND organization_id=? LIMIT 1',
   ).bind(job.folder_id,profile.organization_id).first<{ relative_path: string | null }>();
   if (!folder) return fail('FILE_ARCHIVE_FOLDER_INVALID',404);
+  if (job.shipment_id) {
+    const shipment = await db.prepare(
+      'SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1',
+    ).bind(job.shipment_id,profile.organization_id).first<{ id: string }>();
+    if (!shipment) return fail('FILE_ARCHIVE_FOLDER_INVALID',404);
+  }
   const relativePath = [folder.relative_path,job.document_name].filter(Boolean).join('/');
   const createdAt = new Date().toISOString();
   const metadata = {
