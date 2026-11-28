@@ -360,7 +360,7 @@ const completeLogin = async (
   email = 'OWNER@example.com',
   password = 'Strong-Password-2026!',
 ) => {
-  const proof = await createCloudflareAuthProof(email, 'login', challenge, password);
+  const proof = await createCloudflareAuthProof(email, 'login', challenge, password, 1);
   const request = new Request('https://darbandicommercial.ir/api/auth/login', {
     method: 'POST',
     headers: {
