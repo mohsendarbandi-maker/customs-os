@@ -271,7 +271,7 @@ const completeUploadJob = async (
         '(id,organization_id,shipment_id,uploaded_by,document_name,original_file_name,storage_path,mime_type,' +
         'file_size_bytes,created_at,updated_at,extraction_status,is_archived,storage_backend,file_asset_id,' +
         'folder_id,telegram_message_id,telegram_archive_requested,document_type,operation_sections,tags) ' +
-        "SELECT ?,?,?,?,?,?,?,?,?,?,?,?,0,'telegram',?,?,?,?,1,?,?,? " +
+        "SELECT ?,?,?,?,?,?,?,?,?,?,?,?,0,'telegram',?,?,?,1,?,?,? " +
         'WHERE ? IS NOT NULL AND EXISTS (SELECT 1 FROM shipments WHERE id=? AND organization_id=?) ' +
         'AND EXISTS (SELECT 1 FROM file_manager_folders WHERE id=? AND organization_id=?)'
       ).bind(
