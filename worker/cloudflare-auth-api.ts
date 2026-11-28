@@ -541,7 +541,7 @@ async function bootstrapAdmin(
   if (candidates.results.length !== 1) return fail('ADMIN_PROFILE_NOT_ELIGIBLE', 409);
   const sourceProfile = candidates.results[0];
   if (!UUID_PATTERN.test(sourceProfile.id) || sourceProfile.organization_id !== ADMIN_ORGANIZATION_ID ||
-      normalizeAuthEmail(sourceProfile.email || '') !== ADMIN_EMAIL ||
+      (sourceProfile.email && normalizeAuthEmail(sourceProfile.email) !== ADMIN_EMAIL) ||
       (sourceProfile.role !== 'owner' && sourceProfile.role !== 'admin') ||
       (sourceProfile.is_active !== 1 && sourceProfile.is_active !== true)) {
     return fail('ADMIN_PROFILE_NOT_ELIGIBLE', 409);
