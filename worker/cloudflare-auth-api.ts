@@ -523,10 +523,14 @@ async function bootstrapAdmin(
     return fail('INVALID_CREDENTIALS', 401);
   }
 
+  // Some legacy profile exports do not contain the email field value even
+  // though the account identity is known. In that case bind only when there is
+  // exactly one active owner/admin profile in the expected organization.
+  // If an email is present, it must match the designated administrator email.
   const candidates = await db.prepare(
     'SELECT id, organization_id, email, full_name, role, is_active FROM profiles ' +
-    'WHERE lower(email) = ? AND organization_id = ? AND role IN (\'owner\', \'admin\') AND is_active = 1 LIMIT 2',
-  ).bind(email, ADMIN_ORGANIZATION_ID).all<{
+    'WHERE organization_id = ? AND role IN (\'owner\', \'admin\') AND is_active = 1 LIMIT 2',
+  ).bind(ADMIN_ORGANIZATION_ID).all<{
     id: string;
     organization_id: string;
     email: string | null;
