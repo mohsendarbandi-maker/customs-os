@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {supabase} from '../lib/supabase';
-import {isCloudflareRecoveryHost} from '../lib/recoveryHost';
+import {isCloudflareMode} from '../lib/recoveryHost';
 import {cloudflareCaseSelectorApi, type CaseSelectorDeclaration} from '../lib/cloudflareCaseSelector';
 import {formatCaseDisplayName} from '../lib/shared/case-display';
 
@@ -47,7 +47,7 @@ export const useCaseSelectorData=(organizationId?:string)=>{
     (async()=>{
       setLoading(true);setError('');
       try{
-        if(isCloudflareRecoveryHost()){
+        if(isCloudflareMode()){
           const result=await cloudflareCaseSelectorApi.load();
           if(cancelled)return;
           setClients(result.clients);
