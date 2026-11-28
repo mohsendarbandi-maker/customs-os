@@ -145,7 +145,7 @@ describe('Cloudflare auth browser client', () => {
     }) as typeof fetch;
 
     const result = await changeCloudflarePassword(
-      'Strong-Password-2026!',
+      'legacy88',
       'Even-Stronger-Password-2026!',
     );
     expect(result.ok).toBe(true);
@@ -155,7 +155,7 @@ describe('Cloudflare auth browser client', () => {
       '/api/auth/password/change',
     ]);
     const changeBody = String(calls[calls.length - 1].init.body);
-    expect(changeBody).not.toContain('Strong-Password-2026!');
+    expect(changeBody).not.toContain('legacy88');
     expect(changeBody).not.toContain('Even-Stronger-Password-2026!');
     expect(changeBody).toContain('new_verifier');
   });
