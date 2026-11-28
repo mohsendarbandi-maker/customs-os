@@ -44,7 +44,8 @@ describe('reference-led ocean mobile redesign', () => {
     expect(shipment).toContain('تأیید نهایی');
   });
 
-  it('marks the case detail view for its dedicated mobile card layout', () => {
-    expect(detail).toContain('className="shipment-detail-page');
+  it('marks the unmigrated case detail view with the Cloudflare transfer notice', () => {
+    expect(detail).toContain('CloudflareTransferNotice');
+    expect(detail).toContain('در حال انتقال به Cloudflare');
   });
 });

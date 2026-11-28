@@ -18,8 +18,10 @@ describe('contextual reminder actions', () => {
     expect(read('src/pages/CustomsDocumentManagerPage.tsx')).toContain("source: 'shipment_documents' | 'customs_documents'");
   });
 
-  it('offers case-aware reminders and invoice-specific reminders', () => {
-    expect(read('src/pages/CaseRegistryPage.tsx')).toContain("entityType={s.case_id?'cases':'shipments'}");
+  it('defers case-aware reminders until their D1 API exists and retains invoice-specific reminders', () => {
+    const cases = read('src/pages/CaseRegistryPage.tsx');
+    expect(cases).not.toContain('AddReminderButton');
+    expect(cases).toContain('یادآورها در حال انتقال به Cloudflare');
     expect(read('src/pages/FinancePage.tsx')).toContain('entityType="finance_invoices" entityId={x.id}');
   });
 
@@ -27,7 +29,6 @@ describe('contextual reminder actions', () => {
     for (const file of [
       'src/pages/FinanceShipmentPage.tsx',
       'src/pages/CustomsDocumentManagerPage.tsx',
-      'src/pages/CaseRegistryPage.tsx',
       'src/pages/FinancePage.tsx',
     ]) {
       expect(read(file)).toContain("features/reminders/AddReminderButton");
