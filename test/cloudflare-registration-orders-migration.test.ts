@@ -9,6 +9,7 @@ describe('Cloudflare registration orders module migration', () => {
   const api = read('src/lib/cloudflareRegistrationOrders.ts');
   const worker = read('worker/registration-orders-api.ts');
   const shipmentForm = read('src/pages/ShipmentFirstPage.tsx');
+  const shipmentPanel = read('src/components/StagingShipmentsPanel.tsx');
 
   it('keeps registration-order management and external allocations on D1', () => {
     expect(page).not.toContain('supabase');
@@ -24,7 +25,8 @@ describe('Cloudflare registration orders module migration', () => {
   });
 
   it('uses registration orders from the shared Cloudflare shipment adapter in the shipment form', () => {
-    expect(shipmentForm).toContain('cloudflareShipmentsApi.registrationOrders');
+    expect(shipmentPanel).toContain('cloudflareShipmentsApi.registrationOrders');
+    expect(shipmentPanel).not.toContain('supabase');
     expect(shipmentForm).not.toContain("supabase.from('registration_orders')");
   });
 
