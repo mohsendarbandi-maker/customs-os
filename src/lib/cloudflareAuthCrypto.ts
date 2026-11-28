@@ -29,6 +29,7 @@ export interface CloudflareAuthChallenge {
   salt: string;
   iterations: number;
   expires_in: number;
+  bootstrap_required?: boolean;
 }
 
 export interface CloudflarePasswordVerifier {
