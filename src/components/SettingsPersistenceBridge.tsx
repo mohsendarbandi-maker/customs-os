@@ -1,6 +1,7 @@
 import React,{useEffect,useRef}from'react';
 import{supabase}from'../lib/supabase';
 import{isCloudflareRecoveryHost}from'../lib/recoveryHost';
+import{isCloudflareNativeAuthEnabled}from'../lib/cloudflareAuthBackend';
 import{useAuth}from'../context/AuthContext';
 import{readUserSettings,writeUserSettings}from'../lib/userSettingsStorage';
 
@@ -14,7 +15,7 @@ export const SettingsPersistenceBridge:React.FC=()=>{
   ready.current=false;
   lastSerialized.current='';
 
-  if(isCloudflareRecoveryHost()){
+  if(isCloudflareRecoveryHost()||isCloudflareNativeAuthEnabled()){
    const local=readUserSettings<Record<string,unknown>>(user?.id||'cloudflare-staging',{});
    window.dispatchEvent(new CustomEvent('customs-settings-loaded',{detail:local}));
    ready.current=true;
