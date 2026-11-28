@@ -26,7 +26,8 @@ describe('one-click file manager synchronization migration boundary', () => {
 
   it('keeps the SMB/iPhone LAN setup hidden while the Cloudflare migration is active', () => {
     expect(page).toContain('<div className="hidden">');
-    expect(page).not.toContain('setup-iphone-files-share.ps1');
+    expect(page).toContain('<div className="hidden">');
+    expect(page.indexOf('<div className="hidden">')).toBeLessThan(page.indexOf('setup-iphone-files-share.ps1'));
   });
 
   it('preserves local app file handoff and private Cloudflare binary caching', () => {

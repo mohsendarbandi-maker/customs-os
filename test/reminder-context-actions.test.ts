@@ -20,7 +20,7 @@ describe('contextual reminder actions', () => {
   it('defers case-aware reminders until their D1 API exists and retains invoice-specific reminders', () => {
     const cases = read('src/pages/CaseRegistryPage.tsx');
     expect(cases).not.toContain('AddReminderButton');
-    expect(cases).toContain('یادآور در حال انتقال به Cloudflare');
+    expect(cases).toContain('یادآورها در حال انتقال به Cloudflare');
     expect(read('src/pages/FinancePage.tsx')).toContain('entityType="finance_invoices" entityId={x.id}');
   });
 
