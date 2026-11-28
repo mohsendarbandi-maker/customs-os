@@ -494,6 +494,9 @@ async function bootstrapAdmin(
   if (!isValidPepper(env.AUTH_PEPPER) || !env.AUTH_BOOTSTRAP_PASSWORD) return fail('AUTH_BOOTSTRAP_NOT_CONFIGURED', 503);
   const contentLength = Number(request.headers.get('content-length') || 0);
   if (contentLength > 8_192) return fail('REQUEST_TOO_LARGE', 413);
+  const now = Date.now();
+  const ipHash = await sha256(request.headers.get('cf-connecting-ip') || 'unknown');
+  if (await ipIsRateLimited(db, ipHash, now)) return fail('RATE_LIMITED', 429);
 
   let body: {
     email?: unknown;
@@ -516,6 +519,7 @@ async function bootstrapAdmin(
   if (email !== ADMIN_EMAIL || !validEmail(email) || password.length < 12 || password.length > 256 ||
       !/^[0-9a-f]{64}$/i.test(verifier) || !/^[0-9a-f]{64}$/i.test(salt) ||
       iterations !== PASSWORD_ITERATIONS || !constantTimeEqual(password, env.AUTH_BOOTSTRAP_PASSWORD)) {
+    await recordIpFailure(db, ipHash, now);
     return fail('INVALID_CREDENTIALS', 401);
   }
 
@@ -548,7 +552,7 @@ async function bootstrapAdmin(
   ).bind(sourceProfile.id).first<{ user_id: string }>();
   if (existingCredential || existingPrincipal) return fail('ADMIN_ALREADY_ENROLLED', 409);
 
-  const createdAt = new Date().toISOString();
+  const createdAt = new Date(now).toISOString();
   const encrypted = await encryptCloudflareVerifierForStorage(
     env.AUTH_PEPPER,
     sourceProfile.id,
@@ -583,6 +587,9 @@ async function bootstrapAdmin(
       JSON.stringify({ email, organization_id: ADMIN_ORGANIZATION_ID, profile_id: sourceProfile.id, method: 'one_time_admin_bootstrap' }),
       createdAt,
     ),
+    db.prepare(
+      'DELETE FROM customs_os_auth_login_attempts WHERE ip_hash = ?',
+    ).bind(ipHash),
   ]);
   return json({ ok: true, enrolled: true }, 201);
 }
