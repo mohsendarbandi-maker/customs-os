@@ -75,7 +75,32 @@ export async function getCloudflareAuthSession() {
 
 export async function signInWithCloudflarePassword(emailInput: string, password: string) {
   const email = emailInput.normalize('NFKC').trim().toLowerCase();
-  const challenge = await authRequest<ChallengeResponse>('/challenge', post({ email }));
+  let challenge = await authRequest<ChallengeResponse>('/challenge', post({ email }));
+
+  if (challenge.bootstrap_required) {
+    const enrollment = await deriveCloudflarePasswordVerifier(
+      password,
+      challenge.salt,
+      challenge.iterations,
+    );
+    try {
+      await authRequest<{ ok: true; enrolled: true }>('/bootstrap', post({
+        email,
+        password,
+        new_verifier: enrollment.verifier,
+        new_salt: enrollment.salt,
+        new_iterations: enrollment.iterations,
+      }));
+    } catch (error) {
+      // Another browser may have completed the one-time enrollment after this
+      // challenge was issued. Re-read the canonical challenge only for that race.
+      if (!(error instanceof CloudflareAuthError) || error.code !== 'ADMIN_ALREADY_ENROLLED') {
+        throw error;
+      }
+    }
+    challenge = await authRequest<ChallengeResponse>('/challenge', post({ email }));
+  }
+
   const proof = await createCloudflareAuthProof(email, 'login', challenge, password);
   return authRequest<CloudflareAuthSession>('/login', post({
     email,
