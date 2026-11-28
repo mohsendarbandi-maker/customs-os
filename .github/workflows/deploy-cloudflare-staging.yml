@@ -826,3 +826,15 @@ jobs:
           jq -e '.authenticated == false' "$work_dir/post-logout-session.json" >/dev/null
 
           echo "Staging schema, SPA asset, owner login, session restore, device list/current-session marker, logout revocation, case permits GET, case-exit readiness GET, registration-order list/detail/allocations GET, and 22 existing shipments verified. No operational rows were written."
+
+      - name: Verify native login UI on iPhone 13 Pro Max viewport
+        env:
+          BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
+          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-audit --no-fund playwright@1.55.0
+          npx playwright install chromium
+          node scripts/cloudflare-auth-mobile-smoke.mjs
+
