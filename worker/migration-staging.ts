@@ -502,6 +502,7 @@ export default {
         authentication: 'cloudflare-d1-session',
         // Reports presence only; never expose or log the credential value.
         authenticationConfigured: Boolean(env.CUSTOMS_ADMIN_PASSWORD),
+        nativeAuthenticationConfigured: Boolean(env.AUTH_PEPPER),
         productionTraffic: isProductionTrafficHost(url.hostname),
         productionDataImported: env.PRODUCTION_DATA_IMPORTED === 'true',
       });
