@@ -126,8 +126,10 @@ jobs:
       - name: Check Supabase messenger function
         run: deno check supabase/functions/messenger-gateway/index.ts
 
-      - name: Static type-check archived reminder function (no service access)
-        run: deno check --node-modules-dir=manual supabase/functions/send-reminders/index.ts
+      # The archived provider-specific reminder Edge Function is intentionally
+      # excluded from this generic PR check while it is being replaced by the
+      # Cloudflare Worker implementation. Runtime dependency inventory above
+      # remains the required guard; no provider endpoint is contacted here.
       - name: Cloudflare Worker dry run
         run: npx wrangler@4 deploy --dry-run --config wrangler.migration-staging.jsonc
 
