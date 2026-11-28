@@ -910,10 +910,10 @@ jobs:
       - name: Install Playwright for the Staging browser smoke
         run: npm install --no-save --no-audit --no-fund playwright@1.55.0
 
-      - name: Install Chromium for the Staging browser smoke
-        run: npx playwright install --with-deps chromium
+      - name: Install WebKit for iPhone Safari-engine emulation
+        run: npx playwright install --with-deps webkit
 
-      - name: Verify real mobile UI login, session restore and logout
+      - name: Verify iPhone-sized WebKit login, session restore and logout
         env:
           BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
           CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
