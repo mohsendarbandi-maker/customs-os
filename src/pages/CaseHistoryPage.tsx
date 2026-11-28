@@ -36,7 +36,7 @@ export const CaseHistoryPage:React.FC=()=>{
    setHistory(result.history);
    setAudit(result.audit);
    setLegacyHistoryBackfill(result.legacyHistoryBackfill==='not_imported');
-  }catch(e:any){setError(e?.message||'خطا در خواندن تاریخچه')}finally{setLoading(false)}
+  }catch{setError('دریافت تاریخچهٔ پرونده از Cloudflare ناموفق بود. لطفاً بعداً دوباره تلاش کنید.')}finally{setLoading(false)}
  };
  useEffect(()=>{void load(requested||undefined)},[requested]);
 
