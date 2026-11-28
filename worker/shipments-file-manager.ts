@@ -125,6 +125,49 @@ const SYNC_CUSTOMS_DOCUMENTS_SQL =
   "SELECT sf.client_id FROM file_manager_folders sf WHERE sf.organization_id=? AND sf.shipment_id=? AND sf.folder_type='shipment' ORDER BY sf.created_at,sf.id LIMIT 1)," +
   "updated_at=? WHERE organization_id=? AND shipment_id=?";
 
+export interface ClientFolderContext {
+  clientId: string;
+  organizationId: string;
+  now: string;
+}
+
+const CLIENT_ONLY_SCOPE_CTE =
+  "WITH client_scope AS (" +
+  "SELECT c.organization_id,c.id AS client_id,c.name AS client_name,r.id AS root_id,r.relative_path AS root_path " +
+  "FROM clients c JOIN file_manager_folders r ON r.organization_id=c.organization_id " +
+  "AND r.parent_id IS NULL AND r.folder_key='owners-root' " +
+  "WHERE c.id=? AND c.organization_id=?)";
+
+const CLIENT_ONLY_INSERT_SQL =
+  CLIENT_ONLY_SCOPE_CTE +
+  " INSERT INTO file_manager_folders " +
+  "(id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at,organization_id,relative_path) " +
+  "SELECT ?,root_id,'client:'||client_id,'client',client_name,client_id,NULL,NULL,1,?,organization_id,root_path||'/'||client_name " +
+  "FROM client_scope WHERE NOT EXISTS (" +
+  "SELECT 1 FROM file_manager_folders f WHERE f.organization_id=client_scope.organization_id " +
+  "AND f.parent_id=client_scope.root_id AND f.folder_key='client:'||client_scope.client_id)";
+
+const CLIENT_ONLY_UPDATE_SQL =
+  CLIENT_ONLY_SCOPE_CTE +
+  " UPDATE file_manager_folders SET display_name=(SELECT client_name FROM client_scope)," +
+  "client_id=(SELECT client_id FROM client_scope),relative_path=(SELECT root_path||'/'||client_name FROM client_scope),is_system=1 " +
+  "WHERE organization_id=? AND folder_type='client' " +
+  "AND folder_key='client:'||(SELECT client_id FROM client_scope) " +
+  "AND parent_id=(SELECT root_id FROM client_scope)";
+
+export const buildClientFileManagerFolderStatements = (
+  db: ShipmentsD1Database,
+  context: ClientFolderContext,
+): ShipmentFolderStatement[] => {
+  const { clientId, organizationId, now } = context;
+  return [
+    db.prepare(ROOT_INSERT_SQL).bind(crypto.randomUUID(), now, organizationId, organizationId),
+    db.prepare(ROOT_UPDATE_SQL).bind(organizationId),
+    db.prepare(CLIENT_ONLY_INSERT_SQL).bind(clientId, organizationId, crypto.randomUUID(), now),
+    db.prepare(CLIENT_ONLY_UPDATE_SQL).bind(clientId, organizationId, organizationId),
+  ];
+};
+
 export const buildShipmentFileManagerFolderStatements = (
   db: ShipmentsD1Database,
   context: ShipmentFolderContext,
