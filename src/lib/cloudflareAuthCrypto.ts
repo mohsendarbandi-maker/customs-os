@@ -42,8 +42,9 @@ export async function deriveCloudflarePasswordVerifier(
   password: string,
   saltHex?: string,
   iterations = PASSWORD_ITERATIONS,
+  minimumLength = 12,
 ): Promise<CloudflarePasswordVerifier> {
-  if (password.length < 12 || password.length > 256) throw new Error('PASSWORD_POLICY');
+  if (password.length < minimumLength || password.length > 256) throw new Error('PASSWORD_POLICY');
   if (!Number.isInteger(iterations) || iterations !== PASSWORD_ITERATIONS) {
     throw new Error('UNSUPPORTED_PASSWORD_KDF');
   }
