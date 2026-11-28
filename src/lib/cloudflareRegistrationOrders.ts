@@ -141,8 +141,29 @@ export class CloudflareRegistrationOrdersError extends Error {
       ORIGIN_FORBIDDEN: 'درخواست از مبدأ غیرمجاز ارسال شده است.',
       REGISTRATION_ORDERS_API_NOT_READY: 'سرویس ثبت سفارش یا Migration پایگاه داده هنوز آماده نیست.',
       REGISTRATION_ORDER_ALLOCATIONS_API_NOT_READY: 'سرویس سهم‌های واگذارشده هنوز آماده نیست.',
+      REGISTRATION_ORDER_CAPACITY_DATA_INVALID: 'اطلاعات ظرفیت ثبت سفارش یا محموله‌های متصل کامل و معتبر نیست.',
+      ORDER_NET_CAPACITY_CANNOT_BE_CLEARED: 'تا زمانی که محموله یا سهم واگذارشده وجود دارد، ظرفیت وزن خالص قابل پاک‌کردن نیست.',
+      ORDER_GROSS_CAPACITY_CANNOT_BE_CLEARED: 'تا زمانی که محموله یا سهم واگذارشده وجود دارد، ظرفیت وزن ناخالص قابل پاک‌کردن نیست.',
+      ORDER_VALUE_CANNOT_BE_CLEARED: 'تا زمانی که محموله یا سهم واگذارشده وجود دارد، ارزش ثبت سفارش قابل پاک‌کردن نیست.',
+      ORDER_CURRENCY_CANNOT_BE_CLEARED: 'تا زمانی که محموله یا سهم واگذارشده وجود دارد، ارز ثبت سفارش قابل پاک‌کردن نیست.',
+      ORDER_NET_WEIGHT_BELOW_ALLOCATED: 'ظرفیت وزن خالص از مقدار تخصیص‌یافته کمتر است.',
+      ORDER_GROSS_WEIGHT_BELOW_ALLOCATED: 'ظرفیت وزن ناخالص از مقدار تخصیص‌یافته کمتر است.',
+      ORDER_VALUE_BELOW_ALLOCATED: 'ظرفیت ارزش از مقدار تخصیص‌یافته کمتر است.',
+      ORDER_CURRENCY_CONFLICTS_WITH_SHIPMENTS: 'ارز ثبت سفارش با ارز فاکتور محموله‌های متصل مغایرت دارد.',
+      ORDER_CURRENCY_CONFLICTS_WITH_EXTERNAL_ALLOCATIONS: 'ارز ثبت سفارش با ارز سهم‌های واگذارشده مغایرت دارد.',
+      REGISTRATION_ORDER_CLIENT_CONFLICT: 'صاحب کالای ثبت سفارش با صاحب کالای یکی از محموله‌های متصل یکسان نیست.',
+      ORDER_FINALIZE_VALUE_REQUIRED: 'برای نهایی‌سازی، ارزش و ارز ثبت سفارش الزامی است.',
+      REGISTRATION_ORDER_ALLOCATION_NOT_FOUND: 'سهم واگذارشده پیدا نشد.',
+      INVALID_NEW_ALLOCATION_STATUS: 'وضعیت اولیه سهم واگذارشده معتبر نیست.',
+      REGISTRATION_ORDER_EXTERNAL_CURRENCY_MISMATCH: 'ارز سهم‌های واگذارشده با ثبت سفارش مادر یکسان نیست.',
+      REGISTRATION_ORDER_CONSTRAINT_FAILED: 'تغییر ثبت سفارش با محدودیت‌های ظرفیت یا وابستگی‌ها سازگار نیست.',
+      REGISTRATION_ORDER_ALLOCATION_CONSTRAINT_FAILED: 'تغییر سهم واگذارشده با محدودیت‌های ظرفیت سازگار نیست.',
+      INVALID_API_RESPONSE: 'پاسخ سرویس ثبت سفارش قابل خواندن نیست.',
+      REQUEST_TOO_LARGE: 'حجم اطلاعات ارسالی بیش از حد مجاز است.',
+      INVALID_JSON: 'ساختار اطلاعات ارسالی معتبر نیست.',
+      ORIGIN_FORBIDDEN: 'درخواست از مبدأ غیرمجاز ارسال شده است.',
     };
-    super(messages[code] || 'عملیات ثبت سفارش انجام نشد: ' + code);
+    super(messages[code] || 'عملیات ثبت سفارش انجام نشد. لطفاً بعداً دوباره تلاش کنید.');
     this.name = 'CloudflareRegistrationOrdersError';
     this.code = code;
     this.status = status;
