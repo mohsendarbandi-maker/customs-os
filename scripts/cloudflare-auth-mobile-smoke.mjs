@@ -20,6 +20,7 @@ try {
   const nativeAuthRequests = [];
   const nativeAuthResponses = [];
   const authRequestEvents = [];
+  const authRequestLifecycle = [];
   const navigationEvents = [];
   const pageErrors = [];
   const failedRequests = [];
@@ -35,6 +36,18 @@ try {
   });
   page.on('pageerror', (error) => {
     pageErrors.push(error.name || 'PageError');
+  });
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/auth/')) {
+      authRequestLifecycle.push({ phase: 'started', path: url.pathname, method: request.method(), at: Date.now() });
+    }
+  });
+  page.on('requestfinished', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/auth/')) {
+      authRequestLifecycle.push({ phase: 'finished', path: url.pathname, method: request.method(), at: Date.now() });
+    }
   });
   page.on('requestfailed', (request) => {
     const url = new URL(request.url());
@@ -171,6 +184,19 @@ try {
     return payload.authenticated === true;
   }, null, { timeout: 45_000 });
 
+  const browserFormState = await page.evaluate(() => {
+    const form = document.querySelector('form');
+    const button = form?.querySelector('button[type="submit"]');
+    const alert = document.querySelector('[role="alert"]');
+    return {
+      path: window.location.pathname,
+      submitDisabled: button?.disabled ?? null,
+      submitLabel: button?.textContent?.trim().slice(0, 60) ?? null,
+      alertText: alert?.textContent?.trim().slice(0, 180) ?? null,
+      activeElement: document.activeElement?.tagName ?? null,
+    };
+  });
+
   const sessionState = await page.evaluate(async () => {
     const response = await fetch('/api/auth/session', {
       cache: 'no-store',
@@ -191,6 +217,8 @@ try {
       sessionError: typeof sessionState.payload?.error === 'string' ? sessionState.payload.error : null,
       nativeAuthResponses,
       authRequestEvents,
+      authRequestLifecycle,
+      browserFormState,
       navigationEvents,
       failedRequests,
       blockedLegacyRequestCount: blockedLegacyRequests.length,
