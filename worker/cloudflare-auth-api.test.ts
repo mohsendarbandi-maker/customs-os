@@ -190,6 +190,20 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
           if (challenge) challenge.consumed_at = consumedAt;
           return { meta: { changes: challenge ? 1 : 0 } };
         }
+        if (sql.startsWith('UPDATE customs_os_auth_credentials SET password_verifier_encrypted')) {
+          const [encrypted, iv, salt, iterations, changedAt, updatedAt, userId] = values as [
+            string, string, string, string, number, string, string
+          ];
+          if (!this.credential || this.credential.user_id !== userId) return { meta: { changes: 0 } };
+          this.credential.password_verifier_encrypted = encrypted;
+          this.credential.password_verifier_iv = iv;
+          this.credential.password_salt = salt;
+          this.credential.password_iterations = iterations;
+          this.credential.failed_attempts = 0;
+          this.credential.locked_until = null;
+          this.credential.password_reset_required = 0;
+          return { meta: { changes: 1 } };
+        }
         if (sql.startsWith('UPDATE customs_os_auth_credentials SET failed_attempts = ?')) {
           if (this.credential) {
             this.credential.failed_attempts = Number(values[0]);
@@ -265,6 +279,27 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
           const session = this.sessions.find(item => item.token_hash === tokenHash);
           if (session) session.last_seen_at = lastSeen;
           return { meta: { changes: session ? 1 : 0 } };
+        }
+        if (sql.startsWith('UPDATE customs_os_auth_sessions SET revoked_at') && sql.includes('token_hash <> ?')) {
+          const [revokedAt, userId, currentTokenHash] = values as string[];
+          const targets = this.sessions.filter(item =>
+            item.user_id === userId && item.revoked_at === null && item.token_hash !== currentTokenHash
+          );
+          targets.forEach(item => { item.revoked_at = revokedAt; });
+          return { meta: { changes: targets.length } };
+        }
+        if (sql.startsWith('UPDATE customs_os_auth_sessions SET token_hash =')) {
+          const [tokenHash, createdAt, expiresAt, lastSeenAt, deviceLabel, previousHash] = values as string[];
+          const session = this.sessions.find(item =>
+            item.token_hash === previousHash && item.revoked_at === null
+          );
+          if (!session) return { meta: { changes: 0 } };
+          session.token_hash = tokenHash;
+          session.created_at = createdAt;
+          session.expires_at = expiresAt;
+          session.last_seen_at = lastSeenAt;
+          session.device_label = deviceLabel;
+          return { meta: { changes: 1 } };
         }
         if (sql.startsWith('UPDATE customs_os_auth_sessions SET revoked_at')) {
           const [revokedAt, tokenHash] = values as string[];
@@ -602,6 +637,113 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
 
     const replay = await completeLogin(db, challenge);
     expect(replay.status).toBe(401);
+  });
+
+  it('changes the password with a one-time proof, rotates the current session, and revokes other devices', async () => {
+    const db = await makeReadyDatabase();
+    const email = 'owner@example.com';
+    const oldPassword = 'Strong-Password-2026!';
+    const newPassword = 'Even-Stronger-Password-2026!';
+
+    const firstLoginChallenge = await makeChallenge(db, email);
+    const firstLogin = await completeLogin(db, firstLoginChallenge, email, oldPassword);
+    expect(firstLogin.status).toBe(200);
+    const oldCookie = firstLogin.headers.get('set-cookie')?.split(';')[0] || '';
+    expect(oldCookie).toMatch(/^customs_os_session=[0-9a-f]{64}$/);
+
+    const otherLoginChallenge = await makeChallenge(db, email);
+    const otherLogin = await completeLogin(db, otherLoginChallenge, email, oldPassword);
+    expect(otherLogin.status).toBe(200);
+    const otherCookie = otherLogin.headers.get('set-cookie')?.split(';')[0] || '';
+    expect(db.sessions).toHaveLength(2);
+
+    const passwordChallengeRequest = new Request('https://darbandicommercial.ir/api/auth/password/challenge', {
+      method: 'POST',
+      headers: {
+        origin: 'https://darbandicommercial.ir',
+        cookie: oldCookie,
+        'cf-connecting-ip': TEST_IP,
+      },
+    });
+    const passwordChallengeResponse = await handleCloudflareAuthApi(
+      passwordChallengeRequest,
+      db,
+      new URL(passwordChallengeRequest.url),
+      { AUTH_PEPPER: TEST_PEPPER },
+    );
+    expect(passwordChallengeResponse.status).toBe(200);
+    const passwordChallenge = await passwordChallengeResponse.json() as CloudflareAuthChallenge;
+
+    const proof = await createCloudflareAuthProof(
+      email, 'password_change', passwordChallenge, oldPassword, 1,
+    );
+    const replacement = await deriveCloudflarePasswordVerifier(newPassword);
+    const changeRequest = new Request('https://darbandicommercial.ir/api/auth/password/change', {
+      method: 'POST',
+      headers: {
+        origin: 'https://darbandicommercial.ir',
+        cookie: oldCookie,
+        'content-type': 'application/json',
+        'cf-connecting-ip': TEST_IP,
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1',
+      },
+      body: JSON.stringify({
+        challenge_id: passwordChallenge.challenge_id,
+        challenge: passwordChallenge.challenge,
+        proof,
+        new_verifier: replacement.verifier,
+        new_salt: replacement.salt,
+        new_iterations: replacement.iterations,
+      }),
+    });
+    const changeResponse = await handleCloudflareAuthApi(
+      changeRequest,
+      db,
+      new URL(changeRequest.url),
+      { AUTH_PEPPER: TEST_PEPPER },
+    );
+    expect(changeResponse.status).toBe(200);
+    expect(await changeResponse.json()).toMatchObject({
+      ok: true,
+      password_reset_required: false,
+    });
+    expect(db.credential?.password_salt).toBe(replacement.salt);
+    expect(db.audit.map(item => item.event_type)).toContain('password_changed');
+
+    const rotatedCookie = changeResponse.headers.get('set-cookie')?.split(';')[0] || '';
+    expect(rotatedCookie).toMatch(/^customs_os_session=[0-9a-f]{64}$/);
+    expect(rotatedCookie).not.toBe(oldCookie);
+    const [oldSession, rotatedSession, otherSession] = await Promise.all([
+      handleCloudflareAuthApi(
+        new Request('https://darbandicommercial.ir/api/auth/session', { headers: { cookie: oldCookie } }),
+        db,
+        new URL('https://darbandicommercial.ir/api/auth/session'),
+        { AUTH_PEPPER: TEST_PEPPER },
+      ),
+      handleCloudflareAuthApi(
+        new Request('https://darbandicommercial.ir/api/auth/session', { headers: { cookie: rotatedCookie } }),
+        db,
+        new URL('https://darbandicommercial.ir/api/auth/session'),
+        { AUTH_PEPPER: TEST_PEPPER },
+      ),
+      handleCloudflareAuthApi(
+        new Request('https://darbandicommercial.ir/api/auth/session', { headers: { cookie: otherCookie } }),
+        db,
+        new URL('https://darbandicommercial.ir/api/auth/session'),
+        { AUTH_PEPPER: TEST_PEPPER },
+      ),
+    ]);
+    expect(await oldSession.json()).toMatchObject({ authenticated: false });
+    expect(await rotatedSession.json()).toMatchObject({ authenticated: true });
+    expect(await otherSession.json()).toMatchObject({ authenticated: false });
+
+    const oldPasswordChallenge = await makeChallenge(db, email);
+    const oldPasswordLogin = await completeLogin(db, oldPasswordChallenge, email, oldPassword);
+    expect(oldPasswordLogin.status).toBe(401);
+
+    const newPasswordChallenge = await makeChallenge(db, email);
+    const newPasswordLogin = await completeLogin(db, newPasswordChallenge, email, newPassword);
+    expect(newPasswordLogin.status).toBe(200);
   });
 
   it('does not create a session for a disabled profile', async () => {
