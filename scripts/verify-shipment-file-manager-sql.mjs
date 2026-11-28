@@ -91,15 +91,15 @@ def apply(statements):
 
 apply(first_pass)
 apply(client_only_pass)
-empty_owner = db.execute(\"SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='client' AND client_id='client-empty'\").fetchone()
-assert empty_owner is not None, \"client folder without a shipment missing\"
-assert empty_owner['relative_path'] == \"Customs OS Documents/صاحبان کالا/صاحب بدون محموله\"
-db.execute(\"UPDATE clients SET name='نام تازه' WHERE id='client-empty' AND organization_id='org-a'\")
+empty_owner = db.execute("SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='client' AND client_id='client-empty'").fetchone()
+assert empty_owner is not None, "client folder without a shipment missing"
+assert empty_owner['relative_path'] == "Customs OS Documents/صاحبان کالا/صاحب بدون محموله"
+db.execute("UPDATE clients SET name='نام تازه' WHERE id='client-empty' AND organization_id='org-a'")
 db.commit()
 apply(client_rename_pass)
-empty_owner = db.execute(\"SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='client' AND client_id='client-empty'\").fetchone()
+empty_owner = db.execute("SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='client' AND client_id='client-empty'").fetchone()
 assert empty_owner['display_name'] == 'نام تازه'
-assert empty_owner['relative_path'] == \"Customs OS Documents/صاحبان کالا/نام تازه\"
+assert empty_owner['relative_path'] == "Customs OS Documents/صاحبان کالا/نام تازه"
 
 def one(sql, values=()):
     row = db.execute(sql, values).fetchone()
