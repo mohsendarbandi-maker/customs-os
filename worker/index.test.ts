@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import worker from './index';
 
 const assets = { fetch: async () => new Response('asset fallback') };
-const activeSession = {
+const activeSession: { user_id: string; session_id: string; expires_at: string; revoked_at: string | null } = {
   user_id: 'owner-1',
   session_id: 'session-1',
   expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
@@ -19,7 +19,7 @@ function databaseReturning(row: typeof activeSession | null) {
           return {
             async first<T>() {
               calls.push({ sql, values });
-              return row as T | null;
+              return row as unknown as T | null;
             },
           };
         },
