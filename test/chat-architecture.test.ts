@@ -40,11 +40,12 @@ describe('chat architecture invariants',()=>{
     expect(page).toContain('<details className="rounded-2xl border app-border p-3"><summary');
   });
 
-  it('uses the Jalali picker for the active kotaj registration screen',()=>{
+  it('keeps kotaj registration disabled until its D1 API and Jalali date validation are migrated',()=>{
     const page=read('src/pages/DeclarationRegistrationPage.tsx');
-    expect(page).toContain('JalaliDateTimePicker');
-    expect(page).toContain('تاریخ کوتاژ / اظهار');
-    expect(page).not.toContain('type="datetime-local"');
+    expect(page).not.toContain('supabase');
+    expect(page).not.toContain('JalaliDateTimePicker');
+    expect(page).toContain('CloudflareTransferNotice');
+    expect(page).toContain('title="ثبت اظهارنامه"');
   });
 
   it('uses one shared conversation dataset for hierarchy rendering',()=>{

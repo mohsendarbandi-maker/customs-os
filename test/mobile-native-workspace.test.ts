@@ -44,10 +44,10 @@ describe('native mobile workspace screens', () => {
     expect(nativeCss).toContain('.mobile-dashboard-actions > a');
   });
 
-  it('has dedicated mobile form layouts for operations and new shipment', () => {
-    expect(operations).toContain('className="operations-page');
+  it('keeps the legacy operations screen disabled while preserving the dedicated new-shipment mobile layout', () => {
+    expect(operations).not.toContain('supabase');
+    expect(operations).toContain('CloudflareTransferNotice');
     expect(shipment).toContain('className="shipment-first-page');
-    expect(nativeCss).toContain('.operations-page');
     expect(nativeCss).toContain('.shipment-first-page');
     expect(nativeCss).toContain('min-width: 0 !important');
   });

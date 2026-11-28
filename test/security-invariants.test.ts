@@ -58,7 +58,7 @@ describe('STATIC TESTS -- Database Invariant Verification', () => {
     expect(readMigration('00025_lock_trigger_function_execute.sql')).toContain('REVOKE ALL ON FUNCTION public.registration_order_set_tenant_and_case_client() FROM PUBLIC, anon, authenticated');
     const phase26=readMigration('00026_completion_requires_release.sql'); expect(phase26).toContain('release_status'); expect(phase26).toContain("<> 'released'"); expect(phase26).toContain('Gross weight'); expect(allSql).toContain('SET search_path = public, pg_temp'); expect(allSql).toContain('REVOKE');
   });
-  it('verifies Operations preserves registration-order ownership and exact shipment linking', () => { const ui=fs.readFileSync(path.resolve(__dirname,'../src/pages/OperationsPage.tsx'),'utf8'); expect(ui).toContain("select('id,client_id,case_id,order_number"); expect(ui).toContain('client_id:clientId'); expect(ui).toContain('const s=shipments.find(x=>x.case_id===id);'); });
+  it('keeps legacy Operations disabled until its D1 registration-order and shipment-link API is ready', () => { const ui=fs.readFileSync(path.resolve(__dirname,'../src/pages/OperationsPage.tsx'),'utf8'); expect(ui).not.toContain('supabase'); expect(ui).toContain('CloudflareTransferNotice'); expect(ui).toContain('title="مدیریت عملیات گمرکی"'); });
   it('removes browser-side EPL password handoff pages and keeps credentials server-only', () => {
     const clientUi = fs.readFileSync(path.resolve(__dirname, '../src/pages/ClientRegistryPage.tsx'), 'utf8');
     const app = fs.readFileSync(path.resolve(__dirname, '../src/App.tsx'), 'utf8');

@@ -53,17 +53,15 @@ describe('Customs OS security hardening', () => {
     expect(workflow).toContain('npm test');
   });
 
-  it('preserves partial declaration progression instead of hard-blocking incomplete checklists', () => {
+  it('keeps the legacy declaration checklist disabled until its D1 transition API is implemented', () => {
     const checklist=fs.readFileSync(path.join(root, 'src/pages/DeclarationOperationsChecklistPage.tsx'), 'utf8');
-    expect(checklist).toContain('advance_declaration_to_exit_stage');
-    expect(checklist).toContain('remaining');
-    expect(checklist).toContain('ورود به مرحله ۵ با ثبت هشدار موارد ناقص');
+    expect(checklist).not.toContain('supabase');
+    expect(checklist).toContain('CloudflareTransferNotice');
+    expect(checklist).toContain('title="چک‌لیست عملیات گمرکی"');
     const partial=readMigration('20261004070000_fix_partial_stage_transition_to_exit.sql');
     expect(partial).toContain('DECLARATION_PARTIAL_STAGE_ADVANCE');
     expect(partial).toContain("workflow_stage=6");
     expect(partial).toContain('partial_allowed');
-    expect(partial).toContain('موارد باقی‌مانده مرحله عملیات گمرکی');
-
     const late=readMigration('20261004080000_preserve_exit_stage_during_late_checklist_completion.sql');
     expect(late).toContain('when v_current_stage=6 then 6');
     expect(late).toContain('else 5');

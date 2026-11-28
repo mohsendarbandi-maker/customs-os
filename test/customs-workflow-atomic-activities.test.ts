@@ -93,23 +93,21 @@ describe("atomic customs workflow activities", () => {
     expect(dateKey).toContain("v_year > 1600");
   });
 
-  it("uses the atomic patch RPC from the workflow editor", () => {
-    expect(workflowUi).toContain("buildCustomsWorkflowJsonbPatch");
-    expect(workflowUi).toContain("mergeCustomsWorkflowJsonbPatch");
-    expect(workflowUi).toContain("rpc('patch_customs_declaration_workflow_activity'");
-    expect(workflowUi).toContain("rpc('complete_customs_declaration_workflow'");
-    expect(workflowUi).toContain("CUSTOMS_WORKFLOW_CONFLICT");
+  it("keeps the legacy workflow editor disabled until the atomic D1 API is implemented", () => {
+    expect(workflowUi).not.toContain("supabase");
+    expect(workflowUi).toContain("CloudflareTransferNotice");
+    expect(workflowUi).toContain('title="گردش‌کار اظهارنامه"');
   });
 
-  it("routes definitive-import exit completion through the server transaction", () => {
-    expect(exitUi).toContain("declaration.customs_regime === 'import_definitive'");
-    expect(exitUi).toContain("'complete_customs_declaration_exit'");
-    expect(exitUi).toContain("if (!result?.ready)");
+  it("keeps exit completion disabled until the D1 transaction endpoint is available", () => {
+    expect(exitUi).not.toContain("supabase");
+    expect(exitUi).toContain("CloudflareTransferNotice");
+    expect(exitUi).toContain('title="مرحله خروج گمرکی"');
   });
 
-  it("keeps each activity's original database compare snapshot until its own patch succeeds", () => {
-    expect(workflowUi).toContain("db:{evaluation:cloneWorkflowState(r.evaluation_state||{})");
-    expect(workflowUi).toContain("baseState=workflowBaseline.current.db.expertise");
-    expect(workflowUi).toContain("mergeCustomsWorkflowJsonbPatch(workflowBaseline.current.db.expertise,patch)");
+  it("does not expose workflow editing or stale-write controls before the D1 API is ready", () => {
+    expect(workflowUi).not.toContain("buildCustomsWorkflowJsonbPatch");
+    expect(workflowUi).not.toContain("mergeCustomsWorkflowJsonbPatch");
+    expect(workflowUi).toContain("CloudflareTransferNotice");
   });
 });
