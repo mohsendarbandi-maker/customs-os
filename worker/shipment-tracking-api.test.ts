@@ -106,6 +106,18 @@ describe('Cloudflare D1 shipment tracking API', () => {
     expect(db.batches).toHaveLength(0);
   });
 
+  it('blocks ship-pass until transport documents are marked ready', async () => {
+    const db = new FakeD1();
+    db.shipment = { ...shipment, transport_documents_status: 'not_ready' };
+    const path = '/api/shipments/shipment-a/ship-pass';
+    const response = await handleShipmentTrackingApi(
+      makeRequest('POST', path, { passed: true }), db, makeUrl(path), profile,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ ok: false, error: 'TRANSPORT_DOCUMENTS_NOT_READY' });
+    expect(db.batches).toHaveLength(0);
+  });
+
   it('rejects ship-pass writes from warehouse role', async () => {
     const db = new FakeD1();
     const path = '/api/shipments/shipment-a/ship-pass';
