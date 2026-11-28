@@ -1,6 +1,8 @@
 import { resolveCloudflareAuthSession } from './cloudflare-auth-session';
 import { resolveCloudflareAuthProfile, type CloudflareAppDatabase } from './cloudflare-auth-profile';
 import { handleShipmentsApi, type ShipmentsD1Database } from './shipments-api';
+import { handleCasesApi, type CasesD1Database } from './cases-api';
+import { handleCaseSelectorApi, type CaseSelectorD1Database } from './case-selector-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -458,6 +460,25 @@ export default {
         return handleShipmentsApi(request, env.CUSTOMS_AUTH_DB as unknown as ShipmentsD1Database, url, profile);
       } catch {
         return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Read-only case records and the shared operational selector use authenticated,
+    // organization-scoped D1 queries. Mutating case workflows remain disabled in the UI.
+    if (
+      url.pathname === '/api/case-selector-data' ||
+      url.pathname === '/api/cases' ||
+      url.pathname.startsWith('/api/cases/')
+    ) {
+      try {
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+        if (url.pathname === '/api/case-selector-data') {
+          return handleCaseSelectorApi(request, env.CUSTOMS_AUTH_DB as unknown as CaseSelectorD1Database, profile);
+        }
+        return handleCasesApi(request, env.CUSTOMS_AUTH_DB as unknown as CasesD1Database, url, profile);
+      } catch {
+        return json({ ok: false, error: 'CASES_API_UNAVAILABLE' }, 503);
       }
     }
 

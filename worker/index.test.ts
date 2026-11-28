@@ -219,3 +219,100 @@ describe('Cloudflare Worker D1 shipments API routing', () => {
     expect(database.calls.some(call => call.sql.includes('FROM shipments'))).toBe(false);
   });
 });
+
+describe('Cloudflare Worker D1 cases and shared selector routing', () => {
+  const token = 'case-selector-session-token';
+  const sessionRow = {
+    user_id: 'owner-1',
+    session_id: 'session-1',
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    revoked_at: null,
+  };
+  const profileRow = {
+    id: 'owner-1', organization_id: 'org-1', role: 'owner', is_active: 1, client_id: null,
+  };
+
+  function appDatabase() {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const database = {
+      calls,
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async first<T>() {
+                calls.push({ sql, values });
+                if (sql.includes('FROM customs_admin_sessions')) return sessionRow as unknown as T;
+                if (sql.includes('FROM profiles')) return profileRow as unknown as T;
+                if (sql.includes('COUNT(*) AS total FROM cases c')) return { total: 0 } as T;
+                throw new Error('Unexpected first query: ' + sql);
+              },
+              async all<T>() {
+                calls.push({ sql, values });
+                if (
+                  sql.includes('FROM clients WHERE organization_id=') ||
+                  sql.includes('FROM vessels WHERE organization_id=') ||
+                  sql.includes('FROM shipments s LEFT JOIN cases c') ||
+                  sql.includes('FROM customs_declarations WHERE organization_id=') ||
+                  sql.includes('FROM cases c LEFT JOIN clients cl')
+                ) return { results: [] as T[] };
+                throw new Error('Unexpected all query: ' + sql);
+              },
+              async run() { calls.push({ sql, values }); return { meta: { changes: 1 } }; },
+            };
+          },
+        };
+      },
+      async batch(statements: unknown[]) { return statements.map(() => ({ success: true })); },
+    };
+    return database;
+  }
+
+  it('requires an authenticated D1 session for the shared case selector', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/case-selector-data'),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(401);
+    expect(database.calls).toHaveLength(0);
+  });
+
+  it('serves tenant-scoped clients, vessels, shipments and declarations to the shared selector', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/case-selector-data', {
+        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+      }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true, clients: [], vessels: [], shipments: [], declarations: [],
+      dataScope: 'authenticated_organization_only',
+      checklistStatus: 'not_migrated',
+      checklistCompletionVerified: false,
+    });
+    expect(database.calls.filter(call => call.sql.includes('organization_id=?')).length).toBe(4);
+    expect(database.calls.some(call => call.sql.includes('FROM profiles'))).toBe(true);
+  });
+
+  it('serves read-only case listing through the Worker D1 route', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/cases?limit=10'),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(401);
+    const authenticated = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/cases?limit=10', {
+        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+      }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(authenticated.status).toBe(200);
+    expect(await authenticated.json()).toMatchObject({
+      ok: true, items: [], total: 0, dataScope: 'authenticated_organization_only', readOnly: true,
+    });
+  });
+});
