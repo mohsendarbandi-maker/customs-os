@@ -288,12 +288,15 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
   }
 }
 
-const makeAdminDatabase = () => {
+const makeAdminDatabase = (
+  profileId = 'legacy-owner-profile-id',
+  email: string | null = 'admin@darbandicommercial.ir',
+) => {
   const db = new MemoryAuthD1();
   db.profiles.push({
-    id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
+    id: profileId,
     organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
-    email: null,
+    email,
     full_name: 'مدیر سامانه',
     role: 'owner',
     is_active: 1,
@@ -488,6 +491,39 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     });
     expect(db.profiles).toHaveLength(1);
     expect(db.sessions).toHaveLength(1);
+  });
+
+  it('allows one uniquely eligible legacy profile with a missing email field but does not create another profile', async () => {
+    const db = makeAdminDatabase('legacy-admin-without-email', null);
+    const email = 'admin@darbandicommercial.ir';
+    const password = 'legacy88';
+    const challenge = await makeChallenge(db, email, password);
+    const verifier = await deriveCloudflarePasswordVerifier(password, undefined, undefined, 1);
+    const request = new Request('https://darbandicommercial.ir/api/auth/bootstrap', {
+      method: 'POST',
+      headers: {
+        origin: 'https://darbandicommercial.ir',
+        'content-type': 'application/json',
+        'cf-connecting-ip': TEST_IP,
+      },
+      body: JSON.stringify({
+        email,
+        password,
+        new_verifier: verifier.verifier,
+        new_salt: verifier.salt,
+        new_iterations: verifier.iterations,
+      }),
+    });
+    const response = await handleCloudflareAuthApi(
+      request,
+      db,
+      new URL(request.url),
+      { AUTH_PEPPER: TEST_PEPPER, AUTH_BOOTSTRAP_PASSWORD: password },
+    );
+    expect(response.status).toBe(201);
+    expect(db.profiles).toHaveLength(1);
+    expect(db.credential?.user_id).toBe('legacy-admin-without-email');
+    expect(db.principal?.user_id).toBe('legacy-admin-without-email');
   });
 
   it('refuses admin enrollment when no matching existing active profile exists', async () => {
