@@ -135,7 +135,7 @@ export const buildShipmentFileManagerFolderStatements = (
     db.prepare(ROOT_UPDATE_SQL).bind(organizationId),
     db.prepare(CLIENT_INSERT_SQL).bind(shipmentId, organizationId, crypto.randomUUID(), now),
     db.prepare(CLIENT_UPDATE_SQL).bind(shipmentId, organizationId, organizationId),
-    db.prepare(SHIPMENT_INSERT_SQL).bind(shipmentId, organizationId, crypto.randomUUID(), now, organizationId, shipmentId),
+    db.prepare(SHIPMENT_INSERT_SQL).bind(shipmentId, organizationId, crypto.randomUUID(), now),
     db.prepare(SHIPMENT_UPDATE_SQL).bind(shipmentId, organizationId, organizationId, shipmentId),
   ];
 
