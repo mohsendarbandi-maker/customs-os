@@ -34,6 +34,7 @@ const json = (body: unknown, status = 200) => Response.json(body, {
 const fail = (error: string, status: number) => json({ ok: false, error }, status);
 const sameOrigin = (request: Request, url: URL) => {
   const origin = request.headers.get('origin');
+  if (request.method !== 'GET' && origin !== url.origin) return false;
   return (!origin || origin === url.origin) && request.headers.get('sec-fetch-site') !== 'cross-site';
 };
 const shipmentIdFromPath = (pathname: string, suffix: '/tracking-events' | '/ship-pass') => {
@@ -72,10 +73,10 @@ export const handleShipmentTrackingApi = async (
   try {
     const shipmentId = eventsShipmentId || shipPassShipmentId!;
     const shipment = await db.prepare(
-      'SELECT id,organization_id,ship_passed,ship_passed_at,ship_passed_by FROM shipments WHERE id=? AND organization_id=? LIMIT 1',
+      'SELECT id,organization_id,ship_passed,ship_passed_at,ship_passed_by,transport_documents_status FROM shipments WHERE id=? AND organization_id=? LIMIT 1',
     ).bind(shipmentId, profile.organization_id).first<{
       id: string; organization_id: string; ship_passed: number | boolean | null;
-      ship_passed_at: string | null; ship_passed_by: string | null;
+      ship_passed_at: string | null; ship_passed_by: string | null; transport_documents_status: string | null;
     }>();
     if (!shipment) return fail('SHIPMENT_NOT_FOUND', 404);
 
@@ -136,6 +137,9 @@ export const handleShipmentTrackingApi = async (
       const body = await readBody(request);
       if (!body || typeof body.passed !== 'boolean') return fail('INVALID_SHIP_PASS_INPUT', 400);
       const passed = body.passed;
+      if (passed && shipment.transport_documents_status !== 'ready') {
+        return fail('TRANSPORT_DOCUMENTS_NOT_READY', 409);
+      }
       const now = new Date().toISOString();
       const before = {
         ship_passed: Boolean(shipment.ship_passed),
