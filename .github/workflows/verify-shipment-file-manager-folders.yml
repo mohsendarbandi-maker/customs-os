@@ -1,0 +1,45 @@
+name: Verify isolated D1 shipment folder changes
+
+on:
+  push:
+    branches:
+      - feature/d1-shipment-file-manager-folders
+    paths:
+      - worker/shipments-api.ts
+      - worker/shipments-api.test.ts
+      - worker/shipments-file-manager.ts
+      - worker/cases-api.ts
+      - worker/cases-api.test.ts
+      - scripts/verify-shipment-file-manager-sql.mjs
+      - .github/workflows/verify-shipment-file-manager-folders.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shipment-folder-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated feature branch
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify generated D1 folder SQL against SQLite
+        run: node --experimental-strip-types scripts/verify-shipment-file-manager-sql.mjs
+      - name: Run shipment and case API unit tests
+        run: npx vitest run worker/shipments-api.test.ts worker/cases-api.test.ts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint changed TypeScript modules
+        run: npx eslint worker/shipments-api.ts worker/shipments-api.test.ts worker/shipments-file-manager.ts worker/cases-api.ts worker/cases-api.test.ts
+      - name: Build static assets
+        run: npm run build
