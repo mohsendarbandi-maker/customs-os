@@ -242,7 +242,9 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
           return { meta: { changes: previous ? 1 : 0 } };
         }
         if (sql.startsWith('INSERT INTO customs_os_auth_credentials')) {
-          const [user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, password_iterations] = values as [string, string, string, string, string, number, string, string, string];
+          const [user_id, email_normalized, password_verifier_encrypted, password_verifier_iv, password_salt, password_iterations, password_reset_required] = values as [
+            string, string, string, string, string, number, number, string, string, string
+          ];
           this.credential = {
             user_id,
             email_normalized,
@@ -252,7 +254,7 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
             password_iterations,
             failed_attempts: 0,
             locked_until: null,
-            password_reset_required: 0,
+            password_reset_required,
           };
           return { meta: { changes: 1 } };
         }
@@ -521,8 +523,11 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
       authenticated: boolean;
       user: { id: string };
       profile: { organization_id: string; role: string };
+      password_reset_required: boolean;
     };
     expect(body.authenticated).toBe(true);
+    expect(body.password_reset_required).toBe(true);
+    expect(db.credential?.password_reset_required).toBe(1);
     expect(body.user.id).toBe(db.profiles[0].id);
     expect(body.profile).toMatchObject({
       organization_id: db.profiles[0].organization_id,
@@ -530,6 +535,13 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     });
     expect(db.profiles).toHaveLength(1);
     expect(db.sessions).toHaveLength(1);
+
+    const cookie = loginResponse.headers.get('set-cookie')?.split(';')[0] || '';
+    const operationalSession = await resolveCloudflareAuthSession(
+      new Request('https://darbandicommercial.ir/api/cases', { headers: { cookie } }),
+      db,
+    );
+    expect(operationalSession).toBeNull();
   });
 
   it('allows one uniquely eligible legacy profile with a missing email field but does not create another profile', async () => {
@@ -645,6 +657,7 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     const oldPassword = 'Strong-Password-2026!';
     const newPassword = 'Even-Stronger-Password-2026!';
 
+    db.credential!.password_reset_required = 1;
     const firstLoginChallenge = await makeChallenge(db, email);
     const firstLogin = await completeLogin(db, firstLoginChallenge, email, oldPassword);
     expect(firstLogin.status).toBe(200);
@@ -709,10 +722,15 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     });
     expect(db.credential?.password_salt).toBe(replacement.salt);
     expect(db.audit.map(item => item.event_type)).toContain('password_changed');
+    expect(db.credential?.password_reset_required).toBe(0);
 
     const rotatedCookie = changeResponse.headers.get('set-cookie')?.split(';')[0] || '';
     expect(rotatedCookie).toMatch(/^customs_os_session=[0-9a-f]{64}$/);
     expect(rotatedCookie).not.toBe(oldCookie);
+    await expect(resolveCloudflareAuthSession(
+      new Request('https://darbandicommercial.ir/api/cases', { headers: { cookie: rotatedCookie } }),
+      db,
+    )).resolves.toMatchObject({ userId: 'owner-1' });
     const [oldSession, rotatedSession, otherSession] = await Promise.all([
       handleCloudflareAuthApi(
         new Request('https://darbandicommercial.ir/api/auth/session', { headers: { cookie: oldCookie } }),
