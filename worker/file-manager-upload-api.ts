@@ -263,44 +263,77 @@ const completeUploadJob = async (
     is_archived: false,
     organization_id: profile.organization_id,
   };
+  const shipmentDocumentId = job.shipment_id ? job.id : null;
+  after.shipment_document_id = shipmentDocumentId;
   try {
-    await db.batch([
-      db.prepare(
-        'INSERT OR IGNORE INTO file_manager_files ' +
-        '(id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
-        'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
-        'storage_path,operation_sections,is_archived,created_at,organization_id,relative_path) ' +
-        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,0,?,?,? ' +
-        'WHERE EXISTS (SELECT 1 FROM file_manager_folders WHERE id=? AND organization_id=?)',
+    const statements: FileManagerD1Statement[] = [];
+    if (job.shipment_id) {
+      statements.push(db.prepare(
+        'INSERT OR IGNORE INTO shipment_documents ' +
+        '(id,organization_id,shipment_id,uploaded_by,document_name,original_file_name,storage_path,' +
+        'mime_type,file_size_bytes,created_at,updated_at,extraction_status,is_archived,storage_backend,' +
+        'file_asset_id,folder_id,telegram_message_id,telegram_archive_requested,document_type,operation_sections,tags) ' +
+        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,0,\'telegram\',?,?,?,1,?,?,? ' +
+        'WHERE EXISTS (SELECT 1 FROM shipments WHERE id=? AND organization_id=?)',
       ).bind(
-        job.file_manager_file_id,job.folder_id,job.shipment_id,job.client_id,job.file_manager_file_id,
-        job.original_name,job.mime_type,job.size_bytes,job.external_message_id,job.document_type,
-        job.tags,JSON.stringify(metadata),'telegram://' + job.file_manager_file_id,job.operation_sections,createdAt,
-        profile.organization_id,
-        relativePath,
-        job.folder_id,profile.organization_id,
-      ),
-      db.prepare(
-        'UPDATE file_manager_upload_jobs SET status=\'stored\',error_code=NULL,updated_at=? ' +
-        'WHERE id=? AND organization_id=? AND status=\'receipt_recorded\' AND EXISTS (SELECT 1 FROM file_manager_files WHERE id=? AND organization_id=? AND file_asset_id=?)',
-      ).bind(createdAt,job.id,profile.organization_id,job.file_manager_file_id,profile.organization_id,job.file_manager_file_id),
-      db.prepare(
-        'INSERT INTO customs_os_audit_events ' +
-        '(id,organization_id,actor_user_id,action,entity_type,entity_id,before_json,after_json,request_id) ' +
-        'SELECT ?,?,?,?,?,?,?,?,? WHERE changes() > 0',
-      ).bind(
-        crypto.randomUUID(),profile.organization_id,profile.id,'create','file_manager_file',
-        job.file_manager_file_id,null,JSON.stringify(after),'telegram-upload:' + job.id,
-      ),
-    ]);
+        job.id,profile.organization_id,job.shipment_id,job.created_by,job.document_name,job.original_name,
+        'telegram://' + job.file_manager_file_id,job.mime_type,job.size_bytes,createdAt,createdAt,'pending',
+        job.file_manager_file_id,job.folder_id,job.external_message_id,job.document_type,
+        job.operation_sections,job.tags,job.shipment_id,profile.organization_id,
+      ));
+    }
+    statements.push(db.prepare(
+      'INSERT OR IGNORE INTO file_manager_files ' +
+      '(id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
+      'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
+      'storage_path,operation_sections,is_archived,created_at,organization_id,relative_path) ' +
+      'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,0,?,?,? ' +
+      'WHERE EXISTS (SELECT 1 FROM file_manager_folders WHERE id=? AND organization_id=?)',
+    ).bind(
+      job.file_manager_file_id,job.folder_id,job.shipment_id,job.client_id,job.file_manager_file_id,
+      job.original_name,job.mime_type,job.size_bytes,job.external_message_id,job.document_type,
+      job.tags,JSON.stringify(metadata),shipmentDocumentId,
+      'telegram://' + job.file_manager_file_id,job.operation_sections,createdAt,
+      profile.organization_id,
+      relativePath,
+      job.folder_id,profile.organization_id,
+    ));
+    statements.push(db.prepare(
+      'UPDATE file_manager_upload_jobs SET status=\\'stored\\',error_code=NULL,updated_at=? ' +
+      'WHERE id=? AND organization_id=? AND status=\\'receipt_recorded\\' ' +
+      'AND EXISTS (SELECT 1 FROM file_manager_files WHERE id=? AND organization_id=? AND file_asset_id=?) ' +
+      'AND (? IS NULL OR EXISTS (SELECT 1 FROM shipment_documents sd WHERE sd.id=? AND sd.organization_id=? AND sd.shipment_id=?))',
+    ).bind(
+      createdAt,job.id,profile.organization_id,job.file_manager_file_id,profile.organization_id,
+      job.file_manager_file_id,job.shipment_id,job.id,profile.organization_id,job.shipment_id,
+    ));
+    statements.push(db.prepare(
+      'INSERT INTO customs_os_audit_events ' +
+      '(id,organization_id,actor_user_id,action,entity_type,entity_id,before_json,after_json,request_id) ' +
+      'SELECT ?,?,?,?,?,?,?,?,? WHERE changes() > 0',
+    ).bind(
+      crypto.randomUUID(),profile.organization_id,profile.id,'create','file_manager_file',
+      job.file_manager_file_id,null,JSON.stringify(after),'telegram-upload:' + job.id,
+    ));
+    await db.batch(statements);
     const stored = await db.prepare(
       'SELECT id,file_asset_id,external_message_id,size_bytes FROM file_manager_files ' +
       'WHERE id=? AND organization_id=? LIMIT 1',
     ).bind(job.file_manager_file_id,profile.organization_id)
       .first<{id:string;file_asset_id:string|null;external_message_id:string|null;size_bytes:number}>();
     if (!stored || stored.file_asset_id !== job.file_manager_file_id) return fail('FILE_ARCHIVE_METADATA_SAVE_FAILED',503);
+    if (job.shipment_id) {
+      const shipmentDocument = await db.prepare(
+        'SELECT id,file_asset_id,telegram_message_id FROM shipment_documents WHERE id=? AND organization_id=? AND shipment_id=? LIMIT 1',
+      ).bind(job.id,profile.organization_id,job.shipment_id)
+        .first<{id:string;file_asset_id:string|null;telegram_message_id:string|null}>();
+      if (!shipmentDocument || shipmentDocument.file_asset_id !== job.file_manager_file_id || shipmentDocument.telegram_message_id !== job.external_message_id) {
+        return fail('SHIPMENT_DOCUMENT_LINK_SAVE_FAILED',503);
+      }
+    }
     return json({
       ok:true,
+      shipmentDocumentId,
       fileAssetId:stored.file_asset_id,
       externalMessageId:stored.external_message_id,
       sizeBytes:Number(stored.size_bytes),
