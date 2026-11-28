@@ -158,6 +158,26 @@ assert file["relative_path"] == other["relative_path"] + "/بارنامه.pdf", 
 document = db.execute("SELECT * FROM customs_documents WHERE id='doc-a'").fetchone()
 assert document["client_id"] == "client-a"
 
+# Renaming an owner updates the logical hierarchy and file paths without copying file rows.
+db.execute("UPDATE clients SET name='نام جدید شرکت' WHERE id='client-a' AND organization_id='org-a'")
+db.commit()
+apply(second_pass)
+client = db.execute(
+    "SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='client' AND client_id='client-a'"
+).fetchone()
+shipment = db.execute(
+    "SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='shipment' AND shipment_id='shipment-a'"
+).fetchone()
+other = db.execute(
+    "SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND parent_id=? AND folder_type='other'",
+    (shipment["id"],),
+).fetchone()
+file = db.execute("SELECT * FROM file_manager_files WHERE id='file-a'").fetchone()
+assert client["display_name"] == "نام جدید شرکت"
+assert shipment["relative_path"].startswith("Customs OS Documents/صاحبان کالا/نام جدید شرکت/")
+assert file["relative_path"] == other["relative_path"] + "/بارنامه.pdf"
+assert one("SELECT COUNT(*) FROM file_manager_files WHERE id='file-a'") == 1
+
 # Office removal is represented as an explicit unknown-office folder label, not a stale name.
 db.execute("UPDATE cases SET customs_office_id=NULL WHERE id='case-a'")
 db.commit()
