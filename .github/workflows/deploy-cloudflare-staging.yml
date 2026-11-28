@@ -741,6 +741,11 @@ jobs:
           test "$restore_code" = "200"
           jq -e '.authenticated == true and .profile.organization_id == "ad95fdf1-e0e2-439b-92b0-c20ab07cacdd"' "$work_dir/restored-session.json" >/dev/null
 
+          devices_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/devices.json" \
+            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/devices")"
+          test "$devices_code" = "200"
+          jq -e '.ok == true and (.sessions | type == "array") and any(.sessions[]; .is_current == true and has("device_label") and has("last_active_at"))' "$work_dir/devices.json" >/dev/null
+
           cases_code="$(curl --silent --show-error --max-time 30 --output "$work_dir/cases.json" \
             --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/cases?limit=1&offset=0")"
           test "$cases_code" = "200"
@@ -809,4 +814,15 @@ jobs:
             --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/shipments?limit=200&offset=0")"
           test "$shipments_code" = "200"
           jq -e '.ok == true and .total == 22 and (.items | length) == 22' "$work_dir/shipments.json" >/dev/null
-          echo "Staging schema, SPA asset, owner login, session restore, case permits GET, case-exit readiness GET, registration-order list/detail/allocations GET, and 22 existing shipments verified. No operational rows were written."
+
+          logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/logout.json" \
+            --cookie "$work_dir/cookies.txt" --header "Origin: $base" --request POST \
+            --write-out '%{http_code}' "$base/api/auth/logout")"
+          test "$logout_code" = "200"
+          jq -e '.ok == true' "$work_dir/logout.json" >/dev/null
+          post_logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/post-logout-session.json" \
+            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/session")"
+          test "$post_logout_code" = "200"
+          jq -e '.authenticated == false' "$work_dir/post-logout-session.json" >/dev/null
+
+          echo "Staging schema, SPA asset, owner login, session restore, device list/current-session marker, logout revocation, case permits GET, case-exit readiness GET, registration-order list/detail/allocations GET, and 22 existing shipments verified. No operational rows were written."
