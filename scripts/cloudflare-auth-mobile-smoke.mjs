@@ -48,18 +48,25 @@ try {
   page.on('response', async (response) => {
     const url = new URL(response.url());
     if (!url.pathname.startsWith('/api/auth/')) return;
-    let payload = {};
-    try { payload = await response.json(); } catch { /* no JSON body */ }
-    nativeAuthResponses.push({
+    const event = {
       host: url.hostname,
       path: url.pathname,
       status: response.status(),
       setCookiePresent: Boolean(response.headers()['set-cookie']),
-      authenticated: typeof payload.authenticated === 'boolean' ? payload.authenticated : null,
-      ok: typeof payload.ok === 'boolean' ? payload.ok : null,
-      error: typeof payload.error === 'string' ? payload.error : null,
-      passwordResetRequired: typeof payload.password_reset_required === 'boolean' ? payload.password_reset_required : null,
-    });
+      authenticated: null,
+      ok: null,
+      error: null,
+      passwordResetRequired: null,
+    };
+    nativeAuthResponses.push(event);
+    try {
+      const payload = await response.json();
+      event.authenticated = typeof payload.authenticated === 'boolean' ? payload.authenticated : null;
+      event.ok = typeof payload.ok === 'boolean' ? payload.ok : null;
+      event.error = typeof payload.error === 'string' ? payload.error : null;
+      event.passwordResetRequired = typeof payload.password_reset_required === 'boolean'
+        ? payload.password_reset_required : null;
+    } catch { /* retain status-only evidence when a response has no JSON body */ }
   });
 
   await context.route('**/*', async (route) => {
@@ -140,6 +147,20 @@ try {
 
   await emailInput.fill(email);
   await passwordInput.fill(password);
+  const formValidity = await page.evaluate(() => {
+    const form = document.querySelector('form');
+    const emailField = form?.querySelector('input[type="email"]') as HTMLInputElement | null;
+    const passwordField = form?.querySelector('input[type="password"]') as HTMLInputElement | null;
+    const submit = form?.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+    return {
+      formValid: form?.checkValidity() ?? false,
+      emailValid: emailField?.validity.valid ?? false,
+      emailHasValue: Boolean(emailField?.value),
+      passwordHasValue: Boolean(passwordField?.value),
+      passwordLength: passwordField?.value.length ?? 0,
+      submitDisabled: submit?.disabled ?? true,
+    };
+  });
   await submitButton.click();
 
   await page.waitForFunction(async () => {
@@ -173,6 +194,7 @@ try {
       navigationEvents,
       failedRequests,
       blockedLegacyRequestCount: blockedLegacyRequests.length,
+      formValidity,
       visibleErrors: visibleError.map(value => value.slice(0, 180)),
       pageErrors,
       consoleErrors: consoleErrors.slice(-8),
