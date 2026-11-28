@@ -1,8 +1,10 @@
-import { resolveCloudflareAuthSession, type CloudflareAuthSessionDatabase } from './cloudflare-auth-session';
+import { resolveCloudflareAuthSession } from './cloudflare-auth-session';
+import { resolveCloudflareAuthProfile, type CloudflareAppDatabase } from './cloudflare-auth-profile';
+import { handleShipmentsApi, type ShipmentsD1Database } from './shipments-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
-  CUSTOMS_AUTH_DB: CloudflareAuthSessionDatabase;
+  CUSTOMS_AUTH_DB: CloudflareAppDatabase;
   TURN_API_TOKEN_V2?: string;
   TURN_KEY_ID_V2?: string;
 }
@@ -446,6 +448,17 @@ export default {
           'X-Customs-OS-Canonical-Redirect': '1',
         },
       });
+    }
+
+    // Authenticated shipment CRUD is served by D1; never fall through to SPA assets.
+    if (url.pathname === '/api/shipments' || url.pathname.startsWith('/api/shipments/')) {
+      try {
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+        return handleShipmentsApi(request, env.CUSTOMS_AUTH_DB as unknown as ShipmentsD1Database, url, profile);
+      } catch {
+        return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
     }
 
     // First-party map URL keeps browser requests on the same path as the app.

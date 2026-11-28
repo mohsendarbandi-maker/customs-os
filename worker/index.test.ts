@@ -140,3 +140,82 @@ describe('Cloudflare Worker WebRTC authentication', () => {
     expect(response.status).toBe(401);
   });
 });
+
+describe('Cloudflare Worker D1 shipments API routing', () => {
+  const token = 'shipment-session-token';
+  const sessionRow = {
+    user_id: 'owner-1',
+    session_id: 'session-1',
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    revoked_at: null,
+  };
+  const profileRow = {
+    id: 'owner-1', organization_id: 'org-1', role: 'owner', is_active: 1, client_id: null,
+  };
+
+  function appDatabase(options: { session?: typeof sessionRow | null; profile?: typeof profileRow | null } = {}) {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const database = {
+      calls,
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async first<T>() {
+                calls.push({ sql, values });
+                if (sql.includes('FROM customs_admin_sessions')) return (options.session === undefined ? sessionRow : options.session) as unknown as T | null;
+                if (sql.includes('FROM profiles')) return (options.profile === undefined ? profileRow : options.profile) as unknown as T | null;
+                if (sql.includes('COUNT(*) AS total FROM shipments')) return { total: 0 } as T;
+                throw new Error('Unexpected first query: ' + sql);
+              },
+              async all<T>() {
+                calls.push({ sql, values });
+                if (sql.includes('FROM shipments s')) return { results: [] as T[] };
+                throw new Error('Unexpected all query: ' + sql);
+              },
+              async run() { calls.push({ sql, values }); return { meta: { changes: 1 } }; },
+            };
+          },
+        };
+      },
+      async batch(statements: unknown[]) { return statements.map(() => ({ success: true })); },
+    };
+    return database;
+  }
+
+  it('requires a valid D1 session before serving the shipment collection', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/shipments'),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(401);
+    expect(database.calls).toHaveLength(0);
+  });
+
+  it('routes authenticated shipment reads to the tenant-scoped D1 API', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/shipments', {
+        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+      }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, items: [], total: 0 });
+    expect(database.calls.some(call => call.sql.includes('FROM profiles') && call.values[0] === 'owner-1')).toBe(true);
+    expect(database.calls.some(call => call.sql.includes('s.organization_id=?') && call.values[0] === 'org-1')).toBe(true);
+  });
+
+  it('rejects an inactive profile without querying shipment data', async () => {
+    const database = appDatabase({ profile: { ...profileRow, is_active: 0 } });
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/shipments', {
+        headers: { cookie: 'customs_os_session=' + token },
+      }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(403);
+    expect(database.calls.some(call => call.sql.includes('FROM shipments'))).toBe(false);
+  });
+});
