@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { isCloudflareRecoveryHost, isCloudflareStagingHost } from '../lib/recoveryHost';
+import { isCloudflareMode } from '../lib/recoveryHost';
 import { supabase } from '../lib/supabase';
 import { describeDevice, getSessionIdFromAccessToken } from '../lib/deviceSessions';
 
@@ -10,7 +10,7 @@ export function SessionLifecycle() {
   const sessionId = getSessionIdFromAccessToken(session?.access_token);
 
   useEffect(() => {
-    if (isCloudflareStagingHost()) {
+    if (isCloudflareMode()) {
       if (!userId) return;
       let active = true;
       let checking = false;
@@ -51,7 +51,6 @@ export function SessionLifecycle() {
       };
     }
 
-    if (isCloudflareRecoveryHost()) return;
     if (!userId || !sessionId) return;
 
     let active = true;
