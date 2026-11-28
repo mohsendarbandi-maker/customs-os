@@ -3,7 +3,7 @@ import { Monitor, RefreshCw, ShieldCheck, Smartphone, Tablet, Laptop, LogOut, Cl
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { describeDevice, getSessionIdFromAccessToken } from '../lib/deviceSessions';
-import { isCloudflareStagingHost } from '../lib/recoveryHost';
+import { isCloudflareMode } from '../lib/recoveryHost';
 
 type AuthSessionRow = {
   session_id: string;
@@ -33,8 +33,8 @@ const DeviceIcon = ({ userAgent, deviceLabel }: { userAgent: string | null; devi
 
 export function SessionManagementPanel() {
   const { user, session } = useAuth();
-  const isStaging = isCloudflareStagingHost();
-  const currentSessionId = isStaging ? null : getSessionIdFromAccessToken(session?.access_token);
+  const cloudflareMode = isCloudflareMode();
+  const currentSessionId = cloudflareMode ? null : getSessionIdFromAccessToken(session?.access_token);
   const [sessions, setSessions] = useState<AuthSessionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -50,7 +50,7 @@ export function SessionManagementPanel() {
     }
 
     setError(null);
-    if (isStaging) {
+    if (cloudflareMode) {
       try {
         const response = await fetch('/api/auth/devices', {
           method: 'GET',
@@ -83,14 +83,14 @@ export function SessionManagementPanel() {
     }
     setSessions((Array.isArray(data) ? data : []) as AuthSessionRow[]);
     setLoading(false);
-  }, [user?.id, isStaging]);
+  }, [user?.id, cloudflareMode]);
 
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
 
   useEffect(() => {
-    if (!user?.id || isStaging) return;
+    if (!user?.id || cloudflareMode) return;
     const channel = supabase
       .channel(`session-list-${user.id}`)
       .on(
@@ -107,7 +107,7 @@ export function SessionManagementPanel() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [user?.id, loadSessions, isStaging]);
+  }, [user?.id, loadSessions, cloudflareMode]);
 
   const otherSessions = useMemo(
     () => sessions.filter((item) => !item.is_current && item.session_id !== currentSessionId),
@@ -121,7 +121,7 @@ export function SessionManagementPanel() {
     setError(null);
     setNotice(null);
     try {
-      if (isStaging) {
+      if (cloudflareMode) {
         const response = await fetch('/api/auth/devices/' + encodeURIComponent(item.session_id), {
           method: 'DELETE',
           credentials: 'same-origin',
@@ -177,13 +177,13 @@ export function SessionManagementPanel() {
   };
 
   const revokeOthers = async () => {
-    if (!user?.id || (!isStaging && !currentSessionId) || otherSessions.length === 0) return;
+    if (!user?.id || (!cloudflareMode && !currentSessionId) || otherSessions.length === 0) return;
 
     setBusyAll(true);
     setError(null);
     setNotice(null);
     try {
-      if (isStaging) {
+      if (cloudflareMode) {
         const response = await fetch('/api/auth/devices/revoke-others', {
           method: 'POST',
           credentials: 'same-origin',
@@ -298,7 +298,7 @@ export function SessionManagementPanel() {
 
       <div className="flex items-start gap-2 rounded-xl bg-[var(--surface-2)] p-3 text-[11px] app-muted">
         <ShieldCheck size={15} className="mt-0.5 shrink-0"/>
-        <p>{isStaging ? 'خروج از هر دستگاه با ابطال نشست در D1 انجام می‌شود؛ درخواست‌های بعدی آن دستگاه دیگر پذیرفته نخواهند شد. به‌روزرسانی فهرست به‌صورت دستی انجام می‌شود.' : 'خروج از یک دستگاه، نشست دستگاه‌های دیگر را دست‌نخورده نگه می‌دارد. درخواست خروج تکی از طریق اعلان زنده ارسال می‌شود؛ اگر دستگاه آفلاین باشد، هنگام بازگشت به اینترنت از حساب خارج خواهد شد.'}</p>
+        <p>{cloudflareMode ? 'خروج از هر دستگاه با ابطال نشست در D1 انجام می‌شود؛ درخواست‌های بعدی آن دستگاه دیگر پذیرفته نخواهند شد. به‌روزرسانی فهرست به‌صورت دستی انجام می‌شود.' : 'خروج از یک دستگاه، نشست دستگاه‌های دیگر را دست‌نخورده نگه می‌دارد. درخواست خروج تکی از طریق اعلان زنده ارسال می‌شود؛ اگر دستگاه آفلاین باشد، هنگام بازگشت به اینترنت از حساب خارج خواهد شد.'}</p>
       </div>
     </section>
   );
