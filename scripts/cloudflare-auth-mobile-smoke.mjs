@@ -149,9 +149,9 @@ try {
   await passwordInput.fill(password);
   const formValidity = await page.evaluate(() => {
     const form = document.querySelector('form');
-    const emailField = form?.querySelector('input[type="email"]') as HTMLInputElement | null;
-    const passwordField = form?.querySelector('input[type="password"]') as HTMLInputElement | null;
-    const submit = form?.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+    const emailField = form?.querySelector('input[type="email"]');
+    const passwordField = form?.querySelector('input[type="password"]');
+    const submit = form?.querySelector('button[type="submit"]');
     return {
       formValid: form?.checkValidity() ?? false,
       emailValid: emailField?.validity.valid ?? false,
