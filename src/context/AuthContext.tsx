@@ -60,6 +60,7 @@ interface AuthContextType {
   user: User | null;
   session: Session | null;
   profile: UserProfile | null;
+  passwordResetRequired: boolean;
   loading: boolean;
   needsOnboarding: boolean;
   error: string | null;
@@ -75,6 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [passwordResetRequired, setPasswordResetRequired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,10 +113,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setUser(nativeUser);
       setSession(nativeSession);
       setProfile(data.profile);
+      setPasswordResetRequired(Boolean(data.password_reset_required));
     } else {
       setUser(null);
       setSession(null);
-      setProfile(null);
+      setProfile(null); setPasswordResetRequired(false);
+      setPasswordResetRequired(false);
     }
     setNeedsOnboarding(false);
     setError(null);
@@ -221,7 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const { data } = profileResult;
 
       if (!data) {
-        setProfile(null);
+        setProfile(null); setPasswordResetRequired(false);
         setNeedsOnboarding(true);
         // A server-confirmed missing profile invalidates any old offline profile snapshot.
         void saveOfflineQueryCache<UserProfile | null>('auth-profile', userId, userId, null).catch(() => undefined);
@@ -248,7 +252,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         initialized.current = true;
         setSession(null);
         setUser(null);
-        setProfile(null);
+        setProfile(null); setPasswordResetRequired(false);
         setNeedsOnboarding(false);
         setError(null);
         setLoading(false);
@@ -332,7 +336,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           if (!initializedNativeSession) {
             setUser(null);
             setSession(null);
-            setProfile(null);
+            setProfile(null); setPasswordResetRequired(false);
           }
           setError(cause instanceof Error ? cause.message : 'خطا در بازیابی نشست Cloudflare');
         } finally {
@@ -397,12 +401,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             setUser(stagingUser);
             setSession(stagingSession);
             setProfile(data.profile);
+            setPasswordResetRequired(Boolean(data.password_reset_required));
             setNeedsOnboarding(false);
             setError(null);
           } else {
             setUser(null);
             setSession(null);
-            setProfile(null);
+            setProfile(null); setPasswordResetRequired(false);
             setNeedsOnboarding(false);
             setError(null);
           }
@@ -410,7 +415,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           if (!active) return;
           setUser(null);
           setSession(null);
-          setProfile(null);
+          setProfile(null); setPasswordResetRequired(false);
           setNeedsOnboarding(false);
           setError(cause instanceof Error ? cause.message : 'خطا در بازیابی نشست');
         } finally {
@@ -447,7 +452,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             currentFetchId.current++;
             setSession(null);
             setUser(null);
-            setProfile(null);
+            setProfile(null); setPasswordResetRequired(false);
             setNeedsOnboarding(false);
             setError(null);
           } else {
@@ -519,7 +524,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         } else {
           currentFetchId.current++;
-          setProfile(null);
+          setProfile(null); setPasswordResetRequired(false);
           setNeedsOnboarding(false);
           setError(null);
           setLoading(false);
@@ -535,7 +540,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           currentFetchId.current++;
           setSession(null);
           setUser(null);
-          setProfile(null);
+          setProfile(null); setPasswordResetRequired(false);
           setNeedsOnboarding(false);
           setError(null);
           initialized.current = true;
@@ -569,7 +574,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (event === 'SIGNED_OUT') clearLocalAuthStorage();
         currentFetchId.current++;
 
-        setProfile(null);
+        setProfile(null); setPasswordResetRequired(false);
         setNeedsOnboarding(false);
         setError(null);
         setLoading(false);
@@ -635,7 +640,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             initialized.current = true;
             setSession(null);
             setUser(null);
-            setProfile(null);
+            setProfile(null); setPasswordResetRequired(false);
             setNeedsOnboarding(false);
             setError(null);
             setLoading(false);
@@ -704,7 +709,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (isMounted.current) {
           setUser(null);
           setSession(null);
-          setProfile(null);
+          setProfile(null); setPasswordResetRequired(false);
           setNeedsOnboarding(false);
           setError(null);
           setLoading(false);
@@ -721,7 +726,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       } finally {
         clearLocalAuthStorage();
         if (isMounted.current) {
-          setUser(null); setSession(null); setProfile(null);
+          setUser(null); setSession(null); setProfile(null); setPasswordResetRequired(false);
           setNeedsOnboarding(false); setError(null); setLoading(false);
         }
       }
@@ -747,7 +752,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (isMounted.current) {
         setUser(null);
         setSession(null);
-        setProfile(null);
+        setProfile(null); setPasswordResetRequired(false);
         setNeedsOnboarding(false);
         setError(null);
         setLoading(false);
@@ -781,6 +786,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           authenticated?: boolean;
           user?: { id: string; email: string; full_name: string };
           profile?: UserProfile;
+          password_reset_required?: boolean;
         };
         if (data.authenticated && data.user && data.profile) {
           const stagingUser = {
@@ -797,7 +803,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           setUser(stagingUser); setSession(stagingSession); setProfile(data.profile);
           setNeedsOnboarding(false); setError(null);
         } else {
-          setUser(null); setSession(null); setProfile(null); setNeedsOnboarding(false); setError(null);
+          setUser(null); setSession(null); setProfile(null); setPasswordResetRequired(false); setNeedsOnboarding(false); setError(null);
         }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'خطا در بازیابی نشست');
@@ -833,7 +839,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           currentFetchId.current++;
           setSession(null);
           setUser(null);
-          setProfile(null);
+          setProfile(null); setPasswordResetRequired(false);
           setNeedsOnboarding(false);
           setError(null);
           initialized.current = true;
@@ -851,7 +857,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         await fetchProfile(recoveredSession.user.id);
       } else {
         currentFetchId.current++;
-        setProfile(null);
+        setProfile(null); setPasswordResetRequired(false);
         setNeedsOnboarding(false);
         setError(null);
       }
@@ -863,7 +869,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         currentFetchId.current++;
         setSession(null);
         setUser(null);
-        setProfile(null);
+        setProfile(null); setPasswordResetRequired(false);
         setNeedsOnboarding(false);
         setError(null);
         initialized.current = true;
@@ -882,6 +888,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       user,
       session,
       profile,
+      passwordResetRequired,
       loading,
       needsOnboarding,
       error,
