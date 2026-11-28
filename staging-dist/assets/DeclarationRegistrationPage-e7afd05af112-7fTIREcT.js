@@ -1,0 +1,1 @@
+import{j as t}from"./index-e7afd05af112-Ck4542HJ.js";import{C as o}from"./CloudflareTransferNotice-e7afd05af112-CHVEe7zp.js";const a=()=>t.jsx(o,{title:"ثبت اظهارنامه",description:"ثبت اظهارنامه و اتصال فایل، کوتاژ و اطلاعات گمرکی تا آماده‌شدن API کامل Cloudflare D1 موقتاً غیرفعال است."});export{a as DeclarationRegistrationPage,a as default};
