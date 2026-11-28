@@ -441,11 +441,11 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
   it('enrolls and logs in the one existing administrator profile without creating another profile', async () => {
     const db = makeAdminDatabase();
     const email = 'admin@darbandicommercial.ir';
-    const password = 'Strong-Password-2026!';
+    const password = 'legacy88';
     const challenge = await makeChallenge(db, email, password);
     expect(challenge.bootstrap_required).toBe(true);
 
-    const verifier = await deriveCloudflarePasswordVerifier(password);
+    const verifier = await deriveCloudflarePasswordVerifier(password, undefined, undefined, 1);
     const bootstrapRequest = new Request('https://darbandicommercial.ir/api/auth/bootstrap', {
       method: 'POST',
       headers: {
