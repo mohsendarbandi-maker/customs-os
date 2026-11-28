@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { buildShipmentFileManagerFolderStatements } from '../worker/shipments-file-manager.ts';
+import { buildClientFileManagerFolderStatements, buildShipmentFileManagerFolderStatements } from '../worker/shipments-file-manager.ts';
 
 const database = {
   prepare(sql) {
@@ -31,6 +31,12 @@ const thirdPass = buildShipmentFileManagerFolderStatements(database, {
   ...context,
   now: '2026-11-28T15:02:00.000Z',
 }).map(statement => ({ sql: statement.sql, values: statement.values }));
+const clientOnlyPass = buildClientFileManagerFolderStatements(database, {
+  clientId: 'client-empty', organizationId: 'org-a', now: '2026-11-28T15:03:00.000Z',
+}).map(statement => ({ sql: statement.sql, values: statement.values }));
+const clientRenamePass = buildClientFileManagerFolderStatements(database, {
+  clientId: 'client-empty', organizationId: 'org-a', now: '2026-11-28T15:04:00.000Z',
+}).map(statement => ({ sql: statement.sql, values: statement.values }));
 
 const python = String.raw`
 import json
@@ -41,6 +47,8 @@ payload = json.load(sys.stdin)
 first_pass = payload["firstPass"]
 second_pass = payload["secondPass"]
 third_pass = payload["thirdPass"]
+client_only_pass = payload["clientOnlyPass"]
+client_rename_pass = payload["clientRenamePass"]
 db = sqlite3.connect(":memory:")
 db.row_factory = sqlite3.Row
 
@@ -67,6 +75,7 @@ CREATE TABLE customs_documents (
 );
 INSERT INTO clients VALUES ('client-a','org-a','بازرگانی الف');
 INSERT INTO clients VALUES ('client-b','org-b','مشتری دیگر');
+INSERT INTO clients VALUES ('client-empty','org-a','صاحب بدون محموله');
 INSERT INTO customs_offices VALUES ('office-a','org-a','گمرک بندرعباس','1234');
 INSERT INTO cases VALUES ('case-a','org-a','client-a','office-a');
 INSERT INTO shipments VALUES ('shipment-a','org-a','case-a','client-a',NULL,'محموله آزمایشی','2026-11-28T14:00:00.000Z');
@@ -81,6 +90,16 @@ def apply(statements):
     db.commit()
 
 apply(first_pass)
+apply(client_only_pass)
+empty_owner = db.execute(\"SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='client' AND client_id='client-empty'\").fetchone()
+assert empty_owner is not None, \"client folder without a shipment missing\"
+assert empty_owner['relative_path'] == \"Customs OS Documents/صاحبان کالا/صاحب بدون محموله\"
+db.execute(\"UPDATE clients SET name='نام تازه' WHERE id='client-empty' AND organization_id='org-a'\")
+db.commit()
+apply(client_rename_pass)
+empty_owner = db.execute(\"SELECT * FROM file_manager_folders WHERE organization_id='org-a' AND folder_type='client' AND client_id='client-empty'\").fetchone()
+assert empty_owner['display_name'] == 'نام تازه'
+assert empty_owner['relative_path'] == \"Customs OS Documents/صاحبان کالا/نام تازه\"
 
 def one(sql, values=()):
     row = db.execute(sql, values).fetchone()
@@ -163,7 +182,7 @@ print(json.dumps({
 }, ensure_ascii=False))
 `;
 
-const pyInput = JSON.stringify({ firstPass, secondPass, thirdPass });
+const pyInput = JSON.stringify({ firstPass, secondPass, thirdPass, clientOnlyPass, clientRenamePass });
 const result = spawnSync('python3', ['-c', python], {
   input: pyInput,
   encoding: 'utf8',
