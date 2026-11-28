@@ -389,6 +389,54 @@ jobs:
           npx wrangler@4 d1 migrations list customs-os-migration-staging --remote --config wrangler.migration-staging.jsonc
           npx wrangler@4 d1 migrations apply customs-os-migration-staging --remote --config wrangler.migration-staging.jsonc
 
+      - name: Enforce password upgrade for an unchanged short legacy admin passphrase
+        env:
+          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const configPath = 'wrangler.migration-staging.jsonc';
+          const config = JSON.parse(readFileSync(configPath, 'utf8'));
+          const database = (config.d1_databases ?? []).find((item) => item.binding === 'MIGRATION_DB');
+          if (config.name !== 'customs-os-migration-staging' ||
+              database?.database_name !== 'customs-os-migration-staging' ||
+              String(database?.database_id ?? '').toLowerCase() !== 'b938fa3c-4995-4d27-aeda-f72f2d484a3c') {
+            throw new Error('Refusing auth-policy write: exact isolated Staging D1 identity was not verified.');
+          }
+          const password = process.env.CUSTOMS_ADMIN_PASSWORD || '';
+          if (!password) throw new Error('The admin bootstrap passphrase is unavailable; refusing auth-policy evaluation.');
+          if (password.length >= 12) {
+            console.log(JSON.stringify({ shortInitialPassphrase: false, d1CredentialMetadataChanged: false }));
+            process.exit(0);
+          }
+          const sql = "UPDATE customs_os_auth_credentials " +
+            "SET password_reset_required = 1 " +
+            "WHERE email_normalized = 'admin@darbandicommercial.ir' " +
+            "AND password_reset_required = 0 " +
+            "AND password_changed_at = created_at";
+          const output = execFileSync('npx', [
+            'wrangler@4', 'd1', 'execute', 'customs-os-migration-staging',
+            '--remote', '--config', configPath, '--command', sql, '--json',
+          ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+          let result;
+          try { result = JSON.parse(output); }
+          catch { throw new Error('Staging password-policy update returned an unreadable result.'); }
+          const entries = Array.isArray(result) ? result : [result];
+          const updated = entries.reduce((sum, item) => {
+            const changes = item?.results?.[0]?.meta?.changes ?? item?.meta?.changes ?? 0;
+            return sum + Number(changes || 0);
+          }, 0);
+          console.log(JSON.stringify({
+            shortInitialPassphrase: true,
+            d1CredentialMetadataChanged: updated > 0,
+            credentialRowsUpdated: updated,
+            operationalRowsTouched: false,
+          }));
+          NODE
+
       - name: Ensure isolated Staging auth encryption secret exists without rotating it
         shell: bash
         run: |
