@@ -297,12 +297,15 @@ export const handleShipmentsApi = async (
         'SELECT COUNT(*) AS total FROM registration_orders WHERE organization_id=?',
       ).bind(profile.organization_id).first<{ total: number }>();
       const rows = await db.prepare(
-        'SELECT id,client_id,order_number,case_id,is_closed,bank_name,bank_branch,bank_branch_code,payment_instrument_code ' +
+        'SELECT id,client_id,order_number,order_date,status,case_id,is_closed,value_amount,currency,' +
+        'net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code ' +
         'FROM registration_orders WHERE organization_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
       ).bind(profile.organization_id, limit, offset).all<{
-        id: string; client_id: string | null; order_number: string; case_id: string | null;
-        is_closed: number | boolean; bank_name: string | null; bank_branch: string | null;
-        bank_branch_code: string | null; payment_instrument_code: string | null;
+        id: string; client_id: string | null; order_number: string; order_date: string | null;
+        status: string | null; case_id: string | null; is_closed: number | boolean;
+        value_amount: number | null; currency: string | null; net_weight_kg: number | null; gross_weight_kg: number | null;
+        bank_name: string | null; bank_branch: string | null; bank_branch_code: string | null;
+        payment_instrument_code: string | null;
       }>();
       return json({
         ok: true,
@@ -315,6 +318,42 @@ export const handleShipmentsApi = async (
       return fail('SHIPMENT_OPTIONS_NOT_READY', 503);
     }
   }
+  if (request.method === 'GET' && url.pathname === COLLECTION + '/reference-data') {
+    try {
+      const [clients, vessels, shippingLines, customsOffices, cases] = await Promise.all([
+        db.prepare(
+          'SELECT id,name,national_id FROM clients WHERE organization_id=? ORDER BY name COLLATE NOCASE,id LIMIT 1000',
+        ).bind(profile.organization_id).all(),
+        db.prepare(
+          'SELECT id,name,imo_number,flag_code,shipping_line_id FROM vessels WHERE organization_id=? ORDER BY name COLLATE NOCASE,id LIMIT 1000',
+        ).bind(profile.organization_id).all(),
+        db.prepare(
+          'SELECT id,name,name_fa FROM shipping_lines WHERE organization_id=? ORDER BY name COLLATE NOCASE,id LIMIT 1000',
+        ).bind(profile.organization_id).all(),
+        db.prepare(
+          'SELECT id,code,name,city,is_active FROM customs_offices WHERE organization_id=? ORDER BY name COLLATE NOCASE,id LIMIT 1000',
+        ).bind(profile.organization_id).all(),
+        db.prepare(
+          'SELECT id,registration_order_no FROM cases WHERE organization_id=? ORDER BY created_at DESC,id DESC LIMIT 1000',
+        ).bind(profile.organization_id).all(),
+      ]);
+      return json({
+        ok: true,
+        clients: clients.results,
+        vessels: vessels.results,
+        shippingLines: shippingLines.results,
+        customsOffices: customsOffices.results.map((office) => ({
+          ...office,
+          is_active: Boolean((office as Record<string, unknown>).is_active),
+        })),
+        cases: cases.results,
+        dataScope: 'authenticated_organization_only',
+      });
+    } catch {
+      return fail('SHIPMENT_REFERENCE_DATA_NOT_READY', 503);
+    }
+  }
+
   const id = routeId(url.pathname);
   if (id instanceof Response) return id;
   if (request.method === 'GET' && id === null) {
