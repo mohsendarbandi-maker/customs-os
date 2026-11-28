@@ -31,7 +31,7 @@ export class CloudflareCaseSelectorError extends Error {
   constructor(code: string) {
     super(code === 'UNAUTHORIZED' ? 'نشست ورود معتبر نیست؛ دوباره وارد شوید.'
       : code === 'FORBIDDEN' ? 'دسترسی لازم برای مشاهده پرونده‌ها وجود ندارد.'
-      : 'دریافت اطلاعات انتخاب پرونده از D1 ناموفق بود: ' + code);
+      : 'دریافت اطلاعات انتخاب پرونده از Cloudflare ناموفق بود. لطفاً بعداً دوباره تلاش کنید.');
     this.name = 'CloudflareCaseSelectorError';
     this.code = code;
   }

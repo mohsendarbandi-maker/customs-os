@@ -41,7 +41,7 @@ export class CloudflareCasesApiError extends Error {
     super(code === 'UNAUTHORIZED' ? 'نشست ورود معتبر نیست؛ دوباره وارد شوید.'
       : code === 'FORBIDDEN' ? 'دسترسی لازم برای مشاهده پرونده‌ها وجود ندارد.'
       : code === 'CASE_NOT_FOUND' ? 'پرونده پیدا نشد یا به آن دسترسی ندارید.'
-      : 'دریافت اطلاعات پرونده ناموفق بود: ' + code);
+      : 'دریافت اطلاعات پرونده از Cloudflare ناموفق بود. لطفاً بعداً دوباره تلاش کنید.');
     this.name = 'CloudflareCasesApiError'; this.code = code;
   }
 }
