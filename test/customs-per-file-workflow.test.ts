@@ -10,11 +10,12 @@ const migration = read('supabase/migrations/20261118120000_customs_per_file_oper
 const gateway = read('supabase/functions/messenger-gateway/index.ts');
 
 describe('per-file customs document lifecycle', () => {
-  it('preserves source filename while saving a custom display name, type, tags and operation assignments per shipment file', () => {
-    expect(shipment).toContain('type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[]');
-    expect(shipment).toContain('document_name:staged.displayName.trim()||staged.name,original_file_name:staged.name');
-    expect(shipment).toContain('document_type:staged.documentType,tags:staged.tags,operation_sections:staged.operationSections');
-    expect(shipment).toContain('برچسب‌های همین فایل');
+  it('defers shipment document upload and per-file metadata until the Cloudflare File Manager module', () => {
+    expect(shipment).not.toMatch(/supabase\s*\./);
+    expect(shipment).not.toContain('shipment_documents');
+    expect(shipment).toContain('در حال انتقال به Cloudflare · مرحله ۵');
+    expect(shipment).not.toContain('storage_backend');
+    expect(shipment).not.toContain('telegram_archive_requested');
   });
   it('archives File Manager drafts one-by-one and persists each row’s own tags and operation sections', () => {
     expect(manager).toContain('type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[]}');

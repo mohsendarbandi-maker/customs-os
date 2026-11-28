@@ -6,8 +6,10 @@ const root = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
 describe('contextual reminder actions', () => {
-  it('offers reminder creation from shipment registration and finance detail', () => {
-    expect(read('src/pages/ShipmentFirstPage.tsx')).toContain('entityType="shipments" entityId={selected}');
+  it('defers reminder creation from shipment registration while retaining the finance reminder action', () => {
+    const shipment = read('src/pages/ShipmentFirstPage.tsx');
+    expect(shipment).not.toContain('AddReminderButton');
+    expect(shipment).toContain('در حال انتقال به Cloudflare · مراحل ۶ و ۷');
     expect(read('src/pages/FinanceShipmentPage.tsx')).toContain('entityType="shipments" entityId={s.id}');
   });
 
@@ -23,7 +25,6 @@ describe('contextual reminder actions', () => {
 
   it('reuses the existing AddReminderButton and does not add another create path', () => {
     for (const file of [
-      'src/pages/ShipmentFirstPage.tsx',
       'src/pages/FinanceShipmentPage.tsx',
       'src/pages/CustomsDocumentManagerPage.tsx',
       'src/pages/CaseRegistryPage.tsx',
@@ -31,5 +32,6 @@ describe('contextual reminder actions', () => {
     ]) {
       expect(read(file)).toContain("features/reminders/AddReminderButton");
     }
+    expect(read('src/pages/ShipmentFirstPage.tsx')).not.toContain("features/reminders/AddReminderButton");
   });
 });

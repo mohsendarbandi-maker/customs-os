@@ -137,34 +137,18 @@ describe('AI Operator security invariants',()=>{
    expect(workspace).toContain(String.raw`ثبت\s*`);
    expect(workspace).not.toContain(String.raw`\\b(create`);
  });
-  it('shows the B/L immediately, persists it securely, and extracts small files locally',()=>{
+  it('keeps shipment registration on the D1 API and explicitly defers document storage to the File Manager migration',()=>{
     const shipment=readFileSync(new URL('../src/pages/ShipmentFirstPage.tsx',import.meta.url),'utf8');
-    const assistant=readFileSync(new URL('../supabase/functions/ai-assistant/index.ts',import.meta.url),'utf8');
-    expect(shipment).toContain('URL.createObjectURL(file)');
-    expect(shipment).toContain('setPendingDocuments(previous=>[...previous,pending])');
-     expect(shipment).toContain("uploadStatus:'uploading'");
-     expect(shipment).toContain('void storePendingShipmentDocument(pending)');
-     expect(shipment).toContain('supabase.storage.from(BUCKET).upload(storagePath,document.file');
-     expect(shipment).toContain('document_storage_path:document.storagePath');
-     expect(shipment).toContain('telegram_archive_requested:true');
-     expect(shipment).toContain('getDefaultShipmentUploadFolder(selected)');
-    expect(shipment).toContain('fileToBase64(document.file)');
-    expect(shipment).toContain('document_data:localDocumentData');
-    expect(shipment).toContain('LOCAL_AI_DOCUMENT_LIMIT=4*1024*1024');
-     expect(shipment).toContain("storage_path:staged.storagePath!,storage_backend:'supabase'");
-     expect(shipment).toContain('update({telegram_archive_requested:true})');
-     expect(shipment).toContain('supabase.storage.from(BUCKET).upload(storagePath,file');
-    expect(shipment).toContain('انتخاب فایل بارنامه');
-     expect(shipment).toContain('برای آرشیو تلگرام صف می‌شود');
-    expect(shipment).not.toContain('disabled={!form.ownerId}');
-    expect(shipment).not.toContain("!selected&&profile?.role!=='client'");
-     expect(shipment).not.toContain('uploadTelegramArchivedFile');
-    expect(shipment).not.toContain('archiveShipmentDocumentInBackground(doc.id');
-    expect(assistant).toContain("telegramFileAssetId=String(b.telegram_file_asset_id||'').trim()");
-    expect(assistant).toContain("maxOutputTokens:650,temperature:0.2");
-    expect(assistant).toContain("maxOutputTokens:900,temperature:0.2");
-    expect(assistant).toContain("/api/messenger/files/'+encodeURIComponent(telegramFileAssetId)+'/download");
-    expect(assistant).toContain("v1beta/interactions");
+    const api=readFileSync(new URL('../src/lib/cloudflareShipments.ts',import.meta.url),'utf8');
+    expect(shipment).toContain('cloudflareShipmentsApi.create(input)');
+    expect(shipment).toContain('cloudflareShipmentsApi.update(selected, input)');
+    expect(shipment).not.toMatch(/supabase\s*\./);
+    expect(shipment).not.toContain('invokeEdgeFunction');
+    expect(shipment).not.toContain('supabase.storage');
+    expect(shipment).toContain('در حال انتقال به Cloudflare · مرحله ۵');
+    expect(api).toContain("'/api/shipments'");
+    expect(api).toContain('DUPLICATE_BILL_OF_LADING');
+    expect(api).toContain("credentials: 'same-origin'");
   });
 
   it('passes the uploaded document size from AIWorkspace so the Edge Function can avoid Base64 re-upload',()=>{

@@ -100,36 +100,22 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(preDeclaration).not.toContain("docs.filter(d=>d.storage_backend!=='telegram'&&!d.file_asset_id)");
   });
 
-  it('prevents duplicate bill-of-lading shipments and directs the user to the existing shipment', () => {
-    expect(shipmentPage).toContain('const sameShipmentUniqueKey=');
-    expect(shipmentPage).toContain('rows.find(row=>sameShipmentUniqueKey(row,form,selected))');
-    expect(shipmentPage).toContain("e?.code==='23505'");
-    expect(shipmentPage).toContain("uq_shipments_bl_line_year");
-    expect(shipmentPage).toContain("باز کردن محموله موجود");
-    expect(shipmentPage).toContain('select(SHIPMENT_ROW_SELECT)');
-    expect(shipmentPage).not.toContain('drop index uq_shipments_bl_line_year');
+  it('rejects duplicate bills of lading through the D1 API and lets the user open the existing shipment', () => {
+    expect(shipmentPage).toContain('cloudflareShipmentsApi.create(input)');
+    expect(shipmentPage).toContain("saveError.code === 'DUPLICATE_BILL_OF_LADING'");
+    expect(shipmentPage).toContain('saveError.shipmentId');
+    expect(shipmentPage).toContain('cloudflareShipmentsApi.get(duplicateShipmentId)');
+    expect(shipmentPage).toContain('باز کردن محموله موجود');
+    expect(shipmentPage).not.toMatch(/supabase\s*\./);
+    expect(read('src/lib/cloudflareShipments.ts')).toContain('DUPLICATE_BILL_OF_LADING');
   });
 
-  it('selects bill of lading files immediately, saves them securely, and queues Telegram after shipment creation', () => {
-    expect(shipmentPage).toContain('URL.createObjectURL(file)');
-    expect(shipmentPage).toContain('setPendingDocuments(previous=>[...previous,pending])');
-    expect(shipmentPage).toContain("uploadStatus:'uploading'");
-    expect(shipmentPage).toContain('void storePendingShipmentDocument(pending)');
-    expect(shipmentPage).toContain('supabase.storage.from(BUCKET).upload(storagePath,document.file');
-    expect(shipmentPage).toContain('setPreviewBillOfLadingUrl(previewUrl)');
-    expect(shipmentPage).toContain('fileToBase64(document.file)');
-    expect(shipmentPage).toContain('document_storage_path:document.storagePath');
-    expect(shipmentPage).toContain("storage_path:staged.storagePath!,storage_backend:'supabase'");
-    expect(shipmentPage).toContain('telegram_archive_requested:true');
-    const pickerStart = shipmentPage.indexOf('const uploadStagedShipmentDocuments=');
-    const pickerEnd = shipmentPage.indexOf('const previewPendingBillOfLading=', pickerStart);
-    const pickerCode = shipmentPage.slice(pickerStart,pickerEnd);
-    expect(pickerCode).toContain('void storePendingShipmentDocument(pending)');
-    expect(pickerCode).not.toContain('archiveShipmentDocumentInBackground');
-    expect(shipmentPage).toContain('supabase.storage.from(BUCKET).upload(storagePath,file');
-    expect(shipmentPage).toContain('update({telegram_archive_requested:true})');
-    expect(shipmentPage).not.toContain('createTelegramArchiveIdempotencyKey');
-    expect(shipmentPage).not.toContain('uploadTelegramArchivedFile');
+  it('disables shipment document upload until the D1 File Manager API is ready', () => {
+    expect(shipmentPage).toContain('در حال انتقال به Cloudflare · مرحله ۵');
+    expect(shipmentPage).not.toContain('supabase.storage');
+    expect(shipmentPage).not.toContain('shipment_documents');
+    expect(shipmentPage).not.toContain('telegram_archive_requested');
+    expect(shipmentPage).not.toContain('getDefaultShipmentUploadFolder');
   });
 
   it('uploads shipment documents to secure browser Storage first and queues Telegram archival independently', () => {
@@ -159,7 +145,7 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(gateway).toContain('shipment_document_id:sourceShipmentDocumentId||null');
     expect(gateway).toContain('eq("telegram_archive_requested",true)');
     expect(gateway).toContain('.in("shipment_document_id",queuedDocumentIds)');
-    expect(shipmentPage).toMatch(/telegram_archive_requested\s*:\s*true/);
+    expect(shipmentPage).not.toMatch(/supabase\s*\./);\n    expect(shipmentPage).toContain('در حال انتقال به Cloudflare · مرحله ۵');
   });
 
   it('provides global business/document search, and preserves organization scoping in the RPC', () => {

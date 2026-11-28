@@ -104,6 +104,7 @@ export const ShipmentFirstPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [duplicateShipmentId, setDuplicateShipmentId] = useState('');
 
   const formDraft = useAutosavedDraft(
     formDraftKey(profile?.id, 'shipment-first:' + (profile?.organization_id || ''), profile?.organization_id),
@@ -186,6 +187,7 @@ export const ShipmentFirstPage: React.FC = () => {
     setForm(next.form);
     setMessage('فرم محموله جدید آماده ثبت است.');
     setError('');
+    setDuplicateShipmentId('');
   };
 
   const save = async () => {
@@ -266,6 +268,11 @@ export const ShipmentFirstPage: React.FC = () => {
       setMessage(selected ? 'تغییرات محموله در D1 ذخیره شد.' : 'محموله و پروندهٔ مرتبط در D1 ثبت شدند.');
       await load();
     } catch (saveError) {
+      if (saveError instanceof CloudflareShipmentsApiError && saveError.code === 'DUPLICATE_BILL_OF_LADING' && saveError.shipmentId) {
+        setDuplicateShipmentId(saveError.shipmentId);
+        setMessage('بارنامهٔ مشابه در D1 پیدا شد؛ محمولهٔ موجود را باز کنید.');
+        await load();
+      }
       setError(safeErrorMessage(saveError));
     } finally {
       setBusy(false);
@@ -295,6 +302,11 @@ export const ShipmentFirstPage: React.FC = () => {
             </button>
           </div>
         </header>
+
+        <div className="shipment-mobile-stepper" aria-label="مراحل ثبت محموله">
+          <span>اطلاعات پایه</span>
+          <span>تأیید نهایی</span>
+        </div>
 
         <section className="grid gap-3 md:grid-cols-3">
           <div className="rounded-xl border app-border bg-[var(--surface)] p-3 text-sm">
@@ -401,6 +413,20 @@ export const ShipmentFirstPage: React.FC = () => {
             {selected && <span className="self-center text-xs app-muted">شناسه محموله: <b dir="ltr">{selected}</b></span>}
           </div>
         </section>
+
+        {duplicateShipmentId && (
+          <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+            <b className="text-sm">بارنامهٔ تکراری</b>
+            <p className="mt-1 text-xs app-muted">برای جلوگیری از ایجاد پروندهٔ تکراری، محمولهٔ موجود را باز کنید.</p>
+            <button type="button" className="mt-3 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-bold text-white" onClick={() => {
+              void cloudflareShipmentsApi.get(duplicateShipmentId).then(result => {
+                setRows(previous => [result.shipment, ...previous.filter(row => row.id !== result.shipment.id)]);
+                edit(result.shipment);
+                setDuplicateShipmentId('');
+              }).catch(() => setError('باز کردن محمولهٔ موجود از D1 انجام نشد.'));
+            }}>باز کردن محموله موجود</button>
+          </section>
+        )}
 
         <section className="rounded-2xl border app-border bg-[var(--surface)] p-4">
           <div className="mb-3 flex items-center justify-between gap-3">
