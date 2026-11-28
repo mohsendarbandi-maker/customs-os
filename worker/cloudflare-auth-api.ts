@@ -516,7 +516,7 @@ async function bootstrapAdmin(
   const verifier = typeof body.new_verifier === 'string' ? body.new_verifier : '';
   const salt = typeof body.new_salt === 'string' ? body.new_salt : '';
   const iterations = Number(body.new_iterations);
-  if (email !== ADMIN_EMAIL || !validEmail(email) || password.length < 12 || password.length > 256 ||
+  if (email !== ADMIN_EMAIL || !validEmail(email) || password.length < 1 || password.length > 256 ||
       !/^[0-9a-f]{64}$/i.test(verifier) || !/^[0-9a-f]{64}$/i.test(salt) ||
       iterations !== PASSWORD_ITERATIONS || !constantTimeEqual(password, env.AUTH_BOOTSTRAP_PASSWORD)) {
     await recordIpFailure(db, ipHash, now);
