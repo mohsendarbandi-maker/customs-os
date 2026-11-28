@@ -308,20 +308,24 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(fileManager).toContain('file-manager-flat-panel');
   });
 
-  it('keeps File Manager archive-only and exposes shipment reports in a separate workspace', () => {
+  it('keeps File Manager archive-only and marks shipment reports as migrating until a D1 API exists', () => {
     expect(fileManager).not.toContain('file_manager_shipment_reports');
     expect(fileManager).not.toContain('گزارش محموله');
-    expect(shipmentReportsPage).toContain('file_manager_shipment_reports');
+    expect(shipmentReportsPage).not.toContain('file_manager_shipment_reports');
     expect(shipmentReportsPage).toContain('گزارش‌های محموله');
+    expect(shipmentReportsPage).toContain('در حال انتقال به Cloudflare');
+    expect(shipmentReportsPage).not.toContain('supabase');
     expect(app).toContain('path="/shipment-reports"');
     expect(navigation).toContain("to: '/shipment-reports'");
   });
 
-  it('keeps the shipment showcase independent and connects daily reminders to shipment cards', () => {
+  it('keeps the shipment showcase on D1 and clearly disables reminders until their API is migrated', () => {
     expect(shipmentShowcase).toContain('ویترین محموله');
     expect(shipmentShowcase).toContain('SHIPMENT BOARD');
-    expect(shipmentShowcase).toContain('operational_reminders');
-    expect(shipmentShowcase).toContain('shipment-reports?shipmentId=');
+    expect(shipmentShowcase).not.toContain('operational_reminders');
+    expect(shipmentShowcase).toContain('در حال انتقال به Cloudflare است.');
+    expect(shipmentShowcase).not.toContain('supabase');
+    expect(shipmentShowcase).toContain('/shipment-reports');
     expect(shipmentShowcase).not.toContain('file_manager_shipment_reports');
     expect(shipmentShowcase).not.toContain('آخرین فعالیت');
     expect(shipmentShowcase).toContain('fm-showcase-pagination');
