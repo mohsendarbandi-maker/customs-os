@@ -75,6 +75,7 @@ class FakeD1 implements FileManagerD1Database {
   };
   job: Job | null = null;
   storedFile: Record<string, unknown> | null = null;
+  storedShipmentDocument: Record<string, unknown> | null = null;
   runs: Array<{ sql: string; values: unknown[] }> = [];
   batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
 
@@ -85,6 +86,7 @@ class FakeD1 implements FileManagerD1Database {
     if (sql.includes('FROM file_manager_folders WHERE id=?')) return this.folder as T;
     if (sql.includes('FROM file_manager_upload_jobs WHERE organization_id=?')) return this.job as T | null;
     if (sql.includes('FROM file_manager_files WHERE id=?')) return this.storedFile as T | null;
+    if (sql.includes('FROM shipment_documents WHERE id=?')) return this.storedShipmentDocument as T | null;
     throw new Error('Unexpected first query: ' + sql);
   }
 
@@ -137,6 +139,24 @@ class FakeD1 implements FileManagerD1Database {
       return { sql:item.sql,values:item.values };
     });
     this.batches.push(prepared);
+    const documentInsert = prepared.find((item) => item.sql.includes('INSERT OR IGNORE INTO shipment_documents'));
+    if (documentInsert) {
+      this.storedShipmentDocument = {
+        id:documentInsert.values[0],
+        organization_id:documentInsert.values[1],
+        shipment_id:documentInsert.values[2],
+        uploaded_by:documentInsert.values[3],
+        document_name:documentInsert.values[4],
+        original_file_name:documentInsert.values[5],
+        storage_path:documentInsert.values[6],
+        mime_type:documentInsert.values[7],
+        file_size_bytes:documentInsert.values[8],
+        extraction_status:documentInsert.values[11],
+        file_asset_id:documentInsert.values[12],
+        folder_id:documentInsert.values[13],
+        telegram_message_id:documentInsert.values[14],
+      };
+    }
     const insert = prepared.find((item) => item.sql.includes('INSERT OR IGNORE INTO file_manager_files'));
     if (insert) {
       this.storedFile = {
@@ -144,7 +164,8 @@ class FakeD1 implements FileManagerD1Database {
         file_asset_id:insert.values[4],
         external_message_id:insert.values[8],
         size_bytes:insert.values[7],
-        operation_sections:insert.values[13],
+        shipment_document_id:insert.values[12],
+        operation_sections:insert.values[14],
       };
     }
     if (this.job) this.job.status='stored';
@@ -199,20 +220,28 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
       profile,
       fetcher,
     );
-    const body = await response.json() as {ok:boolean;fileAssetId:string;externalMessageId:string;folderId:string};
+    const body = await response.json() as {ok:boolean;shipmentDocumentId:string|null;fileAssetId:string;externalMessageId:string;folderId:string};
     expect(response.status, 'Upload API response: ' + JSON.stringify(body)).toBe(201);
     expect(body.ok).toBe(true);
     expect(body.fileAssetId).toBeDefined();
+    expect(body.shipmentDocumentId).toBe(db.job?.id);
     expect(body.externalMessageId).toBe('321');
     expect(body.folderId).toBe(db.folder.id);
     expect(telegramCalled).toBe(true);
     expect(db.job?.status).toBe('stored');
     expect(db.job?.telegram_file_id).toBe('telegram-file-a');
     expect(db.batches).toHaveLength(1);
+    expect(db.batches[0].some((statement) => statement.sql.includes('INSERT OR IGNORE INTO shipment_documents'))).toBe(true);
     expect(db.batches[0].some((statement) => statement.sql.includes('INSERT INTO customs_os_audit_events'))).toBe(true);
     expect(db.job?.operation_sections).toBe(JSON.stringify(['evaluation','exit']));
     expect(db.storedFile?.file_asset_id).toBe(body.fileAssetId);
+    expect(db.storedFile?.shipment_document_id).toBe(body.shipmentDocumentId);
     expect(db.storedFile?.operation_sections).toBe(JSON.stringify(['evaluation','exit']));
+    expect(db.storedShipmentDocument?.id).toBe(body.shipmentDocumentId);
+    expect(db.storedShipmentDocument?.shipment_id).toBe(db.folder.shipment_id);
+    expect(db.storedShipmentDocument?.storage_path).toBe('telegram://' + body.fileAssetId);
+    expect(db.storedShipmentDocument?.telegram_message_id).toBe('321');
+    expect(db.storedShipmentDocument?.extraction_status).toBe('pending');
     const uploadLedger = db.runs.find((item) => item.sql.startsWith('INSERT OR IGNORE INTO file_manager_upload_jobs'));
     expect(uploadLedger?.sql).toContain('tags,operation_sections,status');
     expect(uploadLedger?.values).toHaveLength(17);
