@@ -1,4 +1,4 @@
-import { chromium, devices } from 'playwright';
+import { webkit, devices } from 'playwright';
 
 const baseUrl = (process.env.BASE_URL || '').replace(/\/$/, '');
 const email = 'admin@darbandicommercial.ir';
@@ -8,7 +8,7 @@ if (!baseUrl || !password) {
   throw new Error('BASE_URL and CUSTOMS_ADMIN_PASSWORD are required for the Staging mobile login smoke test.');
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await webkit.launch({ headless: true });
 try {
   const context = await browser.newContext({
     ...devices['iPhone 13 Pro Max'],
@@ -268,6 +268,7 @@ try {
   console.log(JSON.stringify({
     ok: true,
     device: 'iPhone 13 Pro Max viewport',
+    browserEngine: 'Playwright WebKit emulation',
     viewportWidth: layout.viewportWidth,
     horizontalOverflow: false,
     loginFormVisible: true,
