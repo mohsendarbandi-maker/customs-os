@@ -99,7 +99,7 @@ export async function signInWithCloudflarePassword(emailInput: string, password:
     challenge = await authRequest<ChallengeResponse>('/challenge', post({ email }));
   }
 
-  const proof = await createCloudflareAuthProof(email, 'login', challenge, password);
+  const proof = await createCloudflareAuthProof(email, 'login', challenge, password, 1);
   return authRequest<CloudflareAuthSession>('/login', post({
     email,
     challenge_id: challenge.challenge_id,
