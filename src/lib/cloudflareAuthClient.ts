@@ -121,6 +121,7 @@ export async function changeCloudflarePassword(currentPassword: string, newPassw
     'password_change',
     challenge,
     currentPassword,
+    1,
   );
   const replacement = await deriveCloudflarePasswordVerifier(newPassword);
   return authRequest<{ ok: true; password_reset_required: false }>('/password/change', post({
