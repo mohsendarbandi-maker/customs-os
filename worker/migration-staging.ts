@@ -536,6 +536,76 @@ export default {
           return json({ ok: false, error: 'STAGING_DATABASE_UNAVAILABLE' }, 503);
         }
       }
+      if (url.pathname === '/migration/auth-profile-readiness') {
+        try {
+          const columnsResult = await env.MIGRATION_DB.prepare('PRAGMA table_info(profiles)').all<{ name: string }>();
+          const columns = columnsResult.results.map((item) => item.name);
+          const requiredColumns = ['id', 'organization_id', 'role', 'is_active'];
+          const missingRequiredColumns = requiredColumns.filter((name) => !columns.includes(name));
+          const profileTotal = await env.MIGRATION_DB.prepare(
+            'SELECT COUNT(*) AS total FROM profiles',
+          ).first<{ total: number }>();
+          if (missingRequiredColumns.length > 0) {
+            return json({
+              ok: false,
+              inspection: 'read_only_profile_eligibility_counts_only',
+              profilesTotal: profileTotal?.total ?? null,
+              columns,
+              missingRequiredColumns,
+              reason: 'PROFILE_SCHEMA_INCOMPLETE',
+            }, 503);
+          }
+          const eligibleCounts = await env.MIGRATION_DB.prepare(
+            'SELECT ' +
+            'SUM(CASE WHEN organization_id = ? THEN 1 ELSE 0 END) AS expectedOrganizationProfiles, ' +
+            'SUM(CASE WHEN role IN (\'owner\', \'admin\') AND is_active = 1 THEN 1 ELSE 0 END) AS activeElevatedProfilesAnyOrganization, ' +
+            'SUM(CASE WHEN organization_id = ? AND role IN (\'owner\', \'admin\') AND is_active = 1 THEN 1 ELSE 0 END) AS activeElevatedProfilesExpectedOrganization ' +
+            'FROM profiles',
+          ).bind('ad95fdf1-e0e2-439b-92b0-c20ab07cacdd', 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd').first<{
+            expectedOrganizationProfiles: number | null;
+            activeElevatedProfilesAnyOrganization: number | null;
+            activeElevatedProfilesExpectedOrganization: number | null;
+          }>();
+          let emailCounts: {
+            adminEmailMatchesAnyOrganization: number | null;
+            adminEmailMatchesExpectedOrganization: number | null;
+          } = {
+            adminEmailMatchesAnyOrganization: null,
+            adminEmailMatchesExpectedOrganization: null,
+          };
+          if (columns.includes('email')) {
+            const matches = await env.MIGRATION_DB.prepare(
+              'SELECT ' +
+              'SUM(CASE WHEN lower(trim(COALESCE(email, \'\'))) = ? THEN 1 ELSE 0 END) AS adminEmailMatchesAnyOrganization, ' +
+              'SUM(CASE WHEN organization_id = ? AND lower(trim(COALESCE(email, \'\'))) = ? THEN 1 ELSE 0 END) AS adminEmailMatchesExpectedOrganization ' +
+              'FROM profiles',
+            ).bind('admin@darbandicommercial.ir', 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd', 'admin@darbandicommercial.ir').first<{
+              adminEmailMatchesAnyOrganization: number | null;
+              adminEmailMatchesExpectedOrganization: number | null;
+            }>();
+            emailCounts = {
+              adminEmailMatchesAnyOrganization: matches?.adminEmailMatchesAnyOrganization ?? 0,
+              adminEmailMatchesExpectedOrganization: matches?.adminEmailMatchesExpectedOrganization ?? 0,
+            };
+          }
+          const eligible = eligibleCounts?.activeElevatedProfilesExpectedOrganization ?? 0;
+          return json({
+            ok: true,
+            inspection: 'read_only_profile_eligibility_counts_only',
+            profilesTotal: profileTotal?.total ?? null,
+            columns,
+            emailColumnPresent: columns.includes('email'),
+            expectedOrganizationProfiles: eligibleCounts?.expectedOrganizationProfiles ?? 0,
+            activeElevatedProfilesAnyOrganization: eligibleCounts?.activeElevatedProfilesAnyOrganization ?? 0,
+            activeElevatedProfilesExpectedOrganization: eligible,
+            ...emailCounts,
+            bootstrapCanProceedByCount: eligible === 1,
+            noProfileOrCredentialWritten: true,
+          });
+        } catch {
+          return json({ ok: false, error: 'AUTH_PROFILE_READINESS_UNAVAILABLE' }, 503);
+        }
+      }
       if (url.pathname === '/migration/schema') {
         try {
           const tableList = await env.MIGRATION_DB.prepare(
