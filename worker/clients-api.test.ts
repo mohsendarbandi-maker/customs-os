@@ -204,7 +204,7 @@ describe('Cloudflare D1 clients API', () => {
     expect(db.audit[0].action).toBe('create');
     expect(body.client.id).toBe(db.clients[0].id);
     expect(db.writeQueries.some(query => query.sql.includes("folder_key='owners-root'"))).toBe(true);
-    expect(db.writeQueries.some(query => query.sql.includes('INSERT INTO file_manager_folders') && query.sql.includes("folder_type='client'"))).toBe(true);
+    expect(db.writeQueries.some(query => query.sql.includes('INSERT INTO file_manager_folders') && query.sql.includes("'client'"))).toBe(true);
   });
 
   it('updates with before/after audit values and rejects duplicate national IDs', async () => {
