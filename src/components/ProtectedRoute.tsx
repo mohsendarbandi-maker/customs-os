@@ -8,7 +8,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-  const { user, profile, loading, needsOnboarding, error, signOut, refreshProfile } = useAuth();
+  const { user, profile, loading, needsOnboarding, error, signOut, refreshProfile, passwordResetRequired } = useAuth();
   const location = useLocation();
 
   // Revalidating the same signed-in user's profile is background work. Do not
@@ -65,6 +65,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   if (!user) {
     const loginPath = location.pathname.startsWith('/reminders') ? '/reminders/login' : '/login';
     return <Navigate to={loginPath} state={{ from: location }} replace />;
+  }
+
+  // A legacy short password may start a valid session, but cannot access
+  // operational routes until it is changed through the dedicated security page.
+  if (passwordResetRequired && !location.pathname.startsWith('/settings/security')) {
+    return <Navigate to="/settings/security" replace state={{ from: location }} />;
   }
 
   // Gate 4: Registered but missing Tenant/Profile records
