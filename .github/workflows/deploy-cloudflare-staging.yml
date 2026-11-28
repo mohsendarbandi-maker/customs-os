@@ -746,6 +746,27 @@ jobs:
           test "$devices_code" = "200"
           jq -e '.ok == true and (.sessions | type == "array") and any(.sessions[]; .is_current == true and has("device_label") and has("last_active_at"))' "$work_dir/devices.json" >/dev/null
 
+          # A legacy short password may sign in so the owner can reach the
+          # security form, but operational APIs must stay blocked until upgrade.
+          if jq -e '.password_reset_required == true' "$work_dir/restored-session.json" >/dev/null; then
+            blocked_code="$(curl --silent --show-error --max-time 25 --output "$work_dir/reset-gated-cases.json" --write-out '%{http_code}' \
+              --cookie "$work_dir/cookies.txt" "$base/api/cases?limit=1&offset=0")"
+            test "$blocked_code" = "401"
+            jq -e '.error == "UNAUTHORIZED"' "$work_dir/reset-gated-cases.json" >/dev/null
+
+            logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/logout.json" \
+              --cookie "$work_dir/cookies.txt" --header "Origin: $base" --request POST \
+              --write-out '%{http_code}' "$base/api/auth/logout")"
+            test "$logout_code" = "200"
+            jq -e '.ok == true' "$work_dir/logout.json" >/dev/null
+            post_logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/post-logout-session.json" \
+              --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/session")"
+            test "$post_logout_code" = "200"
+            jq -e '.authenticated == false' "$work_dir/post-logout-session.json" >/dev/null
+            echo "Native admin login, session restore, device list, password-reset gate and logout verified. Operational API correctly requires password upgrade."
+            exit 0
+          fi
+
           cases_code="$(curl --silent --show-error --max-time 30 --output "$work_dir/cases.json" \
             --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/cases?limit=1&offset=0")"
           test "$cases_code" = "200"
