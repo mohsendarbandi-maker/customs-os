@@ -1,4 +1,4 @@
-import { isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
+import { evaluateMigrationTableCount, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
 import { handleCasesApi } from './cases-api';
 import { handleShipmentsApi } from './shipments-api';
@@ -39,6 +39,16 @@ interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   OPENWATERS_API_TOKEN?: string;
 }
+
+// These two shared customs-office records are intentionally restored by
+// supabase/migrations-cloudflare/0002_restore_customs_offices_reference_rows.sql.
+// They were absent from the source table export but are required by archived file metadata.
+const MIGRATION_SEEDED_REFERENCE_ROWS: Record<string, readonly string[]> = {
+  customs_offices: [
+    '3aa9da26-3ded-40e4-8772-51c5f4d8385b',
+    'faa23eed-35f3-49e4-be70-7d880edf3f07',
+  ],
+};
 
 const COOKIE = 'customs_os_stage_session';
 const ADMIN_EMAIL = 'admin@darbandicommercial.ir';
@@ -569,6 +579,8 @@ export default {
             expectedRows: number;
             importedRows: number;
             actualRows: number | null;
+            sourceRows: number | null;
+            seededRows: number;
             delta: number | null;
             verified: boolean;
           }> = [];
@@ -578,15 +590,18 @@ export default {
           let failedCounts = 0;
           let expectedTotal = 0;
           let actualTotal = 0;
+          let physicalActualTotal = 0;
+          let seededTotal = 0;
           let mismatchedTables = 0;
 
           for (const row of importRows.results) {
             expectedTotal += row.expected_rows;
             const tableName = row.table_name;
+            const seededIds = MIGRATION_SEEDED_REFERENCE_ROWS[tableName] || [];
             if (!existingTables.has(tableName)) {
               missingTargets += 1;
               const emptySource = row.status === 'empty_in_source' &&
-                row.expected_rows === 0 && row.imported_rows === 0;
+                row.expected_rows === 0 && row.imported_rows === 0 && seededIds.length === 0;
               if (emptySource) missingEmptySourceTables += 1;
               else missingRequiredTargets += 1;
               results.push({
@@ -595,6 +610,8 @@ export default {
                 expectedRows: row.expected_rows,
                 importedRows: row.imported_rows,
                 actualRows: emptySource ? 0 : null,
+                sourceRows: emptySource ? 0 : null,
+                seededRows: 0,
                 delta: emptySource ? 0 : null,
                 verified: emptySource,
               });
@@ -606,11 +623,26 @@ export default {
                 'SELECT COUNT(*) AS row_count FROM ' + identifier,
               ).first<{ row_count: number }>();
               const actualRows = typeof result?.row_count === 'number' ? result.row_count : null;
-              const delta = actualRows === null ? null : actualRows - row.expected_rows;
+              let seededRows = 0;
+              if (actualRows !== null && seededIds.length > 0) {
+                const placeholders = seededIds.map(() => '?').join(', ');
+                const seedResult = await env.MIGRATION_DB.prepare(
+                  'SELECT COUNT(*) AS row_count FROM ' + identifier + ' WHERE id IN (' + placeholders + ')',
+                ).bind(...seededIds).first<{ row_count: number }>();
+                seededRows = Number(seedResult?.row_count || 0);
+              }
+              const evaluation = evaluateMigrationTableCount(
+                row.expected_rows,
+                actualRows,
+                seededRows,
+                seededIds.length,
+              );
               if (actualRows === null) failedCounts += 1;
               else {
-                actualTotal += actualRows;
-                if (delta !== 0) mismatchedTables += 1;
+                actualTotal += evaluation.sourceRows || 0;
+                physicalActualTotal += actualRows;
+                seededTotal += seededRows;
+                if (evaluation.mismatch) mismatchedTables += 1;
               }
               results.push({
                 table: tableName,
@@ -618,8 +650,10 @@ export default {
                 expectedRows: row.expected_rows,
                 importedRows: row.imported_rows,
                 actualRows,
-                delta,
-                verified: actualRows !== null,
+                sourceRows: evaluation.sourceRows,
+                seededRows,
+                delta: evaluation.delta,
+                verified: actualRows !== null && evaluation.seededRowsVerified,
               });
             } catch {
               failedCounts += 1;
@@ -629,6 +663,8 @@ export default {
                 expectedRows: row.expected_rows,
                 importedRows: row.imported_rows,
                 actualRows: null,
+                sourceRows: null,
+                seededRows: 0,
                 delta: null,
                 verified: false,
               });
@@ -647,6 +683,8 @@ export default {
             sourceTableCount: results.length,
             expectedTotal,
             actualTotal,
+            physicalActualTotal,
+            seededTotal,
             missingTargets,
             missingEmptySourceTables,
             missingRequiredTargets,
