@@ -141,8 +141,10 @@ export async function getCloudflareDeviceSessions() {
   return response.sessions;
 }
 
+const DEVICE_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function revokeCloudflareDeviceSession(sessionId: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('INVALID_DEVICE_SESSION_ID');
+  if (!DEVICE_SESSION_ID_PATTERN.test(sessionId)) throw new Error('INVALID_DEVICE_SESSION_ID');
   return authRequest<{ ok: true; revoked_count: number }>(
     `/devices/${encodeURIComponent(sessionId)}`,
     { method: 'DELETE' },
