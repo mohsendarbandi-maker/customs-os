@@ -1,0 +1,114 @@
+import { chromium, devices } from 'playwright';
+
+const baseUrl = (process.env.BASE_URL || '').replace(/\/$/, '');
+const email = 'admin@darbandicommercial.ir';
+const password = process.env.CUSTOMS_ADMIN_PASSWORD || '';
+
+if (!baseUrl || !password) {
+  throw new Error('BASE_URL and CUSTOMS_ADMIN_PASSWORD are required for the Staging mobile login smoke test.');
+}
+
+const browser = await chromium.launch({ headless: true });
+try {
+  const context = await browser.newContext({
+    ...devices['iPhone 13 Pro Max'],
+    locale: 'fa-IR',
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+
+  const response = await page.goto(baseUrl + '/login', {
+    waitUntil: 'domcontentloaded',
+    timeout: 45_000,
+  });
+  if (!response?.ok()) {
+    throw new Error('Mobile login page returned HTTP ' + (response?.status() ?? 'no response'));
+  }
+
+  await page.getByRole('heading', { name: 'ورود به سیستم' }).waitFor({ state: 'visible', timeout: 20_000 });
+  const emailInput = page.locator('form input[type="email"]');
+  const passwordInput = page.locator('form input[type="password"]');
+  const submitButton = page.locator('form button[type="submit"]');
+
+  const layout = await page.evaluate(() => {
+    const rect = (selector) => {
+      const element = document.querySelector(selector);
+      return element ? element.getBoundingClientRect().toJSON() : null;
+    };
+    return {
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      bodyWidth: document.body.scrollWidth,
+      card: rect('.future-auth-card'),
+      email: rect('form input[type="email"]'),
+      password: rect('form input[type="password"]'),
+      submit: rect('form button[type="submit"]'),
+    };
+  });
+
+  if (layout.documentWidth > layout.viewportWidth + 1 || layout.bodyWidth > layout.viewportWidth + 1) {
+    throw new Error('Mobile login page has horizontal overflow: ' + JSON.stringify({
+      viewportWidth: layout.viewportWidth,
+      documentWidth: layout.documentWidth,
+      bodyWidth: layout.bodyWidth,
+    }));
+  }
+  if (!layout.card || layout.card.x < 0 || layout.card.right > layout.viewportWidth + 1) {
+    throw new Error('Login card is clipped outside the iPhone viewport.');
+  }
+  if (!layout.email || !layout.password || !layout.submit || layout.submit.height < 44) {
+    throw new Error('Email, password or touch-sized submit control is missing from the mobile login form.');
+  }
+
+  await emailInput.fill(email);
+  await passwordInput.fill(password);
+  await submitButton.click();
+
+  await page.waitForFunction(async () => {
+    if (window.location.pathname === '/login') return false;
+    const response = await fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' });
+    if (!response.ok) return false;
+    const payload = await response.json();
+    return payload.authenticated === true;
+  }, null, { timeout: 45_000 });
+
+  const destination = new URL(page.url()).pathname;
+  const logoutStatus = await page.evaluate(async () => {
+    const response = await fetch('/api/auth/logout', {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    return response.status;
+  });
+  if (logoutStatus !== 200) {
+    throw new Error('Mobile login smoke test could not revoke its test session; HTTP ' + logoutStatus);
+  }
+
+  const loggedOut = await page.evaluate(async () => {
+    const response = await fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' });
+    if (!response.ok) return false;
+    const payload = await response.json();
+    return payload.authenticated === false;
+  });
+  if (!loggedOut) throw new Error('The mobile login smoke-test session remained active after logout.');
+  if (pageErrors.length > 0) throw new Error('Browser runtime errors: ' + pageErrors.join(' | '));
+
+  console.log(JSON.stringify({
+    ok: true,
+    device: 'iPhone 13 Pro Max viewport',
+    viewportWidth: layout.viewportWidth,
+    horizontalOverflow: false,
+    loginFormVisible: true,
+    nativeD1Login: true,
+    postLoginPath: destination,
+    logoutRevokedSession: true,
+    passwordOrCookieLogged: false,
+  }));
+  await context.close();
+} finally {
+  await browser.close();
+}
