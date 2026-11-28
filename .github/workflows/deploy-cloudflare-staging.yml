@@ -599,6 +599,10 @@ jobs:
           jq -e '.ok == true and .database == "customs-os-migration-staging" and .operationalDataImported == true' "$work_dir/db.json" >/dev/null
 
           curl --silent --show-error --fail --max-time 30 "$base/migration/schema" -o "$work_dir/schema.json"
+          curl --silent --show-error --fail --max-time 30 "$base/migration/auth-profile-readiness" -o "$work_dir/auth-profile-readiness.json"
+          echo "Read-only administrator profile eligibility (counts and schema only):"
+          cat "$work_dir/auth-profile-readiness.json"
+          jq -e '.ok == true and .bootstrapCanProceedByCount == true' "$work_dir/auth-profile-readiness.json" >/dev/null
           for required_table in customs_declaration_workflow customs_declaration_workflow_events permits; do
             jq -e --arg table "$required_table" '.tables | any(.[]; .name == $table)' "$work_dir/schema.json" >/dev/null
           done
