@@ -609,7 +609,7 @@ jobs:
           fi
           export BASE_URL="$base" WORK_DIR="$work_dir"
           node --input-type=module <<'NODE'
-          import { pbkdf2Sync, createHmac } from 'node:crypto';
+          import { pbkdf2Sync, createHmac, randomBytes } from 'node:crypto';
           import { writeFileSync } from 'node:fs';
 
           const base = process.env.BASE_URL;
@@ -644,12 +644,19 @@ jobs:
           );
 
           if (challenge.bootstrap_required === true) {
-            const verifier = derive(challenge.salt);
+            const bootstrapSalt = randomBytes(32).toString('hex');
+            const verifier = pbkdf2Sync(
+              password,
+              Buffer.from(bootstrapSalt, 'hex'),
+              challenge.iterations,
+              32,
+              'sha256',
+            );
             const enrollment = await request('/api/auth/bootstrap', {
               email,
               password,
               new_verifier: verifier.toString('hex'),
-              new_salt: challenge.salt,
+              new_salt: bootstrapSalt,
               new_iterations: challenge.iterations,
             });
             if (!enrollment.response.ok &&
