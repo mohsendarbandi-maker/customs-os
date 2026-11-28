@@ -510,7 +510,6 @@ export const FileManagerPage: React.FC = () => {
     setError('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است؛ هیچ تغییری در فایل‌های محلی یا آرشیو ایجاد نشد.');
   };
 
-  const openHit =
   const openHit = (hit: SearchHit) => {
     const folder = hit.folder_id ? folders.find((item) => item.id === hit.folder_id) : null;
     const fallback = hit.shipment_id
