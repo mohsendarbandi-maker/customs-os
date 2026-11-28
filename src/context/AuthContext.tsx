@@ -8,7 +8,7 @@ import React, {
   useMemo,
 } from 'react';
 import { User, Session } from '@supabase/supabase-js';
-import { isCloudflareRecoveryHost } from '../lib/recoveryHost';
+import { isCloudflareMode } from '../lib/recoveryHost';
 import { supabase, SUPABASE_AUTH_STORAGE_KEY } from '../lib/supabase';
 import { authSessionStorage } from '../lib/authStorage';
 import { readOfflineQueryCache, saveOfflineQueryCache } from '../lib/offlineQueue';
@@ -275,7 +275,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
    * Supabase request there can cause initialization/session races.
    */
   useEffect(() => {
-    if (isCloudflareRecoveryHost()) {
+    if (isCloudflareMode()) {
       let active = true;
       const loadCloudflareSession = async () => {
         try {
@@ -605,7 +605,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     if (isMounted.current) setLoading(true);
 
-    if (isCloudflareRecoveryHost()) {
+    if (isCloudflareMode()) {
       try {
         await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
       } catch (err) {
@@ -650,7 +650,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const refreshProfile = useCallback(async () => {
     const currentUserId = user?.id;
 
-    if (isCloudflareRecoveryHost()) {
+    if (isCloudflareMode()) {
       setLoading(true);
       try {
         const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
