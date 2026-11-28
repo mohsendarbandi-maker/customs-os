@@ -16,6 +16,15 @@ describe('Cloudflare clients frontend adapter', () => {
     expect(init.cache).toBe('no-store');
   });
 
+  it('does not expose raw backend codes for unknown client errors', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      ok: false, error: 'INTERNAL_DATABASE_DETAIL',
+    }), { status: 500, headers: { 'content-type': 'application/json' } })));
+    await expect(cloudflareClientsApi.list()).rejects.toMatchObject({
+      message: 'عملیات انجام نشد. لطفاً بعداً دوباره تلاش کنید.',
+    });
+  });
+
   it('surfaces a dependency conflict rather than claiming deletion succeeded', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       ok: false, error: 'CLIENT_HAS_DEPENDENCIES', dependencies: { cases: 2 },

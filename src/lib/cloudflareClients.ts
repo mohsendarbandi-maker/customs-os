@@ -64,6 +64,7 @@ const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
       CLIENT_HAS_DEPENDENCIES: 'این صاحب کالا به اطلاعات عملیاتی وابسته است و حذف آن مجاز نیست.',
       CLIENT_DELETE_BLOCKED: 'به دلیل وجود وابستگی جدید، حذف انجام نشد.',
       CLIENTS_API_NOT_READY: 'سرویس صاحبان کالا یا Migration پایگاه داده هنوز آماده نیست.',
+      CLIENT_DEPENDENCIES_UNAVAILABLE: 'امکان بررسی وابستگی‌های صاحب کالا فراهم نیست؛ حذف انجام نشد.',
       INVALID_CLIENT_INPUT: 'نام، شناسه ملی یا یادداشت‌ها معتبر نیستند.',
       ORIGIN_FORBIDDEN: 'درخواست از مبدأ غیرمجاز ارسال شده است.',
     };
@@ -79,8 +80,8 @@ const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
     };
     const dependencyText = Object.entries(dependencies || {})
       .filter(([, count]) => Number(count) > 0)
-      .map(([key, count]) => (dependencyLabels[key] || key) + ': ' + count);
-    const message = messages[code] || 'عملیات انجام نشد: ' + code;
+      .map(([key, count]) => (dependencyLabels[key] || 'وابستگی دیگر') + ': ' + count);
+    const message = messages[code] || 'عملیات انجام نشد. لطفاً بعداً دوباره تلاش کنید.';
     throw new CloudflareApiError(code, message + (dependencyText.length ? ' (' + dependencyText.join('، ') + ')' : ''), dependencies);
   }
   return payload as T;
