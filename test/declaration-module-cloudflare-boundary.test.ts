@@ -25,11 +25,13 @@ describe('declaration and customs workflow Cloudflare migration boundary', () =>
     }
   });
 
-  it('shows a transfer notice for every declaration operation without a D1 transaction API', () => {
+  it('routes every unported declaration operation to the shared Cloudflare transfer notice', () => {
+    const sharedNotice = read('src/components/CloudflareTransferNotice.tsx');
+    expect(sharedNotice).toContain('در حال انتقال به Cloudflare');
     for (const page of pages) {
       const source = read(page);
       expect(source, page).toContain('CloudflareTransferNotice');
-      expect(source, page).toContain('در حال انتقال');
+      expect(source, page).toContain('موقتاً غیرفعال است');
     }
   });
 
