@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { cloudflareCaseSelectorApi, CloudflareCaseSelectorError, type CaseSelectorDeclaration, type CaseSelectorRow } from '../lib/cloudflareCaseSelector';
+import { cloudflareCaseSelectorApi, CloudflareCaseSelectorError, type CaseSelectorDeclaration, type CaseSelectorRow as CloudflareCaseSelectorRow } from '../lib/cloudflareCaseSelector';
 import { formatCaseDisplayName } from '../lib/shared/case-display';
 
 export type CaseSelectorClient = { id: string; name: string; national_id?: string | null };
 export type { CaseSelectorDeclaration } from '../lib/cloudflareCaseSelector';
+export type CaseSelectorRow = CloudflareCaseSelectorRow & { display_name: string };
 
 export const useCaseSelectorData = (organizationId?: string) => {
   const [clients, setClients] = useState<CaseSelectorClient[]>([]);

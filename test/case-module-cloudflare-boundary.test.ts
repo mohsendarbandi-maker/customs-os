@@ -6,6 +6,7 @@ describe('Cloudflare cases module boundary', () => {
   it('uses the D1 case selector as the only data source for case selection', () => {
     const hook = read('../src/hooks/useCaseSelectorData.ts');
     expect(hook).toContain('cloudflareCaseSelectorApi.load()');
+    expect(hook).toContain('export type CaseSelectorRow = CloudflareCaseSelectorRow & { display_name: string };');
     expect(hook).toContain("setChecklistStatus('not_migrated')");
     expect(hook).not.toContain('supabase');
   });
