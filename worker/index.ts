@@ -4,6 +4,7 @@ import { handleShipmentsApi, type ShipmentsD1Database } from './shipments-api';
 import { handleCasesApi, type CasesD1Database } from './cases-api';
 import { handleCaseSelectorApi, type CaseSelectorD1Database } from './case-selector-api';
 import { handleClientsApi, type ClientD1Database } from './clients-api';
+import { handleRegistrationOrdersApi, type RegistrationOrderD1Database } from './registration-orders-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -461,6 +462,23 @@ export default {
         return handleShipmentsApi(request, env.CUSTOMS_AUTH_DB as unknown as ShipmentsD1Database, url, profile);
       } catch {
         return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Registration orders, capacity reconciliation and external allocations are
+    // handled by the organization-scoped D1 API.
+    if (url.pathname === '/api/registration-orders' || url.pathname.startsWith('/api/registration-orders/')) {
+      try {
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+        return handleRegistrationOrdersApi(
+          request,
+          env.CUSTOMS_AUTH_DB as unknown as RegistrationOrderD1Database,
+          url,
+          profile,
+        );
+      } catch {
+        return json({ ok: false, error: 'REGISTRATION_ORDERS_API_UNAVAILABLE' }, 503);
       }
     }
 

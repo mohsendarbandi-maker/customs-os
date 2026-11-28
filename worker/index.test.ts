@@ -382,3 +382,74 @@ describe('Cloudflare Worker D1 client CRUD routing', () => {
     expect(database.calls.some(call => call.sql.includes('FROM clients WHERE organization_id') && call.values[0] === 'org-1')).toBe(true);
   });
 });
+
+describe('Cloudflare Worker D1 registration-order routing', () => {
+  const token = 'registration-order-session-token';
+  const sessionRow = {
+    user_id: 'owner-1',
+    session_id: 'session-1',
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    revoked_at: null,
+  };
+  const profileRow = {
+    id: 'owner-1', organization_id: 'org-1', role: 'owner', is_active: 1, client_id: null,
+  };
+
+  function appDatabase() {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const database = {
+      calls,
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async first<T>() {
+                calls.push({ sql, values });
+                if (sql.includes('FROM customs_admin_sessions')) return sessionRow as unknown as T;
+                if (sql.includes('FROM profiles')) return profileRow as unknown as T;
+                if (sql.includes('COUNT(*) AS total FROM registration_orders')) return { total: 0 } as T;
+                throw new Error('Unexpected first query: ' + sql);
+              },
+              async all<T>() {
+                calls.push({ sql, values });
+                if (sql.includes('FROM registration_orders ro')) return { results: [] as T[] };
+                if (sql.includes('FROM cases WHERE organization_id')) return { results: [] as T[] };
+                throw new Error('Unexpected all query: ' + sql);
+              },
+              async run() { calls.push({ sql, values }); return { meta: { changes: 1 } }; },
+            };
+          },
+        };
+      },
+      async batch(statements: unknown[]) { return statements.map(() => ({ success: true })); },
+    };
+    return database;
+  }
+
+  it('requires an authenticated D1 session before listing registration orders', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/registration-orders'),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(401);
+    expect(database.calls).toHaveLength(0);
+  });
+
+  it('routes registration orders and case-capacity references through the shared D1 database', async () => {
+    const database = appDatabase();
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/registration-orders?limit=20', {
+        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+      }),
+      { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true, items: [], total: 0, cases: [], reconciliation: [],
+    });
+    expect(database.calls.some(call => call.sql.includes('FROM profiles'))).toBe(true);
+    expect(database.calls.some(call => call.sql.includes('FROM registration_orders ro') && call.values[0] === 'org-1')).toBe(true);
+    expect(database.calls.some(call => call.sql.includes('FROM cases WHERE organization_id') && call.values[0] === 'org-1')).toBe(true);
+  });
+});
