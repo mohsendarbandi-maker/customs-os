@@ -117,7 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     } else {
       setUser(null);
       setSession(null);
-      setProfile(null); setPasswordResetRequired(false);
+      setProfile(null);
       setPasswordResetRequired(false);
     }
     setNeedsOnboarding(false);
@@ -899,6 +899,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       user,
       session,
       profile,
+      passwordResetRequired,
       loading,
       needsOnboarding,
       error,
