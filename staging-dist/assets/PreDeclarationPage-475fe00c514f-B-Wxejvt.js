@@ -1,0 +1,1 @@
+import{j as r}from"./index-475fe00c514f-CbsO0kkI.js";import{C as e}from"./CloudflareTransferNotice-475fe00c514f-CawHUkkI.js";const a=()=>r.jsx(e,{title:"مرحله قبل از اظهار",description:"ثبت اطلاعات پیش‌اظهار، مجوزها، قبض انبار و اتصال دستور ثبت تا انتقال کامل API و اعتبارسنجی‌ها به Cloudflare D1 موقتاً غیرفعال است."});export{a as PreDeclarationPage,a as default};
