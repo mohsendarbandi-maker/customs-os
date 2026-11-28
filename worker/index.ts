@@ -3,6 +3,7 @@ import { resolveCloudflareAuthProfile, type CloudflareAppDatabase } from './clou
 import { handleShipmentsApi, type ShipmentsD1Database } from './shipments-api';
 import { handleCasesApi, type CasesD1Database } from './cases-api';
 import { handleCaseSelectorApi, type CaseSelectorD1Database } from './case-selector-api';
+import { handleClientsApi, type ClientD1Database } from './clients-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -460,6 +461,22 @@ export default {
         return handleShipmentsApi(request, env.CUSTOMS_AUTH_DB as unknown as ShipmentsD1Database, url, profile);
       } catch {
         return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Customer CRUD uses the same D1 database as authentication and is tenant-scoped.
+    if (url.pathname === '/api/clients' || url.pathname.startsWith('/api/clients/')) {
+      try {
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+        return handleClientsApi(
+          request,
+          { MIGRATION_DB: env.CUSTOMS_AUTH_DB as unknown as ClientD1Database },
+          url,
+          profile,
+        );
+      } catch {
+        return json({ ok: false, error: 'CLIENTS_API_UNAVAILABLE' }, 503);
       }
     }
 
