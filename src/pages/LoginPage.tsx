@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { isCloudflareRecoveryHost } from '../lib/recoveryHost';
+import { isCloudflareMode } from '../lib/recoveryHost';
 import { useAuth } from '../context/AuthContext';
 import { CustomsLogo } from '../components/CustomsLogo';
 import { readReminderLanguage, type ReminderLanguage } from '../features/reminders/reminderI18n';
@@ -35,7 +35,7 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
 
     try {
-      if (isCloudflareRecoveryHost()) {
+      if (isCloudflareMode()) {
         const response = await fetch('/api/auth/login', {
           method: 'POST',
           credentials: 'same-origin',
