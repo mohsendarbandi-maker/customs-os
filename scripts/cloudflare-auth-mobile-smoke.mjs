@@ -56,6 +56,10 @@ try {
   }
 
   await page.getByRole('heading', { name: 'ورود به سیستم' }).waitFor({ state: 'visible', timeout: 20_000 });
+  const installOverlays = await page.locator('.pwa-ios-install-guide, .pwa-install-prompt').count();
+  if (installOverlays > 0) {
+    throw new Error('A PWA install overlay is covering the login page on mobile.');
+  }
   const emailInput = page.locator('form input[type="email"]');
   const passwordInput = page.locator('form input[type="password"]');
   const submitButton = page.locator('form button[type="submit"]');
