@@ -6,6 +6,7 @@ import {
 export interface CloudflareAuthRouteEnvironment {
   CUSTOMS_AUTH_DB?: CloudflareAuthDatabase;
   AUTH_PEPPER?: string;
+  AUTH_BOOTSTRAP_PASSWORD?: string;
 }
 
 export function isCloudflareAuthRoute(pathname: string) {
@@ -35,6 +36,6 @@ export async function handleCloudflareAuthRoute(
     request,
     env.CUSTOMS_AUTH_DB,
     url,
-    { AUTH_PEPPER: env.AUTH_PEPPER },
+    { AUTH_PEPPER: env.AUTH_PEPPER, AUTH_BOOTSTRAP_PASSWORD: env.AUTH_BOOTSTRAP_PASSWORD },
   );
 }
