@@ -197,6 +197,47 @@ try {
       };
     }
   });
+  const browserChallengeProbe = await page.evaluate(async (loginEmail) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    const started = performance.now();
+    try {
+      const response = await fetch('/api/auth/challenge', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ email: loginEmail }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      return {
+        completed: true,
+        status: response.status,
+        ok: response.ok,
+        durationMs: Math.round(performance.now() - started),
+        error: typeof payload.error === 'string' ? payload.error : null,
+        challengeIdValid: typeof payload.challenge_id === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.challenge_id),
+        challengeValid: typeof payload.challenge === 'string' && /^[0-9a-f]{64}$/i.test(payload.challenge),
+        saltValid: typeof payload.salt === 'string' && /^[0-9a-f]{64}$/i.test(payload.salt),
+        iterations: Number.isInteger(payload.iterations) ? payload.iterations : null,
+        bootstrapRequired: payload.bootstrap_required === true,
+      };
+    } catch (error) {
+      return {
+        completed: false,
+        durationMs: Math.round(performance.now() - started),
+        errorName: error instanceof Error ? error.name : 'UNKNOWN',
+        errorMessage: error instanceof Error ? error.message.slice(0, 180) : 'unknown',
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }, email);
   const formValidity = await page.evaluate(() => {
     const form = document.querySelector('form');
     const emailField = form?.querySelector('input[type="email"]');
@@ -254,6 +295,7 @@ try {
       sessionError: typeof sessionState.payload?.error === 'string' ? sessionState.payload.error : null,
       nativeAuthResponses,
       browserCrypto,
+      browserChallengeProbe,
       authRequestEvents,
       authRequestLifecycle,
       browserFormState,
