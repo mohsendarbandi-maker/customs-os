@@ -29,7 +29,7 @@ const formatTime = (value: string) => {
     : new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 };
 
-const DeviceIcon = ({ userAgent, deviceLabel }: { userAgent: string | null; deviceLabel?: string | null }) => {
+const DeviceIcon = ({ userAgent, deviceLabel }: { userAgent?: string | null; deviceLabel?: string | null }) => {
   const details = (deviceLabel || '') + ' ' + (userAgent || '');
   if (/iPhone|Android/i.test(details)) return <Smartphone size={19}/>;
   if (/iPad|Tablet/i.test(details)) return <Tablet size={19}/>;
