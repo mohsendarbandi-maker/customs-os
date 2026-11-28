@@ -8,7 +8,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-  const { user, profile, loading, needsOnboarding, error, signOut, refreshProfile, passwordResetRequired } = useAuth();
+  const { user, profile, loading, needsOnboarding, error, signOut, refreshProfile } = useAuth();
   const location = useLocation();
 
   // Revalidating the same signed-in user's profile is background work. Do not
@@ -67,17 +67,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     return <Navigate to={loginPath} state={{ from: location }} replace />;
   }
 
-  // Gate 4: Legacy short passwords must be upgraded before operational access.
-  if (passwordResetRequired && !location.pathname.startsWith('/settings/security')) {
-    return <Navigate to="/settings/security" replace state={{ from: location }} />;
-  }
-
-  // Gate 5: Registered but missing Tenant/Profile records
+  // Gate 4: Registered but missing Tenant/Profile records
   if (needsOnboarding && location.pathname !== '/onboarding') {
     return <Navigate to="/onboarding" replace />;
   }
 
-  // Gate 6: Account disabled by administrator
+  // Gate 5: Account disabled by administrator
   if (profile && !profile.is_active) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dir-rtl font-sans p-4">
@@ -98,7 +93,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     );
   }
 
-  // Gate 7: RBAC - Role validation
+  // Gate 6: RBAC - Role validation
   if (allowedRoles && allowedRoles.length > 0) {
     if (!profile || !allowedRoles.includes(profile.role)) {
       return (
