@@ -78,11 +78,9 @@ export async function signInWithCloudflarePassword(emailInput: string, password:
   let challenge = await authRequest<ChallengeResponse>('/challenge', post({ email }));
 
   if (challenge.bootstrap_required) {
-    const enrollment = await deriveCloudflarePasswordVerifier(
-      password,
-      challenge.salt,
-      challenge.iterations,
-    );
+    // Bootstrap gets a fresh per-user random salt; deterministic fake salts
+    // are reserved only for unknown-account challenge responses.
+    const enrollment = await deriveCloudflarePasswordVerifier(password);
     try {
       await authRequest<{ ok: true; enrolled: true }>('/bootstrap', post({
         email,
