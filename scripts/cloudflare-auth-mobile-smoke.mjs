@@ -19,9 +19,20 @@ try {
   const blockedLegacyRequests = [];
   const nativeAuthRequests = [];
   const nativeAuthResponses = [];
+  const authRequestEvents = [];
+  const navigationEvents = [];
   const pageErrors = [];
   const failedRequests = [];
   const consoleErrors = [];
+  page.on('framenavigated', (frame) => {
+    if (frame !== page.mainFrame()) return;
+    try {
+      const url = new URL(frame.url());
+      navigationEvents.push({ host: url.hostname, path: url.pathname });
+    } catch {
+      navigationEvents.push({ host: 'non-http', path: '' });
+    }
+  });
   page.on('pageerror', (error) => {
     pageErrors.push(error.name || 'PageError');
   });
@@ -36,7 +47,7 @@ try {
   });
   page.on('response', async (response) => {
     const url = new URL(response.url());
-    if (url.origin !== baseUrl || !url.pathname.startsWith('/api/auth/')) return;
+    if (!url.pathname.startsWith('/api/auth/')) return;
     let payload = {};
     try { payload = await response.json(); } catch { /* no JSON body */ }
     nativeAuthResponses.push({
@@ -69,8 +80,13 @@ try {
       await route.abort('blockedbyclient');
       return;
     }
-    if (requestUrl.origin === baseUrl && requestUrl.pathname.startsWith('/api/auth/')) {
-      nativeAuthRequests.push(requestUrl.pathname);
+    if (requestUrl.pathname.startsWith('/api/auth/')) {
+      authRequestEvents.push({
+        host: requestUrl.hostname,
+        path: requestUrl.pathname,
+        method: route.request().method(),
+      });
+      if (requestUrl.origin === baseUrl) nativeAuthRequests.push(requestUrl.pathname);
     }
     await route.continue();
   });
@@ -153,6 +169,8 @@ try {
       sessionAuthenticated: sessionState.payload?.authenticated === true,
       sessionError: typeof sessionState.payload?.error === 'string' ? sessionState.payload.error : null,
       nativeAuthResponses,
+      authRequestEvents,
+      navigationEvents,
       failedRequests,
       blockedLegacyRequestCount: blockedLegacyRequests.length,
       visibleErrors: visibleError.map(value => value.slice(0, 180)),
