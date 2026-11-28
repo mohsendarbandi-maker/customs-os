@@ -119,7 +119,7 @@ export const PwaLifecycle: React.FC = () => {
 
   return (
     <>
-      {installEvent && !standalone() && (
+      {installEvent && !standalone() && location.pathname === '/' && (
         <div dir="rtl" className="pwa-install-prompt fixed bottom-4 right-4 left-4 md:left-auto md:w-[380px] z-[500] rounded-2xl border app-border bg-[var(--surface)] p-4 shadow-2xl">
           <b>نصب {areaLabel}</b>
           <p className="text-xs app-muted mt-1">برای دسترسی سریع به همهٔ بخش‌ها و دریافت اعلان‌ها، برنامهٔ Customs OS را به صفحهٔ اصلی اضافه کنید.</p>
