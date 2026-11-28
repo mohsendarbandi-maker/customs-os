@@ -28,10 +28,10 @@ describe('declaration and customs workflow Cloudflare migration boundary', () =>
   it('routes every unported declaration operation to the shared Cloudflare transfer notice', () => {
     const sharedNotice = read('src/components/CloudflareTransferNotice.tsx');
     expect(sharedNotice).toContain('در حال انتقال به Cloudflare');
+    expect(sharedNotice).toContain('موقتاً غیرفعال است');
     for (const page of pages) {
       const source = read(page);
       expect(source, page).toContain('CloudflareTransferNotice');
-      expect(source, page).toContain('موقتاً غیرفعال است');
     }
   });
 
