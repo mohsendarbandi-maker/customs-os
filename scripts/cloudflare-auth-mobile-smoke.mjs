@@ -95,7 +95,51 @@ try {
     return payload.authenticated === true;
   }, null, { timeout: 45_000 });
 
+  const sessionState = await page.evaluate(async () => {
+    const response = await fetch('/api/auth/session', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    return { status: response.status, payload: await response.json() };
+  });
+  if (sessionState.status !== 200 || sessionState.payload?.authenticated !== true) {
+    throw new Error('The browser did not restore an authenticated D1 session after login.');
+  }
+
   const destination = new URL(page.url()).pathname;
+  const passwordResetRequired = sessionState.payload.password_reset_required === true;
+  if (passwordResetRequired) {
+    if (destination !== '/settings/security') {
+      throw new Error('A legacy short-password account was not redirected to Settings → Security.');
+    }
+    await page.getByRole('heading', { name: 'تغییر رمز عبور' }).waitFor({
+      state: 'visible',
+      timeout: 15_000,
+    });
+    const securityInputs = await page.locator(
+      'input[autocomplete="current-password"], input[autocomplete="new-password"]',
+    ).count();
+    if (securityInputs < 3) {
+      throw new Error('The mandatory password-upgrade form is incomplete on mobile.');
+    }
+  }
+
+  const operationsStatus = await page.evaluate(async () => {
+    const response = await fetch('/api/cases?limit=1&offset=0', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    return response.status;
+  });
+  if (passwordResetRequired && operationsStatus !== 401) {
+    throw new Error('Operational API access was not blocked while password upgrade is required.');
+  }
+  if (!passwordResetRequired && operationsStatus !== 200) {
+    throw new Error('Operational D1 API access failed for the authenticated administrator.');
+  }
+
   const logoutStatus = await page.evaluate(async () => {
     const response = await fetch('/api/auth/logout', {
       method: 'POST',
@@ -135,6 +179,9 @@ try {
     loginFormVisible: true,
     nativeD1Login: true,
     postLoginPath: destination,
+    passwordResetRequired,
+    passwordResetGateVerified: !passwordResetRequired || destination === '/settings/security',
+    operationsApiStatus: operationsStatus,
     logoutRevokedSession: true,
     nativeAuthRequests: [...new Set(nativeAuthRequests)].sort(),
     blockedLegacyRequests: blockedLegacyRequests.length,
