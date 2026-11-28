@@ -70,6 +70,7 @@ try {
       ok: null,
       error: null,
       passwordResetRequired: null,
+      challengeShape: null,
     };
     nativeAuthResponses.push(event);
     try {
@@ -79,6 +80,17 @@ try {
       event.error = typeof payload.error === 'string' ? payload.error : null;
       event.passwordResetRequired = typeof payload.password_reset_required === 'boolean'
         ? payload.password_reset_required : null;
+      if (url.pathname === '/api/auth/challenge') {
+        event.challengeShape = {
+          challengeIdValid: typeof payload.challenge_id === 'string' &&
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.challenge_id),
+          challengeValid: typeof payload.challenge === 'string' && /^[0-9a-f]{64}$/i.test(payload.challenge),
+          saltValid: typeof payload.salt === 'string' && /^[0-9a-f]{64}$/i.test(payload.salt),
+          iterations: Number.isInteger(payload.iterations) ? payload.iterations : null,
+          bootstrapRequired: payload.bootstrap_required === true,
+          bootstrapFlagPresent: typeof payload.bootstrap_required === 'boolean',
+        };
+      }
     } catch { /* retain status-only evidence when a response has no JSON body */ }
   });
 
@@ -160,6 +172,31 @@ try {
 
   await emailInput.fill(email);
   await passwordInput.fill(password);
+  const browserCrypto = await page.evaluate(async () => {
+    if (!globalThis.crypto?.subtle) return { available: false, supported: false, errorName: 'SubtleCryptoUnavailable' };
+    try {
+      const material = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode('customs-os-webkit-auth-diagnostic'),
+        'PBKDF2',
+        false,
+        ['deriveBits'],
+      );
+      const started = performance.now();
+      await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: new Uint8Array(32), iterations: 600_000 },
+        material,
+        256,
+      );
+      return { available: true, supported: true, durationMs: Math.round(performance.now() - started) };
+    } catch (error) {
+      return {
+        available: true,
+        supported: false,
+        errorName: error instanceof Error ? error.name : 'CryptoError',
+      };
+    }
+  });
   const formValidity = await page.evaluate(() => {
     const form = document.querySelector('form');
     const emailField = form?.querySelector('input[type="email"]');
@@ -216,6 +253,7 @@ try {
       sessionAuthenticated: sessionState.payload?.authenticated === true,
       sessionError: typeof sessionState.payload?.error === 'string' ? sessionState.payload.error : null,
       nativeAuthResponses,
+      browserCrypto,
       authRequestEvents,
       authRequestLifecycle,
       browserFormState,
