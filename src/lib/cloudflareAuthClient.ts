@@ -48,12 +48,25 @@ async function authRequest<T>(
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
-  const response = await fetch(`/api/auth${path}`, {
-    ...init,
-    headers,
-    credentials: 'same-origin',
-    cache: 'no-store',
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15_000);
+  let response: Response;
+  try {
+    response = await fetch(`/api/auth${path}`, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new CloudflareAuthError('AUTH_REQUEST_TIMEOUT', 408);
+    }
+    throw new CloudflareAuthError('AUTH_NETWORK_UNAVAILABLE', 0);
+  } finally {
+    clearTimeout(timeoutId);
+  }
   const body = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (!response.ok) {
     const code = typeof body.error === 'string' ? body.error : 'AUTH_REQUEST_FAILED';
