@@ -445,7 +445,7 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     const challenge = await makeChallenge(db, email, password);
     expect(challenge.bootstrap_required).toBe(true);
 
-    const verifier = await deriveCloudflarePasswordVerifier(password, challenge.salt, challenge.iterations);
+    const verifier = await deriveCloudflarePasswordVerifier(password);
     const bootstrapRequest = new Request('https://darbandicommercial.ir/api/auth/bootstrap', {
       method: 'POST',
       headers: {
@@ -495,7 +495,7 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     const email = 'admin@darbandicommercial.ir';
     const password = 'Strong-Password-2026!';
     const challenge = await makeChallenge(db, email, password);
-    const verifier = await deriveCloudflarePasswordVerifier(password, challenge.salt, challenge.iterations);
+    const verifier = await deriveCloudflarePasswordVerifier(password);
     const request = new Request('https://darbandicommercial.ir/api/auth/bootstrap', {
       method: 'POST',
       headers: {
