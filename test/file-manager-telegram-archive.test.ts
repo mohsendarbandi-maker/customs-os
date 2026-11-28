@@ -145,7 +145,8 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(gateway).toContain('shipment_document_id:sourceShipmentDocumentId||null');
     expect(gateway).toContain('eq("telegram_archive_requested",true)');
     expect(gateway).toContain('.in("shipment_document_id",queuedDocumentIds)');
-    expect(shipmentPage).not.toMatch(/supabase\s*\./);\n    expect(shipmentPage).toContain('در حال انتقال به Cloudflare · مرحله ۵');
+    expect(shipmentPage).not.toMatch(/supabase\s*\./);
+    expect(shipmentPage).toContain('در حال انتقال به Cloudflare · مرحله ۵');
   });
 
   it('provides global business/document search, and preserves organization scoping in the RPC', () => {

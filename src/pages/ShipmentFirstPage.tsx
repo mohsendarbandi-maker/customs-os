@@ -257,6 +257,7 @@ export const ShipmentFirstPage: React.FC = () => {
       cargoDescription: selectedRow?.cargo_description || null,
     };
 
+    setDuplicateShipmentId('');
     setBusy(true);
     setMessage(selected ? 'در حال ذخیره تغییرات محموله در D1…' : 'در حال ثبت محموله و ایجاد پرونده در D1…');
     setError('');
