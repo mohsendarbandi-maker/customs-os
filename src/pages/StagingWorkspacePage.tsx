@@ -18,56 +18,101 @@ const tools = [
 
 export const StagingWorkspacePage: React.FC = () => {
   const { profile, signOut } = useAuth();
-  const [telegramProbeLoading, setTelegramProbeLoading] = React.useState(false);
-  const [telegramProbeAttempted, setTelegramProbeAttempted] = React.useState(false);
-  const [telegramProbeMessage, setTelegramProbeMessage] = React.useState<string | null>(null);
+  const [telegramAuditLoading, setTelegramAuditLoading] = React.useState(false);
+  const [telegramAuditProgress, setTelegramAuditProgress] = React.useState(0);
+  const [telegramAuditMessage, setTelegramAuditMessage] = React.useState<string | null>(null);
+  const [telegramAuditRows, setTelegramAuditRows] = React.useState<Array<{
+    fileId: string; pathType: string; status: string; downloadedBytes: number | null;
+    retrievable: boolean; sizeMatches: boolean | null;
+  }>>([]);
 
-  const runTelegramArchiveProbe = async () => {
-    if (telegramProbeLoading || telegramProbeAttempted) return;
-    setTelegramProbeLoading(true);
-    setTelegramProbeAttempted(true);
-    setTelegramProbeMessage('در حال بررسی یک فایل کوچک از آرشیو تلگرام…');
+  const runTelegramArchiveAudit = async () => {
+    if (telegramAuditLoading) return;
+    setTelegramAuditLoading(true);
+    setTelegramAuditProgress(0);
+    setTelegramAuditRows([]);
+    setTelegramAuditMessage('در حال خواندن فهرست ۸۹ رکورد و آماده‌سازی ممیزی…');
     try {
-      const response = await fetch('/api/admin/migration/telegram-probe', {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
+      const inventoryResponse = await fetch('/migration/files', {
+        credentials: 'same-origin', cache: 'no-store',
       });
-      const result = await response.json() as {
-        ok?: boolean;
-        error?: string;
-        downloadedBytes?: number;
-        sourceSizeMatches?: boolean;
-        telegramSizeMatches?: boolean | null;
-        sha256Computed?: boolean;
-        stored?: boolean;
-        contentExposed?: boolean;
+      const inventory = await inventoryResponse.json() as {
+        ok?: boolean; fileManagerFiles?: { total?: number };
       };
-      if (!response.ok || result.ok !== true) {
-        setTelegramProbeMessage(
-          'آزمایش انجام نشد: ' + (result.error || 'PROBE_FAILED') +
-          '؛ هیچ فایلی ذخیره یا نمایش داده نشد.',
-        );
-        return;
+      const total = Number(inventory.fileManagerFiles?.total);
+      if (!inventoryResponse.ok || inventory.ok !== true || !Number.isSafeInteger(total) || total < 0 || total > 500) {
+        throw new Error('FILE_INVENTORY_UNAVAILABLE');
       }
-      const sourceMatch = result.sourceSizeMatches === true
-        ? 'اندازه با Metadata برابر است'
-        : result.sourceSizeMatches === false ? 'اندازه با Metadata مطابقت ندارد' : 'اندازه مبدأ نامشخص است';
-      const telegramMatch = result.telegramSizeMatches === true
-        ? 'اندازه تلگرام نیز برابر است'
-        : result.telegramSizeMatches === false ? 'اندازه تلگرام متفاوت است' : 'اندازه تلگرام گزارش نشده است';
-      setTelegramProbeMessage(
-        'بازیابی واقعی انجام شد؛ ' + String(result.downloadedBytes || 0) +
-        ' بایت دریافت شد. ' + sourceMatch + '؛ ' + telegramMatch +
-        (result.sha256Computed ? '؛ SHA-256 در حافظه محاسبه شد.' : '') +
-        ' بایت‌ها ذخیره نشدند و محتوا نمایش داده نشد.',
+      const runId = crypto.randomUUID();
+      const results: Array<{
+        fileId: string; pathType: string; status: string; downloadedBytes: number | null;
+        retrievable: boolean; sizeMatches: boolean | null;
+      }> = [];
+      const batchSize = 4;
+      for (let offset = 0; offset < total; offset += batchSize) {
+        const offsets = Array.from({ length: Math.min(batchSize, total - offset) }, (_, index) => offset + index);
+        const batch = await Promise.all(offsets.map(async (currentOffset) => {
+          try {
+            const response = await fetch('/api/admin/migration/telegram-audit', {
+              method: 'POST',
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ runId, offset: currentOffset }),
+            });
+            const result = await response.json() as {
+              ok?: boolean; error?: string; fileId?: string; pathType?: string; status?: string;
+              downloadedBytes?: number | null; retrievable?: boolean; sizeMatches?: boolean | null;
+            };
+            if (!response.ok || result.ok !== true) {
+              return {
+                fileId: 'offset-' + currentOffset, pathType: 'unknown',
+                status: result.error || 'AUDIT_REQUEST_FAILED',
+                downloadedBytes: null, retrievable: false, sizeMatches: null,
+              };
+            }
+            return {
+              fileId: result.fileId || 'offset-' + currentOffset,
+              pathType: result.pathType || 'unknown',
+              status: result.status || (result.done ? 'no_record' : 'unknown'),
+              downloadedBytes: typeof result.downloadedBytes === 'number' ? result.downloadedBytes : null,
+              retrievable: result.retrievable === true,
+              sizeMatches: typeof result.sizeMatches === 'boolean' ? result.sizeMatches : null,
+            };
+          } catch {
+            return {
+              fileId: 'offset-' + currentOffset, pathType: 'unknown',
+              status: 'NETWORK_ERROR', downloadedBytes: null, retrievable: false, sizeMatches: null,
+            };
+          }
+        }));
+        results.push(...batch);
+        setTelegramAuditRows([...results]);
+        setTelegramAuditProgress(results.length);
+        setTelegramAuditMessage('بررسی ' + results.length + ' از ' + total + ' رکورد انجام شد؛ محتوای فایل‌ها ذخیره یا نمایش داده نمی‌شود.');
+      }
+      const summaryResponse = await fetch('/migration/file-audit-summary?runId=' + encodeURIComponent(runId), {
+        credentials: 'same-origin', cache: 'no-store',
+      });
+      const summary = await summaryResponse.json() as {
+        ok?: boolean; groups?: Array<{ status?: string; total?: number; verified?: number; retrievable?: number }>;
+        run?: { reserved_bytes?: number; max_bytes?: number };
+      };
+      const verified = results.filter((item) => item.status === 'verified').length;
+      const downloadedMismatch = results.filter((item) => item.status === 'downloaded_metadata_mismatch').length;
+      const retrievable = results.filter((item) => item.retrievable).length;
+      setTelegramAuditMessage(
+        'پایان ممیزی: ' + verified + ' فایل با اندازهٔ منطبق و SHA-256 تأیید شد؛ ' +
+        downloadedMismatch + ' فایل خوانده شد اما اندازهٔ Metadata متفاوت بود؛ ' +
+        (retrievable - verified - downloadedMismatch) + ' فایل دیگر خوانده شد. ' +
+        (summary.ok ? 'حجم رزروشده: ' + Number(summary.run?.reserved_bytes || 0).toLocaleString('fa-IR') +
+          ' از ' + Number(summary.run?.max_bytes || 0).toLocaleString('fa-IR') + ' بایت.' : 'خلاصهٔ D1 در دسترس نبود.') +
+        ' رکوردهای فاقد locator، ارجاع Supabase و فایل‌های بزرگ‌تر از سقف جداگانه در فهرست مشخص‌اند؛ آن‌ها بازیابی‌شده محسوب نمی‌شوند.',
       );
-    } catch {
-      setTelegramProbeMessage('ارتباط با سرویس آزمایش ناموفق بود؛ هیچ فایلی ذخیره یا نمایش داده نشد.');
+    } catch (error) {
+      setTelegramAuditMessage('ممیزی کامل نشد: ' + (error instanceof Error ? error.message : 'AUDIT_FAILED'));
     } finally {
-      setTelegramProbeLoading(false);
+      setTelegramAuditLoading(false);
     }
   };
   return (
@@ -109,25 +154,42 @@ export const StagingWorkspacePage: React.FC = () => {
             <div className="mt-4 rounded-xl border p-3" style={{borderColor:'var(--border)',background:'var(--bg)'}}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-bold">آزمایش بازیابی واقعی تلگرام</div>
+                  <div className="text-sm font-bold">ممیزی واقعی باینری ۸۹ فایل</div>
                   <div className="mt-1 text-xs app-muted leading-6">
-                    فقط یک فایل دارای file_id معتبر و حداکثر ۸ مگابایت دریافت می‌شود؛ محتوا ذخیره یا نمایش داده نمی‌شود.
+                    باینری‌های Telegram واقعاً خوانده می‌شوند؛ سقف هر فایل ۸ MiB و سقف کل اجرا ۶۴ MiB است. فقط SHA-256 و نتیجه ثبت می‌شود؛ فایل‌ها در D1 یا R2 ذخیره نمی‌شوند.
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => void runTelegramArchiveProbe()}
-                  disabled={telegramProbeLoading || telegramProbeAttempted}
+                  onClick={() => void runTelegramArchiveAudit()}
+                  disabled={telegramAuditLoading}
                   className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50"
                   style={{background:'var(--primary)',color:'white'}}
                 >
-                  {telegramProbeLoading ? 'در حال بررسی…' : telegramProbeAttempted ? 'آزمایش انجام شد' : 'اجرای آزمایش یک‌باره'}
+                  {telegramAuditLoading ? 'در حال ممیزی ' + telegramAuditProgress.toLocaleString('fa-IR') + ' رکورد…' : 'شروع ممیزی باینری‌ها'}
                 </button>
               </div>
-              {telegramProbeMessage && (
+              {telegramAuditMessage && (
                 <p role="status" aria-live="polite" className="mt-3 text-xs app-muted leading-6">
-                  {telegramProbeMessage}
+                  {telegramAuditMessage}
                 </p>
+              )}
+              {telegramAuditRows.length > 0 && (
+                <div className="mt-3 max-h-72 overflow-auto rounded-lg border app-border">
+                  <table className="w-full text-xs">
+                    <thead><tr className="text-right app-muted"><th className="p-2">شناسهٔ D1</th><th className="p-2">مسیر</th><th className="p-2">نتیجه</th><th className="p-2">بایت</th></tr></thead>
+                    <tbody>
+                      {telegramAuditRows.map((item) => (
+                        <tr key={item.fileId} className="border-t app-border">
+                          <td className="p-2 font-mono" dir="ltr">{item.fileId}</td>
+                          <td className="p-2">{item.pathType}</td>
+                          <td className="p-2">{item.status}</td>
+                          <td className="p-2 tabular-nums">{item.downloadedBytes === null ? '—' : item.downloadedBytes.toLocaleString('fa-IR')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}

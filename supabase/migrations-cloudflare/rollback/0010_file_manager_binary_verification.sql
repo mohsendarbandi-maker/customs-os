@@ -1,0 +1,4 @@
+DROP INDEX IF EXISTS file_manager_binary_verification_file_idx;
+DROP INDEX IF EXISTS file_manager_binary_verification_run_status_idx;
+DROP TABLE IF EXISTS file_manager_binary_verification;
+DROP TABLE IF EXISTS file_manager_binary_audit_runs;

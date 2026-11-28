@@ -15,6 +15,7 @@ import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleMaritimeConditions } from './maritime-conditions-api';
 import { serveMapTile, type MapTileCache } from './map-tiles-api';
 import { handleCircularSourcePreview } from './customs-circular-preview-api';
+import { handleFileArchiveBinaryAudit, handleFileArchiveBinaryAuditSummary } from './file-archive-binary-audit-api';
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -465,6 +466,12 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === '/api/admin/migration/telegram-audit') {
+      const activeSession = await getSession(request, env);
+      if (!activeSession || activeSession.user_id !== profile.id) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleFileArchiveBinaryAudit(request, env, url, profile.organization_id);
+    }
+
     if (url.pathname === '/health') {
       return json({
         ok: true,
@@ -835,6 +842,9 @@ export default {
         } catch {
           return json({ ok: false, error: 'FILE_METADATA_INSPECTION_UNAVAILABLE' }, 503);
         }
+      }
+      if (url.pathname === '/migration/file-audit-summary') {
+        return handleFileArchiveBinaryAuditSummary(env.MIGRATION_DB, url.searchParams.get('runId') || '');
       }
       if (url.pathname === '/migration/integrity') {
         const checks: Array<{ name: string; sql: string }> = [

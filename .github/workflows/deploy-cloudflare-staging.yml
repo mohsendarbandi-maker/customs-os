@@ -498,7 +498,7 @@ jobs:
             exit 1
           fi
 
-      - name: Probe one Telegram archive binary (bounded, in-memory, read-only)
+      - name: Audit File Manager binary recoverability (owner session, bounded read-only)
         continue-on-error: true
         env:
           CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
@@ -509,7 +509,7 @@ jobs:
           work_dir="$(mktemp -d)"
           trap 'rm -rf "$work_dir"' EXIT
           if [ -z "${CUSTOMS_ADMIN_PASSWORD:-}" ]; then
-            echo "::warning::Telegram binary probe skipped: CUSTOMS_ADMIN_PASSWORD is not present in this GitHub Preview environment."
+            echo "::warning::File binary audit skipped: CUSTOMS_ADMIN_PASSWORD is not present in this GitHub Preview environment. Run it from the owner-only Staging Workspace after signing in."
             exit 0
           fi
 
@@ -520,37 +520,53 @@ jobs:
             --header "Origin: $base_url" --header 'Content-Type: application/json' \
             --data-binary @"$work_dir/login.json" "$base_url/api/auth/login" || true)"
           rm -f "$work_dir/login.json"
-          if [ "$login_code" != "200" ] || ! jq -e '.authenticated == true' "$work_dir/login-response.json" >/dev/null 2>&1; then
-            echo "::warning::Telegram binary probe skipped: staging admin session could not be established from the GitHub Preview environment."
+          if [ "$login_code" != "200" ] || ! jq -e '.authenticated == true and .profile.role == "owner"' "$work_dir/login-response.json" >/dev/null 2>&1; then
+            echo "::warning::File binary audit skipped: staging owner session could not be established in this GitHub environment."
             exit 0
           fi
 
-          probe_code="$(curl --silent --show-error --max-time 45 --output "$work_dir/probe.json" \
-            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' \
-            --request POST --header "Origin: $base_url" \
-            "$base_url/api/admin/migration/telegram-probe" || true)"
-          if [ -f "$work_dir/probe.json" ] && jq -e 'type == "object"' "$work_dir/probe.json" >/dev/null 2>&1; then
-            {
-              echo
-              echo "### Telegram archive binary probe"
-              jq -r 'if .ok == true then
-                "Result: " + .binaryVerification +
-                "; sample bytes: " + (.downloadedBytes | tostring) +
-                "; source size matches: " + (.sourceSizeMatches | tostring) +
-                "; Telegram size matches: " + (.telegramSizeMatches | tostring) +
-                "; bytes stored: " + (.stored | tostring) +
-                "; content exposed: " + (.contentExposed | tostring)
-              else
-                "Result: " + (.error // "unverified") +
-                "; binary verification: " + (.binaryVerification // "not_performed") +
-                "; bytes stored: " + ((.stored // false) | tostring) +
-                "; content exposed: " + ((.contentExposed // false) | tostring)
-              end' "$work_dir/probe.json"
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::Telegram binary probe returned HTTP $probe_code without a valid diagnostic JSON response."
+          curl --silent --show-error --fail --max-time 30 "$base_url/migration/files" -o "$work_dir/files.json"
+          total="$(jq -er '.fileManagerFiles.total' "$work_dir/files.json")"
+          if ! [[ "$total" =~ ^[0-9]+$ ]] || [ "$total" -gt 500 ]; then
+            echo "::error::Unexpected File Manager record count; refusing unbounded audit."
+            exit 1
           fi
+          run_id="$(node -e "console.log(require('crypto').randomUUID())")"
+          : > "$work_dir/results.jsonl"
+          for offset in $(seq 0 $((total - 1))); do
+            response="$work_dir/result-$offset.json"
+            code="$(curl --silent --show-error --max-time 35 --output "$response" --write-out '%{http_code}' \
+              --cookie "$work_dir/cookies.txt" --request POST --header "Origin: $base_url" \
+              --header 'Content-Type: application/json' --data "{\"runId\":\"$run_id\",\"offset\":$offset}" \
+              "$base_url/api/admin/migration/telegram-audit" || true)"
+            if [ "$code" = "200" ] && jq -e '.ok == true' "$response" >/dev/null 2>&1; then
+              jq -c '{fileId,pathType,status,downloadedBytes,retrievable,sizeMatches,sha256}' "$response" >> "$work_dir/results.jsonl"
+            else
+              jq -nc --argjson offset "$offset" --arg status "audit_request_failed_http_$code" \
+                '{offset:$offset,status:$status,retrievable:false}' >> "$work_dir/results.jsonl"
+            fi
+          done
 
+          curl --silent --show-error --fail --max-time 30 \
+            "$base_url/migration/file-audit-summary?runId=$run_id" -o "$work_dir/summary.json"
+          {
+            echo
+            echo "### File Manager binary verification (actual bytes read; no R2 writes)"
+            echo
+            echo "Records inventoried: $total; per-file read cap: 8 MiB; total audit read cap: 64 MiB."
+            echo "Run ID: $run_id"
+            echo "Only a full Telegram body read with SHA-256 and matching known sizes is marked `verified`; source references without downloaded bytes remain unverified."
+            echo
+            echo "| D1 file ID | Path type | Result | Bytes read | Recoverable | Size match |"
+            echo "|---|---|---|---:|---|---|"
+            jq -r 'select(.fileId != null) | "| " + .fileId + " | " + (.pathType // "—") + " | " + (.status // "unknown") + " | " + ((.downloadedBytes // 0) | tostring) + " | " + ((.retrievable // false) | tostring) + " | " + ((.sizeMatches // false) | tostring) + " |"' "$work_dir/results.jsonl"
+            echo
+            echo "#### Aggregate"
+            jq -r '.groups[]? | "- " + .status + ": " + (.total | tostring) + " (bytes read: " + ((.bytes_downloaded // 0) | tostring) + ")"' "$work_dir/summary.json"
+            jq -r '"Total reserved bytes: " + (.run.reserved_bytes | tostring) + " / " + (.run.max_bytes | tostring)' "$work_dir/summary.json"
+            echo
+            echo "No binary payload was written to D1, R2, logs, or this report."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: List staging Worker secret names only (never values)
         continue-on-error: true
         shell: bash
