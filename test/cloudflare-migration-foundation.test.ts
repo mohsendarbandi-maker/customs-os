@@ -250,6 +250,15 @@ describe('Supabase dependency inventory completeness', () => {
   });
 });
 
+describe('iPhone PWA install guide login safety', () => {
+  it('only displays the iOS install guide on the home route, never over login or security forms', () => {
+    const source = read('../src/features/reminders/PwaLifecycle.tsx');
+    expect(source).toContain("if (location.pathname !== '/') {");
+    expect(source).toContain('setIosGuide(false);');
+    expect(source).toContain('}, [location.pathname]);');
+  });
+});
+
 describe('Cloudflare Staging device session workspace', () => {
   it('exposes only the dedicated security settings page beyond recovery and login', () => {
     const app = read('../src/App.tsx');
