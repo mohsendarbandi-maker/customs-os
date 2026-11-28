@@ -35,7 +35,7 @@ class FakeD1 implements ShipmentDocumentsDatabase {
   }
 }
 const makeRequest=(method:string,path:string,origin='https://staging.example')=>new Request('https://staging.example'+path,{
-  method,headers:{...(method==='GET'?{}:{origin}),accept:'application/json'},
+  method,headers:{origin,accept:'application/json'},
 });
 const makeUrl=(path:string)=>new URL('https://staging.example'+path);
 
