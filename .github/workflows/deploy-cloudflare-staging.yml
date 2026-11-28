@@ -323,13 +323,12 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'NODE'
           const value = process.env.CUSTOMS_ADMIN_PASSWORD || '';
-          const valid = value.length >= 12;
+          const valid = value.length > 0;
           console.log(JSON.stringify({
-            administratorBootstrapSecretPresent: value.length > 0,
-            meetsMinimumLength: valid,
+            administratorBootstrapSecretPresent: valid,
           }));
           if (!valid) {
-            throw new Error('The Preview – customs-os environment secret CUSTOMS_ADMIN_PASSWORD must be set to the intended administrator passphrase (minimum 12 characters). No D1 writes or Worker deployment will proceed.');
+            throw new Error('The Preview – customs-os environment secret CUSTOMS_ADMIN_PASSWORD must contain the existing administrator passphrase. No D1 writes or Worker deployment will proceed.');
           }
           NODE
       - name: Apply versioned migrations to the isolated Staging D1
