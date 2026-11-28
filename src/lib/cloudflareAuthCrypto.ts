@@ -76,6 +76,7 @@ export async function createCloudflareAuthProof(
   purpose: 'login' | 'password_change',
   challenge: CloudflareAuthChallenge,
   password: string,
+  minimumPasswordLength = 12,
 ): Promise<string> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(challenge.challenge_id) ||
       !/^[0-9a-f]{64}$/i.test(challenge.challenge) ||
