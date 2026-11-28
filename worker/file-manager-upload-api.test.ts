@@ -248,7 +248,7 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(uploadLedger?.values).toHaveLength(17);
     const fileInsert = db.batches[0].find((item) => item.sql.includes('INSERT OR IGNORE INTO file_manager_files'));
     expect(fileInsert?.sql).toContain('storage_path,operation_sections,is_archived');
-    expect(fileInsert?.values).toHaveLength(19);
+    expect(fileInsert?.values).toHaveLength(20);
   });
 
   it('refuses an ambiguous legacy Telegram destination before sending any bytes', async () => {
