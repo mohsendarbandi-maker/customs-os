@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { cloudflareCaseSelectorApi, type CaseSelectorDeclaration, type CaseSelectorRow as ApiCaseSelectorRow, type CaseSelectorClient as ApiCaseSelectorClient, type CaseSelectorVessel } from '../lib/cloudflareCaseSelector';
+import { cloudflareCaseSelectorApi, CloudflareCaseSelectorError, type CaseSelectorDeclaration, type CaseSelectorRow } from '../lib/cloudflareCaseSelector';
 import { formatCaseDisplayName } from '../lib/shared/case-display';
 
-export type CaseSelectorClient = ApiCaseSelectorClient;
-export type { CaseSelectorDeclaration };
-export type CaseSelectorRow = ApiCaseSelectorRow & { display_name: string };
+export type CaseSelectorClient = { id: string; name: string; national_id?: string | null };
+export type { CaseSelectorDeclaration } from '../lib/cloudflareCaseSelector';
 
 export const useCaseSelectorData = (organizationId?: string) => {
   const [clients, setClients] = useState<CaseSelectorClient[]>([]);
-  const [vessels, setVessels] = useState<CaseSelectorVessel[]>([]);
+  const [vessels, setVessels] = useState<Array<{ id: string; name: string; imo_number?: string | null; flag_code?: string | null; shipping_line_id?: string | null }>>([]);
   const [rows, setRows] = useState<CaseSelectorRow[]>([]);
   const [declarations, setDeclarations] = useState<CaseSelectorDeclaration[]>([]);
   const [customsComplete, setCustomsComplete] = useState<Record<string, boolean>>({});
@@ -20,8 +19,7 @@ export const useCaseSelectorData = (organizationId?: string) => {
     let cancelled = false;
     if (!organizationId) {
       setClients([]); setVessels([]); setRows([]); setDeclarations([]);
-      setCustomsComplete({}); setLoading(false);
-      return;
+      setCustomsComplete({}); setLoading(false); return;
     }
     (async () => {
       setLoading(true); setError('');
@@ -30,7 +28,7 @@ export const useCaseSelectorData = (organizationId?: string) => {
         if (cancelled) return;
         setClients(result.clients);
         setVessels(result.vessels);
-        setRows(result.shipments.map(row => ({
+        setRows(result.shipments.map((row) => ({
           ...row,
           display_name: formatCaseDisplayName({
             cargo_count: row.cargo_count,
@@ -40,10 +38,15 @@ export const useCaseSelectorData = (organizationId?: string) => {
           }),
         })));
         setDeclarations(result.declarations);
+        // Checklist completion is not in the D1 API yet; never infer it.
         setCustomsComplete({});
         setChecklistStatus('not_migrated');
-      } catch {
-        if (!cancelled) setError('دریافت اطلاعات صاحبان کالا و پرونده‌ها از Cloudflare ناموفق بود. لطفاً بعداً دوباره تلاش کنید.');
+      } catch (cause) {
+        if (cancelled) return;
+        setError(cause instanceof CloudflareCaseSelectorError
+          ? cause.message
+          : 'دریافت اطلاعات پرونده از Cloudflare ناموفق بود. این بخش بعد از رفع مشکل دوباره قابل استفاده است.');
+        setClients([]); setVessels([]); setRows([]); setDeclarations([]); setCustomsComplete({});
       } finally {
         if (!cancelled) setLoading(false);
       }
