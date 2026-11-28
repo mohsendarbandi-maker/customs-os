@@ -489,7 +489,7 @@ jobs:
             jq -r '.tables[] | "- " + .name + ": " + (if .rowCount == null then "unverified" else (.rowCount | tostring) end)' "$work_dir/schema.json"
             echo
             echo "### D1 schema snapshot (DDL only; no row contents)"
-            jq -r '.tables[] | "#### " + .name + "\\n\\n```sql\\n" + (.schemaSql // "-- schema unavailable") + "\\n```\\n"' "$work_dir/schema.json"
+            jq -r '.tables[] | "#### " + .name + "\n\n```sql\n" + (.schemaSql // "-- schema unavailable") + "\n```\n"' "$work_dir/schema.json"
             echo
             echo "### Import parity"
             if [[ -f "$work_dir/parity.json" ]]; then
@@ -682,7 +682,7 @@ jobs:
             email,
             String(challenge.challenge_id).toLowerCase(),
             String(challenge.challenge).toLowerCase(),
-          ].join('\\n');
+          ].join('\n');
           const proof = createHmac('sha256', verifier).update(proofMessage).digest('hex');
           const login = await request('/api/auth/login', {
             email,
@@ -696,16 +696,16 @@ jobs:
           }
 
           const setCookie = login.response.headers.get('set-cookie') || '';
-          const match = setCookie.match(/(?:^|;\\s*)customs_os_session=([0-9a-f]{64})/i);
+          const match = setCookie.match(/(?:^|;\s*)customs_os_session=([0-9a-f]{64})/i);
           if (!match) throw new Error('Native login did not issue the expected HttpOnly session cookie.');
           const token = match[1];
           const hostname = new URL(base).hostname;
           const expiry = Math.floor(Date.now() / 1000) + 12 * 60 * 60;
           const cookieJar = [
             '# Netscape HTTP Cookie File',
-            hostname + '\\tFALSE\\t/\\tTRUE\\t' + expiry + '\\tcustoms_os_session\\t' + token,
+            hostname + '\tFALSE\t/\tTRUE\t' + expiry + '\tcustoms_os_session\t' + token,
             '',
-          ].join('\\n');
+          ].join('\n');
           writeFileSync(workDir + '/cookies.txt', cookieJar, { mode: 0o600 });
           writeFileSync(workDir + '/login-response.json', JSON.stringify({
             authenticated: true,
