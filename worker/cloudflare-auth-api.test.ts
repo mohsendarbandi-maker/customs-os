@@ -664,6 +664,10 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
     expect(firstLogin.status).toBe(200);
     const oldCookie = firstLogin.headers.get('set-cookie')?.split(';')[0] || '';
     expect(oldCookie).toMatch(/^customs_os_session=[0-9a-f]{64}$/);
+    await expect(resolveCloudflareAuthSession(
+      new Request('https://darbandicommercial.ir/api/cases', { headers: { cookie: oldCookie } }),
+      db,
+    )).resolves.toBeNull();
 
     const otherLoginChallenge = await makeChallenge(db, email);
     const otherLogin = await completeLogin(db, otherLoginChallenge, email, oldPassword);
