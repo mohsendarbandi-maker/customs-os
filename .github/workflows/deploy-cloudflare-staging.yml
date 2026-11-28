@@ -315,6 +315,23 @@ jobs:
             throw new Error('Production hostnames still target the Staging Worker; refusing D1 writes and deployment.');
           }
           NODE
+      - name: Validate administrator bootstrap passphrase before any D1 write or deploy
+        env:
+          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const value = process.env.CUSTOMS_ADMIN_PASSWORD || '';
+          const valid = value.length >= 12;
+          console.log(JSON.stringify({
+            administratorBootstrapSecretPresent: value.length > 0,
+            meetsMinimumLength: valid,
+          }));
+          if (!valid) {
+            throw new Error('The Preview – customs-os environment secret CUSTOMS_ADMIN_PASSWORD must be set to the intended administrator passphrase (minimum 12 characters). No D1 writes or Worker deployment will proceed.');
+          }
+          NODE
       - name: Apply versioned migrations to the isolated Staging D1
         env:
           # Prefer a dedicated D1-scoped token; fall back to the existing Staging deploy token.
