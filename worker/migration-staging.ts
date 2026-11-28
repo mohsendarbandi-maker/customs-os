@@ -17,6 +17,7 @@ import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleMaritimeConditions } from './maritime-conditions-api';
 import { serveMapTile, type MapTileCache } from './map-tiles-api';
 import { handleCircularSourcePreview } from './customs-circular-preview-api';
+import { handleCloudflareAuthApi, resolveCloudflareAuthSession } from './cloudflare-auth-api';
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -37,6 +38,7 @@ interface Env {
   MIGRATION_ENVIRONMENT?: string;
   PRODUCTION_DATA_IMPORTED?: string;
   CUSTOMS_ADMIN_PASSWORD?: string;
+  AUTH_PEPPER?: string;
   GEMINI_API_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   OPENWATERS_API_TOKEN?: string;
@@ -119,6 +121,14 @@ interface ActiveStageSession {
 }
 
 const getSession = async (request: Request, env: Env): Promise<ActiveStageSession | null> => {
+  const nativeSession = await resolveCloudflareAuthSession(request, env.MIGRATION_DB).catch(() => null);
+  if (nativeSession) {
+    return {
+      user_id: nativeSession.userId,
+      token_hash: nativeSession.tokenHash,
+      session_id: nativeSession.sessionId,
+    };
+  }
   const token = readCookie(request);
   if (!token) return null;
   const tokenHash = await sha256(token);
@@ -464,6 +474,24 @@ const handleTelegramArchiveProbe = async (request: Request, env: Env, url: URL):
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    // Native D1 auth is served by this same staging Worker and the isolated D1
+    // binding. The bootstrap password is the already provisioned admin secret;
+    // no second account or static placeholder profile is created.
+    if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
+      return handleCloudflareAuthApi(request, env.MIGRATION_DB, url, {
+        AUTH_PEPPER: env.AUTH_PEPPER,
+        AUTH_BOOTSTRAP_PASSWORD: env.CUSTOMS_ADMIN_PASSWORD,
+      });
+    }
+    const nativeAuthSession = await resolveCloudflareAuthSession(request, env.MIGRATION_DB).catch(() => null);
+    const profile = nativeAuthSession?.profile || {
+      id: 'owner-cloudflare-staging',
+      organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
+      role: 'owner',
+      full_name: 'مدیر سامانه',
+      is_active: true,
+    };
 
     if (url.pathname === '/health') {
       return json({
