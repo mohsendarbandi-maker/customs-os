@@ -35,7 +35,7 @@ describe('cross-workspace file handoff', () => {
     expect(manager).toContain("consumeAppFileTransfer(incomingTransferId, 'file-manager')");
     expect(manager).toContain("transferFileFromManager(file,'pdf-studio')");
     expect(manager).toContain("transferFileFromManager(file,'chat')");
-    expect(manager).toContain('uploadTelegramArchivedFile');
+    expect(manager).toContain('uploadCloudflareFileManagerFile');
   });
 
   it('keeps the existing chat-to-chat forward operation intact', () => {

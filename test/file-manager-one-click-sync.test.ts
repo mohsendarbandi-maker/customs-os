@@ -34,6 +34,6 @@ describe('one-click file manager synchronization migration boundary', () => {
     expect(page).toContain('createAppFileTransfer');
     expect(page).toContain('consumeAppFileTransfer');
     expect(page).toContain('getCachedPrivateFileBlob');
-    expect(page).toContain('downloadTelegramArchivedFile');
+    expect(page).toContain('downloadCloudflareFileManagerFile');
   });
 });

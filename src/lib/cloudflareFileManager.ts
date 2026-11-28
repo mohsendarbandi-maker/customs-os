@@ -277,7 +277,7 @@ export async function uploadCloudflareFileManagerFile(
       FILE_ARCHIVE_METADATA_SAVE_FAILED: 'تلگرام رسید فایل را برگرداند، اما ثبت نهایی D1 کامل نشد؛ بازیابی همان Job لازم است.',
       FILE_TOO_LARGE_FOR_DESTINATION: 'حجم فایل از سقف ۲۰ مگابایت بیشتر است.',
     };
-    throw new CloudflareFileManagerError(messages[code] || code, response.status);
+    throw new CloudflareFileManagerError(messages[code] || 'آپلود فایل به آرشیو انجام نشد. لطفاً بعداً دوباره تلاش کنید.', response.status);
   }
   if (
     typeof body.fileAssetId !== 'string' ||
