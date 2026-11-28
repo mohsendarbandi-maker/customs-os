@@ -378,6 +378,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             authenticated?: boolean;
             user?: { id: string; email: string; full_name: string };
             profile?: UserProfile;
+            password_reset_required?: boolean;
           };
           if (!active) return;
           if (data.authenticated && data.user && data.profile) {
