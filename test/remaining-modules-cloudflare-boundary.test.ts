@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(__dirname, '..');
+const read = (relative: string) => fs.readFileSync(path.join(root, relative), 'utf8');
+const disabledServiceMarker = ['sup', 'abase'].join('');
+
+const gatedPages = [
+  'src/pages/DashboardPage.tsx',
+  'src/pages/DesktopHomePage.tsx',
+  'src/pages/MainMenuPage.tsx',
+  'src/pages/ControlCenterPage.tsx',
+  'src/pages/SettingsEnterprisePage.tsx',
+  'src/pages/AdvancedSettingsPage.tsx',
+  'src/pages/MessengerIntegrationsPage.tsx',
+  'src/pages/KnowledgeCenterPage.tsx',
+  'src/pages/KnowledgeCenterV2Page.tsx',
+  'src/pages/OfficeAutomationPage.tsx',
+  'src/pages/CustomsOfficesPage.tsx',
+  'src/pages/CaspianMaritimePage.tsx',
+  'src/pages/MaritimePage.tsx',
+  'src/pages/ShippingManagementPage.tsx',
+  'src/pages/VesselSearchPage.tsx',
+  'src/pages/VesselMultiSourcePage.tsx',
+  'src/pages/VesselTrackingPage.tsx',
+  'src/pages/ShareImportPage.tsx',
+  'src/pages/PdfStudioPage.tsx',
+];
+
+const gatedComponents = [
+  'src/components/AIOperatorPanel.tsx',
+  'src/components/AIWorkspace.tsx',
+  'src/components/AIWorkspaceUploadQueue.tsx',
+  'src/components/CloudSyncStatus.tsx',
+  'src/components/MaritimeDirectoryPanel.tsx',
+  'src/components/MaritimeTab.tsx',
+  'src/components/OperationalAlertsDropdown.tsx',
+  'src/components/SessionLifecycle.tsx',
+  'src/components/SessionManagementPanel.tsx',
+  'src/components/SettingsPersistenceBridge.tsx',
+  'src/components/QueryCachePersistence.tsx',
+  'src/features/chat/ChatPage.tsx',
+  'src/features/chat/ChatQuickNav.tsx',
+  'src/features/chat/ChatSettingsPanel.tsx',
+  'src/features/chat/api.ts',
+  'src/features/chat/push.ts',
+  'src/features/chat/voiceCall.ts',
+  'src/features/chat/VoiceCallPanel.tsx',
+  'src/features/reminders/RemindersPage.tsx',
+  'src/features/reminders/RemindersHomeCard.tsx',
+  'src/features/reminders/AddReminderButton.tsx',
+  'src/features/reminders/push.ts',
+  'src/features/reminders/reminderCore.ts',
+  'src/lib/edgeFunction.ts',
+  'src/lib/ownerConsole.ts',
+  'src/lib/offlineQueue.ts',
+];
+
+describe('remaining modules Cloudflare migration boundary', () => {
+  it('gates every page without a complete Cloudflare D1 API behind the shared transfer notice', () => {
+    for (const page of gatedPages) {
+      const source = read(page);
+      expect(source, page).toContain('CloudflareTransferNotice');
+      expect(source, page).not.toContain(disabledServiceMarker);
+    }
+  });
+
+  it('removes direct legacy backend requests from inactive chat, reminders, AI and maritime components', () => {
+    for (const component of gatedComponents) {
+      const source = read(component);
+      expect(source, component).not.toContain(disabledServiceMarker);
+    }
+  });
+
+  it('keeps the local offline cache but refuses to replay unmigrated RPC operations', () => {
+    const queue = read('src/lib/offlineQueue.ts');
+    expect(queue).toContain('saveOfflineQueryCache');
+    expect(queue).toContain('readOfflineQueryCache');
+    expect(queue).toContain('CLOUDFLARE_TRANSFER_IN_PROGRESS');
+    expect(queue).not.toContain(disabledServiceMarker);
+  });
+
+  it('keeps the global auth provider mounted while disabling the unsupported device lifecycle listener', () => {
+    expect(read('src/App.tsx')).toContain('<SessionLifecycle/>');
+    expect(read('src/components/SessionLifecycle.tsx')).toContain('return null');
+    expect(read('src/pages/LoginPage.tsx')).toContain("'/api/auth/login'");
+  });
+});

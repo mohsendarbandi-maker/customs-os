@@ -48,7 +48,7 @@ const createBoundedSnapshot = (queryClient: ReturnType<typeof useQueryClient>): 
 
 /**
  * Persists a small, user/organization-partitioned snapshot of successful query results.
- * Restored data is immediately visible while stale queries revalidate against Supabase.
+ * Restored data is scoped to the current user and organization; server data refreshes independently.
  * Auth tokens, chat bodies, attachments, downloaded documents and mutations are never persisted here.
  */
 export const QueryCachePersistence: React.FC<{ children: React.ReactNode }> = ({ children }) => {

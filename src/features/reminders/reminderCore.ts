@@ -119,5 +119,10 @@ export function nextRecurrenceDue(dueAt:string|null, rule:string|null, until:str
  return next;
 }
 export const tomorrowNine=(date=new Date())=>{const j=local(addJalaliDays(date,1));return zonedJalaliToDate(j.year,j.month,j.day,9,0);};
-export async function resolveLink(query:string|null,kind:ReminderKind){if(!query)return null;const {supabase} = await import('../../lib/supabase');const q=normalizeFaText(query);const table=kind==='finance'?'finance_invoices':kind==='document'?'customs_documents':'shipments';const fields=table==='shipments'?'bill_of_lading_no,display_name':table==='customs_documents'?'original_name,display_name,document_number':'invoice_no';const {data}=await supabase.from(table).select('id,case_id,shipment_id').or(fields.split(',').map(f=>f+'.ilike.%'+q+'%').join(',')).limit(1);const row=data?.[0] as {id:string;case_id?:string|null;shipment_id?:string|null}|undefined;if(!row)return null;return {entity_type:table as ReminderEntityType,entity_id:row.id,case_id:row.case_id??null,shipment_id:row.shipment_id??(table==='shipments'?row.id:null)};}
-export async function resolveAssignee(name:string|null){if(!name)return null;const {supabase} = await import('../../lib/supabase');const q=normalizeFaText(name);const {data}=await supabase.from('profiles').select('id,full_name').eq('is_active',true).neq('role','client').ilike('full_name','%'+q+'%').limit(1);return (data?.[0] as {id:string}|undefined)?.id??null;}
+export async function resolveLink(_query: string | null, _kind: ReminderKind) {
+  return null;
+}
+
+export async function resolveAssignee(_name: string | null) {
+  return null;
+}

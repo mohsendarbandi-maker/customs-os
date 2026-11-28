@@ -1,92 +1,38 @@
-import { supabase } from './supabase';
-
-type EdgeError = { message: string };
-type EdgeResponse<T = any> = { data: T | null; error: EdgeError | null };
+type EdgeError = { message: string; code?: string };
+type EdgeResponse<T = unknown> = { data: T | null; error: EdgeError | null };
 type EdgeInvokeOptions = { body?: Record<string, unknown> };
 
-const supabaseUrl = (import.meta as any).env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY as string;
+const TRANSFER_MESSAGE = 'این سرویس هنوز به Cloudflare منتقل نشده است.';
 
-const jsonMessage = (value: unknown): string => {
-  if (!value) return '';
-  if (typeof value === 'string') return value.trim();
-  if (typeof value === 'object') {
-    const record = value as { error?: unknown; message?: unknown; details?: unknown };
-    const primary = record.error ?? record.message ?? record.details;
-    if (typeof primary === 'string' && primary.trim()) return primary.trim();
-    try { return JSON.stringify(value); } catch { return ''; }
-  }
-  return String(value);
-};
-
-const readResponse = async (response: Response): Promise<unknown> => {
-  const text = await response.text();
-  if (!text.trim()) return null;
-  try { return JSON.parse(text); } catch { return text; }
-};
-
-const directEndpoint = (name: string) => `${supabaseUrl.replace(/\/$/, '')}/functions/v1/${encodeURIComponent(name)}`;
-const proxyEndpoint = (name: string) => `/api/edge/${encodeURIComponent(name)}`;
-const isLocalDevelopment = () =>
-  typeof window !== 'undefined' &&
-  ['localhost', '127.0.0.1'].includes(window.location.hostname);
-
-async function request<T>(endpoint: string, token: string, body: Record<string, unknown>): Promise<EdgeResponse<T>> {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 60000);
-  try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
-      },
-      body: JSON.stringify(body),
-      credentials: endpoint.startsWith('/') ? 'same-origin' : 'omit',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    const payload = await readResponse(response);
-    if (!response.ok) throw new Error(jsonMessage(payload) || `${response.status} ${response.statusText}`);
-    if (payload && typeof payload === 'object' && 'error' in payload) {
-      const message = jsonMessage(payload);
-      if (message) throw new Error(message);
-    }
-    return { data: payload as T, error: null };
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('پاسخ سرویس بیش از ۶۰ ثانیه طول کشید.');
-    }
-    throw error instanceof Error ? error : new Error(String(error));
-  } finally {
-    window.clearTimeout(timeout);
-  }
-}
-
-export async function invokeEdgeFunction<T = any>(
+export async function invokeEdgeFunction<T = unknown>(
   name: string,
   { body = {} }: EdgeInvokeOptions = {},
 ): Promise<EdgeResponse<T>> {
-  if (!name || !/^[a-z0-9-]+$/i.test(name)) throw new Error('نام Edge Function نامعتبر است.');
+  if (!name || !/^[a-z0-9-]+$/i.test(name)) {
+    return { data: null, error: { code: 'INVALID_SERVICE_NAME', message: 'نام سرویس معتبر نیست.' } };
+  }
 
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-
-  if (sessionError) throw new Error(`خطا در دریافت نشست کاربر: ${jsonMessage(sessionError)}`);
-
-  const token = session?.access_token?.trim();
-  if (!token) throw new Error('نشست کاربر معتبر نیست یا منقضی شده است. لطفاً دوباره وارد شوید.');
-
-  // Production must never bypass Cloudflare when the proxy is unavailable.
-  // Direct Supabase requests are permitted only for local developer builds.
-  const endpoint = isLocalDevelopment() ? directEndpoint(name) : proxyEndpoint(name);
   try {
-    return await request<T>(endpoint, token, body);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`اتصال به سرویس «${name}» از مسیر امن Cloudflare ناموفق بود. ${detail}`);
+    const response = await fetch('/api/edge/' + encodeURIComponent(name), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+
+    if (response.status === 503 || response.status === 404 || response.status === 410) {
+      return { data: null, error: { code: 'CLOUDFLARE_TRANSFER_IN_PROGRESS', message: TRANSFER_MESSAGE } };
+    }
+    const payload = await response.json().catch(() => null) as { error?: unknown; message?: unknown } | null;
+    if (!response.ok) {
+      return { data: null, error: { code: 'SERVICE_UNAVAILABLE', message: TRANSFER_MESSAGE } };
+    }
+    if (payload && (typeof payload.error === 'string' || typeof payload.message === 'string')) {
+      return { data: null, error: { code: 'SERVICE_UNAVAILABLE', message: TRANSFER_MESSAGE } };
+    }
+    return { data: payload as T, error: null };
+  } catch {
+    return { data: null, error: { code: 'CLOUDFLARE_TRANSFER_IN_PROGRESS', message: TRANSFER_MESSAGE } };
   }
 }

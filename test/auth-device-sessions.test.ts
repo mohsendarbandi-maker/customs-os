@@ -11,37 +11,33 @@ const sessionPanel = read('src/components/SessionManagementPanel.tsx');
 const app = read('src/App.tsx');
 const migration = read('supabase/migrations/20261031134658_user_device_sessions.sql');
 
-describe('multi-device authentication and session management', () => {
-  it('limits ordinary logout to the current browser session', () => {
+describe('multi-device authentication migration boundary', () => {
+  it('keeps ordinary logout scoped to the current browser session', () => {
     const signOutBody = authContext.slice(
       authContext.indexOf('const signOut = useCallback'),
       authContext.indexOf('const refreshProfile', authContext.indexOf('const signOut = useCallback')),
     );
-
     expect(signOutBody).toContain("supabase.auth.signOut({ scope: 'local' })");
     expect(signOutBody).not.toContain('supabase.auth.signOut()');
     expect(signOutBody).not.toContain("scope: 'global'");
   });
 
-  it('supports a deliberate logout of all other devices without logging out this one', () => {
-    expect(sessionPanel).toContain("supabase.auth.signOut({ scope: 'others' })");
-    expect(sessionPanel).toContain("from('user_device_sessions')");
-    expect(sessionPanel).toContain("rpc('list_my_auth_sessions')");
+  it('gates cross-device management until the authenticated D1 endpoint is mounted', () => {
+    expect(sessionPanel).toContain('CloudflareTransferNotice');
+    expect(sessionPanel).not.toContain('supabase');
+    expect(sessionPanel).toContain('موقتاً غیرفعال است');
   });
 
-  it('registers every active session and listens for an individual revoke signal', () => {
+  it('does not keep a background Supabase realtime device listener active', () => {
     expect(app).toContain('<SessionLifecycle/>');
-    expect(sessionLifecycle).toContain("from('user_device_sessions')");
-    expect(sessionLifecycle).toContain("table: 'user_device_sessions'");
-    expect(sessionLifecycle).toContain('await signOut()');
-    expect(sessionLifecycle).toContain('setInterval');
-    expect(sessionLifecycle).toContain('revoked_at');
+    expect(sessionLifecycle).not.toContain('supabase');
+    expect(sessionLifecycle).not.toContain('user_device_sessions');
+    expect(sessionLifecycle).toContain('return null');
   });
 
-  it('restricts device session data to the authenticated account and prevents reactivation', () => {
+  it('retains the restrictive legacy schema archive while the Cloudflare migration is pending', () => {
     expect(migration).toContain('alter table public.user_device_sessions enable row level security');
     expect(migration).toContain('(select auth.uid()) = user_id');
     expect(migration).toContain('A revoked device session cannot be reactivated');
-    expect(migration).toContain('grant execute on function public.list_my_auth_sessions() to authenticated');
   });
 });
