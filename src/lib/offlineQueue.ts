@@ -14,8 +14,9 @@ export type QueuedRpc = {
 type QueueListener = (items: QueuedRpc[]) => void;
 
 const DB_NAME = 'customs-os-offline';
+const STORE_NAME = 'rpc_queue';
 const QUERY_CACHE_STORE_NAME = 'query_cache';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 const MAX_QUERY_CACHE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_AUTH_PROFILE_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_QUERY_CACHE_ENTRIES_PER_SCOPE = 60;
@@ -52,6 +53,18 @@ const openDb = (): Promise<IDBDatabase> => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        const queueStore = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        queueStore.createIndex('createdAt', 'createdAt', { unique: false });
+        queueStore.createIndex('userId', 'userId', { unique: false });
+        queueStore.createIndex('state', 'state', { unique: false });
+        queueStore.createIndex('nextAttemptAt', 'nextAttemptAt', { unique: false });
+      } else {
+        const queueStore = request.transaction?.objectStore(STORE_NAME);
+        if (queueStore && !queueStore.indexNames.contains('userId')) queueStore.createIndex('userId', 'userId', { unique: false });
+        if (queueStore && !queueStore.indexNames.contains('state')) queueStore.createIndex('state', 'state', { unique: false });
+        if (queueStore && !queueStore.indexNames.contains('nextAttemptAt')) queueStore.createIndex('nextAttemptAt', 'nextAttemptAt', { unique: false });
+      }
       if (!db.objectStoreNames.contains(QUERY_CACHE_STORE_NAME)) {
         db.createObjectStore(QUERY_CACHE_STORE_NAME, { keyPath: 'cacheKey' });
       }
@@ -153,15 +166,44 @@ export const readOfflineQueryCache = async <T,>(
   return { payload: record.payload, updatedAt: record.updatedAt };
 };
 
-// Retained as a compatibility surface for the auth client. No remote RPC is queued or replayed.
-export const attachSupabaseClient = (_client: unknown): void => undefined;
+// The IndexedDB outbox remains readable for recovery. Remote replay is disabled until
+// the equivalent authenticated Cloudflare D1 API is deployed.
+const queueListeners = new Set<QueueListener>();
+const publishQueue = async () => {
+  const items = await listQueue();
+  queueListeners.forEach(listener => listener(items));
+};
+export const attachAuthClient = (_client: unknown): void => undefined;
 export const startOfflineQueue = (): (() => void) => () => undefined;
 export const stopOfflineQueue = (): void => undefined;
-export const subscribeOfflineQueue = (_listener: QueueListener): (() => void) => () => undefined;
-export const listQueue = async (): Promise<QueuedRpc[]> => [];
-export const flushOfflineQueue = async (): Promise<QueuedRpc[]> => [];
-export const enqueueRpc = async (): Promise<null> => null;
-export const removeQueuedRpc = async (_id: string): Promise<void> => undefined;
+export const subscribeOfflineQueue = (listener: QueueListener): (() => void) => {
+  queueListeners.add(listener);
+  void listQueue().then(listener).catch(() => listener([]));
+  return () => queueListeners.delete(listener);
+};
+export const listQueue = async (): Promise<QueuedRpc[]> => {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+    request.onsuccess = () => resolve((request.result as QueuedRpc[]) || []);
+    request.onerror = () => reject(request.error || new Error('Unable to read the offline outbox'));
+  });
+};
+export const flushOfflineQueue = async (): Promise<QueuedRpc[]> => listQueue();
+export const enqueueRpc = async (functionName: string): Promise<null> => {
+  throw new Error(`عملیات «${functionName}» تا انتقال API به Cloudflare در صف قرار نمی‌گیرد.`);
+};
+export const removeQueuedRpc = async (id: string): Promise<void> => {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    transaction.objectStore(STORE_NAME).delete(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error('Unable to remove the local outbox item'));
+    transaction.onabort = () => reject(transaction.error || new Error('Local outbox deletion aborted'));
+  });
+  await publishQueue();
+};
 export const retryQueuedRpc = async (_id: string): Promise<void> => {
   throw new Error('صف ارسال عملیات تا انتقال سرویس به Cloudflare غیرفعال است.');
 };
