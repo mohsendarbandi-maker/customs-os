@@ -124,6 +124,7 @@ export type CloudflareFileManagerArchiveStatus = {
 };
 
 export type CloudflareFileManagerUpload = {
+  shipmentDocumentId: string | null;
   fileAssetId: string;
   externalMessageId: string;
   sizeBytes: number;
@@ -232,7 +233,8 @@ export async function uploadCloudflareFileManagerFile(
     typeof body.fileAssetId !== 'string' ||
     typeof body.externalMessageId !== 'string' ||
     typeof body.folderId !== 'string' ||
-    typeof body.uploadJobId !== 'string'
+    typeof body.uploadJobId !== 'string' ||
+    (input.shipmentId ? typeof body.shipmentDocumentId !== 'string' : body.shipmentDocumentId !== null)
   ) throw new CloudflareFileManagerError('INVALID_FILE_MANAGER_UPLOAD_RECEIPT', 502);
   return body as unknown as CloudflareFileManagerUpload;
 }
