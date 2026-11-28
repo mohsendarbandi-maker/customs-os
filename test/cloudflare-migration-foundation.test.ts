@@ -260,7 +260,7 @@ describe('Cloudflare Staging device session workspace', () => {
 
   it('does not load legacy Supabase settings tables on the Staging security page', () => {
     const settings = read('../src/pages/SettingsEnterprisePage.tsx');
-    expect(settings).toContain("if(isCloudflareStagingHost()&&current==='security')return;");
+    expect(settings).toContain("if((isCloudflareStagingHost()||isCloudflareNativeAuthEnabled())&&current==='security')return;");
     expect(settings).toContain('<SessionManagementPanel/>');
   });
 
