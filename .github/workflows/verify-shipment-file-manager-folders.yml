@@ -12,6 +12,8 @@ on:
       - worker/cases-api.test.ts
       - worker/clients-api.ts
       - worker/clients-api.test.ts
+      - worker/file-manager-upload-api.ts
+      - worker/file-manager-upload-api.test.ts
       - scripts/verify-shipment-file-manager-sql.mjs
       - .github/workflows/verify-shipment-file-manager-folders.yml
 
@@ -38,10 +40,10 @@ jobs:
       - name: Verify generated D1 folder SQL against SQLite
         run: node --experimental-strip-types scripts/verify-shipment-file-manager-sql.mjs
       - name: Run shipment and case API unit tests
-        run: npx vitest run worker/shipments-api.test.ts worker/cases-api.test.ts worker/clients-api.test.ts
+        run: npx vitest run worker/shipments-api.test.ts worker/cases-api.test.ts worker/clients-api.test.ts worker/file-manager-upload-api.test.ts
       - name: Typecheck
         run: npm run typecheck
       - name: Lint changed TypeScript modules
-        run: npx eslint worker/shipments-api.ts worker/shipments-api.test.ts worker/shipments-file-manager.ts worker/cases-api.ts worker/cases-api.test.ts worker/clients-api.ts worker/clients-api.test.ts
+        run: npx eslint worker/shipments-api.ts worker/shipments-api.test.ts worker/shipments-file-manager.ts worker/cases-api.ts worker/cases-api.test.ts worker/clients-api.ts worker/clients-api.test.ts worker/file-manager-upload-api.ts worker/file-manager-upload-api.test.ts
       - name: Build static assets
         run: npm run build
