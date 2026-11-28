@@ -262,9 +262,9 @@ const completeUploadJob = async (
     storage_path: 'telegram://' + job.file_manager_file_id,
     is_archived: false,
     organization_id: profile.organization_id,
+    shipment_document_id: job.shipment_id ? job.id : null,
   };
   const shipmentDocumentId = job.shipment_id ? job.id : null;
-  after.shipment_document_id = shipmentDocumentId;
   try {
     const statements: FileManagerD1Statement[] = [];
     if (job.shipment_id) {
@@ -299,8 +299,8 @@ const completeUploadJob = async (
       job.folder_id,profile.organization_id,
     ));
     statements.push(db.prepare(
-      'UPDATE file_manager_upload_jobs SET status=\\'stored\\',error_code=NULL,updated_at=? ' +
-      'WHERE id=? AND organization_id=? AND status=\\'receipt_recorded\\' ' +
+      "UPDATE file_manager_upload_jobs SET status='stored',error_code=NULL,updated_at=? " +
+      "WHERE id=? AND organization_id=? AND status='receipt_recorded' " +
       'AND EXISTS (SELECT 1 FROM file_manager_files WHERE id=? AND organization_id=? AND file_asset_id=?) ' +
       'AND (? IS NULL OR EXISTS (SELECT 1 FROM shipment_documents sd WHERE sd.id=? AND sd.organization_id=? AND sd.shipment_id=?))',
     ).bind(
