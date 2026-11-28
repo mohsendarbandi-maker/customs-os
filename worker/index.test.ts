@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import worker from './index';
+
+const assets = { fetch: async () => new Response('asset fallback') };
+const activeSession = {
+  user_id: 'owner-1',
+  session_id: 'session-1',
+  expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  revoked_at: null,
+};
+
+function databaseReturning(row: typeof activeSession | null) {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  const database = {
+    calls,
+    prepare(sql: string) {
+      return {
+        bind(...values: unknown[]) {
+          return {
+            async first<T>() {
+              calls.push({ sql, values });
+              return row as T | null;
+            },
+          };
+        },
+      };
+    },
+  };
+  return database;
+}
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+describe('Cloudflare Worker retired Supabase-compatible routes', () => {
+  it.each([
+    '/auth/v1/token',
+    '/rest/v1/clients',
+    '/storage/v1/object/private/file.pdf',
+    '/realtime/v1/websocket',
+    '/functions/v1/ai-assistant',
+    '/graphql/v1',
+  ])('returns 410 JSON for %s without proxying', async (pathname) => {
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev' + pathname),
+      { ASSETS: assets } as never,
+    );
+    expect(response.status).toBe(410);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.json()).toEqual({
+      error: 'SERVICE_MOVED',
+      message: 'این سرویس منتقل شده است',
+    });
+  });
+});
+
+describe('Cloudflare Worker retired messenger and Edge Function routes', () => {
+  it.each([
+    '/api/messenger/telegram',
+    '/webhooks/messenger/telegram',
+    '/api/edge/ai-assistant',
+  ])('returns 503 while %s is being migrated', async (pathname) => {
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev' + pathname, { method: 'POST' }),
+      { ASSETS: assets } as never,
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: 'SERVICE_MIGRATING',
+      message: 'در حال انتقال به Cloudflare',
+    });
+  });
+});
+
+describe('Cloudflare Worker WebRTC authentication', () => {
+  it('validates the HttpOnly D1 session without a Supabase user endpoint or apikey', async () => {
+    const token = 'test-session-token';
+    const database = databaseReturning(activeSession);
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
+        headers: { cookie: 'customs_os_session=' + token },
+      }),
+      {
+        ASSETS: assets,
+        CUSTOMS_AUTH_DB: database,
+      } as never,
+    );
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { iceServers: Array<{ urls: string | string[] }>; turn_available: boolean };
+    expect(payload.iceServers.some((server) => String(server.urls).includes('stun:'))).toBe(true);
+    expect(payload.turn_available).toBe(false);
+    expect(database.calls).toHaveLength(1);
+    expect(database.calls[0].sql).toContain('FROM customs_admin_sessions');
+    expect(database.calls[0].values).toEqual([await sha256Hex(token)]);
+  });
+
+  it('rejects a missing session cookie before querying D1', async () => {
+    const database = databaseReturning(activeSession);
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice'),
+      {
+        ASSETS: assets,
+        CUSTOMS_AUTH_DB: database,
+      } as never,
+    );
+    expect(response.status).toBe(401);
+    expect(database.calls).toHaveLength(0);
+  });
+
+  it('rejects a revoked session even when the cookie is present', async () => {
+    const token = 'revoked-session-token';
+    const database = databaseReturning({ ...activeSession, revoked_at: new Date().toISOString() });
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
+        headers: { cookie: 'customs_os_session=' + token },
+      }),
+      {
+        ASSETS: assets,
+        CUSTOMS_AUTH_DB: database,
+      } as never,
+    );
+    expect(response.status).toBe(401);
+    expect(database.calls).toHaveLength(1);
+  });
+
+  it('rejects an expired D1 session', async () => {
+    const token = 'expired-session-token';
+    const database = databaseReturning({ ...activeSession, expires_at: new Date(Date.now() - 1000).toISOString() });
+    const response = await worker.fetch(
+      new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
+        headers: { cookie: 'customs_os_session=' + token },
+      }),
+      {
+        ASSETS: assets,
+        CUSTOMS_AUTH_DB: database,
+      } as never,
+    );
+    expect(response.status).toBe(401);
+  });
+});

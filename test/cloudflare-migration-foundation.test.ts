@@ -28,6 +28,28 @@ describe('Cloudflare migration diagnostic result semantics', () => {
 });
 
 describe('Cloudflare migration foundation', () => {
+  it('binds the preview Worker to D1 auth and routes retired APIs only through explicit Worker handling', () => {
+    const config = JSON.parse(read('../wrangler.jsonc')) as {
+      d1_databases?: Array<{ binding: string; database_name: string; database_id: string }>;
+      vars?: Record<string, string>;
+      assets?: { run_worker_first?: string[] };
+    };
+    expect(config.d1_databases).toEqual([{
+      binding: 'CUSTOMS_AUTH_DB',
+      database_name: 'customs-os-migration-staging',
+      database_id: 'b938fa3c-4995-4d27-aeda-f72f2d484a3c',
+    }]);
+    for (const name of ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SECRET_KEY']) {
+      expect(config.vars || {}).not.toHaveProperty(name);
+    }
+    const routes = new Set(config.assets?.run_worker_first || []);
+    expect(routes.has('/api/*')).toBe(true);
+    expect(routes.has('/webhooks/messenger/*')).toBe(true);
+    for (const route of ['/auth/*', '/rest/*', '/storage/*', '/realtime/*', '/functions/*', '/graphql/*']) {
+      expect(routes.has(route), route).toBe(false);
+    }
+  });
+
   it('keeps staging Worker isolated from production routes and Supabase secrets', () => {
     const config = read('../wrangler.migration-staging.jsonc');
     expect(config).toContain('"name": "customs-os-migration-staging"');
