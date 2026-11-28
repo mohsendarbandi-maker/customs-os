@@ -73,6 +73,10 @@ const USER_LOCK_MS = 15 * 60 * 1000;
 const PASSWORD_ITERATIONS = 600_000;
 const ALLOWED_ROLES = new Set<Role>(['owner', 'admin', 'broker', 'accountant', 'warehouse', 'client']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Legacy D1 profiles use TEXT identifiers; they are not required to be UUIDs.
+// Keep identity safe without rejecting the existing tenant-bound profile key.
+const isSafeProfileId = (value: string) =>
+  value.length > 0 && value.length <= 128 && value.trim() === value && !/[\\u0000-\\u001f\\u007f]/.test(value);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const json = (body: unknown, status = 200, headersInit: HeadersInit = {}) => {
@@ -540,7 +544,7 @@ async function bootstrapAdmin(
   }>();
   if (candidates.results.length !== 1) return fail('ADMIN_PROFILE_NOT_ELIGIBLE', 409);
   const sourceProfile = candidates.results[0];
-  if (!UUID_PATTERN.test(sourceProfile.id) || sourceProfile.organization_id !== ADMIN_ORGANIZATION_ID ||
+  if (!isSafeProfileId(sourceProfile.id) || sourceProfile.organization_id !== ADMIN_ORGANIZATION_ID ||
       (sourceProfile.email && normalizeAuthEmail(sourceProfile.email) !== ADMIN_EMAIL) ||
       (sourceProfile.role !== 'owner' && sourceProfile.role !== 'admin') ||
       (sourceProfile.is_active !== 1 && sourceProfile.is_active !== true)) {
