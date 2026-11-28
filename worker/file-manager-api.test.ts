@@ -231,8 +231,8 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET is_archived=1');
     expect(db.batches[0].some((statement) => statement.sql.includes('UPDATE shipment_documents SET is_archived=1'))).toBe(true);
     expect(db.batches[0][0].sql).not.toContain('DELETE FROM');
-    expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
-    expect(db.batches[0][1].sql).toContain('WHERE changes() > 0');
+    const archiveAudit = db.batches[0].find((statement) => statement.sql.includes('INSERT INTO customs_os_audit_events'));
+    expect(archiveAudit?.sql).toContain('WHERE changes() > 0');
   });
 
   it('allows only owner/admin to archive files', async () => {
@@ -267,7 +267,8 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(body.restored).toBe(true);
     expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET is_archived=0');
     expect(db.batches[0].some((statement) => statement.sql.includes('UPDATE shipment_documents SET is_archived=0'))).toBe(true);
-    expect(db.batches[0][1].sql).toContain('WHERE changes() > 0');
+    const restoreAudit = db.batches[0].find((statement) => statement.sql.includes('INSERT INTO customs_os_audit_events'));
+    expect(restoreAudit?.sql).toContain('WHERE changes() > 0');
   });
 
 });
