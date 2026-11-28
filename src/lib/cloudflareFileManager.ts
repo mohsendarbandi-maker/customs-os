@@ -38,11 +38,25 @@ export type CloudflareFileManagerFile = {
 };
 
 export class CloudflareFileManagerError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code = 'FILE_MANAGER_REQUEST_FAILED') {
     super(message);
     this.name = 'CloudflareFileManagerError';
   }
 }
+
+const SAFE_FILE_MANAGER_ERRORS: Record<string, string> = {
+  AUTH_REQUIRED: 'برای استفاده از فایل‌منیجر دوباره وارد سامانه شوید.',
+  FILE_ACCESS_DENIED: 'به این پوشه یا فایل دسترسی ندارید.',
+  FILE_MANAGER_NOT_FOUND: 'مورد در فایل‌منیجر پیدا نشد.',
+  FILE_ARCHIVE_NOT_CONFIGURED: 'مقصد آرشیو تلگرام در Cloudflare تنظیم نشده است.',
+  FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS: 'مقصد آرشیو یکتا نیست؛ آپلود برای جلوگیری از ارسال اشتباه متوقف شد.',
+  FILE_ARCHIVE_FOLDER_INVALID: 'پوشه انتخابی برای این محموله یا صاحب کالا معتبر نیست.',
+  FOLDER_ALREADY_EXISTS: 'این زیرپوشه قبلاً ایجاد شده است.',
+};
+
+const safeFileManagerMessage = (code: string) =>
+  SAFE_FILE_MANAGER_ERRORS[code] || 'عملیات فایل‌منیجر انجام نشد. لطفاً دوباره تلاش کنید.';
+
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
@@ -64,9 +78,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok || body?.ok === false) {
     const code = typeof body?.error === 'string' ? body.error : 'FILE_MANAGER_REQUEST_FAILED';
-    throw new CloudflareFileManagerError(code, response.status);
+    throw new CloudflareFileManagerError(safeFileManagerMessage(code), response.status, code);
   }
-  if (!body) throw new CloudflareFileManagerError('INVALID_FILE_MANAGER_RESPONSE', 502);
+  if (!body) throw new CloudflareFileManagerError('پاسخ فایل‌منیجر معتبر نبود؛ دوباره تلاش کنید.', 502, 'INVALID_FILE_MANAGER_RESPONSE');
   return body as T;
 }
 
@@ -226,7 +240,7 @@ export async function uploadCloudflareFileManagerFile(
       FILE_ARCHIVE_METADATA_SAVE_FAILED: 'تلگرام رسید فایل را برگرداند، اما ثبت نهایی D1 کامل نشد؛ بازیابی همان Job لازم است.',
       FILE_TOO_LARGE_FOR_DESTINATION: 'حجم فایل از سقف ۲۰ مگابایت بیشتر است.',
     };
-    throw new CloudflareFileManagerError(messages[code] || code, response.status);
+    throw new CloudflareFileManagerError(messages[code] || 'آپلود فایل در Cloudflare انجام نشد؛ وضعیت آرشیو را بررسی کنید.', response.status, code);
   }
   if (
     typeof body.fileAssetId !== 'string' ||
@@ -247,7 +261,7 @@ export async function downloadCloudflareFileManagerFile(fileAssetId: string): Pr
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as Record<string, unknown>;
     const code = typeof body.error === 'string' ? body.error : 'TELEGRAM_DOWNLOAD_FAILED';
-    throw new CloudflareFileManagerError(code, response.status);
+    throw new CloudflareFileManagerError(safeFileManagerMessage(code), response.status, code);
   }
   return response.blob();
 }

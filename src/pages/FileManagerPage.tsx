@@ -7,8 +7,6 @@ import {
 import { Link, useNavigate } from 'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransfer } from '../lib/appFileTransfer';
 import { useSearchParams } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
-import { isCloudflareMode } from '../lib/recoveryHost';
 import {
   listCloudflareFileManagerFolders,
   listCloudflareFileManagerFiles,
@@ -21,29 +19,10 @@ import {
   uploadCloudflareFileManagerFile,
 } from '../lib/cloudflareFileManager';
 import { useAuth } from '../context/AuthContext';
-import {
-  downloadTelegramArchivedFile,
-  getCachedPrivateFileBlob,
-  FILE_ARCHIVE_MAX_BYTES,
-  createTelegramArchiveIdempotencyKey,
-  getFileArchiveDestination,
-  uploadTelegramArchivedFile,
-} from '../lib/fileManager';
+import { getCachedPrivateFileBlob, FILE_ARCHIVE_MAX_BYTES } from '../lib/fileManager';
 import { folderToneClass, getFolderSubtreeCounts, isCopyableFolder } from '../lib/fileManagerExplorer';
 import { optimizeFileForUpload } from '../lib/clientFileOptimizer';
 import { safeWindowsFileName } from '../lib/safeWindowsFileName';
-import { buildLocalFileManagerHtml } from '../lib/fileManagerLocalIndex';
-import { readPortableSyncArchive } from '../lib/fileManagerPortableSync';
-import { exportPortableOrganization, importPortableOrganizationFiles, type PortableSyncInputFile } from '../lib/fileManagerPortableSyncService';
-import {
-  buildDocumentMetadataText,
-  buildFolderMetadataText,
-  clearSavedSyncDirectoryHandle,
-  getSavedSyncDirectoryHandle,
-  isManagedSyncMetadataFile,
-  requestSyncDirectoryPermission,
-  saveSyncDirectoryHandle,
-} from '../lib/fileManagerSync';
 
 type FolderRow = {
   id: string;
@@ -146,7 +125,7 @@ export const FileManagerPage: React.FC = () => {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const [syncing] = useState(false);
   const [syncDirectoryName, setSyncDirectoryName] = useState('');
   const [syncProgress, setSyncProgress] = useState<WindowsSyncProgress | null>(null);
   const [portableSyncOpen, setPortableSyncOpen] = useState(false);
@@ -164,14 +143,12 @@ export const FileManagerPage: React.FC = () => {
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
   const [folderFileCounts, setFolderFileCounts] = useState<Record<string, number>>({});
-  const [archiveDestination, setArchiveDestination] = useState<{ connectionId:string; chatId:string; displayName:string } | null>(null);
   const [archiveDestinationStatus, setArchiveDestinationStatus] = useState<'checking'|'ready'|'unavailable'>('checking');
   const [cloudflareArchiveStatus, setCloudflareArchiveStatus] = useState<Awaited<ReturnType<typeof getCloudflareFileManagerArchiveStatus>> | null>(null);
   const [clipboardFolderId, setClipboardFolderId] = useState<string | null>(null);
   const [copyingFolder, setCopyingFolder] = useState(false);
-  const [folderCopyAvailable, setFolderCopyAvailable] = useState(false);
+  const folderCopyAvailable = false;
   const [preview, setPreview] = useState<{url:string; name:string; mime:string} | null>(null);
-  const [deletingKnowledgeSourceId, setDeletingKnowledgeSourceId] = useState<string | null>(null);
   const signedStorageUrlCache = useRef(new Map<string, { url: string; expiresAt: number }>());
   const directoryInput = useRef<HTMLInputElement | null>(null);
 
@@ -212,130 +189,40 @@ export const FileManagerPage: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      let rows: FolderRow[];
-      if (isCloudflareMode()) {
-        const result = await listCloudflareFileManagerFolders();
-        rows = result.folders;
-        setFolders(rows);
-        const counts: Record<string, number> = {};
-        for (const folder of result.folders) counts[folder.id] = Number(folder.file_count || 0);
-        setFolderFileCounts(counts);
-      } else {
-        const { data, error: folderError } = await supabase
-          .from('file_manager_folders')
-          .select('id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at')
-          .eq('organization_id', organizationId)
-          .order('display_name', { ascending: true });
-        if (folderError) throw folderError;
-        rows = (data || []) as FolderRow[];
-        setFolders(rows);
-        try {
-          const counts: Record<string,number> = {};
-          for (let offset=0; ; offset+=500) {
-            const {data:fileRows,error:countError}=await supabase.from('file_manager_files').select('id,folder_id')
-              .eq('organization_id',organizationId).eq('is_archived',false).order('id',{ascending:true}).range(offset,offset+499);
-            if(countError) throw countError;
-            for(const row of fileRows||[]) counts[row.folder_id]=(counts[row.folder_id]||0)+1;
-            if((fileRows||[]).length<500) break;
-          }
-          const knowledgeFolder = rows.find((folder) => folder.folder_key === 'knowledge-library');
-          if (knowledgeFolder) {
-            const { count: knowledgeCount, error: knowledgeCountError } = await supabase
-              .from('knowledge_sources')
-              .select('id', { count: 'exact', head: true })
-              .eq('organization_id', organizationId);
-            if (knowledgeCountError) throw knowledgeCountError;
-            counts[knowledgeFolder.id] = (counts[knowledgeFolder.id] || 0) + (knowledgeCount || 0);
-          }
-          setFolderFileCounts(counts);
-        } catch { setFolderFileCounts({}); }
-  
-      }
-      const requestedFolder = initialRoute.current.folderId;
-      const requestedShipment = initialRoute.current.shipmentId;
-      const requested =
-        rows.find((folder) => folder.id === requestedFolder) ||
-        rows.find((folder) => folder.shipment_id === requestedShipment && folder.folder_type === 'shipment') ||
-        rows.find((folder) => folder.parent_id === null && folder.folder_key === 'owners-root') ||
-        rows[0] || null;
-      setSelectedFolderId((previous) => rows.some((folder) => folder.id === previous) ? previous : requested?.id || '');
+      const result = await listCloudflareFileManagerFolders();
+      const rows = [...result.folders].sort((a,b)=>a.display_name.localeCompare(b.display_name,'fa'));
+      setFolders(rows);
+      const counts: Record<string,number> = {};
+      for (const folder of rows) counts[folder.id]=Number(folder.file_count||0);
+      setFolderFileCounts(counts);
+      const requestedFolder=initialRoute.current.folderId;
+      const requestedShipment=initialRoute.current.shipmentId;
+      const requested=rows.find(folder=>folder.id===requestedFolder)
+        || rows.find(folder=>folder.shipment_id===requestedShipment&&folder.folder_type==='shipment')
+        || rows.find(folder=>folder.parent_id===null&&folder.folder_key==='owners-root')
+        || rows[0]||null;
+      setSelectedFolderId(previous=>rows.some(folder=>folder.id===previous)?previous:requested?.id||'');
       if(requested){
-        const expand=new Set<string>(); let cursor:FolderRow|undefined=requested; let hops=0;
+        const expand=new Set<string>();let cursor:FolderRow|undefined=requested;let hops=0;
         while(cursor&&hops<30){if(rows.some(folder=>folder.parent_id===cursor!.id))expand.add(cursor.id);cursor=cursor.parent_id?rows.find(folder=>folder.id===cursor!.parent_id):undefined;hops++;}
         setExpandedFolders(old=>new Set([...old,...expand]));
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'دریافت ساختار پوشه‌ها ناموفق بود.');
-    } finally {
-      setLoading(false);
-    }
+    } catch {
+      setError('دریافت ساختار فایل‌منیجر از Cloudflare ناموفق بود. اتصال را بررسی و دوباره تلاش کنید.');
+    } finally { setLoading(false); }
   }, [organizationId]); // Route parameters are used only to choose the initial folder.
 
   const loadFiles = useCallback(async (folderId: string) => {
-    if (!organizationId || !folderId) {
+    if(!organizationId||!folderId){setFiles([]);return;}
+    const selected=folders.find(folder=>folder.id===folderId);
+    if(selected?.folder_key==='knowledge-library'){
       setFiles([]);
+      setError('محتوای دانشنامه و فایل‌های استخراج‌شده در حال انتقال به Cloudflare است.');
       return;
     }
-    if (isCloudflareMode()) {
-      const result = await listCloudflareFileManagerFiles(folderId);
-      setFiles(result.items);
-      return;
-    }
-    const { data, error: filesError } = await supabase
-      .from('file_manager_files')
-      .select('id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,storage_path,operation_sections,is_archived,created_at')
-      .eq('organization_id', organizationId)
-      .eq('folder_id', folderId)
-      .eq('is_archived', false)
-      .order('created_at', { ascending: false });
-    if (filesError) throw filesError;
-    const ordinaryFiles = (data || []) as FileRow[];
-    const selectedFolder = folders.find((folder) => folder.id === folderId);
-    if (selectedFolder?.folder_key !== 'knowledge-library') {
-      setFiles(ordinaryFiles);
-      return;
-    }
-    const { data: sources, error: sourcesError } = await supabase
-      .from('knowledge_sources')
-      .select('id,title,status,storage_path,mime_type,metadata,keywords,extracted_text,created_at')
-      .eq('organization_id', organizationId)
-      .order('created_at', { ascending: false });
-    if (sourcesError) throw sourcesError;
-    const knowledgeFiles: FileRow[] = (sources || []).map((source: any) => {
-      const sourceMetadata = source.metadata && typeof source.metadata === 'object' ? source.metadata as Record<string, unknown> : {};
-      const originalName = String(sourceMetadata.filename || source.title || 'document.pdf');
-      const storagePath = typeof source.storage_path === 'string' ? source.storage_path : null;
-      const mime = String(source.mime_type || (storagePath?.toLowerCase().endsWith('.pdf') || originalName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'));
-      return {
-        id: 'knowledge:' + source.id,
-        folder_id: folderId,
-        shipment_id: null,
-        client_id: null,
-        file_asset_id: null,
-        original_name: originalName,
-        mime_type: mime,
-        size_bytes: Math.max(0, Number(sourceMetadata.size || 0)),
-        external_message_id: null,
-        document_type: 'KNOWLEDGE_SOURCE',
-        tags: Array.isArray(source.keywords) ? source.keywords.map(String).slice(0, 20) : [],
-        metadata: {
-          knowledgeSourceId: String(source.id),
-          knowledgeStatus: String(source.status || 'draft'),
-          storageBucket: 'customs-knowledge',
-          extractedChars: String(source.extracted_text || '').length,
-          summary: String(sourceMetadata.summary || ''),
-          originalTitle: String(source.title || originalName),
-        },
-        shipment_document_id: null,
-        customs_document_id: null,
-        storage_path: storagePath,
-        operation_sections: [],
-        is_archived: false,
-        created_at: String(source.created_at),
-      };
-    });
-    setFiles([...ordinaryFiles, ...knowledgeFiles]);
-  }, [organizationId, folders]);
+    const result=await listCloudflareFileManagerFiles(folderId);
+    setFiles(result.items);
+  },[organizationId,folders]);
 
   useEffect(() => { void loadFolders(); }, [loadFolders]);
   useEffect(() => {
@@ -370,43 +257,15 @@ export const FileManagerPage: React.FC = () => {
   },[params,folders,selectedFolderId]);
   useEffect(() => {
     let cancelled=false;
-    if (isCloudflareMode()) {
-      setArchiveDestination(null);
-      void getCloudflareFileManagerArchiveStatus()
-        .then(status=>{
-          if(!cancelled){
-            setCloudflareArchiveStatus(status);
-            setArchiveDestinationStatus(status.configured?'ready':'unavailable');
-          }
-        })
-        .catch(()=>{
-          if(!cancelled){
-            setCloudflareArchiveStatus(null);
-            setArchiveDestinationStatus('unavailable');
-          }
-        });
-      return ()=>{cancelled=true;};
-    }
-    void getFileArchiveDestination()
-      .then(destination=>{if(!cancelled){setArchiveDestination(destination);setArchiveDestinationStatus('ready');}})
-      .catch(()=>{if(!cancelled){setArchiveDestination(null);setArchiveDestinationStatus('unavailable');}});
+    void getCloudflareFileManagerArchiveStatus().then(status=>{
+      if(!cancelled){setCloudflareArchiveStatus(status);setArchiveDestinationStatus(status.configured?'ready':'unavailable');}
+    }).catch(()=>{
+      if(!cancelled){setCloudflareArchiveStatus(null);setArchiveDestinationStatus('unavailable');}
+    });
     return ()=>{cancelled=true;};
   },[]);
   useEffect(() => {
-    if (isCloudflareMode()) {
-      setFolderCopyAvailable(false);
-      return;
-    }
-    let cancelled=false;
-    void (async()=>{
-      try {
-        const {error:rpcError}=await supabase.rpc('copy_file_manager_folder',{p_source_folder_id:null,p_target_parent_id:null,p_new_display_name:null});
-        if(!cancelled)setFolderCopyAvailable(Boolean(rpcError&&rpcError.message.includes('FILE_MANAGER_COPY_INVALID_INPUT')));
-      } catch {
-        if(!cancelled)setFolderCopyAvailable(false);
-      }
-    })();
-    return ()=>{cancelled=true;};
+    // Recursive folder copy remains disabled until its transactional D1 endpoint is available.
   },[]);
   useEffect(() => {
     if (!selectedFolderId) return;
@@ -419,35 +278,17 @@ export const FileManagerPage: React.FC = () => {
   }, [selectedFolderId, loadFiles]);
 
   useEffect(() => {
-    const term = query.trim();
-    if (term.length < 2) {
-      setHits([]);
-      return;
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      setError('');
-      try {
-        if (isCloudflareMode()) {
-          const result = await searchCloudflareFileManager(term, 50);
-          if (!cancelled) setHits(result.items);
-        } else {
-          const { data, error: searchError } = await supabase.rpc('search_file_manager', {
-            p_query: term,
-            p_limit: 50,
-          });
-          if (searchError) throw searchError;
-          if (!cancelled) setHits((data || []) as SearchHit[]);
-        }
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'جست‌وجو ناموفق بود.');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 250);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [query]);
+    const term=query.trim();
+    if(term.length<2){setHits([]);return;}
+    let cancelled=false;
+    const timer=window.setTimeout(async()=>{
+      setLoading(true);setError('');
+      try{const result=await searchCloudflareFileManager(term,50);if(!cancelled)setHits(result.items);}
+      catch{if(!cancelled)setError('جست‌وجوی فایل‌منیجر در Cloudflare ناموفق بود.');}
+      finally{if(!cancelled)setLoading(false);}
+    },250);
+    return ()=>{cancelled=true;window.clearTimeout(timer);};
+  },[query]);
 
   const chooseFolder = (folder:FolderRow) => {
     setSelectedFolderId(folder.id);
@@ -472,154 +313,74 @@ export const FileManagerPage: React.FC = () => {
   };
 
   const getOrCreateSubfolder = async (parent: FolderRow, name: string): Promise<FolderRow> => {
-    const clean = windowsName(name);
-    const key = `custom:${folderSlug(clean)}`;
-    if (isCloudflareMode()) {
-      try {
-        const result = await createCloudflareFileManagerFolder({ parent_id: parent.id, display_name: clean });
-        const folder = result.folder;
-        setFolders((previous) => previous.some((item) => item.id === folder.id) ? previous : [...previous, folder]);
-        return folder;
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('FOLDER_ALREADY_EXISTS')) {
-          const refreshed = await listCloudflareFileManagerFolders();
-          setFolders(refreshed.folders);
-          const raced = refreshed.folders.find((item) => item.parent_id === parent.id && item.folder_key === key);
-          if (raced) return raced;
-        }
-        throw error;
+    const clean=windowsName(name);
+    const key='custom:'+folderSlug(clean);
+    const existing=folders.find(folder=>folder.parent_id===parent.id&&folder.folder_key===key);
+    if(existing)return existing;
+    try{
+      const result=await createCloudflareFileManagerFolder({parent_id:parent.id,display_name:clean});
+      const folder=result.folder;
+      setFolders(previous=>previous.some(item=>item.id===folder.id)?previous:[...previous,folder]);
+      return folder;
+    }catch(reason){
+      if(reason instanceof Error&&reason.message.includes('FOLDER_ALREADY_EXISTS')){
+        const refreshed=await listCloudflareFileManagerFolders();
+        setFolders(refreshed.folders);
+        const raced=refreshed.folders.find(item=>item.parent_id===parent.id&&item.folder_key===key);
+        if(raced)return raced;
       }
+      throw new Error('ساخت زیرپوشه در Cloudflare انجام نشد؛ ساختار پوشه را تازه‌سازی کنید.');
     }
-    const existing = folders.find((folder) => folder.parent_id === parent.id && folder.folder_key === key);
-    if (existing) return existing;
-    const { data, error: insertError } = await supabase
-      .from('file_manager_folders')
-      .insert({
-        organization_id: organizationId,
-        parent_id: parent.id,
-        folder_key: key,
-        folder_type: 'custom',
-        display_name: clean,
-        client_id: parent.client_id,
-        shipment_id: parent.shipment_id,
-        customs_office_id: parent.customs_office_id,
-        is_system: false,
-      })
-      .select('id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at')
-      .single();
-    if (insertError) {
-      // A concurrent creation can win the unique index; reuse that folder.
-      const { data: raced } = await supabase
-        .from('file_manager_folders')
-        .select('id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at')
-        .eq('organization_id', organizationId).eq('parent_id', parent.id).eq('folder_key', key).maybeSingle();
-      if (raced) return raced as FolderRow;
-      throw insertError;
-    }
-    const folder = data as FolderRow;
-    setFolders((previous) => previous.some((item) => item.id === folder.id) ? previous : [...previous, folder]);
-    return folder;
   };
 
   const archiveFiles = async () => {
-    if (!pendingFiles.length) return;
-    setUploading(true); setError(''); setMessage('');
-    let completed = 0; let attemptingFile = '';
-    const cloudflareMode = isCloudflareMode();
+    if(!pendingFiles.length)return;
+    setUploading(true);setError('');setMessage('');
+    let completed=0,attemptingFile='';
     setProgress('در حال بررسی مقصد آرشیو تلگرام…');
-    try {
-      const target = await getUploadTarget();
-      const archiveStatus = cloudflareMode ? await getCloudflareFileManagerArchiveStatus() : null;
-      const destination = cloudflareMode ? null : await getFileArchiveDestination();
-      if (cloudflareMode && !archiveStatus?.configured) {
-        throw new Error('مقصد یکتای آرشیو تلگرام از Metadata اسناد قدیمی قابل تأیید نیست؛ برای جلوگیری از ارسال به گروه اشتباه، آپلود متوقف شد.');
-      }
-      const queue = [...pendingFiles];
-      setProgress(cloudflareMode
-        ? 'مقصد قدیمی تلگرام به‌صورت امن در Worker شناسایی شد؛ شناسه مقصد در مرورگر نمایش داده نمی‌شود.'
-        : 'مقصد «' + destination!.displayName + '» آماده است؛ هر فایل با نام و مشخصات مستقل ارسال می‌شود.');
-      for (const draft of queue) {
-        const file = draft.file;
-        const displayName = windowsName(draft.displayName.trim() || file.name);
-        attemptingFile = displayName;
-        setProgress('در حال بهینه‌سازی فایل: ' + displayName);
-        const optimized = await optimizeFileForUpload(file);
-        const fileToUpload = optimized.file;
-        if (fileToUpload.size > FILE_ARCHIVE_MAX_BYTES) {
-          throw new Error(`فایل «${displayName}» پس از بهینه‌سازی هنوز بیشتر از ۲۰ مگابایت است؛ مقصد فعلی آرشیو تلگرام این محدودیت را دارد.`);
-        }
-        const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
-        const segments = relativePath.split('/').filter(Boolean).slice(0, -1);
-        let parent = target;
-        for (const segment of segments) parent = await getOrCreateSubfolder(parent, segment);
-        const documentType = draft.documentType || (parent.shipment_id ? parent.folder_type : 'TECHNICAL_SPEC_CATALOG');
-        const tags = [...new Set([...uploadTags, ...draft.tags].map(tag=>tag.trim()).filter(Boolean))].slice(0,20);
-        const idempotencyKey = cloudflareMode
-          ? await createCloudflareFileManagerUploadIdempotencyKey(fileToUpload, {
-              folderId: parent.id,
-              ...(parent.shipment_id ? { shipmentId: parent.shipment_id } : {}),
-              documentType,
-              documentName: displayName,
-              tags,
-              operationSections: draft.operationSections,
-            })
-          : await createTelegramArchiveIdempotencyKey(fileToUpload, {
-              folderId: parent.id,
-              ...(parent.shipment_id ? { shipmentId: parent.shipment_id } : {}),
-              documentType,
-              documentName: displayName,
-              destination: destination!,
-            });
-        setProgress(optimized.optimized
-          ? `حجم فایل ${optimized.savedPercent}٪ کاهش یافت؛ در حال ذخیره مستقل: ${displayName}`
-          : 'در حال ذخیره مستقل در تلگرام: ' + displayName);
-        if (cloudflareMode) {
-          await uploadCloudflareFileManagerFile(fileToUpload, {
-            folderId: parent.id,
-            ...(parent.shipment_id ? { shipmentId: parent.shipment_id } : {}),
-            documentType,
-            documentName: displayName,
-            tags,
-            operationSections: draft.operationSections,
-            idempotencyKey,
-          });
-        } else {
-          const archived = await uploadTelegramArchivedFile(fileToUpload, {
-            folderId: parent.id,
-            ...(parent.shipment_id ? { shipmentId: parent.shipment_id } : {}),
-            documentType,
-            documentName: displayName,
-            tags,
-            destination: destination!,
-            idempotencyKey,
-          });
-          const { data: priorFile, error: lookupError } = await supabase.from('file_manager_files')
-            .select('id,metadata').eq('organization_id', organizationId).eq('file_asset_id', archived.fileAssetId).maybeSingle();
-          if (lookupError) throw lookupError;
-          if (!priorFile) throw new Error('فایل در تلگرام دریافت شد، اما رکورد فایل‌منیجر هنوز قابل تأیید نیست؛ صف حفظ شده و تلاش مجدد فایل تکراری ایجاد نمی‌کند.');
-          const priorMetadata = (priorFile.metadata && typeof priorFile.metadata === 'object') ? priorFile.metadata as Record<string,unknown> : {};
-          const { data: linkedFile, error: metadataError } = await supabase.from('file_manager_files')
-            .update({ document_type: documentType, tags, operation_sections: draft.operationSections,
-              metadata: { ...priorMetadata, documentName: displayName, documentType, customsOperationSections: draft.operationSections } })
-            .eq('organization_id', organizationId).eq('id', priorFile.id).select('id').maybeSingle();
-          if (metadataError) throw metadataError;
-          if (!linkedFile) throw new Error('فایل در تلگرام ذخیره شد، اما اطلاعات مستقل فایل‌منیجر تأیید نشد؛ صف حفظ شده و تلاش مجدد فایل تکراری ایجاد نمی‌کند.');
-        }
-        completed += 1;
-        setPendingFiles(previous => previous.filter(item => item.id !== draft.id));
-        setProgress(`فایل‌های ذخیره‌شده: ${completed} از ${queue.length}`);
-        if (relativePath) void relativePath;
+    try{
+      const target=await getUploadTarget();
+      const archiveStatus=await getCloudflareFileManagerArchiveStatus();
+      if(!archiveStatus.configured)throw new Error('مقصد یکتای آرشیو تلگرام هنوز در Worker تأیید نشده است؛ آپلود برای جلوگیری از ارسال اشتباه متوقف شد.');
+      const queue=[...pendingFiles];
+      setProgress('مقصد آرشیو از طریق Worker آماده است؛ شناسه مقصد در مرورگر نمایش داده نمی‌شود.');
+      for(const draft of queue){
+        const file=draft.file;
+        const displayName=windowsName(draft.displayName.trim()||file.name);
+        attemptingFile=displayName;
+        setProgress('در حال بهینه‌سازی فایل: '+displayName);
+        const optimized=await optimizeFileForUpload(file);
+        const fileToUpload=optimized.file;
+        if(fileToUpload.size>FILE_ARCHIVE_MAX_BYTES)throw new Error('فایل «'+displayName+'» پس از بهینه‌سازی هنوز بیشتر از ۲۰ مگابایت است.');
+        const relativePath=(file as File&{webkitRelativePath?:string}).webkitRelativePath||'';
+        const segments=relativePath.split('/').filter(Boolean).slice(0,-1);
+        let parent=target;
+        for(const segment of segments)parent=await getOrCreateSubfolder(parent,segment);
+        const documentType=draft.documentType||(parent.shipment_id?parent.folder_type:'TECHNICAL_SPEC_CATALOG');
+        const tags=[...new Set([...uploadTags,...draft.tags].map(tag=>tag.trim()).filter(Boolean))].slice(0,20);
+        const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(fileToUpload,{
+          folderId:parent.id,...(parent.shipment_id?{shipmentId:parent.shipment_id}:{}),
+          documentType,documentName:displayName,tags,operationSections:draft.operationSections,
+        });
+        setProgress(optimized.optimized?'حجم فایل '+optimized.savedPercent+'٪ کاهش یافت؛ در حال ذخیره مستقل: '+displayName:'در حال ذخیره مستقل در تلگرام: '+displayName);
+        await uploadCloudflareFileManagerFile(fileToUpload,{
+          folderId:parent.id,...(parent.shipment_id?{shipmentId:parent.shipment_id}:{}),
+          documentType,documentName:displayName,tags,operationSections:draft.operationSections,idempotencyKey,
+        });
+        completed++;
+        setPendingFiles(previous=>previous.filter(item=>item.id!==draft.id));
+        setProgress('فایل‌های ذخیره‌شده: '+completed+' از '+queue.length);
+        if(relativePath)void relativePath;
       }
       await loadFolders();
-      if (currentFolder?.folder_type === 'shipment') setSelectedFolderId(target.id);
-      await loadFiles(currentFolder?.folder_type === 'shipment' ? target.id : selectedFolderId);
-      setMessage(completed + ' فایل به‌صورت رکوردهای جداگانه در فایل‌منیجر و آرشیو تلگرام ذخیره شد؛ نام اصلی هر فایل حفظ و نام نمایشی، نوع سند، برچسب‌ها و باکس‌های عملیات مستقل ثبت شد.');
-      setProgress('');
-    } catch (e) {
-      const reason = e instanceof Error ? e.message : 'آپلود ناموفق بود.';
-      setError(attemptingFile ? `فایل «${attemptingFile}»: ${reason}` : reason);
-      if (completed > 0) setMessage(`${completed} فایل ذخیره شد. فایل‌های باقی‌مانده در صف انتخاب‌شده باقی مانده‌اند.`);
-    } finally { setUploading(false); setProgress(''); }
+      if(currentFolder?.folder_type==='shipment')setSelectedFolderId(target.id);
+      await loadFiles(currentFolder?.folder_type==='shipment'?target.id:selectedFolderId);
+      setMessage(completed+' فایل به‌صورت رکوردهای جداگانه در D1 و آرشیو تلگرام ذخیره شد؛ نام اصلی، نام نمایشی، نوع سند و برچسب‌ها ثبت شدند.');
+    }catch{
+      const reason='آپلود فایل در Cloudflare ناموفق بود؛ وضعیت آرشیو را بررسی کنید و سپس دوباره تلاش کنید.';
+      setError(attemptingFile?'فایل «'+attemptingFile+'»: '+reason:reason);
+      if(completed>0)setMessage(completed+' فایل ذخیره شد. فایل‌های باقی‌مانده در صف انتخاب‌شده باقی مانده‌اند.');
+    }finally{setUploading(false);setProgress('');}
   };
 
   const createFolder = async () => {
@@ -654,139 +415,28 @@ export const FileManagerPage: React.FC = () => {
     window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
-  const getFileBlob = async (file: FileRow): Promise<Blob> => {
-    const copyAliasAssetId = typeof file.metadata?.copyAliasFileAssetId === 'string' ? file.metadata.copyAliasFileAssetId : '';
-    if (isCloudflareMode()) {
-      const assetId = copyAliasAssetId || file.file_asset_id;
-      if (!assetId || !String(file.storage_path || '').startsWith('telegram://')) {
-        throw new Error('باینری این فایل در D1/تلگرام قابل بازیابی نیست؛ Metadata به‌تنهایی نسخه واقعی فایل محسوب نمی‌شود.');
-      }
-      return downloadCloudflareFileManagerFile(assetId);
-    }
-    const downloadStorageCopy = async (): Promise<Blob> => {
-      if (!file.storage_path) throw new Error('نسخه پشتیبان فایل در Supabase Storage ثبت نشده است.');
-      const storageBucket = file.metadata?.storageBucket === 'customs-knowledge' ? 'customs-knowledge' : 'customs_documents';
-      return getCachedPrivateFileBlob('storage:'+profile?.id+':'+organizationId+':'+storageBucket+':'+file.storage_path+':'+file.size_bytes,async()=>{
-        const { data, error: storageError } = await supabase.storage.from(storageBucket).download(file.storage_path!);
-        if (storageError) throw storageError;
-        return data;
-      });
-    };
 
-    // Prefer the original private Storage copy for every file size.
-    // Storage is the fast path and is cached per signed-in user; Telegram remains
-    // a recovery fallback for older or incomplete Storage copies.
-    if (file.storage_path) {
-      try {
-        return await downloadStorageCopy();
-      } catch (storageError) {
-        const fallbackAssetId = copyAliasAssetId || file.file_asset_id;
-        if (fallbackAssetId) {
-          try {
-            return await downloadTelegramArchivedFile(fallbackAssetId);
-          } catch {
-            throw storageError;
-          }
-        }
-        throw storageError;
-      }
-    }
-    const assetId = copyAliasAssetId || file.file_asset_id;
-    if (assetId) return downloadTelegramArchivedFile(assetId);
-    throw new Error('مسیر بازیابی فایل ثبت نشده است.');
+  const getFileBlob = async (file:FileRow):Promise<Blob>=>{
+    const alias=typeof file.metadata?.copyAliasFileAssetId==='string'?file.metadata.copyAliasFileAssetId:'';
+    const assetId=alias||file.file_asset_id;
+    if(!assetId)throw new Error('نسخه باینری این سند هنوز در آرشیو Cloudflare/تلگرام قابل بازیابی نیست.');
+    return getCachedPrivateFileBlob('telegram:'+organizationId+':'+assetId,()=>downloadCloudflareFileManagerFile(assetId));
   };
-
-  const getPrivateStorageUrl = async (file: FileRow, download = false): Promise<string | null> => {
-    if (isCloudflareMode() || !file.storage_path) return null;
-    const name = windowsName(file.original_name || 'document.bin');
-    const userKey = profile?.id || 'signed-in-user';
-    const storageBucket = file.metadata?.storageBucket === 'customs-knowledge' ? 'customs-knowledge' : 'customs_documents';
-    const cacheKey = [userKey, organizationId, storageBucket, file.storage_path, download ? 'download:' + name : 'preview'].join(':');
-    const cached = signedStorageUrlCache.current.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now() + 30_000) return cached.url;
-
-    const options = download ? { download: name } : undefined;
-    const { data, error } = await supabase.storage
-      .from(storageBucket)
-      .createSignedUrl(file.storage_path, 600, options);
-    if (error) throw error;
-    if (!data?.signedUrl) throw new Error('لینک امن و موقت فایل ساخته نشد.');
-
-    const entry = { url: data.signedUrl, expiresAt: Date.now() + 8 * 60 * 1000 };
-    signedStorageUrlCache.current.set(cacheKey, entry);
-    if (signedStorageUrlCache.current.size > 100) {
-      const now = Date.now();
-      for (const [key, value] of signedStorageUrlCache.current) {
-        if (value.expiresAt <= now) signedStorageUrlCache.current.delete(key);
-      }
-      while (signedStorageUrlCache.current.size > 100) {
-        const oldest = signedStorageUrlCache.current.keys().next().value as string | undefined;
-        if (!oldest) break;
-        signedStorageUrlCache.current.delete(oldest);
-      }
-    }
-    return entry.url;
-  };
-
-  const startDirectDownload = (url: string) => {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  };
-
-  const downloadFile = async (file: FileRow) => {
+  const downloadFile=async(file:FileRow)=>{
     setError('');
-    try {
-      if (file.storage_path) {
-        try {
-          const signedUrl = await getPrivateStorageUrl(file, true);
-          if (signedUrl) {
-            startDirectDownload(signedUrl);
-            setMessage('دانلود مستقیم فایل آغاز شد.');
-            return;
-          }
-        } catch (signedUrlError) {
-          console.warn('[File Manager] Direct signed download unavailable; using cached Blob fallback:', signedUrlError);
-        }
-      }
-      const blob = await getFileBlob(file);
-      saveBlob(blob, file.original_name || 'document.bin');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'دریافت فایل ناموفق بود.');
-    }
+    try{const blob=await getFileBlob(file);saveBlob(blob,file.original_name||'document.bin');}
+    catch{setError('دریافت فایل از آرشیو Cloudflare ناموفق بود؛ وضعیت باینری فایل را بررسی کنید.');}
+  };
+  const previewDocument=async(file:FileRow)=>{
+    const mime=(file.mime_type||'').toLowerCase();
+    if(!(mime.startsWith('image/')||mime==='application/pdf'||mime==='text/plain')){setError('پیش‌نمایش این نوع فایل پشتیبانی نمی‌شود؛ از دانلود استفاده کنید.');return;}
+    setError('');
+    try{const blob=await getFileBlob(file);setPreview({url:URL.createObjectURL(blob),name:file.original_name||'document.bin',mime});}
+    catch{setError('نمایش فایل از آرشیو Cloudflare ناموفق بود.');}
   };
 
-  const previewDocument = async (file: FileRow) => {
-    const mime = (file.mime_type || '').toLowerCase();
-    if (!(mime.startsWith('image/') || mime === 'application/pdf' || mime === 'text/plain')) {
-      setError('پیش‌نمایش این نوع فایل پشتیبانی نمی‌شود؛ از دانلود استفاده کنید.');
-      return;
-    }
-    setError('');
-    try {
-      if (file.storage_path) {
-        try {
-          const signedUrl = await getPrivateStorageUrl(file, false);
-          if (signedUrl) {
-            setPreview({ url: signedUrl, name: file.original_name || 'document.bin', mime });
-            return;
-          }
-        } catch (signedUrlError) {
-          console.warn('[File Manager] Direct signed preview unavailable; using cached Blob fallback:', signedUrlError);
-        }
-      }
-      const blob = await getFileBlob(file);
-      setPreview({ url: URL.createObjectURL(blob), name: file.original_name || 'document.bin', mime });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'نمایش فایل ناموفق بود.');
-    }
-  };
   const archiveFileFromManager = async (file: FileRow) => {
-    if (!isCloudflareMode() || !['owner', 'admin'].includes(role)) {
+    if (!true || !['owner', 'admin'].includes(role)) {
       setError('بایگانی فایل فقط برای مدیران محیط مهاجرت فعال است.');
       return;
     }
@@ -807,45 +457,6 @@ export const FileManagerPage: React.FC = () => {
     }
   };
 
-  const deleteKnowledgeFile = async (file: FileRow) => {
-    if (isCloudflareMode()) {
-      setError('حذف منبع دانشنامه هنوز به API مهاجرتی متصل نشده است؛ در این محیط هیچ درخواست Supabase ارسال نمی‌شود.');
-      return;
-    }
-    const sourceId = typeof file.metadata?.knowledgeSourceId === 'string' ? file.metadata.knowledgeSourceId : '';
-    if (!sourceId || !['owner', 'admin'].includes(role)) {
-      setError('حذف منابع دانشنامه فقط برای مالک یا مدیر سازمان مجاز است.');
-      return;
-    }
-    const displayName = file.original_name || 'سند دانشنامه';
-    if (!window.confirm('این منبع به‌صورت دائمی حذف می‌شود:\n' + displayName + '\n\nفایل اصلی و تمام قطعه‌های برداری آن نیز پاک خواهند شد. ادامه می‌دهید؟')) return;
-    setDeletingKnowledgeSourceId(sourceId);
-    setError('');
-    setMessage('');
-    try {
-      const { data, error: invokeError } = await supabase.functions.invoke('knowledge-ai', {
-        body: { action: 'delete', source_id: sourceId },
-      });
-      if (invokeError) {
-        let detail = invokeError.message;
-        try {
-          const body = await (invokeError as any).context?.json?.();
-          if (body?.error) detail = String(body.error);
-        } catch { /* Keep the original Functions error. */ }
-        throw new Error(detail || 'حذف منبع دانشنامه ناموفق بود.');
-      }
-      if (data?.status !== 'deleted') throw new Error(data?.error || 'تأیید حذف از سرور دریافت نشد.');
-      signedStorageUrlCache.current.clear();
-      setMessage('منبع دانشنامه، فایل اصلی و قطعه‌های برداری آن حذف شدند.');
-      await loadFiles(selectedFolderId);
-      await loadFolders();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'حذف منبع دانشنامه ناموفق بود.');
-    } finally {
-      setDeletingKnowledgeSourceId(null);
-    }
-  };
-
   const transferFileFromManager=async(file:FileRow,target:'chat'|'pdf-studio')=>{
     const mime=(file.mime_type||'').toLowerCase();
     if(target==='pdf-studio'&&!(mime==='application/pdf'||mime==='image/png'||mime==='image/jpeg'||/\.(pdf|png|jpe?g)$/i.test(file.original_name))){
@@ -863,866 +474,43 @@ export const FileManagerPage: React.FC = () => {
     try{await navigator.clipboard.writeText(name);setMessage('نام فایل کپی شد؛ آن را در گفت‌وگوی آرشیو تلگرام جست‌وجو کنید.');}
     catch{setError('کپی نام فایل پشتیبانی نمی‌شود؛ نام را دستی انتخاب کنید.');}
   };
-  const beginCopyFolder=(folder:FolderRow)=>{
-    if(isCloudflareMode()){setError('کپی کامل شاخه هنوز به API مستقل D1 متصل نشده است.');return;}
-    if(!isCopyableFolder(folder)){setError('پوشه‌های ریشه، صاحب کالا و محموله کپی نمی‌شوند.');return;}
-    if(!folderCopyAvailable){setError('کپی کامل پوشه نیازمند migration دیتابیس است؛ فعلاً هیچ فایلی تغییر نکرد.');return;}
-    setClipboardFolderId(folder.id);setError('');setMessage('پوشه برای کپی انتخاب شد؛ مقصد را باز کنید و «چسباندن پوشه» را بزنید.');
+
+  const beginCopyFolder=(_folder:FolderRow)=>{
+    setError('کپی کامل شاخه در حال انتقال به Cloudflare است؛ تا آماده‌شدن API تراکنشی، ساختار و فایل‌ها کپی نمی‌شوند.');
   };
   const pasteCopiedFolder=async()=>{
-    if(isCloudflareMode()){setError('کپی کامل شاخه هنوز به API مستقل D1 متصل نشده است.');return;}
-    if(!clipboardFolderId||!currentFolder||currentFolder.folder_type==='root')return;
-    setCopyingFolder(true);setError('');setMessage('');
-    try{
-      const {data,error:copyError}=await supabase.rpc('copy_file_manager_folder',{p_source_folder_id:clipboardFolderId,p_target_parent_id:currentFolder.id,p_new_display_name:null});
-      if(copyError)throw copyError;
-      const newId=typeof data==='string'?data:(Array.isArray(data)?data[0]?.copy_file_manager_folder:null);
-      if(!newId)throw new Error('شناسه پوشهٔ کپی‌شده دریافت نشد.');
-      await loadFolders();const next=new URLSearchParams(params);next.set('folderId',newId);next.delete('shipmentId');setParams(next);setSelectedFolderId(newId);
-      setMessage('ساختار پوشه کپی شد؛ فایل اصلی در تلگرام/Storage دوباره آپلود یا حذف نشد.');
-    }catch(e){
-      const m=e instanceof Error?e.message:String(e);
-      setError(m.includes('FILE_MANAGER_COPY_SCOPE_MISMATCH')?'فقط در همان صاحب کالا/محموله کپی کنید تا مالکیت تغییر نکند.':m.includes('PGRST202')||m.toLowerCase().includes('schema cache')?'قابلیت کپی هنوز در دیتابیس فعال نیست؛ هیچ فایلی تغییر نکرد.':m);
-    }finally{setCopyingFolder(false);await loadFolders().catch(()=>undefined);}
+    setCopyingFolder(false);
+    setError('چسباندن و کپی کامل شاخه در حال انتقال به Cloudflare است.');
   };
-  useEffect(()=>()=>{if(preview?.url?.startsWith('blob:'))URL.revokeObjectURL(preview.url);},[preview?.url]);
-
-
-  const publishPortableProgress = (progressState: import('../lib/fileManagerPortableSyncService').PortableSyncProgress) => {
-    setSyncProgress({
-      ...progressState,
-    });
-  };
-
-  const savePortableArchive = (bytes: Uint8Array) => {
-    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    saveBlob(new Blob([buffer], { type: 'application/zip' }), 'CustomsOS-Backup-' + dateStamp + '.zip');
-  };
-
-  const exportPortableSyncArchive = async (manageSyncState = true) => {
-    if (isCloudflareMode()) throw new Error('نسخه ZIP کامل سازمان تا انتقال تمام APIها به D1 در محیط مهاجرت فعال نیست.');
-    if (!organizationId) throw new Error('سازمان فعال پیدا نشد.');
-    if (manageSyncState) {
-      setSyncing(true);
-      setError('');
-      setMessage('');
-      setProgress('ساخت بسته ZIP سازمان…');
-    }
-    try {
-      const result = await exportPortableOrganization(organizationId, getFileBlob, publishPortableProgress);
-      if (!result.archive) {
-        setError(result.failures.slice(0, 4).join(' | ') || 'ساخت نسخه ZIP ناموفق بود.');
-        return result;
-      }
-      savePortableArchive(result.archive);
-      setMessage(
-        'بسته ZIP آماده شد: ' + result.downloaded + ' فایل، ' +
-        result.metadataWritten + ' فایل اطلاعاتی، حجم ' + byteLabel(result.archive.byteLength) +
-        '. آن را در Files ذخیره کنید.'
-      );
-      if (result.failed) setError(result.failed + ' فایل از آرشیو دریافت نشد: ' + result.failures.slice(0, 3).join(' | '));
-      return result;
-    } finally {
-      if (manageSyncState) {
-        setSyncing(false);
-        setProgress('');
-      }
-    }
-  };
-
-  const importPortableSyncEntries = async (inputs: PortableSyncInputFile[]) => {
-    if (isCloudflareMode()) {
-      setError('ورود ZIP کامل سازمان تا انتقال همه جدول‌ها به D1 در محیط مهاجرت غیرفعال است.');
-      return;
-    }
-    if (!organizationId || !roleCanModifyStructure(role)) {
-      setError('برای وارد کردن نسخه پشتیبان سازمان، دسترسی فایل‌منیجر لازم است.');
-      return;
-    }
-    const cloudRoot = folders.find((folder) => folder.parent_id === null && folder.folder_key === 'owners-root');
-    if (!cloudRoot) {
-      setError('پوشه اصلی صاحبان کالا پیدا نشد؛ ابتدا ساختار فایل‌منیجر را تازه‌سازی کنید.');
-      return;
-    }
-    setSyncing(true);
+  const exportPortableSyncArchive=async()=>{
     setPortableSyncOpen(true);
-    setError('');
-    setMessage('');
-    setProgress('بررسی پوشه یا بسته انتخاب‌شده…');
-    try {
-      const imported = await importPortableOrganizationFiles(
-        organizationId,
-        cloudRoot.display_name,
-        inputs,
-        getFileBlob,
-        publishPortableProgress,
-      );
-      await loadFolders();
-      const exported = await exportPortableOrganization(
-        organizationId,
-        getFileBlob,
-        (state) => publishPortableProgress({
-          ...state,
-          percent: 72 + Math.round(state.percent * 0.28),
-        }),
-      );
-      if (exported.archive) savePortableArchive(exported.archive);
-      const summary = [
-        imported.uploaded + ' فایل جدید ارسال شد',
-        imported.identical + ' فایل یکسان بود',
-        imported.conflicts + ' تعارض بدون بازنویسی حفظ شد',
-        imported.foldersCreated + ' پوشه جدید ساخته شد',
-        imported.oversized + ' فایل بیش از ۲۰ مگابایت ارسال نشد',
-        imported.failed + ' خطای انتقال',
-        exported.downloaded + ' فایل در ZIP خروجی قرار گرفت',
-      ];
-      setMessage(summary.join('؛ ') + (exported.archive ? '؛ بسته کامل ZIP برای ذخیره در Files دانلود شد.' : ''));
-      const problems = [...imported.failures, ...exported.failures];
-      if (imported.failed || imported.oversized || imported.conflicts || exported.failed) {
-        setError('همگام‌سازی بخشی نیازمند بررسی است: ' + problems.slice(0, 4).join(' | '));
-      }
-      await loadFiles(selectedFolderId);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'همگام‌سازی سازگار ناموفق بود.');
-    } finally {
-      setSyncing(false);
-      setProgress('');
-    }
+    setError('خروجی ZIP کامل سازمان در حال انتقال به Cloudflare است.');
+  };
+  const importPortableSyncEntries=async(_inputs:Array<{file:File;relativePath:string}>)=>{
+    setPortableSyncOpen(true);
+    setError('ورود پوشه یا ZIP کامل سازمان در حال انتقال به Cloudflare است.');
+  };
+  const importPortableZip=async(_file:File)=>{
+    setPortableSyncOpen(true);
+    setError('ورود ZIP کامل سازمان در حال انتقال به Cloudflare است.');
+  };
+  const chooseSyncDirectory=async()=>{
+    setPortableSyncOpen(true);
+    setError('همگام‌سازی پوشه ویندوز در حال انتقال به Cloudflare است.');
+  };
+  const forgetSyncDirectory=async()=>{
+    setSyncDirectoryName('');
+    setError('اتصال پوشه محلی در حال انتقال به Cloudflare است.');
+  };
+  const copySmbAddress=async()=>{
+    setError('همگام‌سازی SMB در حال انتقال به Cloudflare است.');
+  };
+  const syncWindowsFolder=async()=>{
+    setSyncProgress(null);
+    setError('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است؛ هیچ تغییری در فایل‌های محلی یا آرشیو ایجاد نشد.');
   };
 
-  const importPortableZip = async (file: File) => {
-    try {
-      const cloudRoot = folders.find((folder) => folder.parent_id === null && folder.folder_key === 'owners-root');
-      if (!cloudRoot) throw new Error('پوشه اصلی صاحبان کالا پیدا نشد.');
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const entries = readPortableSyncArchive(bytes, cloudRoot.display_name);
-      const inputs: PortableSyncInputFile[] = entries.map((entry) => {
-        const buffer = entry.data.buffer.slice(
-          entry.data.byteOffset,
-          entry.data.byteOffset + entry.data.byteLength,
-        ) as ArrayBuffer;
-        return {
-          file: new File([buffer], entry.name, { type: 'application/octet-stream', lastModified: file.lastModified }),
-          relativePath: entry.relativePath,
-        };
-      });
-      await importPortableSyncEntries(inputs);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'خواندن بسته ZIP ناموفق بود.');
-    }
-  };
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && typeof (window as any).showDirectoryPicker !== 'function') {
-      setPortableSyncOpen(true);
-    }
-  }, []);
-
-  const chooseSyncDirectory = async () => {
-    const picker = (window as any).showDirectoryPicker;
-    if (typeof picker !== 'function') {
-      setPortableSyncOpen(true);
-      setError('');
-      setMessage('این مرورگر دسترسی مستقیم به پوشه ندارد؛ از روش پوشه یا ZIP استفاده کنید.');
-      return;
-    }
-    try {
-      const handle = await picker({ mode: 'readwrite', id: 'customs-os-file-manager-sync' });
-      await saveSyncDirectoryHandle(handle);
-      setSyncDirectoryName(handle.name || '');
-      setMessage('محل ذخیره ثبت شد. از این پس با یک کلیک همه اطلاعات و فایل‌های سازمان همگام‌سازی می‌شوند.');
-      setError('');
-    } catch (reason) {
-      if (reason instanceof DOMException && reason.name === 'AbortError') return;
-      setError(reason instanceof Error ? reason.message : 'ذخیره محل همگام‌سازی ناموفق بود.');
-    }
-  };
-
-  const forgetSyncDirectory = async () => {
-    try {
-      await clearSavedSyncDirectoryHandle();
-      setSyncDirectoryName('');
-      setMessage('محل ذخیره قبلی فراموش شد. هنگام همگام‌سازی بعدی یک پوشه جدید انتخاب کنید.');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'حذف محل ذخیره ناموفق بود.');
-    }
-  };
-
-  const copySmbAddress = async () => {
-    const value = smbAddress.trim();
-    if (!value || !/^[a-zA-Z0-9.-]+$/.test(value)) {
-      setError('IP یا نام شبکه معتبر وارد کنید؛ مثال: 192.168.1.20');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText('smb://' + value);
-      setMessage('آدرس SMB کپی شد. آن را در Files آیفون، بخش Connect to Server وارد کنید.');
-    } catch {
-      setError('کپی آدرس ممکن نشد؛ آدرس smb://' + value + ' را دستی وارد کنید.');
-    }
-  };
-
-  // One-time folder selection followed by one-click, organization-wide safe sync.
-  // Existing document bytes are never overwritten or deleted; changed paths become conflicts.
-  const syncWindowsFolder = async () => {
-    if (isCloudflareMode()) {
-      setError('همگام‌سازی کامل سازمان هنوز به همه APIهای D1 متصل نشده است؛ برای جلوگیری از تغییر داده‌های Supabase این عملیات در محیط مهاجرت غیرفعال است.');
-      return;
-    }
-    if (!organizationId || !roleCanModifyStructure(role)) {
-      setError('برای همگام‌سازی کامل سازمان، دسترسی فایل‌منیجر لازم است.');
-      return;
-    }
-    const cloudRoot = folders.find((folder) => folder.parent_id === null && folder.folder_key === 'owners-root');
-    if (!cloudRoot) {
-      setError('شاخه اصلی «صاحبان کالا» در فایل‌منیجر پیدا نشد؛ ساختار پوشه‌ها را تازه‌سازی کنید.');
-      return;
-    }
-    const picker = (window as any).showDirectoryPicker;
-    if (typeof picker !== 'function') {
-      setPortableSyncOpen(true);
-      setError('');
-      setMessage('روش سازگار با این مرورگر فعال شد؛ پوشه یا ZIP را انتخاب کنید.');
-      return;
-    }
-
-    setSyncing(true);
-    setError('');
-    setMessage('');
-    setProgress('آماده‌سازی محل ذخیره و دریافت اطلاعات سازمان…');
-    let uploaded = 0;
-    let downloaded = 0;
-    let identical = 0;
-    let conflicts = 0;
-    let oversized = 0;
-    let failed = 0;
-    let foldersCreated = 0;
-    let metadataWritten = 0;
-    let bytesSaved = 0;
-    let transferCompleted = 0;
-    let transferTotal = 0;
-    let archiveDestination: Awaited<ReturnType<typeof getFileArchiveDestination>> | null = null;
-    const failedItems: string[] = [];
-    let progressSnapshot: WindowsSyncProgress = {
-      percent: 0,
-      phase: 'آماده‌سازی همگام‌سازی',
-      currentItem: '',
-      foldersCreated: 0,
-      downloaded: 0,
-      uploaded: 0,
-      identical: 0,
-      metadataWritten: 0,
-      bytesSaved: 0,
-      failed: 0,
-      conflicts: 0,
-      oversized: 0,
-    };
-    const publishSyncProgress = (patch: Partial<WindowsSyncProgress>) => {
-      progressSnapshot = { ...progressSnapshot, ...patch };
-      setSyncProgress(progressSnapshot);
-    };
-    setSyncProgress(progressSnapshot);
-
-    try {
-      let selectedHandle = await getSavedSyncDirectoryHandle().catch(() => null);
-      if (!selectedHandle) {
-        selectedHandle = await picker({ mode: 'readwrite', id: 'customs-os-file-manager-sync' });
-        await saveSyncDirectoryHandle(selectedHandle);
-        setSyncDirectoryName(selectedHandle.name || '');
-      }
-      const permissionGranted = await requestSyncDirectoryPermission(selectedHandle);
-      if (!permissionGranted) {
-        throw new Error('اجازه نوشتن در پوشه ذخیره داده نشد. یک‌بار «تغییر محل ذخیره» را بزنید و پوشه را دوباره انتخاب کنید.');
-      }
-      // Keep the user's chosen directory clean and make the exact folder shareable over SMB.
-      const localRoot = await selectedHandle.getDirectoryHandle('Darbandi Commercial', { create: true });
-      // Create the offline dashboard immediately; it is refreshed with the full archive snapshot below.
-      const localIndexHandle = await localRoot.getFileHandle('مدیریت_فایل.html', { create: true });
-      const writeLocalIndex = async (html: string) => {
-        const writable = await localIndexHandle.createWritable();
-        await writable.write(html);
-        await writable.close();
-        const saved = await localIndexHandle.getFile();
-        if (saved.size !== new TextEncoder().encode(html).byteLength) throw new Error('تأیید ذخیره فایل مدیریت_فایل.html ناموفق بود.');
-      };
-      await writeLocalIndex(buildLocalFileManagerHtml({ schemaVersion: 1, exportedAt: new Date().toISOString(), organizationId, tables: {}, fileManager: { folders: [], files: [] }, syncSummary: { status: 'در حال همگام‌سازی' } }));
-      setProgress('بررسی ساختار کامل صاحبان کالا، محموله‌ها و زیرپوشه‌ها…');
-
-      const isSystemSyncEntry = (name: string) => {
-        const lower = name.toLocaleLowerCase('en-US');
-        return ['desktop.ini', 'thumbs.db', '.ds_store', '__macosx'].includes(lower)
-          || lower.startsWith('~' + String.fromCharCode(36))
-          || lower.startsWith('._')
-          || isManagedSyncMetadataFile(name);
-      };
-      const folderPathById = new Map<string, string>([[cloudRoot.id, '']]);
-      const serverFolderByPath = new Map<string, FolderRow>([['', cloudRoot]]);
-      const ambiguousPaths = new Set<string>();
-      const queue: FolderRow[] = [cloudRoot];
-      while (queue.length) {
-        const parent = queue.shift()!;
-        const parentPath = folderPathById.get(parent.id) ?? '';
-        for (const child of folders.filter((item) => item.parent_id === parent.id)) {
-          if (isSystemSyncEntry(child.display_name)) continue;
-          const segment = windowsName(child.display_name);
-          const childPath = parentPath ? parentPath + '/' + segment : segment;
-          if (serverFolderByPath.has(childPath)) {
-            ambiguousPaths.add(childPath);
-            continue;
-          }
-          folderPathById.set(child.id, childPath);
-          serverFolderByPath.set(childPath, child);
-          queue.push(child);
-        }
-      }
-
-      const canonicalPath = (value: string) => value.normalize('NFKC').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '').toLocaleLowerCase('en-US');
-      const ambiguousFileKeys = new Set<string>();
-      const localDirectories = new Map<string, any>([['', localRoot]]);
-      const localFiles = new Map<string, { file: File; parentPath: string; relativePath: string }>();
-      const walkLocal = async (directory: any, relative: string): Promise<void> => {
-        for await (const [entryName, entry] of directory.entries()) {
-          const name = windowsName(String(entryName));
-          const relativePath = relative ? relative + '/' + name : name;
-          if (entry.kind === 'directory') {
-            if (localDirectories.has(relativePath)) {
-              ambiguousPaths.add(relativePath);
-              continue;
-            }
-            localDirectories.set(relativePath, entry);
-            await walkLocal(entry, relativePath);
-          } else if (entry.kind === 'file') {
-            const lower = name.toLowerCase();
-            if (['desktop.ini', 'thumbs.db', '.ds_store'].includes(lower) || lower.startsWith('~$') || isManagedSyncMetadataFile(name)) continue;
-            const key = canonicalPath(relativePath);
-            if (localFiles.has(key)) {
-              ambiguousFileKeys.add(key);
-              continue;
-            }
-            localFiles.set(key, { file: await entry.getFile(), parentPath: relative, relativePath });
-          }
-        }
-      };
-      await walkLocal(localRoot, '');
-
-      const folderIds = [...folderPathById.keys()];
-      const serverFiles: FileRow[] = [];
-      for (let offset = 0; ; offset += 500) {
-        const { data, error: listError } = await supabase
-          .from('file_manager_files')
-          .select('id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,storage_path,operation_sections,is_archived,created_at')
-          .eq('organization_id', organizationId)
-          .in('folder_id', folderIds)
-          .eq('is_archived', false)
-          .order('created_at', { ascending: true })
-          .range(offset, offset + 499);
-        if (listError) throw listError;
-        const batch = (data || []) as FileRow[];
-        serverFiles.push(...batch);
-        if (batch.length < 500) break;
-      }
-
-      const serverFilesByPath = new Map<string, { file: FileRow; relativePath: string }>();
-      for (const file of serverFiles) {
-        const parentPath = folderPathById.get(file.folder_id);
-        if (parentPath === undefined || isSystemSyncEntry(file.original_name)) continue;
-        const relativePath = parentPath ? parentPath + '/' + windowsName(file.original_name) : windowsName(file.original_name);
-        const key = canonicalPath(relativePath);
-        if (serverFilesByPath.has(key)) ambiguousFileKeys.add(key);
-        else serverFilesByPath.set(key, { file, relativePath });
-      }
-
-      const ensureServerFolder = async (relativePath: string): Promise<FolderRow> => {
-        const canonicalTarget = canonicalPath(relativePath);
-        const existing = [...serverFolderByPath.entries()].find(([path]) => canonicalPath(path) === canonicalTarget)?.[1];
-        if (existing) return existing;
-        const parts = relativePath.split('/').filter(Boolean);
-        const parentPath = parts.slice(0, -1).join('/');
-        const parent = await ensureServerFolder(parentPath);
-        const segment = parts[parts.length - 1];
-        const matching = folders.find((item) => item.parent_id === parent.id && canonicalPath(windowsName(item.display_name)) === canonicalPath(segment));
-        const folder = matching || await getOrCreateSubfolder(parent, segment);
-        serverFolderByPath.set(relativePath, folder);
-        folderPathById.set(folder.id, relativePath);
-        return folder;
-      };
-
-      const safeLocalFallbackName = (value: string) => value.normalize('NFKC').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '').replace(/[. ]+$/g, '') || 'بدون نام';
-
-      const ensureLocalFolder = async (relativePath: string): Promise<any> => {
-        if (localDirectories.has(relativePath)) return localDirectories.get(relativePath);
-        const parts = relativePath.split('/').filter(Boolean);
-        let path = '';
-        let handle = localRoot;
-        for (const part of parts) {
-          path = path ? path + '/' + part : part;
-          if (localDirectories.has(path)) handle = localDirectories.get(path);
-          else {
-            try {
-              handle = await handle.getDirectoryHandle(part, { create: true });
-              localDirectories.set(path, handle);
-            } catch (reason) {
-              // Chromium on Windows can reject Persian ZWNJ/format marks even when the visible name is valid.
-              // Retry with only invisible formatting code points removed; logical names remain unchanged in metadata.
-              const compatibleName = safeLocalFallbackName(part);
-              if (compatibleName !== part) {
-                try {
-                  handle = await handle.getDirectoryHandle(compatibleName, { create: true });
-                  localDirectories.set(path, handle);
-                  continue;
-                } catch (fallbackReason) {
-                  const fallbackDetail = fallbackReason instanceof Error ? fallbackReason.message : 'خطای نامشخص در مسیر جایگزین';
-                  const originalDetail = reason instanceof Error ? reason.message : 'خطای نامشخص مرورگر';
-                  throw new Error('ساخت شاخه محلی ناموفق بود؛ نام اصلی: «' + part + '»، نام سازگار: «' + compatibleName + '»، مسیر: «' + path + '». خطای اصلی: ' + originalDetail + '؛ خطای جایگزین: ' + fallbackDetail);
-                }
-              }
-              const detail = reason instanceof Error ? reason.message : 'خطای نامشخص مرورگر';
-              throw new Error('ساخت پوشه محلی ناموفق بود؛ نام: «' + part + '»، مسیر: «' + path + '». جزئیات مرورگر: ' + detail);
-            }
-          }
-        }
-        return handle;
-      };
-
-      const folderPathsToPrepare = [...serverFolderByPath.keys()]
-        .filter(Boolean)
-        .sort((a, b) => a.split('/').length - b.split('/').length);
-      for (let index = 0; index < folderPathsToPrepare.length; index += 1) {
-        const folderPath = folderPathsToPrepare[index];
-        if (!ambiguousPaths.has(folderPath)) {
-          try { await ensureLocalFolder(folderPath); foldersCreated += 1; }
-          catch (reason) { failed += 1; failedItems.push(folderPath + ': ' + (reason instanceof Error ? reason.message : 'ساخت شاخه در دستگاه ناموفق بود.')); }
-        }
-        publishSyncProgress({
-          phase: 'آماده‌سازی پوشه‌ها',
-          percent: folderPathsToPrepare.length ? Math.round(((index + 1) / folderPathsToPrepare.length) * 10) : 10,
-          currentItem: folderPath,
-          foldersCreated,
-        });
-      }
-
-      const digest = async (blob: Blob): Promise<string> => {
-        const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-        return Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, '0')).join('');
-      };
-      transferTotal = localFiles.size + [...serverFilesByPath.keys()].filter((key) => !localFiles.has(key)).length;
-      const publishTransferProgress = (currentItem: string) => {
-        transferCompleted += 1;
-        publishSyncProgress({
-          phase: 'انتقال و بررسی فایل‌ها',
-          percent: 10 + Math.round((transferCompleted / Math.max(transferTotal, 1)) * 60),
-          currentItem,
-          downloaded,
-          uploaded,
-          identical,
-          bytesSaved,
-          failed,
-          conflicts,
-          oversized,
-        });
-      };
-
-      for (const [relativeKey, local] of localFiles) {
-        const relativePath = local.relativePath;
-        try {
-          if (ambiguousPaths.has(local.parentPath) || ambiguousFileKeys.has(relativeKey)) {
-            conflicts += 1;
-            continue;
-          }
-          const remoteEntry = serverFilesByPath.get(relativeKey);
-          if (remoteEntry) {
-            const remote = remoteEntry.file;
-            if (Number(remote.size_bytes) !== local.file.size) {
-              conflicts += 1;
-              continue;
-            }
-            setProgress('مقایسهٔ محتوا: ' + relativePath);
-            const remoteBlob = await getFileBlob(remote);
-            if (await digest(local.file) === await digest(remoteBlob)) identical += 1;
-            else conflicts += 1;
-            continue;
-          }
-          if (local.file.size <= 0 || local.file.size > FILE_ARCHIVE_MAX_BYTES) {
-            oversized += 1;
-            failedItems.push(relativePath + ': فایل محلی برای آرشیو تلگرام باید بین ۱ بایت تا ۲۰ مگابایت باشد.');
-            continue;
-          }
-          const parent = await ensureServerFolder(local.parentPath);
-          const localHash = await digest(local.file);
-          const keyMaterial = [organizationId, parent.id, relativePath, local.file.size, localHash].join('|');
-          const idempotencyKey = 'windows-sync:' + await digest(new Blob([keyMaterial]));
-          archiveDestination ??= await getFileArchiveDestination();
-          setProgress('ارسال فایل جدید به آرشیو: ' + relativePath);
-          await uploadTelegramArchivedFile(local.file, {
-            folderId: parent.id,
-            ...(parent.shipment_id ? { shipmentId: parent.shipment_id } : {}),
-            documentType: parent.shipment_id ? parent.folder_type : 'TECHNICAL_SPEC_CATALOG',
-            tags: [],
-            destination: archiveDestination,
-            idempotencyKey,
-          });
-          uploaded += 1;
-        } catch (reason) {
-          failed += 1;
-          failedItems.push(relativePath + ': ' + (reason instanceof Error ? reason.message : 'انتقال ناموفق بود.'));
-        } finally {
-          publishTransferProgress(relativePath);
-        }
-      }
-
-      for (const [relativeKey, remoteEntry] of serverFilesByPath) {
-        if (localFiles.has(relativeKey)) continue;
-        const relativePath = remoteEntry.relativePath;
-        const remote = remoteEntry.file;
-        try {
-          if (ambiguousFileKeys.has(relativeKey)) {
-            conflicts += 1;
-            continue;
-          }
-          const slash = relativePath.lastIndexOf('/');
-          const parentPath = slash >= 0 ? relativePath.slice(0, slash) : '';
-          const filename = slash >= 0 ? relativePath.slice(slash + 1) : relativePath;
-          setProgress('دریافت از آرشیو: ' + relativePath);
-          const blob = await getFileBlob(remote);
-          if (Number(remote.size_bytes) > 0 && blob.size !== Number(remote.size_bytes)) {
-            throw new Error('حجم فایل دریافتی با اندازه ثبت‌شده در آرشیو مطابقت ندارد.');
-          }
-          const directory = await ensureLocalFolder(parentPath);
-          let fileHandle: any;
-          try { fileHandle = await directory.getFileHandle(filename, { create: true }); }
-          catch (reason) {
-            const compatibleName = safeLocalFallbackName(filename);
-            if (compatibleName === filename) throw reason;
-            fileHandle = await directory.getFileHandle(compatibleName, { create: true });
-          }
-          const writable = await fileHandle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          const savedFile = await fileHandle.getFile();
-          if (savedFile.size !== blob.size) {
-            throw new Error('تأیید ذخیره روی دیسک ناموفق بود؛ اندازه فایل نوشته‌شده صحیح نیست.');
-          }
-          downloaded += 1;
-          bytesSaved += savedFile.size;
-        } catch (reason) {
-          failed += 1;
-          failedItems.push(relativePath + ': ' + (reason instanceof Error ? reason.message : 'دریافت یا ذخیره فایل ناموفق بود.'));
-        } finally {
-          publishTransferProgress(relativePath);
-        }
-      }
-      publishSyncProgress({
-        phase: 'دریافت اطلاعات سازمانی و مالی',
-        percent: 72,
-        currentItem: 'خواندن اطلاعات کشتیرانی، گمرک، ثبت سفارش و حسابداری…',
-        downloaded,
-        uploaded,
-        identical,
-        bytesSaved,
-        failed,
-        conflicts,
-        oversized,
-      });
-      setProgress('تجمیع اطلاعات کشتیرانی، گمرک، ثبت سفارش و حساب مالی…');
-      const fetchOrgRows = async (table: string): Promise<Record<string, any>[]> => {
-        const collected: Record<string, any>[] = [];
-        for (let offset = 0; ; offset += 500) {
-          const { data, error: queryError } = await (supabase as any).from(table)
-            .select('*').eq('organization_id', organizationId).range(offset, offset + 499);
-          if (queryError) throw new Error('خواندن اطلاعات جدول ' + table + ' ناموفق بود: ' + queryError.message);
-          const rows = (data || []) as Record<string, any>[];
-          collected.push(...rows);
-          if (rows.length < 500) break;
-        }
-        return collected;
-      };
-      const tableNames = [
-        'clients', 'shipments', 'shipment_customs_data', 'cases', 'vessels',
-        'shipping_lines', 'customs_offices', 'registration_orders',
-        'customs_declarations', 'financial_transactions', 'customs_documents',
-        'shipment_documents', 'customs_accounting_vouchers', 'finance_cost_categories',
-        'finance_cost_items', 'finance_invoice_lines', 'finance_invoice_shipments',
-        'finance_invoices', 'finance_org_settings', 'finance_payment_allocations',
-        'finance_payment_request_lines', 'finance_payment_requests', 'finance_payments',
-        'petty_cash_ledger',
-      ];
-      const tableRows = await Promise.all(tableNames.map((table) => fetchOrgRows(table)));
-      const data = Object.fromEntries(tableNames.map((table, index) => [table, tableRows[index]])) as Record<string, Record<string, any>[]>;
-      const byId = (rows: Record<string, any>[], id: unknown) => rows.find((row) => row.id === id) || null;
-
-      const latestFiles: FileRow[] = [];
-      for (let offset = 0; ; offset += 500) {
-        const { data: rows, error: fileError } = await supabase
-          .from('file_manager_files')
-          .select('id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,storage_path,operation_sections,is_archived,created_at')
-          .eq('organization_id', organizationId)
-          .in('folder_id', [...folderPathById.keys()])
-          .eq('is_archived', false)
-          .order('created_at', { ascending: true })
-          .range(offset, offset + 499);
-        if (fileError) throw fileError;
-        const rowsBatch = (rows || []) as FileRow[];
-        latestFiles.push(...rowsBatch);
-        if (rowsBatch.length < 500) break;
-      }
-
-      const exportedAt = new Date().toISOString();
-      const organizationSnapshot = {
-        schemaVersion: 1,
-        exportedAt,
-        organizationId,
-        tables: data,
-        fileManager: {
-          folders: [...serverFolderByPath.entries()].map(([relativePath, folder]) => ({ relativePath, ...folder })),
-          files: latestFiles.map((file) => {
-            const parentPath = folderPathById.get(file.folder_id) ?? '';
-            return { ...file, relativePath: parentPath ? parentPath + '/' + windowsName(file.original_name) : windowsName(file.original_name) };
-          }),
-        },
-      };
-      // Replace the initial dashboard with a complete offline index before per-folder metadata work.
-      await writeLocalIndex(buildLocalFileManagerHtml(organizationSnapshot));
-      const organizationJson = JSON.stringify(organizationSnapshot, null, 2);
-      const organizationSnapshotHandle = await localRoot.getFileHandle('اطلاعات_کامل_سازمان.json', { create: true });
-      const organizationSnapshotWritable = await organizationSnapshotHandle.createWritable();
-      await organizationSnapshotWritable.write(organizationJson);
-      await organizationSnapshotWritable.close();
-      const savedSnapshot = await organizationSnapshotHandle.getFile();
-      if (savedSnapshot.size !== new TextEncoder().encode(organizationJson).byteLength) {
-        throw new Error('ذخیره فایل اطلاعات کامل سازمان تأیید نشد.');
-      }
-      metadataWritten += 1;
-      bytesSaved += savedSnapshot.size;
-      publishSyncProgress({
-        phase: 'ذخیره نسخه کامل اطلاعات سازمان',
-        percent: 80,
-        currentItem: 'اطلاعات_کامل_سازمان.json',
-        metadataWritten,
-        bytesSaved,
-        failed,
-      });
-
-      let metadataTasksDone = 1;
-      const metadataTasksTotal = 1 + serverFolderByPath.size + latestFiles.length;
-      for (const [relativePath, folder] of serverFolderByPath) {
-        try {
-        const shipment = byId(data.shipments, folder.shipment_id);
-        const caseRecord = byId(data.cases, shipment?.case_id);
-        const client = byId(data.clients, folder.client_id || shipment?.client_id || caseRecord?.client_id);
-        const relevantCases = data.cases.filter((row) => caseRecord ? row.id === caseRecord.id : Boolean(folder.client_id && row.client_id === folder.client_id));
-        const caseIds = relevantCases.map((row) => row.id);
-        const relevantShipments = data.shipments.filter((row) => shipment ? row.id === shipment.id : Boolean(folder.client_id && row.client_id === folder.client_id));
-        const relevantShipmentIds = relevantShipments.map((row) => row.id);
-        const declarationRows = data.customs_declarations.filter((row) =>
-          (folder.shipment_id && row.shipment_id === folder.shipment_id) || (row.case_id && caseIds.includes(row.case_id)));
-        const declarationIds = declarationRows.map((row) => row.id);
-        const transactions = data.financial_transactions.filter((row) =>
-          (row.case_id && caseIds.includes(row.case_id)) ||
-          (row.source_id && (relevantShipmentIds.includes(row.source_id) || declarationIds.includes(row.source_id))));
-        const relevantCostItems = data.finance_cost_items.filter((row) =>
-          (row.shipment_id && relevantShipmentIds.includes(row.shipment_id)) ||
-          (row.case_id && caseIds.includes(row.case_id)) ||
-          (row.client_id && folder.client_id === row.client_id));
-        const costItemIds = relevantCostItems.map((row) => row.id);
-        const invoiceShipmentLinks = data.finance_invoice_shipments.filter((row) => relevantShipmentIds.includes(row.shipment_id));
-        const linkedInvoiceIds = invoiceShipmentLinks.map((row) => row.invoice_id);
-        const invoices = data.finance_invoices.filter((row) =>
-          linkedInvoiceIds.includes(row.id) || (folder.client_id && row.client_id === folder.client_id));
-        const invoiceIds = invoices.map((row) => row.id);
-        const invoiceLines = data.finance_invoice_lines.filter((row) =>
-          invoiceIds.includes(row.invoice_id) || (row.shipment_id && relevantShipmentIds.includes(row.shipment_id)));
-        const paymentRequests = data.finance_payment_requests.filter((row) =>
-          (row.shipment_id && relevantShipmentIds.includes(row.shipment_id)) ||
-          (row.client_id && folder.client_id === row.client_id));
-        const paymentRequestIds = paymentRequests.map((row) => row.id);
-        const paymentRequestLines = data.finance_payment_request_lines.filter((row) => paymentRequestIds.includes(row.request_id));
-        const payments = data.finance_payments.filter((row) =>
-          (row.shipment_id && relevantShipmentIds.includes(row.shipment_id)) ||
-          (row.case_id && caseIds.includes(row.case_id)) ||
-          (row.client_id && folder.client_id === row.client_id));
-        const paymentIds = payments.map((row) => row.id);
-        const paymentAllocations = data.finance_payment_allocations.filter((row) =>
-          paymentIds.includes(row.payment_id) || invoiceIds.includes(row.invoice_id));
-        const accountingVouchers = data.customs_accounting_vouchers.filter((row) =>
-          (row.case_id && caseIds.includes(row.case_id)) ||
-          (row.client_id && folder.client_id === row.client_id) ||
-          (row.declaration_id && declarationIds.includes(row.declaration_id)));
-        const pettyCashEntries = data.petty_cash_ledger.filter((row) =>
-          (folder.parent_id === null) || (row.related_expense_id && costItemIds.includes(row.related_expense_id)));
-        const costCategoryIds = relevantCostItems.map((row) => row.category_id).filter(Boolean);
-        const costCategories = data.finance_cost_categories.filter((row) =>
-          folder.parent_id === null || costCategoryIds.includes(row.id));
-        const organizationFinanceSettings = folder.parent_id === null ? data.finance_org_settings : [];
-        const order = data.registration_orders.find((row) =>
-          (shipment?.registration_order_id && row.id === shipment.registration_order_id) ||
-          (caseRecord && row.case_id === caseRecord.id)) || null;
-        const relatedOrders = data.registration_orders.filter((row) =>
-          (order && row.id === order.id) || caseIds.includes(row.case_id) ||
-          (folder.client_id && row.client_id === folder.client_id));
-        const vessel = byId(data.vessels, shipment?.vessel_id);
-        const shippingLine = byId(data.shipping_lines, vessel?.shipping_line_id);
-        const customsOffice = byId(data.customs_offices, folder.customs_office_id || shipment?.customs_office_id || caseRecord?.customs_office_id);
-        const customsData = data.shipment_customs_data.find((row) => row.shipment_id === folder.shipment_id) || null;
-        const folderFileRows = latestFiles.filter((row) => row.folder_id === folder.id);
-        const customsDocumentRows = data.customs_documents.filter((row) => row.folder_id === folder.id || (folder.shipment_id && row.shipment_id === folder.shipment_id && row.folder_id == null));
-        const shipmentDocumentRows = data.shipment_documents.filter((row) => row.folder_id === folder.id || (folder.shipment_id && row.shipment_id === folder.shipment_id && row.folder_id == null));
-        const text = buildFolderMetadataText({
-          folder,
-          client,
-          shipment,
-          customsData,
-          caseRecord,
-          vessel,
-          shippingLine,
-          customsOffice,
-          registrationOrder: order,
-          declarations: declarationRows,
-          financialTransactions: transactions,
-          documents: [
-            ...folderFileRows.map((row) => row as unknown as Record<string, unknown>),
-            ...customsDocumentRows,
-            ...shipmentDocumentRows,
-          ],
-          relatedSections: [
-            { title: 'پرونده‌های مرتبط صاحب کالا', records: relevantCases },
-            { title: 'سایر محموله‌های مرتبط صاحب کالا', records: relevantShipments.filter((row) => row.id !== shipment?.id) },
-            { title: 'سایر ثبت سفارش‌های مرتبط', records: relatedOrders.filter((row) => row.id !== order?.id) },
-            { title: 'هزینه‌های مستقیم و غیرمستقیم محموله', records: relevantCostItems },
-            { title: 'فاکتورهای مالی', records: invoices },
-            { title: 'ردیف‌های فاکتور', records: invoiceLines },
-            { title: 'ارتباط فاکتور با محموله', records: invoiceShipmentLinks },
-            { title: 'پرداخت‌ها و دریافت‌ها', records: payments },
-            { title: 'تخصیص پرداخت به فاکتورها', records: paymentAllocations },
-            { title: 'درخواست‌های پرداخت', records: paymentRequests },
-            { title: 'ردیف‌های درخواست پرداخت', records: paymentRequestLines },
-            { title: 'اسناد حسابداری گمرک', records: accountingVouchers },
-            { title: 'تنخواه و صندوق', records: pettyCashEntries },
-            { title: 'دسته‌بندی هزینه‌ها', records: costCategories },
-            { title: 'تنظیمات مالی و اطلاعات بانکی سازمان', records: organizationFinanceSettings },
-          ],
-          generatedAt: new Date().toISOString(),
-        });
-        const directory = await ensureLocalFolder(relativePath);
-        const infoHandle = await directory.getFileHandle('اطلاعات_عملیاتی.txt', { create: true });
-        const infoWritable = await infoHandle.createWritable();
-        await infoWritable.write(text);
-        await infoWritable.close();
-        const savedInfo = await infoHandle.getFile();
-        if (savedInfo.size !== new TextEncoder().encode(text).byteLength) {
-          throw new Error('ذخیره اطلاعات پوشه «' + folder.display_name + '» تأیید نشد.');
-        }
-        metadataWritten += 1;
-        bytesSaved += savedInfo.size;
-        metadataTasksDone += 1;
-        publishSyncProgress({
-          phase: 'ذخیره اطلاعات پرونده‌ها و محموله‌ها',
-          percent: 80 + Math.round((metadataTasksDone / metadataTasksTotal) * 20),
-          currentItem: relativePath || 'ریشه سازمان',
-          metadataWritten,
-          bytesSaved,
-          failed,
-        });
-
-        for (const file of folderFileRows) {
-          const fileName = windowsName(file.original_name || 'document');
-          const companionName = windowsName(fileName + '.اطلاعات.txt');
-          try {
-            const companionText = buildDocumentMetadataText(file as unknown as Record<string, unknown>, text);
-            let companionHandle: any;
-            try { companionHandle = await directory.getFileHandle(companionName, { create: true }); }
-            catch (reason) {
-              const compatibleName = safeLocalFallbackName(companionName);
-              if (compatibleName === companionName) throw reason;
-              companionHandle = await directory.getFileHandle(compatibleName, { create: true });
-            }
-            const companionWritable = await companionHandle.createWritable();
-            await companionWritable.write(companionText);
-            await companionWritable.close();
-            const savedCompanion = await companionHandle.getFile();
-            if (savedCompanion.size !== new TextEncoder().encode(companionText).byteLength) {
-              throw new Error('ذخیره فراداده سند «' + fileName + '» تأیید نشد.');
-            }
-            metadataWritten += 1;
-            bytesSaved += savedCompanion.size;
-            metadataTasksDone += 1;
-            publishSyncProgress({
-              phase: 'ذخیره اطلاعات اسناد',
-              percent: 80 + Math.round((metadataTasksDone / metadataTasksTotal) * 20),
-              currentItem: relativePath ? relativePath + '/' + companionName : companionName,
-              metadataWritten,
-              bytesSaved,
-              failed,
-            });
-          } catch (reason) {
-            failed += 1;
-            failedItems.push((relativePath ? relativePath + '/' : '') + companionName + ': ' + (reason instanceof Error ? reason.message : 'ذخیره فراداده سند ناموفق بود.'));
-          }
-        }
-        } catch (reason) {
-          failed += 1;
-          failedItems.push((relativePath || 'ریشه سازمان') + ' / فراداده: ' + (reason instanceof Error ? reason.message : 'ذخیره اطلاعات پوشه یا سند ناموفق بود.'));
-        }
-      }
-
-      await writeLocalIndex(buildLocalFileManagerHtml({ ...organizationSnapshot, exportedAt: new Date().toISOString(), syncSummary: { uploaded, downloaded, identical, conflicts, failed, foldersCreated, metadataWritten, bytesSaved, oversized } }));
-      setProgress('ثبت نتیجه و تازه‌سازی فهرست فایل‌ها…');
-      await loadFolders();
-      await loadFiles(selectedFolderId);
-      const parts = [
-        'همگام‌سازی سازمان به پایان رسید.',
-        uploaded + ' فایل از ویندوز به آرشیو ارسال شد',
-        downloaded + ' فایل از آرشیو روی دیسک ذخیره و تأیید شد',
-        identical + ' فایل بدون تغییر بود',
-        conflicts + ' تعارض برای بررسی دستی حفظ شد',
-        foldersCreated + ' پوشه آماده شد',
-        metadataWritten + ' فایل اطلاعاتی/فراداده ذخیره شد',
-        latestFiles.length + ' سند در فهرست آرشیو بررسی شد',
-        'حجم کل نوشته‌شده روی دیسک: ' + byteLabel(bytesSaved),
-      ];
-      if (oversized) parts.push(oversized + ' فایل محلی به علت محدودیت ۲۰ مگابایت برای آپلود تلگرام ارسال نشد');
-      if (failed) parts.push(failed + ' فایل با خطا مواجه شد');
-      parts.push('هیچ سند اصلی حذف یا بازنویسی نشد؛ اسناد اصلی بدون اجازه تغییر نمی‌کنند.');
-      setMessage(parts.join('؛ '));
-      if (failed) {
-        setError('همگام‌سازی کامل نیست؛ ' + failed + ' مورد ذخیره نشد. ' + failedItems.slice(0, 4).join(' | '));
-      }
-      publishSyncProgress({
-        phase: failed ? 'پایان با موارد ناموفق' : 'همگام‌سازی کامل شد',
-        percent: 100,
-        currentItem: failed ? failedItems.slice(0, 2).join(' | ') : 'تمام فایل‌ها و اطلاعات قابل دسترس بررسی و ذخیره شدند.',
-        foldersCreated,
-        downloaded,
-        uploaded,
-        identical,
-        metadataWritten,
-        bytesSaved,
-        failed,
-        conflicts,
-        oversized,
-      });
-    } catch (reason) {
-      const failureMessage = reason instanceof Error ? reason.message : 'همگام‌سازی کامل سازمان ناموفق بود.';
-      setError(failureMessage);
-      publishSyncProgress({
-        phase: 'همگام‌سازی متوقف شد',
-        currentItem: failureMessage,
-        downloaded,
-        uploaded,
-        identical,
-        metadataWritten,
-        bytesSaved,
-        failed: failed + 1,
-        conflicts,
-        oversized,
-      });
-      if (uploaded || downloaded) setMessage('تا پیش از خطا: ' + uploaded + ' فایل ارسال و ' + downloaded + ' فایل دریافت شد. اجرای بعدی می‌تواند ادامه دهد.');
-    } finally {
-      setSyncing(false);
-      setProgress('');
-    }
-  };
-
+  const openHit =
   const openHit = (hit: SearchHit) => {
     const folder = hit.folder_id ? folders.find((item) => item.id === hit.folder_id) : null;
     const fallback = hit.shipment_id
@@ -1747,7 +535,7 @@ export const FileManagerPage: React.FC = () => {
     </div>;
   };
   const uploadEnabled = Boolean(currentFolder && (currentFolder.shipment_id || (currentFolder.client_id && ['client', 'custom'].includes(currentFolder.folder_type))));
-  const canUploadFiles = uploadEnabled && (!isCloudflareMode() || cloudflareArchiveStatus?.configured === true);
+  const canUploadFiles = uploadEnabled && (!true || cloudflareArchiveStatus?.configured === true);
   const directoryProps = { webkitdirectory: '', directory: '' } as any;
 
   return <main dir="rtl" className="mobile-app-page file-manager-page fm-fullscreen-page" style={{ color: 'var(--text)' }}>
@@ -1762,7 +550,7 @@ export const FileManagerPage: React.FC = () => {
         </div>
         <div className="file-manager-page-actions flex flex-wrap gap-2">
           <Link to="/operations" className="rounded-xl border app-border px-2.5 sm:px-3 py-2 text-xs sm:text-sm"><ArrowRight size={15} className="ml-1 inline" />عملیات</Link>
-          {!isCloudflareMode()&&<Link to="/settings/messengers" className="rounded-xl border app-border px-2.5 sm:px-3 py-2 text-xs sm:text-sm">تنظیم آرشیو</Link>}
+          {!true&&<Link to="/settings/messengers" className="rounded-xl border app-border px-2.5 sm:px-3 py-2 text-xs sm:text-sm">تنظیم آرشیو</Link>}
           <Link to="/share-import" className="rounded-xl border border-[var(--primary)]/40 bg-[var(--primary)]/10 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-bold text-[var(--primary)]">دریافت از Share</Link>
           <button type="button" onClick={() => { void loadFolders(); if (selectedFolderId) void loadFiles(selectedFolderId); }} disabled={loading} className="rounded-xl border app-border px-2.5 sm:px-3 py-2 text-xs sm:text-sm disabled:opacity-50"><RefreshCw size={15} className="ml-1 inline" />تازه‌سازی</button>
         </div>
@@ -1772,28 +560,28 @@ export const FileManagerPage: React.FC = () => {
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600"><MessageCircle size={18}/></span>
           <div className="min-w-0">
-            <div className="text-sm font-bold">آرشیو تلگرام: {archiveDestinationStatus==='checking'?'در حال بررسی…':isCloudflareMode()?(cloudflareArchiveStatus?.configured?'مقصد D1 تأیید شد ('+cloudflareArchiveStatus.sourceRecords+' رکورد منبع)':'مقصد D1 هنوز قابل‌تأیید نیست'):archiveDestination?.displayName||'در دسترس نیست'}</div>
+            <div className="text-sm font-bold">آرشیو تلگرام: {archiveDestinationStatus==='checking'?'در حال بررسی…':true?(cloudflareArchiveStatus?.configured?'مقصد D1 تأیید شد ('+cloudflareArchiveStatus.sourceRecords+' رکورد منبع)':'مقصد D1 هنوز قابل‌تأیید نیست'):archiveDestination?.displayName||'در دسترس نیست'}</div>
           </div>
         </div>
-        {!isCloudflareMode()&&['owner','admin'].includes(role)&&<Link to="/settings/messengers" className="shrink-0 rounded-lg border app-border px-3 py-2 text-xs">تنظیم مقصد</Link>}
+        {!true&&['owner','admin'].includes(role)&&<Link to="/settings/messengers" className="shrink-0 rounded-lg border app-border px-3 py-2 text-xs">تنظیم مقصد</Link>}
         {archiveDestinationStatus==='unavailable'&&<span className="text-xs text-amber-600">مقصد فعال پیدا نشد</span>}
       </section>
-      {isCloudflareMode()&&<div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 text-xs leading-6">
+      {true&&<div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 text-xs leading-6">
         <b className="block">فایل‌منیجر محیط مهاجرت</b>
         <span>فهرست، جست‌وجو، ثبت فایل و دانلود باینری‌های Telegram از Worker و D1 انجام می‌شود. همگام‌سازی کامل سازمان، کپی شاخه و حذف منابع دانشنامه تا انتقال APIهای مربوطه در این محیط فعال نیست.</span>
         {cloudflareArchiveStatus&&!cloudflareArchiveStatus.configured&&<span className="mt-1 block text-amber-700 dark:text-amber-300">مقصد Telegram از رکوردهای مهاجرت‌شده به‌صورت یکتا تأیید نشده است؛ ارسال فایل متوقف می‌ماند.</span>}
       </div>}
-      <details hidden={isCloudflareMode()} className="file-manager-archive-help text-xs app-muted"><summary>دربارهٔ اسناد قدیمی</summary><p>اسناد قدیمی به‌صورت خودکار به تلگرام منتقل نمی‌شوند. فایل‌های جدیدی که از مسیر آرشیو آپلود شوند در گفت‌وگوی تلگرام ثبت می‌شوند.</p></details>
+      <details hidden={true} className="file-manager-archive-help text-xs app-muted"><summary>دربارهٔ اسناد قدیمی</summary><p>اسناد قدیمی به‌صورت خودکار به تلگرام منتقل نمی‌شوند. فایل‌های جدیدی که از مسیر آرشیو آپلود شوند در گفت‌وگوی تلگرام ثبت می‌شوند.</p></details>
 
-<details hidden={isCloudflareMode()} className="file-manager-sync-dropdown group border-b app-border py-2"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden"><span className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600"><HardDrive size={20}/></span><span className="min-w-0"><span className="block text-sm font-black">همگام‌سازی و دریافت نسخهٔ پشتیبان</span><span className="mt-0.5 block text-xs app-muted">{syncDirectoryName ? `مسیر متصل: ${syncDirectoryName}` : "برای نمایش گزینه‌های همگام‌سازی انتخاب کنید"}</span></span></span><span className="flex shrink-0 items-center gap-2 text-xs font-bold text-[var(--primary)]"><span>نمایش گزینه‌ها</span><ChevronDown size={17} className="transition-transform group-open:rotate-180"/></span></summary><section className="grid gap-3 pt-3">
+<details hidden={true} className="file-manager-sync-dropdown group border-b app-border py-2"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden"><span className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600"><HardDrive size={20}/></span><span className="min-w-0"><span className="block text-sm font-black">همگام‌سازی و دریافت نسخهٔ پشتیبان</span><span className="mt-0.5 block text-xs app-muted">{syncDirectoryName ? `مسیر متصل: ${syncDirectoryName}` : "برای نمایش گزینه‌های همگام‌سازی انتخاب کنید"}</span></span></span><span className="flex shrink-0 items-center gap-2 text-xs font-bold text-[var(--primary)]"><span>نمایش گزینه‌ها</span><ChevronDown size={17} className="transition-transform group-open:rotate-180"/></span></summary><section className="grid gap-3 pt-3">
         <div className="relative overflow-hidden rounded-2xl border border-sky-500/25 bg-gradient-to-br from-sky-500/10 via-[var(--surface)] to-cyan-500/5 p-4 shadow-sm sm:p-5">
           <div className="pointer-events-none absolute -left-8 -top-8 h-36 w-36 rounded-full bg-sky-500/10 blur-2xl"/>
           <div className="relative flex items-start gap-3">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-sky-500/20 bg-sky-500/10 text-sky-600"><HardDrive size={24}/></span>
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold tracking-wide text-sky-700 dark:text-sky-300">ONE-CLICK COMPANY SYNC</div>
-              <h2 className="mt-1 text-base font-black sm:text-lg">همگام‌سازی کامل فایل‌منیجر</h2>
-              <p className="mt-1 text-xs leading-6 app-muted">همه صاحبان کالا، محموله‌ها، زیرپوشه‌ها، اسناد، اطلاعات کشتیرانی، گمرک، ثبت سفارش و حساب مالی در یک پوشه ذخیره می‌شوند.</p>
+              <h2 className="mt-1 text-base font-black sm:text-lg">همگام‌سازی فایل‌منیجر (در حال انتقال)</h2>
+              <p className="mt-1 text-xs leading-6 app-muted">همگام‌سازی پوشه ویندوز و خروجی کامل ZIP در حال انتقال به Cloudflare است؛ این ابزار تا آماده‌شدن APIهای D1 غیرفعال است.</p>
             </div>
           </div>
           <div className="relative mt-4 flex flex-wrap items-center gap-2 rounded-xl border app-border bg-[var(--surface)]/80 p-3">
@@ -1808,14 +596,14 @@ export const FileManagerPage: React.FC = () => {
             <button type="button" onClick={()=>void syncWindowsFolder()} disabled={syncing||uploading||loading}
               className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white shadow-lg shadow-sky-900/10 transition hover:brightness-110 disabled:opacity-50">
               {syncing?<Loader2 size={17} className="animate-spin"/>:<RefreshCw size={17}/>}
-              {syncing?'در حال همگام‌سازی همه داده‌ها…':syncDirectoryName?'همگام‌سازی همه اطلاعات با یک کلیک':(typeof window !== 'undefined' && typeof (window as any).showDirectoryPicker !== 'function')?'شروع همگام‌سازی سازگار':'انتخاب پوشه و شروع همگام‌سازی'}
+              {syncing?'در حال همگام‌سازی همه داده‌ها…':syncDirectoryName?'همگام‌سازی در حال انتقال به Cloudflare':(typeof window !== 'undefined' && typeof (window as any).showDirectoryPicker !== 'function')?'همگام‌سازی در حال انتقال به Cloudflare':'همگام‌سازی در حال انتقال به Cloudflare'}
             </button>
             <button type="button" onClick={()=>void chooseSyncDirectory()} disabled={syncing}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
               <FolderOpen size={15}/>{typeof window !== 'undefined' && typeof (window as any).showDirectoryPicker !== 'function'?'روش همگام‌سازی':'تغییر محل ذخیره'}
             </button>
           </div>
-          <p className="relative mt-2 text-[10px] leading-5 app-muted">فایل‌های اصلی حذف یا بی‌اجازه بازنویسی نمی‌شوند. در مرورگرهای فاقد دسترسی مستقیم پوشه، از روش پوشه/ZIP استفاده کنید.</p>
+          <p className="relative mt-2 text-[10px] leading-5 app-muted">قابلیت همگام‌سازی پوشه محلی و ZIP پس از انتقال APIهای مربوطه دوباره فعال می‌شود.</p>
           {portableSyncOpen && <div className="relative mt-3 space-y-3 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3">
             <div>
               <div className="text-sm font-black">همگام‌سازی سازگار با Safari، Firefox و موبایل</div>
@@ -1824,15 +612,15 @@ export const FileManagerPage: React.FC = () => {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button type="button" onClick={()=>portableDirectoryInput.current?.click()} disabled={syncing||uploading}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
-                <FolderOpen size={15}/>انتخاب پوشه از دستگاه
+                <FolderOpen size={15}/>انتخاب پوشه (در حال انتقال)
               </button>
               <button type="button" onClick={()=>portableArchiveInput.current?.click()} disabled={syncing||uploading}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
-                <Upload size={15}/>وارد کردن ZIP قبلی
+                <Upload size={15}/>ورود ZIP (در حال انتقال)
               </button>
               <button type="button" onClick={()=>void exportPortableSyncArchive()} disabled={syncing||uploading||loading}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-black text-white disabled:opacity-50 sm:col-span-2">
-                <Download size={15}/>دریافت ZIP کامل سازمان برای Files
+                <Download size={15}/>ZIP کامل سازمان (در حال انتقال)
               </button>
             </div>
             <input ref={portableDirectoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={syncing||uploading}
@@ -1959,7 +747,7 @@ export const FileManagerPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1"><h2 className="truncate text-base sm:text-lg font-black">{currentFolder?.display_name||'فایل‌منیجر'}</h2></div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <button type="button" onClick={()=>setUploadPanelOpen(v=>!v)} disabled={!currentFolder||(isCloudflareMode()&&cloudflareArchiveStatus?.configured!==true)} title={isCloudflareMode()&&!cloudflareArchiveStatus?.configured?'مقصد آرشیو D1 هنوز تأیید نشده است':uploadEnabled?'آپلود و آرشیو در تلگرام':'برای آپلود، پرونده صاحب کالا یا محموله را انتخاب کنید'} className="rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-bold text-white disabled:opacity-50"><UploadCloud size={14} className="ml-1 inline"/>{uploadPanelOpen?'بستن آپلود':'آپلود فایل'}</button>
+                <button type="button" onClick={()=>setUploadPanelOpen(v=>!v)} disabled={!currentFolder||(true&&cloudflareArchiveStatus?.configured!==true)} title={true&&!cloudflareArchiveStatus?.configured?'مقصد آرشیو D1 هنوز تأیید نشده است':uploadEnabled?'آپلود و آرشیو در تلگرام':'برای آپلود، پرونده صاحب کالا یا محموله را انتخاب کنید'} className="rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-bold text-white disabled:opacity-50"><UploadCloud size={14} className="ml-1 inline"/>{uploadPanelOpen?'بستن آپلود':'آپلود فایل'}</button>
                 {currentFolder&&isCopyableFolder(currentFolder)&&<button type="button" onClick={()=>beginCopyFolder(currentFolder)} disabled={!folderCopyAvailable||copyingFolder} title={folderCopyAvailable?'کپی شاخه همراه با محتویات':'برای کپی کامل شاخه، migration دیتابیس لازم است'} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40"><Copy size={14} className="ml-1 inline"/>کپی</button>}
                 {clipboardFolderId&&<button type="button" onClick={()=>void pasteCopiedFolder()} disabled={!folderCopyAvailable||copyingFolder||!currentFolder||currentFolder.folder_type==='root'} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">{copyingFolder?<Loader2 size={14} className="ml-1 inline animate-spin"/>:<ClipboardPaste size={14} className="ml-1 inline"/>}چسباندن</button>}
                 {uploadEnabled&&roleCanModifyStructure(role)&&<form onSubmit={e=>{e.preventDefault();void createFolder();}} className="flex gap-1"><input value={folderName} onChange={e=>setFolderName(e.target.value)} placeholder="نام زیرپوشه" aria-label="نام زیرپوشه جدید" className="w-28 rounded-lg border app-border bg-[var(--surface-2)] px-2 py-2 text-xs"/><button type="submit" disabled={creatingFolder||!folderName.trim()} className="rounded-lg border app-border px-2.5 py-2 text-xs disabled:opacity-50">{creatingFolder?<Loader2 size={14} className="animate-spin"/>:'ایجاد شاخه'}</button></form>}
@@ -1981,13 +769,13 @@ export const FileManagerPage: React.FC = () => {
  <label className="block text-xs"><span className="mb-1 block app-muted">برچسب‌های همین فایل</span><input value={draft.tags.join(', ')} disabled={uploading} onChange={e=>setPendingFiles(old=>old.map(item=>item.id===draft.id?{...item,tags:[...new Set(e.target.value.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20)}:item))} placeholder="فاکتور، قبض انبار…" className="w-full rounded-lg border app-border bg-[var(--surface-2)] px-3 py-2 text-sm"/></label></div>
  <div className="flex flex-wrap gap-x-3 gap-y-2">{CUSTOMS_FILE_OPERATION_SECTIONS.map(([value,label])=><label key={value} className="inline-flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={draft.operationSections.includes(value)} disabled={uploading} onChange={e=>setPendingFiles(old=>old.map(item=>item.id===draft.id?{...item,operationSections:e.target.checked?[...new Set([...item.operationSections,value])]:item.operationSections.filter(section=>section!==value)}:item))}/>{label}</label>)}</div>
  <div className="text-[10px] app-muted">نام اصلی فایل بدون تغییر حفظ می‌شود: {draft.file.name}</div>
- </article>)}{pendingFiles.length>40&&<div className="text-xs app-muted">و {pendingFiles.length-40} فایل دیگر…</div>}</div><button type="button" onClick={()=>void archiveFiles()} disabled={uploading||(isCloudflareMode()&&cloudflareArchiveStatus?.configured!==true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{uploading?<Loader2 size={16} className="animate-spin"/>:<Upload size={16}/>}ارسال به آرشیو تلگرام و ثبت فراداده</button></div>}
+ </article>)}{pendingFiles.length>40&&<div className="text-xs app-muted">و {pendingFiles.length-40} فایل دیگر…</div>}</div><button type="button" onClick={()=>void archiveFiles()} disabled={uploading||(true&&cloudflareArchiveStatus?.configured!==true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{uploading?<Loader2 size={16} className="animate-spin"/>:<Upload size={16}/>}ارسال به آرشیو تلگرام و ثبت فراداده</button></div>}
             {!uploadEnabled&&<p className="mt-2 text-xs app-muted">برای آپلود، پرونده صاحب کالا یا محموله را انتخاب کنید.</p>}
           </div>}
           <div className="fm-file-toolbar"><b className="min-w-0 truncate">{currentFolder?.display_name || 'فایل‌منیجر'} <span className="font-normal app-muted">· {files.length} سند</span></b><span className="fm-branch-count">{childFolders.length} شاخه</span></div>
           <div className="fm-file-content min-h-0 flex-none overflow-visible p-3 md:p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
             {childFolders.length>0&&<div className="mb-4"><div className="mb-2"><h3 className="text-xs font-bold app-muted">محتویات زیرشاخه</h3></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{childFolders.map(folder=>{const count=folderDescendantCounts[folder.id]||0;return <div key={folder.id} className="flex min-w-0 items-stretch gap-1 rounded-xl border app-border p-1.5 hover:bg-[var(--surface-2)]"><button type="button" onClick={()=>chooseFolder(folder)} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-right"><span className={'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border '+folderToneClass(folder.folder_type)}>{count>0?<FolderOpen size={24}/>:<Folder size={24}/>}</span><span className="min-w-0 flex-1"><span className="block whitespace-normal break-words text-sm font-bold leading-5">{folder.display_name}</span><span className="mt-1 block text-[10px] app-muted">{folder.folder_type==='accounting_finance'?'حسابداری مالی':folder.is_system?'سیستمی':'سفارشی'}</span><span className={'mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] '+(count>0?'bg-emerald-500/10 text-emerald-600':'bg-[var(--surface-2)] app-muted')}>{count>0?count+' سند فعال':'خالی'}</span></span></button>{isCopyableFolder(folder)&&<button type="button" onClick={()=>beginCopyFolder(folder)} disabled={!folderCopyAvailable} aria-label={'کپی شاخه '+folder.display_name} className="self-center rounded-lg border app-border p-2 disabled:opacity-35"><Copy size={15}/></button>}</div>;})}</div></div>}
-            {files.length>0&&<div className="overflow-hidden rounded-xl border app-border"><div className="hidden grid-cols-[minmax(0,1fr)_94px_118px_210px] items-center gap-2 bg-[var(--surface-2)] px-3 py-2 text-[10px] font-bold app-muted sm:grid"><span>نام و اطلاعات سند</span><span>حجم</span><span>تاریخ</span><span className="text-left">عملیات</span></div>{files.map(file=>{const isKnowledge=typeof file.metadata?.knowledgeSourceId==='string';const knowledgeStatus=String(file.metadata?.knowledgeStatus||'');const knowledgeStatusLabel=({draft:'پیش‌نویس',pending_review:'در انتظار تأیید',active:'فعال',rejected:'رد شده',superseded:'جایگزین‌شده',revoked:'لغوشده'} as Record<string,string>)[knowledgeStatus]||knowledgeStatus;const isTelegram=Boolean(file.file_asset_id || file.metadata?.copyAliasFileAssetId);const displayName=typeof file.metadata?.documentName==='string'?file.metadata.documentName:file.original_name;const tags=Array.isArray(file.tags)?file.tags.slice(0,6):[];return <div key={file.id} className="grid gap-2 border-t app-border px-3 py-3 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_94px_118px_210px] sm:items-center sm:gap-2"><div className="flex min-w-0 items-start gap-3"><FileText size={20} className={isTelegram?'mt-0.5 shrink-0 text-emerald-600':'mt-0.5 shrink-0 text-[var(--primary)]'}/><div className="min-w-0"><div className="break-words text-sm font-bold">{displayName}</div>{displayName!==file.original_name&&<div className="mt-0.5 break-words text-[10px] app-muted">نام اصلی: {file.original_name}</div>}{tags.length>0&&<div className="mt-1 flex flex-wrap gap-1">{tags.map(tag=><span key={tag} className="rounded-full border app-border px-2 py-0.5 text-[10px] app-muted">{tag}</span>)}</div>}{Array.isArray(file.operation_sections)&&file.operation_sections.length>0&&<div className="mt-1 flex flex-wrap gap-1">{file.operation_sections.map(section=><span key={section} className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[10px] text-[var(--primary)]">{CUSTOMS_FILE_OPERATION_SECTIONS.find(([key])=>key===section)?.[1]||section}</span>)}</div>}<div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] app-muted"><span className={isKnowledge?'text-sky-600':isTelegram?'text-emerald-600':'text-amber-600'}>{isKnowledge?'دانشنامه هوش مصنوعی':isTelegram?'آرشیو تلگرام':'بایگانی قبلی وب‌سایت'}</span><span>·</span><span>{file.mime_type||'نوع نامشخص'}</span>{isKnowledge&&knowledgeStatusLabel&&<><span>·</span><span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-700">{knowledgeStatusLabel}</span><span>·</span><span>{Number(file.metadata?.extractedChars||0).toLocaleString('fa-IR')} نویسه متن</span></>}</div></div></div><span className="text-xs app-muted">{byteLabel(file.size_bytes)}</span><span className="text-xs app-muted">{new Date(file.created_at).toLocaleDateString('fa-IR')}</span><div className="flex flex-wrap items-center gap-1 sm:justify-end"><button type="button" onClick={()=>void previewDocument(file)} disabled={!(file.mime_type||'').startsWith('image/')&&file.mime_type!=='application/pdf'&&file.mime_type!=='text/plain'} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="نمایش"><Eye size={13}/>نمایش</button><button type="button" onClick={()=>void copyFileNameForTelegram(displayName)} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="کپی نام برای جست‌وجو در تلگرام"><Copy size={13}/>نام</button><button type="button" onClick={()=>void transferFileFromManager(file,'pdf-studio')} disabled={!((file.mime_type||'').toLowerCase()==='application/pdf'||(file.mime_type||'').toLowerCase()==='image/jpeg'||(file.mime_type||'').toLowerCase()==='image/png'||/\.(pdf|png|jpe?g)$/i.test(file.original_name))} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="بازکردن در PDF Studio"><FileText size={13}/>PDF</button><button type="button" onClick={()=>void transferFileFromManager(file,'chat')} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="انتقال به چت"><MessageCircle size={13}/>چت</button><button type="button" onClick={()=>void downloadFile(file)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2 py-1.5 text-xs font-bold text-white" title="دانلود"><Download size={13}/>دانلود</button>{isCloudflareMode()&&!isKnowledge&&['owner','admin'].includes(role)&&<button type="button" onClick={()=>void archiveFileFromManager(file)} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2 py-1.5 text-xs font-bold text-red-600" title="بایگانی از فهرست؛ بدون حذف فایل اصلی تلگرام"><Trash2 size={13}/>بایگانی</button>}{!isCloudflareMode()&&isKnowledge&&<button type="button" onClick={()=>void deleteKnowledgeFile(file)} disabled={!['owner','admin'].includes(role)||deletingKnowledgeSourceId===String(file.metadata?.knowledgeSourceId||'')} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2 py-1.5 text-xs font-bold text-red-600 disabled:opacity-40" title="حذف دائمی منبع دانشنامه">{deletingKnowledgeSourceId===String(file.metadata?.knowledgeSourceId||'')?<Loader2 size={13} className="animate-spin"/>:<Trash2 size={13}/>}حذف</button>}</div></div>;})}</div>}
+            {files.length>0&&<div className="overflow-hidden rounded-xl border app-border"><div className="hidden grid-cols-[minmax(0,1fr)_94px_118px_210px] items-center gap-2 bg-[var(--surface-2)] px-3 py-2 text-[10px] font-bold app-muted sm:grid"><span>نام و اطلاعات سند</span><span>حجم</span><span>تاریخ</span><span className="text-left">عملیات</span></div>{files.map(file=>{const isKnowledge=typeof file.metadata?.knowledgeSourceId==='string';const knowledgeStatus=String(file.metadata?.knowledgeStatus||'');const knowledgeStatusLabel=({draft:'پیش‌نویس',pending_review:'در انتظار تأیید',active:'فعال',rejected:'رد شده',superseded:'جایگزین‌شده',revoked:'لغوشده'} as Record<string,string>)[knowledgeStatus]||knowledgeStatus;const isTelegram=Boolean(file.file_asset_id || file.metadata?.copyAliasFileAssetId);const displayName=typeof file.metadata?.documentName==='string'?file.metadata.documentName:file.original_name;const tags=Array.isArray(file.tags)?file.tags.slice(0,6):[];return <div key={file.id} className="grid gap-2 border-t app-border px-3 py-3 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_94px_118px_210px] sm:items-center sm:gap-2"><div className="flex min-w-0 items-start gap-3"><FileText size={20} className={isTelegram?'mt-0.5 shrink-0 text-emerald-600':'mt-0.5 shrink-0 text-[var(--primary)]'}/><div className="min-w-0"><div className="break-words text-sm font-bold">{displayName}</div>{displayName!==file.original_name&&<div className="mt-0.5 break-words text-[10px] app-muted">نام اصلی: {file.original_name}</div>}{tags.length>0&&<div className="mt-1 flex flex-wrap gap-1">{tags.map(tag=><span key={tag} className="rounded-full border app-border px-2 py-0.5 text-[10px] app-muted">{tag}</span>)}</div>}{Array.isArray(file.operation_sections)&&file.operation_sections.length>0&&<div className="mt-1 flex flex-wrap gap-1">{file.operation_sections.map(section=><span key={section} className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[10px] text-[var(--primary)]">{CUSTOMS_FILE_OPERATION_SECTIONS.find(([key])=>key===section)?.[1]||section}</span>)}</div>}<div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] app-muted"><span className={isKnowledge?'text-sky-600':isTelegram?'text-emerald-600':'text-amber-600'}>{isKnowledge?'دانشنامه هوش مصنوعی':isTelegram?'آرشیو تلگرام':'بایگانی قبلی وب‌سایت'}</span><span>·</span><span>{file.mime_type||'نوع نامشخص'}</span>{isKnowledge&&knowledgeStatusLabel&&<><span>·</span><span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-700">{knowledgeStatusLabel}</span><span>·</span><span>{Number(file.metadata?.extractedChars||0).toLocaleString('fa-IR')} نویسه متن</span></>}</div></div></div><span className="text-xs app-muted">{byteLabel(file.size_bytes)}</span><span className="text-xs app-muted">{new Date(file.created_at).toLocaleDateString('fa-IR')}</span><div className="flex flex-wrap items-center gap-1 sm:justify-end"><button type="button" onClick={()=>void previewDocument(file)} disabled={!(file.mime_type||'').startsWith('image/')&&file.mime_type!=='application/pdf'&&file.mime_type!=='text/plain'} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="نمایش"><Eye size={13}/>نمایش</button><button type="button" onClick={()=>void copyFileNameForTelegram(displayName)} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="کپی نام برای جست‌وجو در تلگرام"><Copy size={13}/>نام</button><button type="button" onClick={()=>void transferFileFromManager(file,'pdf-studio')} disabled={!((file.mime_type||'').toLowerCase()==='application/pdf'||(file.mime_type||'').toLowerCase()==='image/jpeg'||(file.mime_type||'').toLowerCase()==='image/png'||/\.(pdf|png|jpe?g)$/i.test(file.original_name))} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="بازکردن در PDF Studio"><FileText size={13}/>PDF</button><button type="button" onClick={()=>void transferFileFromManager(file,'chat')} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="انتقال به چت"><MessageCircle size={13}/>چت</button><button type="button" onClick={()=>void downloadFile(file)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2 py-1.5 text-xs font-bold text-white" title="دانلود"><Download size={13}/>دانلود</button>{true&&!isKnowledge&&['owner','admin'].includes(role)&&<button type="button" onClick={()=>void archiveFileFromManager(file)} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2 py-1.5 text-xs font-bold text-red-600" title="بایگانی از فهرست؛ بدون حذف فایل اصلی تلگرام"><Trash2 size={13}/>بایگانی</button>}{isKnowledge&&<span className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs app-muted">حذف در حال انتقال</span>}</div></div>;})}</div>}
             {childFolders.length===0&&files.length===0&&<div className="flex min-h-40 flex-col items-center justify-center rounded-xl border border-dashed app-border p-6 text-center"><FolderOpen size={30} className="mb-2 text-[var(--primary)]"/><b className="text-sm">این مسیر خالی است</b><p className="mt-1 text-xs app-muted">از «آپلود فایل» برای ثبت سند استفاده کنید.</p></div>}
           </div>
         </section>
