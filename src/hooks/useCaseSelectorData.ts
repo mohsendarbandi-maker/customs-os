@@ -42,7 +42,7 @@ export const useCaseSelectorData = (organizationId?: string) => {
         setDeclarations(result.declarations);
         setCustomsComplete({});
         setChecklistStatus('not_migrated');
-      } catch (cause) {
+      } catch {
         if (!cancelled) setError('دریافت اطلاعات صاحبان کالا و پرونده‌ها از Cloudflare ناموفق بود. لطفاً بعداً دوباره تلاش کنید.');
       } finally {
         if (!cancelled) setLoading(false);
