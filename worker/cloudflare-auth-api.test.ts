@@ -243,7 +243,7 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith('INSERT INTO customs_os_auth_principals')) {
-          const [user_id, organization_id, role, , full_name, , is_active, verified_at] = values as [string, string, string, null, string, null, number, string, string, string];
+          const [user_id, organization_id, role, full_name, verified_at] = values as [string, string, string, string, string, string, string];
           this.principal = {
             user_id,
             organization_id,
@@ -251,7 +251,7 @@ class MemoryAuthD1 implements CloudflareAuthDatabase {
             client_id: null,
             full_name,
             phone: null,
-            is_active,
+            is_active: 1,
             verified_at,
           };
           return { meta: { changes: 1 } };
