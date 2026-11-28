@@ -40,8 +40,10 @@ try {
     let payload = {};
     try { payload = await response.json(); } catch { /* no JSON body */ }
     nativeAuthResponses.push({
+      host: url.hostname,
       path: url.pathname,
       status: response.status(),
+      setCookiePresent: Boolean(response.headers()['set-cookie']),
       authenticated: typeof payload.authenticated === 'boolean' ? payload.authenticated : null,
       ok: typeof payload.ok === 'boolean' ? payload.ok : null,
       error: typeof payload.error === 'string' ? payload.error : null,
@@ -142,8 +144,11 @@ try {
   });
   if (sessionState.status !== 200 || sessionState.payload?.authenticated !== true) {
     const visibleError = await page.locator('[role="alert"]').allTextContents().catch(() => []);
+    const browserCookies = await context.cookies(baseUrl);
     throw new Error('The browser did not restore an authenticated D1 session after login: ' + JSON.stringify({
+      host: new URL(page.url()).hostname,
       path: new URL(page.url()).pathname,
+      sessionCookiePresent: browserCookies.some((cookie) => cookie.name === 'customs_os_session'),
       sessionHttpStatus: sessionState.status,
       sessionAuthenticated: sessionState.payload?.authenticated === true,
       sessionError: typeof sessionState.payload?.error === 'string' ? sessionState.payload.error : null,
