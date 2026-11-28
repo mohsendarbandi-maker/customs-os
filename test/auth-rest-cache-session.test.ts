@@ -14,7 +14,10 @@ describe('authenticated REST read cache', () => {
     const scopeBody = source.slice(scopeStart, scopeEnd);
     expect(scopeBody).not.toContain('await authClient.auth.getSession()');
     expect(scopeBody).toContain('cachedAuthIdentity');
-    expect(source).toContain('baseClient.auth.onAuthStateChange((_event, currentSession)');
+    expect(source).toContain('client.auth.onAuthStateChange((_event, currentSession)');
+    expect(source).toContain('const getBaseClient = (): SupabaseClient => {');
+    expect(source).toContain('if (baseClient) return baseClient;');
+    expect(source).not.toContain('const baseClient = createClient(');
   });
 
   it('invalidates organization cache scopes when the active session changes', () => {

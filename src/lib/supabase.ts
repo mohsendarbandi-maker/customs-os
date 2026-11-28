@@ -17,6 +17,26 @@ const supabaseUrl = isLocalDevelopment
   : (typeof window !== 'undefined' ? window.location.origin : configuredSupabaseUrl);
 export const SUPABASE_AUTH_STORAGE_KEY = 'customs-os-auth-v3';
 
+// Native-auth builds must not let a previous provider session be restored by
+// any still-unmigrated compatibility callsite. Clear the current storage key
+// from localStorage, sessionStorage and the asynchronous IndexedDB fallback
+// before any lazy client can initialize. This is local-only; it performs no
+// provider request and is a no-op for builds that still use the legacy backend.
+if (
+  typeof window !== 'undefined' &&
+  env.VITE_CUSTOMS_AUTH_BACKEND?.trim().toLowerCase() === 'cloudflare'
+) {
+  try {
+    localStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY);
+  } catch {
+    // The durable adapter below also attempts to clear its IndexedDB fallback.
+  }
+  void authSessionStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY).catch((error) => {
+    console.warn('[Auth] failed to clear legacy session for Cloudflare-native auth:', error);
+  });
+}
+
 type CachedRestResponse = {
   status: number;
   headers: Array<[string, string]>;
@@ -183,37 +203,55 @@ try {
   }
 } catch {}
 
-const baseClient = createClient(supabaseUrl, supabaseAnonKey, {
-  global: { fetch: cachedRestFetch },
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-    flowType: 'pkce',
-    storageKey: SUPABASE_AUTH_STORAGE_KEY,
-    storage: authSessionStorage,
-  },
-});
-// Keep the read-cache identity synchronized from Auth events. This avoids
-// calling getSession() once per database read and reduces refresh-token races.
-baseClient.auth.onAuthStateChange((_event, currentSession) => {
-  authIdentityReady = true;
-  cachedAuthIdentity = currentSession?.user?.id && currentSession.access_token
-    ? { userId: currentSession.user.id, accessToken: currentSession.access_token }
-    : null;
-  restCacheScopes.clear();
-});
-attachSupabaseClient(baseClient);
-if (typeof window !== 'undefined') startOfflineQueue();
+let baseClient: SupabaseClient | null = null;
 
-// Keep the existing Supabase API unchanged while transparently queueing only
-// replay-safe workflow RPCs when the browser is offline or loses the connection.
-export const supabase = new Proxy(baseClient as SupabaseClient, {
-  get(target, property, receiver) {
+/**
+ * Do not initialize the legacy Supabase SDK merely because a module imports
+ * this compatibility facade. Cloudflare-native login/session screens can
+ * import the facade without creating an Auth client or attempting background
+ * session restoration. The legacy client is created only on first actual use.
+ */
+const getBaseClient = (): SupabaseClient => {
+  if (baseClient) return baseClient;
+
+  const client = createClient(supabaseUrl, supabaseAnonKey, {
+    global: { fetch: cachedRestFetch },
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      flowType: 'pkce',
+      storageKey: SUPABASE_AUTH_STORAGE_KEY,
+      storage: authSessionStorage,
+    },
+  });
+
+  // Keep the read-cache identity synchronized from Auth events. This avoids
+  // calling getSession() once per database read and reduces refresh-token races.
+  client.auth.onAuthStateChange((_event, currentSession) => {
+    authIdentityReady = true;
+    cachedAuthIdentity = currentSession?.user?.id && currentSession.access_token
+      ? { userId: currentSession.user.id, accessToken: currentSession.access_token }
+      : null;
+    restCacheScopes.clear();
+  });
+
+  attachSupabaseClient(client);
+  if (typeof window !== 'undefined') startOfflineQueue();
+  baseClient = client;
+  return client;
+};
+
+// Preserve the existing Supabase API shape while queuing only replay-safe
+// workflow RPCs. Property access is the explicit point that initializes the SDK.
+export const supabase = new Proxy({} as SupabaseClient, {
+  get(_target, property) {
+    const client = getBaseClient();
     if (property === 'rpc') {
       return (functionName: string, args?: Record<string, unknown>) =>
         rpcWithOfflineQueue(functionName, args || {});
     }
-    return Reflect.get(target, property, receiver);
+    const value = Reflect.get(client, property, client);
+    return typeof value === 'function' ? value.bind(client) : value;
   },
 });

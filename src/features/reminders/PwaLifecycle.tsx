@@ -83,14 +83,23 @@ export const PwaLifecycle: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    // The iOS install guide must never cover authentication or account-security
+    // forms. Show it only on the signed-in home route, where it cannot block
+    // the login or mandatory password-upgrade controls.
+    if (location.pathname !== '/') {
+      setIosGuide(false);
+      return;
+    }
     try {
-      if (isIos() && !standalone() && localStorage.getItem('customs-os-ios-install-dismissed') !== '1') {
-        setIosGuide(true);
-      }
+      setIosGuide(
+        isIos() &&
+        !standalone() &&
+        localStorage.getItem('customs-os-ios-install-dismissed') !== '1',
+      );
     } catch (error) {
       console.warn('[PWA] localStorage unavailable:', error);
     }
-  }, []);
+  }, [location.pathname]);
 
   const install = async () => {
     if (!installEvent) return;
@@ -110,7 +119,7 @@ export const PwaLifecycle: React.FC = () => {
 
   return (
     <>
-      {installEvent && !standalone() && (
+      {installEvent && !standalone() && location.pathname === '/' && (
         <div dir="rtl" className="pwa-install-prompt fixed bottom-4 right-4 left-4 md:left-auto md:w-[380px] z-[500] rounded-2xl border app-border bg-[var(--surface)] p-4 shadow-2xl">
           <b>نصب {areaLabel}</b>
           <p className="text-xs app-muted mt-1">برای دسترسی سریع به همهٔ بخش‌ها و دریافت اعلان‌ها، برنامهٔ Customs OS را به صفحهٔ اصلی اضافه کنید.</p>

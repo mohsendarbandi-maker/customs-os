@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - rebuild/cloudflare-native-auth
     paths:
       - "src/**"
       - "worker/**"
@@ -40,8 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr
+      VITE_CUSTOMS_AUTH_BACKEND: cloudflare
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
@@ -82,6 +82,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - name: Validate native-auth mobile smoke script syntax before D1 writes
+        run: node --check scripts/cloudflare-auth-mobile-smoke.mjs
       - name: Unit tests
         run: npm test
       - name: Verify Cloudflare D1 case permits migration with SQLite
@@ -313,6 +315,22 @@ jobs:
             throw new Error('Production hostnames still target the Staging Worker; refusing D1 writes and deployment.');
           }
           NODE
+      - name: Validate administrator bootstrap passphrase before any D1 write or deploy
+        env:
+          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const value = process.env.CUSTOMS_ADMIN_PASSWORD || '';
+          const valid = value.length > 0;
+          console.log(JSON.stringify({
+            administratorBootstrapSecretPresent: valid,
+          }));
+          if (!valid) {
+            throw new Error('The Preview – customs-os environment secret CUSTOMS_ADMIN_PASSWORD must contain the existing administrator passphrase. No D1 writes or Worker deployment will proceed.');
+          }
+          NODE
       - name: Apply versioned migrations to the isolated Staging D1
         env:
           # Prefer a dedicated D1-scoped token; fall back to the existing Staging deploy token.
@@ -371,6 +389,87 @@ jobs:
           npx wrangler@4 d1 migrations list customs-os-migration-staging --remote --config wrangler.migration-staging.jsonc
           npx wrangler@4 d1 migrations apply customs-os-migration-staging --remote --config wrangler.migration-staging.jsonc
 
+      - name: Enforce password upgrade for an unchanged short legacy admin passphrase
+        env:
+          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const configPath = 'wrangler.migration-staging.jsonc';
+          const config = JSON.parse(readFileSync(configPath, 'utf8'));
+          const database = (config.d1_databases ?? []).find((item) => item.binding === 'MIGRATION_DB');
+          if (config.name !== 'customs-os-migration-staging' ||
+              database?.database_name !== 'customs-os-migration-staging' ||
+              String(database?.database_id ?? '').toLowerCase() !== 'b938fa3c-4995-4d27-aeda-f72f2d484a3c') {
+            throw new Error('Refusing auth-policy write: exact isolated Staging D1 identity was not verified.');
+          }
+          const password = process.env.CUSTOMS_ADMIN_PASSWORD || '';
+          if (!password) throw new Error('The admin bootstrap passphrase is unavailable; refusing auth-policy evaluation.');
+          if (password.length >= 12) {
+            console.log(JSON.stringify({ shortInitialPassphrase: false, d1CredentialMetadataChanged: false }));
+            process.exit(0);
+          }
+          const sql = "UPDATE customs_os_auth_credentials " +
+            "SET password_reset_required = 1 " +
+            "WHERE email_normalized = 'admin@darbandicommercial.ir' " +
+            "AND password_reset_required = 0 " +
+            "AND NOT EXISTS (" +
+            "SELECT 1 FROM customs_os_auth_audit_events AS audit " +
+            "WHERE audit.target_user_id = customs_os_auth_credentials.user_id " +
+            "AND audit.event_type = 'password_changed')";
+          const output = execFileSync('npx', [
+            'wrangler@4', 'd1', 'execute', 'customs-os-migration-staging',
+            '--remote', '--config', configPath, '--command', sql, '--json',
+          ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+          let result;
+          try { result = JSON.parse(output); }
+          catch { throw new Error('Staging password-policy update returned an unreadable result.'); }
+          const entries = Array.isArray(result) ? result : [result];
+          const updated = entries.reduce((sum, item) => {
+            const changes = item?.results?.[0]?.meta?.changes ?? item?.meta?.changes ?? 0;
+            return sum + Number(changes || 0);
+          }, 0);
+          console.log(JSON.stringify({
+            shortInitialPassphrase: true,
+            d1CredentialMetadataChanged: updated > 0,
+            credentialRowsUpdated: updated,
+            operationalRowsTouched: false,
+          }));
+          NODE
+
+      - name: Ensure isolated Staging auth encryption secret exists without rotating it
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { randomBytes } from 'node:crypto';
+          import { execFileSync } from 'node:child_process';
+          const config = 'wrangler.migration-staging.jsonc';
+          const raw = execFileSync('npx', ['wrangler@4', 'secret', 'list', '--config', config, '--format', 'json'], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'inherit'],
+          });
+          let secrets;
+          try { secrets = JSON.parse(raw); }
+          catch { throw new Error('Unable to verify the Staging Worker secret inventory; refusing auth deployment.'); }
+          if (!Array.isArray(secrets)) {
+            throw new Error('Unexpected Staging Worker secret inventory; refusing auth deployment.');
+          }
+          if (secrets.some((item) => item?.name === 'AUTH_PEPPER')) {
+            console.log('Staging AUTH_PEPPER already exists; preserving it without rotation.');
+          } else {
+            const secret = randomBytes(32).toString('hex');
+            execFileSync('npx', ['wrangler@4', 'secret', 'put', 'AUTH_PEPPER', '--config', config], {
+              input: secret + '\n',
+              encoding: 'utf8',
+              stdio: ['pipe', 'pipe', 'inherit'],
+            });
+            console.log('A fresh 256-bit Staging AUTH_PEPPER was generated and stored; the value was not logged.');
+          }
+          NODE
       - name: Deploy isolated Cloudflare staging Worker and static assets
         shell: bash
         run: |
@@ -457,7 +556,7 @@ jobs:
             jq -r '.tables[] | "- " + .name + ": " + (if .rowCount == null then "unverified" else (.rowCount | tostring) end)' "$work_dir/schema.json"
             echo
             echo "### D1 schema snapshot (DDL only; no row contents)"
-            jq -r '.tables[] | "#### " + .name + "\\n\\n```sql\\n" + (.schemaSql // "-- schema unavailable") + "\\n```\\n"' "$work_dir/schema.json"
+            jq -r '.tables[] | "#### " + .name + "\n\n```sql\n" + (.schemaSql // "-- schema unavailable") + "\n```\n"' "$work_dir/schema.json"
             echo
             echo "### Import parity"
             if [[ -f "$work_dir/parity.json" ]]; then
@@ -516,59 +615,8 @@ jobs:
             exit 1
           fi
 
-      - name: Probe one Telegram archive binary (bounded, in-memory, read-only)
-        continue-on-error: true
-        env:
-          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          base_url="https://customs-os-migration-staging.mohsen-darbandi.workers.dev"
-          work_dir="$(mktemp -d)"
-          trap 'rm -rf "$work_dir"' EXIT
-          if [ -z "${CUSTOMS_ADMIN_PASSWORD:-}" ]; then
-            echo "::warning::Telegram binary probe skipped: CUSTOMS_ADMIN_PASSWORD is not present in this GitHub Preview environment."
-            exit 0
-          fi
-
-          jq -n --arg email "admin@darbandicommercial.ir" --arg password "$CUSTOMS_ADMIN_PASSWORD" \
-            '{email:$email,password:$password}' > "$work_dir/login.json"
-          login_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/login-response.json" \
-            --cookie-jar "$work_dir/cookies.txt" --write-out '%{http_code}' \
-            --header "Origin: $base_url" --header 'Content-Type: application/json' \
-            --data-binary @"$work_dir/login.json" "$base_url/api/auth/login" || true)"
-          rm -f "$work_dir/login.json"
-          if [ "$login_code" != "200" ] || ! jq -e '.authenticated == true' "$work_dir/login-response.json" >/dev/null 2>&1; then
-            echo "::warning::Telegram binary probe skipped: staging admin session could not be established from the GitHub Preview environment."
-            exit 0
-          fi
-
-          probe_code="$(curl --silent --show-error --max-time 45 --output "$work_dir/probe.json" \
-            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' \
-            --request POST --header "Origin: $base_url" \
-            "$base_url/api/admin/migration/telegram-probe" || true)"
-          if [ -f "$work_dir/probe.json" ] && jq -e 'type == "object"' "$work_dir/probe.json" >/dev/null 2>&1; then
-            {
-              echo
-              echo "### Telegram archive binary probe"
-              jq -r 'if .ok == true then
-                "Result: " + .binaryVerification +
-                "; sample bytes: " + (.downloadedBytes | tostring) +
-                "; source size matches: " + (.sourceSizeMatches | tostring) +
-                "; Telegram size matches: " + (.telegramSizeMatches | tostring) +
-                "; bytes stored: " + (.stored | tostring) +
-                "; content exposed: " + (.contentExposed | tostring)
-              else
-                "Result: " + (.error // "unverified") +
-                "; binary verification: " + (.binaryVerification // "not_performed") +
-                "; bytes stored: " + ((.stored // false) | tostring) +
-                "; content exposed: " + ((.contentExposed // false) | tostring)
-              end' "$work_dir/probe.json"
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::Telegram binary probe returned HTTP $probe_code without a valid diagnostic JSON response."
-          fi
-
+      # Telegram binary probing is intentionally deferred until it can reuse the
+      # native D1 session created by the end-to-end auth verification job.
       - name: List staging Worker secret names only (never values)
         continue-on-error: true
         shell: bash
@@ -596,12 +644,16 @@ jobs:
           trap 'rm -rf "$work_dir"' EXIT
 
           curl --silent --show-error --fail --max-time 30 "$base/health" -o "$work_dir/health.json"
-          jq -e '.ok == true and .environment == "staging" and .productionTraffic == false and .productionDataImported == false and .authenticationConfigured == true' "$work_dir/health.json" >/dev/null
+          jq -e '.ok == true and .environment == "staging" and .productionTraffic == false and .productionDataImported == false and .authenticationConfigured == true and .nativeAuthenticationConfigured == true' "$work_dir/health.json" >/dev/null
 
           curl --silent --show-error --fail --max-time 30 "$base/health/db" -o "$work_dir/db.json"
           jq -e '.ok == true and .database == "customs-os-migration-staging" and .operationalDataImported == true' "$work_dir/db.json" >/dev/null
 
           curl --silent --show-error --fail --max-time 30 "$base/migration/schema" -o "$work_dir/schema.json"
+          curl --silent --show-error --fail --max-time 30 "$base/migration/auth-profile-readiness" -o "$work_dir/auth-profile-readiness.json"
+          echo "Read-only administrator profile eligibility (counts and schema only):"
+          cat "$work_dir/auth-profile-readiness.json"
+          jq -e '.ok == true and .bootstrapCanProceedByCount == true' "$work_dir/auth-profile-readiness.json" >/dev/null
           for required_table in customs_declaration_workflow customs_declaration_workflow_events permits; do
             jq -e --arg table "$required_table" '.tables | any(.[]; .name == $table)' "$work_dir/schema.json" >/dev/null
           done
@@ -624,24 +676,147 @@ jobs:
           jq -e '.error == "UNAUTHORIZED"' "$work_dir/unauthenticated.json" >/dev/null
 
           if [ -z "${CUSTOMS_ADMIN_PASSWORD:-}" ]; then
-            echo "::warning::Staging schema, SPA shell, and unauthenticated authorization were verified. Login, authenticated permit API, and 22-shipment list remain unverified because CUSTOMS_ADMIN_PASSWORD is unavailable in this Preview environment."
-            exit 0
+            echo "::error::CUSTOMS_ADMIN_PASSWORD is required to verify the requested administrator login; refusing to mark staging authentication as verified."
+            exit 1
           fi
+          export BASE_URL="$base" WORK_DIR="$work_dir"
+          node --input-type=module <<'NODE'
+          import { pbkdf2Sync, createHmac, randomBytes } from 'node:crypto';
+          import { writeFileSync } from 'node:fs';
 
-          jq -n --arg password "$CUSTOMS_ADMIN_PASSWORD" \
-            '{email:"admin@darbandicommercial.ir",password:$password}' > "$work_dir/login.json"
-          login_code="$(curl --silent --show-error --max-time 25 --output "$work_dir/login-response.json" \
-            --cookie-jar "$work_dir/cookies.txt" --write-out '%{http_code}' \
-            --header "Origin: $base" --header 'Content-Type: application/json' \
-            --data-binary @"$work_dir/login.json" "$base/api/auth/login")"
-          rm -f "$work_dir/login.json"
-          test "$login_code" = "200"
-          jq -e '.authenticated == true and .profile.role == "owner"' "$work_dir/login-response.json" >/dev/null
+          const base = process.env.BASE_URL;
+          const workDir = process.env.WORK_DIR;
+          const password = process.env.CUSTOMS_ADMIN_PASSWORD;
+          const email = 'admin@darbandicommercial.ir';
+          if (!password || password.length < 1) throw new Error('Admin bootstrap password is unavailable; refusing administrator enrollment.');
+
+          async function request(path, body) {
+            const response = await fetch(base + path, {
+              method: 'POST',
+              headers: { Origin: base, 'Content-Type': 'application/json', Accept: 'application/json' },
+              body: JSON.stringify(body),
+              cache: 'no-store',
+              signal: AbortSignal.timeout(30000),
+            });
+            const payload = await response.json().catch(() => ({}));
+            return { response, payload };
+          }
+
+          let challengeResult = await request('/api/auth/challenge', { email });
+          if (!challengeResult.response.ok) {
+            throw new Error('Admin challenge failed with HTTP ' + challengeResult.response.status + ': ' + (challengeResult.payload.error || 'unknown'));
+          }
+          let challenge = challengeResult.payload;
+          const derive = (salt) => pbkdf2Sync(
+            password,
+            Buffer.from(salt, 'hex'),
+            challenge.iterations,
+            32,
+            'sha256',
+          );
+
+          if (challenge.bootstrap_required === true) {
+            const bootstrapSalt = randomBytes(32).toString('hex');
+            const verifier = pbkdf2Sync(
+              password,
+              Buffer.from(bootstrapSalt, 'hex'),
+              challenge.iterations,
+              32,
+              'sha256',
+            );
+            const enrollment = await request('/api/auth/bootstrap', {
+              email,
+              password,
+              new_verifier: verifier.toString('hex'),
+              new_salt: bootstrapSalt,
+              new_iterations: challenge.iterations,
+            });
+            if (!enrollment.response.ok &&
+                !(enrollment.response.status === 409 && enrollment.payload.error === 'ADMIN_ALREADY_ENROLLED')) {
+              throw new Error('Existing-admin enrollment failed with HTTP ' + enrollment.response.status + ': ' + (enrollment.payload.error || 'unknown'));
+            }
+            challengeResult = await request('/api/auth/challenge', { email });
+            if (!challengeResult.response.ok) {
+              throw new Error('Post-enrollment challenge failed with HTTP ' + challengeResult.response.status);
+            }
+            challenge = challengeResult.payload;
+          }
+
+          if (challenge.iterations !== 600000 || !/^[0-9a-f]{64}$/i.test(challenge.salt || '') ||
+              !/^[0-9a-f]{64}$/i.test(challenge.challenge || '') || !challenge.challenge_id) {
+            throw new Error('Staging returned an invalid native-auth challenge.');
+          }
+          const verifier = derive(challenge.salt);
+          const proofMessage = [
+            'customs-os-auth-proof-v1',
+            'login',
+            email,
+            String(challenge.challenge_id).toLowerCase(),
+            String(challenge.challenge).toLowerCase(),
+          ].join('\n');
+          const proof = createHmac('sha256', verifier).update(proofMessage).digest('hex');
+          const login = await request('/api/auth/login', {
+            email,
+            challenge_id: challenge.challenge_id,
+            challenge: challenge.challenge,
+            proof,
+          });
+          if (!login.response.ok || login.payload.authenticated !== true ||
+              !['owner', 'admin'].includes(login.payload.profile?.role)) {
+            throw new Error('Native Cloudflare admin login failed with HTTP ' + login.response.status + ': ' + (login.payload.error || 'invalid response'));
+          }
+
+          const setCookie = login.response.headers.get('set-cookie') || '';
+          const match = setCookie.match(/(?:^|;\s*)customs_os_session=([0-9a-f]{64})/i);
+          if (!match) throw new Error('Native login did not issue the expected HttpOnly session cookie.');
+          const token = match[1];
+          const hostname = new URL(base).hostname;
+          const expiry = Math.floor(Date.now() / 1000) + 12 * 60 * 60;
+          const cookieJar = [
+            '# Netscape HTTP Cookie File',
+            hostname + '\tFALSE\t/\tTRUE\t' + expiry + '\tcustoms_os_session\t' + token,
+            '',
+          ].join('\n');
+          writeFileSync(workDir + '/cookies.txt', cookieJar, { mode: 0o600 });
+          writeFileSync(workDir + '/login-response.json', JSON.stringify({
+            authenticated: true,
+            role: login.payload.profile.role,
+            organization_id: login.payload.profile.organization_id,
+            session_id_present: Boolean(login.payload.session_id),
+          }));
+          console.log('Native Cloudflare admin enrollment/login succeeded; cookie and password were not logged.');
+          NODE
 
           restore_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/restored-session.json" \
             --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/session")"
           test "$restore_code" = "200"
           jq -e '.authenticated == true and .profile.organization_id == "ad95fdf1-e0e2-439b-92b0-c20ab07cacdd"' "$work_dir/restored-session.json" >/dev/null
+
+          devices_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/devices.json" \
+            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/devices")"
+          test "$devices_code" = "200"
+          jq -e '.ok == true and (.sessions | type == "array") and any(.sessions[]; .is_current == true and has("device_label") and has("last_active_at"))' "$work_dir/devices.json" >/dev/null
+
+          # A legacy short password may sign in so the owner can reach the
+          # security form, but operational APIs must stay blocked until upgrade.
+          if jq -e '.password_reset_required == true' "$work_dir/restored-session.json" >/dev/null; then
+            blocked_code="$(curl --silent --show-error --max-time 25 --output "$work_dir/reset-gated-cases.json" --write-out '%{http_code}' \
+              --cookie "$work_dir/cookies.txt" "$base/api/cases?limit=1&offset=0")"
+            test "$blocked_code" = "401"
+            jq -e '.error == "UNAUTHORIZED"' "$work_dir/reset-gated-cases.json" >/dev/null
+
+            logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/logout.json" \
+              --cookie "$work_dir/cookies.txt" --header "Origin: $base" --request POST \
+              --write-out '%{http_code}' "$base/api/auth/logout")"
+            test "$logout_code" = "200"
+            jq -e '.ok == true' "$work_dir/logout.json" >/dev/null
+            post_logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/post-logout-session.json" \
+              --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/session")"
+            test "$post_logout_code" = "200"
+            jq -e '.authenticated == false' "$work_dir/post-logout-session.json" >/dev/null
+            echo "Native admin login, session restore, device list, password-reset gate and logout verified. Operational API correctly requires password upgrade."
+            exit 0
+          fi
 
           cases_code="$(curl --silent --show-error --max-time 30 --output "$work_dir/cases.json" \
             --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/cases?limit=1&offset=0")"
@@ -711,4 +886,36 @@ jobs:
             --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/shipments?limit=200&offset=0")"
           test "$shipments_code" = "200"
           jq -e '.ok == true and .total == 22 and (.items | length) == 22' "$work_dir/shipments.json" >/dev/null
-          echo "Staging schema, SPA asset, owner login, session restore, case permits GET, case-exit readiness GET, registration-order list/detail/allocations GET, and 22 existing shipments verified. No operational rows were written."
+
+          logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/logout.json" \
+            --cookie "$work_dir/cookies.txt" --header "Origin: $base" --request POST \
+            --write-out '%{http_code}' "$base/api/auth/logout")"
+          test "$logout_code" = "200"
+          jq -e '.ok == true' "$work_dir/logout.json" >/dev/null
+          post_logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/post-logout-session.json" \
+            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/session")"
+          test "$post_logout_code" = "200"
+          jq -e '.authenticated == false' "$work_dir/post-logout-session.json" >/dev/null
+
+          echo "Staging schema, SPA asset, owner login, session restore, device list/current-session marker, logout revocation, case permits GET, case-exit readiness GET, registration-order list/detail/allocations GET, and 22 existing shipments verified. No operational rows were written."
+
+      - name: Verify the native login page on an iPhone 13 Pro Max viewport
+        uses: actions/checkout@v4
+
+      - name: Setup Node for mobile browser authentication smoke
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright for the Staging browser smoke
+        run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+
+      - name: Install WebKit for iPhone Safari-engine emulation
+        run: npx playwright install --with-deps webkit
+
+      - name: Verify iPhone-sized WebKit login, session restore and logout
+        env:
+          BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
+          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
+        run: node scripts/cloudflare-auth-mobile-smoke.mjs
+

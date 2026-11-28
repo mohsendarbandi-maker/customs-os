@@ -250,6 +250,15 @@ describe('Supabase dependency inventory completeness', () => {
   });
 });
 
+describe('iPhone PWA install guide login safety', () => {
+  it('only displays the iOS install guide on the home route, never over login or security forms', () => {
+    const source = read('../src/features/reminders/PwaLifecycle.tsx');
+    expect(source).toContain("if (location.pathname !== '/') {");
+    expect(source).toContain('setIosGuide(false);');
+    expect(source).toContain('}, [location.pathname]);');
+  });
+});
+
 describe('Cloudflare Staging device session workspace', () => {
   it('exposes only the dedicated security settings page beyond recovery and login', () => {
     const app = read('../src/App.tsx');
@@ -260,7 +269,7 @@ describe('Cloudflare Staging device session workspace', () => {
 
   it('does not load legacy Supabase settings tables on the Staging security page', () => {
     const settings = read('../src/pages/SettingsEnterprisePage.tsx');
-    expect(settings).toContain("if(isCloudflareStagingHost()&&current==='security')return;");
+    expect(settings).toContain("if((isCloudflareStagingHost()||isCloudflareNativeAuthEnabled())&&current==='security')return;");
     expect(settings).toContain('<SessionManagementPanel/>');
   });
 
@@ -284,6 +293,20 @@ describe('Cloudflare Staging session revocation lifecycle', () => {
   it('does not treat a temporary network failure as a revoked session', () => {
     const lifecycle = read('../src/components/SessionLifecycle.tsx');
     expect(lifecycle).toContain('A network interruption is not proof');
+  });
+
+  it('uses the D1-backed session lifecycle when the native Cloudflare auth backend is enabled', () => {
+    const lifecycle = read('../src/components/SessionLifecycle.tsx');
+    expect(lifecycle).toContain('isCloudflareNativeAuthEnabled()');
+    expect(lifecycle).toContain('getCloudflareAuthSession()');
+    expect(lifecycle).toContain('payload.authenticated === false');
+    expect(lifecycle).toContain('60_000');
+  });
+
+  it('does not start legacy Supabase settings synchronization with native Cloudflare auth', () => {
+    const bridge = read('../src/components/SettingsPersistenceBridge.tsx');
+    expect(bridge).toContain('isCloudflareNativeAuthEnabled()');
+    expect(bridge).toContain('isCloudflareRecoveryHost()||isCloudflareNativeAuthEnabled()');
   });
 });
 

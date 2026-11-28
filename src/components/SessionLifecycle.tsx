@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { isCloudflareRecoveryHost, isCloudflareStagingHost } from '../lib/recoveryHost';
+import { isCloudflareNativeAuthEnabled } from '../lib/cloudflareAuthBackend';
+import { getCloudflareAuthSession } from '../lib/cloudflareAuthClient';
 import { supabase } from '../lib/supabase';
 import { describeDevice, getSessionIdFromAccessToken } from '../lib/deviceSessions';
 
@@ -10,6 +12,42 @@ export function SessionLifecycle() {
   const sessionId = getSessionIdFromAccessToken(session?.access_token);
 
   useEffect(() => {
+    if (isCloudflareNativeAuthEnabled()) {
+      if (!userId) return;
+      let active = true;
+      let checking = false;
+
+      const verifyNativeSession = async () => {
+        if (!active || checking || document.visibilityState === 'hidden') return;
+        checking = true;
+        try {
+          const payload = await getCloudflareAuthSession();
+          if (active && payload.authenticated === false) await signOut();
+        } catch {
+          // A temporary network error is not proof that the D1 session was revoked.
+        } finally {
+          checking = false;
+        }
+      };
+
+      const handleNativeVisibility = () => {
+        if (document.visibilityState === 'visible') void verifyNativeSession();
+      };
+      void verifyNativeSession();
+      const sessionCheck = window.setInterval(() => void verifyNativeSession(), 60_000);
+      document.addEventListener('visibilitychange', handleNativeVisibility);
+      window.addEventListener('focus', handleNativeVisibility);
+      window.addEventListener('pageshow', handleNativeVisibility);
+
+      return () => {
+        active = false;
+        window.clearInterval(sessionCheck);
+        document.removeEventListener('visibilitychange', handleNativeVisibility);
+        window.removeEventListener('focus', handleNativeVisibility);
+        window.removeEventListener('pageshow', handleNativeVisibility);
+      };
+    }
+
     if (isCloudflareStagingHost()) {
       if (!userId) return;
       let active = true;

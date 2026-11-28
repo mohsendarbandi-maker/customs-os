@@ -17,6 +17,7 @@ import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleMaritimeConditions } from './maritime-conditions-api';
 import { serveMapTile, type MapTileCache } from './map-tiles-api';
 import { handleCircularSourcePreview } from './customs-circular-preview-api';
+import { handleCloudflareAuthApi, resolveCloudflareAuthSession } from './cloudflare-auth-api';
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -37,6 +38,7 @@ interface Env {
   MIGRATION_ENVIRONMENT?: string;
   PRODUCTION_DATA_IMPORTED?: string;
   CUSTOMS_ADMIN_PASSWORD?: string;
+  AUTH_PEPPER?: string;
   GEMINI_API_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   OPENWATERS_API_TOKEN?: string;
@@ -103,6 +105,14 @@ const readCookie = (request: Request) => {
   return '';
 };
 
+const hasNativeAuthCookie = (request: Request) =>
+  (request.headers.get('cookie') || '').split(';').some((part) => {
+    const separator = part.indexOf('=');
+    return separator > 0 &&
+      part.slice(0, separator).trim() === 'customs_os_session' &&
+      part.slice(separator + 1).trim().length > 0;
+  });
+
 const setCookie = (value: string, maxAge: number) =>
   `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 
@@ -119,8 +129,30 @@ interface ActiveStageSession {
 }
 
 const getSession = async (request: Request, env: Env): Promise<ActiveStageSession | null> => {
+  const nativeSession = await resolveCloudflareAuthSession(request, env.MIGRATION_DB).catch(() => null);
+  if (nativeSession) {
+    return {
+      user_id: nativeSession.userId,
+      token_hash: nativeSession.tokenHash,
+      session_id: nativeSession.sessionId,
+    };
+  }
+  // A native session cookie must never fall back to the legacy staging session.
+  // In particular, this prevents a short-password account from bypassing the
+  // D1 password-reset gate through an older browser cookie.
+  if (hasNativeAuthCookie(request)) return null;
+
   const token = readCookie(request);
   if (!token) return null;
+
+  // A request without a session cookie must be rejected without touching D1.
+  // Once native credentials exist, a legacy cookie can no longer authorize any
+  // operational API; this prevents old devices from bypassing password reset.
+  const nativeCredential = await env.MIGRATION_DB.prepare(
+    'SELECT user_id FROM customs_os_auth_credentials LIMIT 1',
+  ).first<{ user_id: string }>().catch(() => null);
+  if (nativeCredential) return null;
+
   const tokenHash = await sha256(token);
   const row = await env.MIGRATION_DB.prepare(
     'SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions WHERE token_hash = ? LIMIT 1',
@@ -465,6 +497,39 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    // Native D1 auth is served by this same staging Worker and the isolated D1
+    // binding. The bootstrap password is the already provisioned admin secret;
+    // no second account or static placeholder profile is created.
+    if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
+      const authResponse = await handleCloudflareAuthApi(request, env.MIGRATION_DB, url, {
+        AUTH_PEPPER: env.AUTH_PEPPER,
+        AUTH_BOOTSTRAP_PASSWORD: env.CUSTOMS_ADMIN_PASSWORD,
+      });
+      if (authResponse.ok && (
+        url.pathname === '/api/auth/login' ||
+        url.pathname === '/api/auth/logout'
+      )) {
+        const headers = new Headers(authResponse.headers);
+        // The native login is now authoritative; expire any old staging-only
+        // cookie so signing out cannot revive a previous static-admin session.
+        headers.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
+        return new Response(authResponse.body, {
+          status: authResponse.status,
+          statusText: authResponse.statusText,
+          headers,
+        });
+      }
+      return authResponse;
+    }
+    const nativeAuthSession = await resolveCloudflareAuthSession(request, env.MIGRATION_DB).catch(() => null);
+    const profile = nativeAuthSession?.profile || {
+      id: 'owner-cloudflare-staging',
+      organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
+      role: 'owner',
+      full_name: 'مدیر سامانه',
+      is_active: true,
+    };
+
     if (url.pathname === '/health') {
       return json({
         ok: true,
@@ -474,6 +539,7 @@ export default {
         authentication: 'cloudflare-d1-session',
         // Reports presence only; never expose or log the credential value.
         authenticationConfigured: Boolean(env.CUSTOMS_ADMIN_PASSWORD),
+        nativeAuthenticationConfigured: Boolean(env.AUTH_PEPPER),
         productionTraffic: isProductionTrafficHost(url.hostname),
         productionDataImported: env.PRODUCTION_DATA_IMPORTED === 'true',
       });
@@ -505,6 +571,76 @@ export default {
             : json({ ok: false, error: 'MIGRATION_MANIFEST_MISSING' }, 503);
         } catch {
           return json({ ok: false, error: 'STAGING_DATABASE_UNAVAILABLE' }, 503);
+        }
+      }
+      if (url.pathname === '/migration/auth-profile-readiness') {
+        try {
+          const columnsResult = await env.MIGRATION_DB.prepare('PRAGMA table_info(profiles)').all<{ name: string }>();
+          const columns = columnsResult.results.map((item) => item.name);
+          const requiredColumns = ['id', 'organization_id', 'role', 'is_active'];
+          const missingRequiredColumns = requiredColumns.filter((name) => !columns.includes(name));
+          const profileTotal = await env.MIGRATION_DB.prepare(
+            'SELECT COUNT(*) AS total FROM profiles',
+          ).first<{ total: number }>();
+          if (missingRequiredColumns.length > 0) {
+            return json({
+              ok: false,
+              inspection: 'read_only_profile_eligibility_counts_only',
+              profilesTotal: profileTotal?.total ?? null,
+              columns,
+              missingRequiredColumns,
+              reason: 'PROFILE_SCHEMA_INCOMPLETE',
+            }, 503);
+          }
+          const eligibleCounts = await env.MIGRATION_DB.prepare(
+            'SELECT ' +
+            'SUM(CASE WHEN organization_id = ? THEN 1 ELSE 0 END) AS expectedOrganizationProfiles, ' +
+            'SUM(CASE WHEN role IN (\'owner\', \'admin\') AND is_active = 1 THEN 1 ELSE 0 END) AS activeElevatedProfilesAnyOrganization, ' +
+            'SUM(CASE WHEN organization_id = ? AND role IN (\'owner\', \'admin\') AND is_active = 1 THEN 1 ELSE 0 END) AS activeElevatedProfilesExpectedOrganization ' +
+            'FROM profiles',
+          ).bind('ad95fdf1-e0e2-439b-92b0-c20ab07cacdd', 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd').first<{
+            expectedOrganizationProfiles: number | null;
+            activeElevatedProfilesAnyOrganization: number | null;
+            activeElevatedProfilesExpectedOrganization: number | null;
+          }>();
+          let emailCounts: {
+            adminEmailMatchesAnyOrganization: number | null;
+            adminEmailMatchesExpectedOrganization: number | null;
+          } = {
+            adminEmailMatchesAnyOrganization: null,
+            adminEmailMatchesExpectedOrganization: null,
+          };
+          if (columns.includes('email')) {
+            const matches = await env.MIGRATION_DB.prepare(
+              'SELECT ' +
+              'SUM(CASE WHEN lower(trim(COALESCE(email, \'\'))) = ? THEN 1 ELSE 0 END) AS adminEmailMatchesAnyOrganization, ' +
+              'SUM(CASE WHEN organization_id = ? AND lower(trim(COALESCE(email, \'\'))) = ? THEN 1 ELSE 0 END) AS adminEmailMatchesExpectedOrganization ' +
+              'FROM profiles',
+            ).bind('admin@darbandicommercial.ir', 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd', 'admin@darbandicommercial.ir').first<{
+              adminEmailMatchesAnyOrganization: number | null;
+              adminEmailMatchesExpectedOrganization: number | null;
+            }>();
+            emailCounts = {
+              adminEmailMatchesAnyOrganization: matches?.adminEmailMatchesAnyOrganization ?? 0,
+              adminEmailMatchesExpectedOrganization: matches?.adminEmailMatchesExpectedOrganization ?? 0,
+            };
+          }
+          const eligible = eligibleCounts?.activeElevatedProfilesExpectedOrganization ?? 0;
+          return json({
+            ok: true,
+            inspection: 'read_only_profile_eligibility_counts_only',
+            profilesTotal: profileTotal?.total ?? null,
+            columns,
+            emailColumnPresent: columns.includes('email'),
+            expectedOrganizationProfiles: eligibleCounts?.expectedOrganizationProfiles ?? 0,
+            activeElevatedProfilesAnyOrganization: eligibleCounts?.activeElevatedProfilesAnyOrganization ?? 0,
+            activeElevatedProfilesExpectedOrganization: eligible,
+            ...emailCounts,
+            bootstrapCanProceedByCount: eligible === 1,
+            noProfileOrCredentialWritten: true,
+          });
+        } catch {
+          return json({ ok: false, error: 'AUTH_PROFILE_READINESS_UNAVAILABLE' }, 503);
         }
       }
       if (url.pathname === '/migration/schema') {

@@ -4,16 +4,22 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { describeDevice, getSessionIdFromAccessToken } from '../lib/deviceSessions';
 import { isCloudflareStagingHost } from '../lib/recoveryHost';
+import { isCloudflareNativeAuthEnabled } from '../lib/cloudflareAuthBackend';
+import {
+  getCloudflareDeviceSessions,
+  revokeCloudflareDeviceSession,
+  revokeOtherCloudflareDeviceSessions,
+} from '../lib/cloudflareAuthClient';
 
 type AuthSessionRow = {
   session_id: string;
   created_at: string;
   last_active_at: string;
-  user_agent: string | null;
+  user_agent?: string | null;
   device_label: string | null;
   app_origin: string | null;
   is_current: boolean;
-  revoke_requested_at: string | null;
+  revoke_requested_at?: string | null;
 };
 
 const formatTime = (value: string) => {
@@ -23,7 +29,7 @@ const formatTime = (value: string) => {
     : new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 };
 
-const DeviceIcon = ({ userAgent, deviceLabel }: { userAgent: string | null; deviceLabel?: string | null }) => {
+const DeviceIcon = ({ userAgent, deviceLabel }: { userAgent?: string | null; deviceLabel?: string | null }) => {
   const details = (deviceLabel || '') + ' ' + (userAgent || '');
   if (/iPhone|Android/i.test(details)) return <Smartphone size={19}/>;
   if (/iPad|Tablet/i.test(details)) return <Tablet size={19}/>;
@@ -34,7 +40,9 @@ const DeviceIcon = ({ userAgent, deviceLabel }: { userAgent: string | null; devi
 export function SessionManagementPanel() {
   const { user, session } = useAuth();
   const isStaging = isCloudflareStagingHost();
-  const currentSessionId = isStaging ? null : getSessionIdFromAccessToken(session?.access_token);
+  const usesNativeCloudflareAuth = isCloudflareNativeAuthEnabled();
+  const usesCloudflareApi = usesNativeCloudflareAuth || isStaging;
+  const currentSessionId = usesCloudflareApi ? null : getSessionIdFromAccessToken(session?.access_token);
   const [sessions, setSessions] = useState<AuthSessionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -50,6 +58,22 @@ export function SessionManagementPanel() {
     }
 
     setError(null);
+    if (usesNativeCloudflareAuth) {
+      try {
+        const nativeSessions = await getCloudflareDeviceSessions();
+        setSessions(nativeSessions.map((item) => ({
+          ...item,
+          user_agent: null,
+          revoke_requested_at: null,
+        })));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'دریافت نشست‌های Cloudflare ناموفق بود.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (isStaging) {
       try {
         const response = await fetch('/api/auth/devices', {
@@ -83,14 +107,14 @@ export function SessionManagementPanel() {
     }
     setSessions((Array.isArray(data) ? data : []) as AuthSessionRow[]);
     setLoading(false);
-  }, [user?.id, isStaging]);
+  }, [user?.id, isStaging, usesNativeCloudflareAuth]);
 
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
 
   useEffect(() => {
-    if (!user?.id || isStaging) return;
+    if (!user?.id || usesCloudflareApi) return;
     const channel = supabase
       .channel(`session-list-${user.id}`)
       .on(
@@ -107,7 +131,7 @@ export function SessionManagementPanel() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [user?.id, loadSessions, isStaging]);
+  }, [user?.id, loadSessions, usesCloudflareApi]);
 
   const otherSessions = useMemo(
     () => sessions.filter((item) => !item.is_current && item.session_id !== currentSessionId),
@@ -121,6 +145,12 @@ export function SessionManagementPanel() {
     setError(null);
     setNotice(null);
     try {
+      if (usesNativeCloudflareAuth) {
+        await revokeCloudflareDeviceSession(item.session_id);
+        setNotice('نشست این دستگاه با موفقیت باطل شد.');
+        await loadSessions();
+        return;
+      }
       if (isStaging) {
         const response = await fetch('/api/auth/devices/' + encodeURIComponent(item.session_id), {
           method: 'DELETE',
@@ -177,12 +207,18 @@ export function SessionManagementPanel() {
   };
 
   const revokeOthers = async () => {
-    if (!user?.id || (!isStaging && !currentSessionId) || otherSessions.length === 0) return;
+    if (!user?.id || (!usesCloudflareApi && !currentSessionId) || otherSessions.length === 0) return;
 
     setBusyAll(true);
     setError(null);
     setNotice(null);
     try {
+      if (usesNativeCloudflareAuth) {
+        const result = await revokeOtherCloudflareDeviceSessions();
+        setNotice(`نشست‌های دیگر باطل شدند. (${result.revoked_count})`);
+        await loadSessions();
+        return;
+      }
       if (isStaging) {
         const response = await fetch('/api/auth/devices/revoke-others', {
           method: 'POST',

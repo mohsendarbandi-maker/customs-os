@@ -1,0 +1,107 @@
+name: Customs OS Production Native Auth Readiness (Read Only)
+
+on:
+  push:
+    branches:
+      - rebuild/cloudflare-native-auth
+    paths:
+      - ".github/workflows/cloudflare-production-auth-readiness.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: customs-os-production-native-auth-readiness
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Inspect production D1 auth wiring without changing it
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Validate read-only access and inspect deployed Worker bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" || -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
+            echo "::error::The existing production Cloudflare API token or account ID is unavailable to this workflow."
+            exit 1
+          fi
+
+          api="https://api.cloudflare.com/client/v4"
+          work="$RUNNER_TEMP/customs-os-production-auth"
+          mkdir -p "$work"
+
+          token_status="$(curl --silent --show-error --max-time 20 -o "$work/token.json" -w '%{http_code}' \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Accept: application/json" "$api/user/tokens/verify")"
+          if [[ "$token_status" != "200" ]] || ! jq -e '.success == true and .result.status == "active"' "$work/token.json" >/dev/null; then
+            echo "::error::Production Cloudflare API token verification failed (HTTP $token_status)."
+            exit 1
+          fi
+          echo "Production Cloudflare API token: active (value not printed)"
+
+          settings_status="$(curl --silent --show-error --max-time 20 -o "$work/worker-settings.json" -w '%{http_code}' \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Accept: application/json" "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/customs/settings")"
+          if [[ "$settings_status" != "200" ]] || ! jq -e '.success == true and (.result.bindings | type == "array")' "$work/worker-settings.json" >/dev/null; then
+            echo "::error::Could not read the deployed customs Worker bindings (HTTP $settings_status)."
+            jq -c '{errors: [.errors[]? | {code, message}]}' "$work/worker-settings.json" || true
+            exit 1
+          fi
+
+          jq -r '.result.bindings[]? | "WORKER_BINDING name=\(.name) type=\(.type)\(if .id then " id=" + .id else "" end)"' "$work/worker-settings.json" || true
+          has_auth_d1="$(jq '[.result.bindings[]? | select(.name == "CUSTOMS_AUTH_DB" and .type == "d1")] | length' "$work/worker-settings.json")"
+          echo "Production CUSTOMS_AUTH_DB D1 binding present: $([[ "$has_auth_d1" = "1" ]] && echo yes || echo no)"
+
+          d1_status="$(curl --silent --show-error --max-time 20 -o "$work/d1.json" -w '%{http_code}' \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Accept: application/json" "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database?per_page=100")"
+          if [[ "$d1_status" = "200" ]] && jq -e '.success == true' "$work/d1.json" >/dev/null; then
+            jq -r '.result[]? | "D1_DATABASE name=\(.name) uuid=\(.uuid)"' "$work/d1.json"
+          else
+            echo "Production D1 inventory unavailable (HTTP $d1_status); no D1 writes attempted."
+          fi
+
+          # Wrangler returns secret names and types only; never values.
+          if ! command -v node >/dev/null 2>&1; then
+            echo "::error::Node.js is required for Wrangler's read-only secret-name inventory."
+            exit 1
+          fi
+          npx --yes wrangler@4 secret list --name customs --format json > "$work/secret-names.json"
+          jq -e 'type == "array"' "$work/secret-names.json" >/dev/null
+          jq -r '.[] | "WORKER_SECRET name=\(.name) type=\(.type)"' "$work/secret-names.json"
+          has_pepper="$(jq '[.[] | select(.name == "AUTH_PEPPER")] | length' "$work/secret-names.json")"
+          has_bootstrap="$(jq '[.[] | select(.name == "AUTH_BOOTSTRAP_PASSWORD")] | length' "$work/secret-names.json")"
+          has_legacy_admin="$(jq '[.[] | select(.name == "CUSTOMS_ADMIN_PASSWORD")] | length' "$work/secret-names.json")"
+          echo "Production AUTH_PEPPER secret present: $([[ "$has_pepper" = "1" ]] && echo yes || echo no)"
+          echo "Production AUTH_BOOTSTRAP_PASSWORD secret present: $([[ "$has_bootstrap" = "1" ]] && echo yes || echo no)"
+          echo "Production CUSTOMS_ADMIN_PASSWORD secret present: $([[ "$has_legacy_admin" = "1" ]] && echo yes || echo no)"
+
+          # This GET invokes the native session endpoint directly; it does not
+          # authenticate, mutate sessions, access Supabase, or return any data rows.
+          for base in "https://darbandicommercial.ir" "https://mobile.darbandicommercial.ir"; do
+            status="$(curl --silent --show-error --max-time 20 -o "$work/session.json" -w '%{http_code}' \
+              -H "Accept: application/json" "$base/api/auth/session")"
+            code="$(jq -r '.error // (if .authenticated == false then "UNAUTHENTICATED_SESSION_OK" else "UNCLASSIFIED_RESPONSE" end)' "$work/session.json" 2>/dev/null || echo "NON_JSON_RESPONSE")"
+            echo "NATIVE_AUTH_SESSION host=$base status=$status response=$code"
+          done
+
+          {
+            echo "## Production native-auth readiness (read-only)"
+            echo
+            echo "- Cloudflare API token: active"
+            echo "- Production Worker D1 auth binding: $([[ "$has_auth_d1" = "1" ]] && echo present || echo missing)"
+            echo "- AUTH_PEPPER secret: $([[ "$has_pepper" = "1" ]] && echo present || echo missing)"
+            echo "- AUTH_BOOTSTRAP_PASSWORD secret: $([[ "$has_bootstrap" = "1" ]] && echo present || echo missing)"
+            echo "- CUSTOMS_ADMIN_PASSWORD secret: $([[ "$has_legacy_admin" = "1" ]] && echo present || echo missing)"
+            echo
+            echo "Only binding names, secret names/types, D1 database identifiers, and unauthenticated session endpoint status were inspected. No secret values, user data, D1 rows, Supabase endpoints, or operational data were accessed. No resources were changed."
+          } >> "$GITHUB_STEP_SUMMARY"

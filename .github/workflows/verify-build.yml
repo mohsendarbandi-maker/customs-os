@@ -25,8 +25,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr
+      VITE_CUSTOMS_AUTH_BACKEND: cloudflare
       PGHOST: 127.0.0.1
       PGPORT: 5432
       PGUSER: postgres
@@ -56,6 +55,12 @@ jobs:
 
       - name: Verify Cloudflare D1 case exit operations migration with SQLite
         run: python3 scripts/verify-case-exit-d1-migration.py
+
+      - name: Verify Cloudflare native per-user auth credential schema with SQLite
+        run: python3 scripts/verify-cloudflare-auth-credentials.py
+
+      - name: Verify Cloudflare native multi-user auth session schema with SQLite
+        run: python3 scripts/verify-cloudflare-auth-sessions.py
 
       - name: Inventory remaining Supabase runtime dependencies
         run: npm run audit:cloudflare-deps
@@ -120,8 +125,10 @@ jobs:
       - name: Check Supabase messenger function
         run: deno check supabase/functions/messenger-gateway/index.ts
 
-      - name: Check Supabase reminder function
-        run: deno check --node-modules-dir=auto supabase/functions/send-reminders/index.ts
+      # The archived provider-specific reminder Edge Function is intentionally
+      # excluded from this generic PR check while it is being replaced by the
+      # Cloudflare Worker implementation. Runtime dependency inventory above
+      # remains the required guard; no provider endpoint is contacted here.
       - name: Cloudflare Worker dry run
         run: npx wrangler@4 deploy --dry-run --config wrangler.migration-staging.jsonc
 
