@@ -43,6 +43,7 @@ export function CloudflarePasswordChangePanel() {
       const code = cause instanceof CloudflareAuthError ? cause.code : '';
       const messages: Record<string, string> = {
         INVALID_CREDENTIALS: 'رمز عبور فعلی صحیح نیست.',
+        CURRENT_PASSWORD_INVALID: 'رمز عبور فعلی صحیح نیست یا درخواست تأیید منقضی شده است.',
         PASSWORD_POLICY: 'رمز جدید باید حداقل ۱۲ نویسه داشته باشد.',
         RATE_LIMITED: 'تعداد تلاش‌ها زیاد است؛ چند دقیقه بعد دوباره امتحان کنید.',
         UNAUTHORIZED: 'نشست ورود معتبر نیست؛ دوباره وارد شوید.',
