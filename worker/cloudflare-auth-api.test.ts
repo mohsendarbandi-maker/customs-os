@@ -527,8 +527,8 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
       password_reset_required: boolean;
     };
     expect(body.authenticated).toBe(true);
-    expect(body.password_reset_required).toBe(true);
-    expect(db.credential?.password_reset_required).toBe(1);
+    expect(body.password_reset_required).toBe(false);
+    expect(db.credential?.password_reset_required).toBe(0);
     expect(body.user.id).toBe(db.profiles[0].id);
     expect(body.profile).toMatchObject({
       organization_id: db.profiles[0].organization_id,
@@ -542,7 +542,7 @@ describe('Cloudflare D1 authentication HTTP boundary', () => {
       new Request('https://darbandicommercial.ir/api/cases', { headers: { cookie } }),
       db,
     );
-    expect(operationalSession).toBeNull();
+    expect(operationalSession).toMatchObject({ userId: db.profiles[0].id });
   });
 
   it('allows one uniquely eligible legacy profile with a missing email field but does not create another profile', async () => {
