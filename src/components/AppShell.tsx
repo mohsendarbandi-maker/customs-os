@@ -760,15 +760,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <button
               type="button"
               className="native-header-action"
-              aria-label={location.pathname.startsWith('/operations') ? 'ثبت محموله جدید' : location.pathname.startsWith('/reminders') ? 'یادآور جدید' : location.pathname.startsWith('/chat') ? 'گفت‌وگوی جدید' : 'تنظیمات'}
+              disabled={location.pathname.startsWith('/reminders') || location.pathname.startsWith('/chat')}
+              aria-label={location.pathname.startsWith('/operations') ? 'ثبت محموله جدید' : location.pathname.startsWith('/reminders') ? 'یادآورها در حال انتقال' : location.pathname.startsWith('/chat') ? 'چت در حال انتقال' : 'تنظیمات'}
               title={location.pathname.startsWith('/operations') ? 'ثبت محموله جدید' : location.pathname.startsWith('/reminders') ? 'یادآور جدید' : location.pathname.startsWith('/chat') ? 'گفت‌وگوی جدید' : 'تنظیمات'}
               onClick={() => {
                 if (location.pathname.startsWith('/operations')) {
                   go('/operations?tab=pre-declaration');
                 } else if (location.pathname.startsWith('/reminders')) {
-                  window.dispatchEvent(new Event('customs-os:reminder-compose'));
+                  go('/reminders');
                 } else if (location.pathname.startsWith('/chat')) {
-                  window.dispatchEvent(new Event('customs-os:chat-new-message'));
+                  go('/chat');
                 } else {
                   go('/settings/appearance');
                 }

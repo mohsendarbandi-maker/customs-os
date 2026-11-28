@@ -79,7 +79,19 @@ describe('STATIC TESTS -- Database Invariant Verification', () => {
     const credentialBoundary = readMigration('00021_phase13_workflow_integrity_and_credential_boundary.sql');
     expect(credentialBoundary).not.toContain('vault.decrypted_secrets');
   });
-  it('contains the durable offline queue and binds replay to the authenticated user', () => { const q=fs.readFileSync(path.resolve(__dirname,'../src/lib/offlineQueue.ts'),'utf8'); expect(q).toContain("const DB_NAME = 'customs-os-offline'"); expect(q).toContain("const STORE_NAME = 'rpc_queue'"); expect(q).toContain('indexedDB.open'); expect(q).toContain("window.addEventListener('online'"); expect(q).toContain('attachSupabaseClient'); expect(q).toContain('OFFLINE_QUEUEABLE_RPCS'); expect(q).toContain('currentUserId'); expect(q).toContain('userId'); expect(q).toContain('attach_registration_order'); expect(q).toContain('update_case_operational_data'); expect(q).toContain('create_operational_reminder'); expect(q).not.toContain(" 'create_case_workflow'"); expect(q).not.toContain("'set_shipment_tracking_status'"); });
+  it('retains the local IndexedDB store but never replays unmigrated RPC operations', () => {
+    const q=fs.readFileSync(path.resolve(__dirname,'../src/lib/offlineQueue.ts'),'utf8');
+    expect(q).toContain("const DB_NAME = 'customs-os-offline'");
+    expect(q).toContain("const STORE_NAME = 'rpc_queue'");
+    expect(q).toContain("const QUERY_CACHE_STORE_NAME = 'query_cache'");
+    expect(q).toContain('indexedDB.open');
+    expect(q).toContain('attachSupabaseClient');
+    expect(q).toContain('OFFLINE_QUEUEABLE_RPCS');
+    expect(q).toContain('CLOUDFLARE_TRANSFER_IN_PROGRESS');
+    expect(q).toContain('userId');
+    expect(q).not.toContain("window.addEventListener('online'");
+    expect(q).not.toContain('currentUserId');
+  });
   it('verifies security controls remain present across the repository', () => { expect(allSql).toContain('case_status_history'); expect(allSql).toContain('REVOKE'); expect(allSql).toContain('SET search_path = public, pg_temp'); });
   it('verifies reminder migration RLS and idempotency',()=>{const m=readMigration('20261002010000_reminders_full_model.sql');expect(m).toContain('create table if not exists public.push_subscriptions');expect(m).toContain('create table if not exists public.reminder_deliveries');expect(m).toContain("public.user_role()<>'client'");expect(m).toContain('on conflict(created_by,client_uuid)');expect(m).toContain('for update');expect(m).toContain('skip locked');});
 });

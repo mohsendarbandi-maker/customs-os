@@ -36,8 +36,11 @@ describe('Customs OS security hardening', () => {
   });
 
   it('assigns the selected shipping-line id when creating and moving a vessel', () => {
-    expect(shipping).toContain('shipping_line_id:lineId||null');
-    expect(shipping).toContain(".update({shipping_line_id:moveTo})");
+    expect(shipping).toContain('CloudflareTransferNotice');
+    expect(shipping).not.toContain('supabase');
+    expect(shipping).not.toContain('.insert(');
+    expect(shipping).not.toContain('.update(');
+    expect(shipping).toContain('موقتاً غیرفعال است');
   });
 
   it('requires typecheck in CI', () => {

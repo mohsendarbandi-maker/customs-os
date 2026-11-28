@@ -65,6 +65,9 @@ const openDb = (): Promise<IDBDatabase> => {
         if (queueStore && !queueStore.indexNames.contains('state')) queueStore.createIndex('state', 'state', { unique: false });
         if (queueStore && !queueStore.indexNames.contains('nextAttemptAt')) queueStore.createIndex('nextAttemptAt', 'nextAttemptAt', { unique: false });
       }
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
       if (!db.objectStoreNames.contains(QUERY_CACHE_STORE_NAME)) {
         db.createObjectStore(QUERY_CACHE_STORE_NAME, { keyPath: 'cacheKey' });
       }
