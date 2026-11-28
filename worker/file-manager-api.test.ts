@@ -56,7 +56,7 @@ class FakeD1 implements FileManagerD1Database {
       const prepared = statement as FakeStatement;
       return { sql: prepared.sql, values: prepared.values };
     }));
-    return [{ meta: { changes: 1 } }];
+    return statements.map(() => ({ meta: { changes: 1 } }));
   }
 }
 const owner = { id: 'user-a', organization_id: 'org-a', role: 'owner', is_active: true };
@@ -229,6 +229,7 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(body.archived).toBe(true);
     expect(db.batches).toHaveLength(1);
     expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET is_archived=1');
+    expect(db.batches[0].some((statement) => statement.sql.includes('UPDATE shipment_documents SET is_archived=1'))).toBe(true);
     expect(db.batches[0][0].sql).not.toContain('DELETE FROM');
     expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
     expect(db.batches[0][1].sql).toContain('WHERE changes() > 0');
@@ -265,6 +266,7 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(body.ok).toBe(true);
     expect(body.restored).toBe(true);
     expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET is_archived=0');
+    expect(db.batches[0].some((statement) => statement.sql.includes('UPDATE shipment_documents SET is_archived=0'))).toBe(true);
     expect(db.batches[0][1].sql).toContain('WHERE changes() > 0');
   });
 
