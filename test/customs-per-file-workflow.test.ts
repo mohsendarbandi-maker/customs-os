@@ -23,7 +23,7 @@ describe('per-file customs document lifecycle', () => {
     expect(manager).not.toContain('uploadTelegramArchivedFile');
     expect(manager).toContain('getCloudflareFileManagerArchiveStatus()');
     expect(manager).toContain('uploadCloudflareFileManagerFile(fileToUpload,{');
-    expect(manager).toContain('operationSections: draft.operationSections,');
+    expect(manager).toContain('operationSections:draft.operationSections,');
     expect(manager).toContain('update({ document_type: documentType, tags, operation_sections: draft.operationSections');
   });
   it('stores each file’s section extraction separately and prevents extraction before assignment', () => {
