@@ -58,6 +58,49 @@ describe('Cloudflare auth browser client', () => {
     expect(calls.every(call => call.init.cache === 'no-store')).toBe(true);
   });
 
+  it('supports the existing shorter admin password during one-time Cloudflare enrollment', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    let challengeCount = 0;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith('/challenge')) {
+        challengeCount += 1;
+        return jsonResponse({
+          challenge_id: '550e8400-e29b-41d4-a716-446655440000',
+          challenge: 'a'.repeat(64),
+          salt: 'b'.repeat(64),
+          iterations: 600_000,
+          expires_in: 120,
+          bootstrap_required: challengeCount === 1,
+        });
+      }
+      if (url.endsWith('/bootstrap')) return jsonResponse({ ok: true, enrolled: true }, 201);
+      return jsonResponse({
+        authenticated: true,
+        user: { id: 'owner-1', email: 'admin@darbandicommercial.ir', full_name: 'مدیر' },
+        profile: {
+          id: 'owner-1', organization_id: 'org-1', role: 'owner',
+          client_id: null, full_name: 'مدیر', phone: null, is_active: true,
+        },
+        session_id: '550e8400-e29b-41d4-a716-446655440000',
+        password_reset_required: false,
+      });
+    }) as typeof fetch;
+
+    const result = await signInWithCloudflarePassword('admin@darbandicommercial.ir', 'legacy88');
+    expect(result.authenticated).toBe(true);
+    expect(calls.map(call => call.url)).toEqual([
+      '/api/auth/challenge',
+      '/api/auth/bootstrap',
+      '/api/auth/challenge',
+      '/api/auth/login',
+    ]);
+    expect(String(calls[1].init.body)).toContain('"password":"legacy88"');
+    expect(String(calls[3].init.body)).not.toContain('legacy88');
+    expect(String(calls[3].init.body)).toContain('proof');
+  });
+
   it('returns the HTTP-only session state using a same-origin request', async () => {
     globalThis.fetch = vi.fn(async () => jsonResponse({ authenticated: false })) as typeof fetch;
     await expect(getCloudflareAuthSession()).resolves.toEqual({ authenticated: false });
