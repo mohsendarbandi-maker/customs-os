@@ -77,7 +77,8 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(gateway).toContain('customs-os-shipment-document-archive-v1:');
     expect(gateway).toContain('customs-os-legacy-archive-v1:');
     expect(shipmentPage).not.toContain('createTelegramArchiveIdempotencyKey(document.file');
-    expect(clientDocumentPage).toContain('createTelegramArchiveIdempotencyKey(f');
+    expect(clientDocumentPage).toContain('CloudflareTransferNotice');
+    expect(clientDocumentPage).not.toContain('createTelegramArchiveIdempotencyKey(f');
     expect(fileManager).not.toContain('uploadKeys.current');
     expect(shipmentPage).not.toContain('uploadKeys.current');
     expect(clientDocumentPage).not.toContain('uploadKeys.current');
@@ -193,8 +194,9 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(gateway).toContain('CUSTOMS_DOCUMENT_METADATA_SAVE_FAILED');
     expect(gateway).toContain('ownerFileError');
     expect(fileManager).toContain("['client', 'custom'].includes(currentFolder.folder_type)");
-    expect(clientDocumentPage).toContain('is_archived:true');
-    expect(clientDocumentPage).toContain('نسخه اصلی در آرشیو تلگرام حذف نخواهد شد');
+    expect(clientDocumentPage).toContain('CloudflareTransferNotice');
+    expect(clientDocumentPage).not.toContain('is_archived:true');
+    expect(clientDocumentPage).not.toContain('supabase');
   });
 
   it('keeps the existing shared-ID document mirror and avoids duplicate search entries', () => {
