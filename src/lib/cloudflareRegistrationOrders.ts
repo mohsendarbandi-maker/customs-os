@@ -161,7 +161,6 @@ export class CloudflareRegistrationOrdersError extends Error {
       INVALID_API_RESPONSE: 'پاسخ سرویس ثبت سفارش قابل خواندن نیست.',
       REQUEST_TOO_LARGE: 'حجم اطلاعات ارسالی بیش از حد مجاز است.',
       INVALID_JSON: 'ساختار اطلاعات ارسالی معتبر نیست.',
-      ORIGIN_FORBIDDEN: 'درخواست از مبدأ غیرمجاز ارسال شده است.',
     };
     super(messages[code] || 'عملیات ثبت سفارش انجام نشد. لطفاً بعداً دوباره تلاش کنید.');
     this.name = 'CloudflareRegistrationOrdersError';
