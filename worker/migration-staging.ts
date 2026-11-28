@@ -105,6 +105,14 @@ const readCookie = (request: Request) => {
   return '';
 };
 
+const hasNativeAuthCookie = (request: Request) =>
+  (request.headers.get('cookie') || '').split(';').some((part) => {
+    const separator = part.indexOf('=');
+    return separator > 0 &&
+      part.slice(0, separator).trim() === 'customs_os_session' &&
+      part.slice(separator + 1).trim().length > 0;
+  });
+
 const setCookie = (value: string, maxAge: number) =>
   `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 
@@ -129,6 +137,10 @@ const getSession = async (request: Request, env: Env): Promise<ActiveStageSessio
       session_id: nativeSession.sessionId,
     };
   }
+  // A native session cookie must never fall back to the legacy staging session.
+  // In particular, this prevents a short-password account from bypassing the
+  // D1 password-reset gate through an older browser cookie.
+  if (hasNativeAuthCookie(request)) return null;
   const token = readCookie(request);
   if (!token) return null;
   const tokenHash = await sha256(token);
@@ -479,10 +491,25 @@ export default {
     // binding. The bootstrap password is the already provisioned admin secret;
     // no second account or static placeholder profile is created.
     if (url.pathname === '/api/auth' || url.pathname.startsWith('/api/auth/')) {
-      return handleCloudflareAuthApi(request, env.MIGRATION_DB, url, {
+      const authResponse = await handleCloudflareAuthApi(request, env.MIGRATION_DB, url, {
         AUTH_PEPPER: env.AUTH_PEPPER,
         AUTH_BOOTSTRAP_PASSWORD: env.CUSTOMS_ADMIN_PASSWORD,
       });
+      if (authResponse.ok && (
+        url.pathname === '/api/auth/login' ||
+        url.pathname === '/api/auth/logout'
+      )) {
+        const headers = new Headers(authResponse.headers);
+        // The native login is now authoritative; expire any old staging-only
+        // cookie so signing out cannot revive a previous static-admin session.
+        headers.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
+        return new Response(authResponse.body, {
+          status: authResponse.status,
+          statusText: authResponse.statusText,
+          headers,
+        });
+      }
+      return authResponse;
     }
     const nativeAuthSession = await resolveCloudflareAuthSession(request, env.MIGRATION_DB).catch(() => null);
     const profile = nativeAuthSession?.profile || {
