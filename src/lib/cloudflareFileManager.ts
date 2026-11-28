@@ -37,26 +37,27 @@ export type CloudflareFileManagerFile = {
   relative_path?: string | null;
 };
 
-export class CloudflareFileManagerError extends Error {
-  constructor(message: string, readonly status: number, readonly code = 'FILE_MANAGER_REQUEST_FAILED') {
-    super(message);
-    this.name = 'CloudflareFileManagerError';
-  }
-}
-
-const SAFE_FILE_MANAGER_ERRORS: Record<string, string> = {
-  AUTH_REQUIRED: 'برای استفاده از فایل‌منیجر دوباره وارد سامانه شوید.',
-  FILE_ACCESS_DENIED: 'به این پوشه یا فایل دسترسی ندارید.',
-  FILE_MANAGER_NOT_FOUND: 'مورد در فایل‌منیجر پیدا نشد.',
-  FILE_ARCHIVE_NOT_CONFIGURED: 'مقصد آرشیو تلگرام در Cloudflare تنظیم نشده است.',
-  FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS: 'مقصد آرشیو یکتا نیست؛ آپلود برای جلوگیری از ارسال اشتباه متوقف شد.',
-  FILE_ARCHIVE_FOLDER_INVALID: 'پوشه انتخابی برای این محموله یا صاحب کالا معتبر نیست.',
-  FOLDER_ALREADY_EXISTS: 'این زیرپوشه قبلاً ایجاد شده است.',
+const FILE_MANAGER_ERROR_MESSAGES: Record<string, string> = {
+  UNAUTHORIZED: 'نشست ورود معتبر نیست؛ دوباره وارد شوید.',
+  FORBIDDEN: 'برای این عملیات در فایل‌منیجر مجوز ندارید.',
+  FOLDER_NOT_FOUND: 'پوشه پیدا نشد یا به آن دسترسی ندارید.',
+  FILE_NOT_FOUND: 'فایل پیدا نشد یا به آن دسترسی ندارید.',
+  FOLDER_ALREADY_EXISTS: 'پوشه‌ای با این نام در همین مسیر وجود دارد.',
+  FOLDER_NOT_EMPTY_OR_DELETE_BLOCKED: 'فقط پوشه خالی و بدون زیرپوشه قابل حذف است.',
+  FILE_MANAGER_SCOPE_MISMATCH: 'انتقال فایل بین صاحب کالا یا محموله‌های متفاوت مجاز نیست.',
+  FILE_ARCHIVE_FORBIDDEN: 'فقط مدیر سامانه می‌تواند فایل را بایگانی کند.',
+  FILE_RESTORE_FORBIDDEN: 'فقط مدیر سامانه می‌تواند فایل را بازیابی کند.',
+  FILE_MANAGER_API_NOT_READY: 'سرویس فایل‌منیجر Cloudflare موقتاً آماده نیست.',
 };
 
-const safeFileManagerMessage = (code: string) =>
-  SAFE_FILE_MANAGER_ERRORS[code] || 'عملیات فایل‌منیجر انجام نشد. لطفاً دوباره تلاش کنید.';
-
+export class CloudflareFileManagerError extends Error {
+  readonly code: string;
+  constructor(code: string, readonly status: number) {
+    super(FILE_MANAGER_ERROR_MESSAGES[code] || 'عملیات فایل‌منیجر انجام نشد. لطفاً بعداً دوباره تلاش کنید.');
+    this.name = 'CloudflareFileManagerError';
+    this.code = code;
+  }
+}
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
@@ -78,9 +79,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok || body?.ok === false) {
     const code = typeof body?.error === 'string' ? body.error : 'FILE_MANAGER_REQUEST_FAILED';
-    throw new CloudflareFileManagerError(safeFileManagerMessage(code), response.status, code);
+    throw new CloudflareFileManagerError(code, response.status);
   }
-  if (!body) throw new CloudflareFileManagerError('پاسخ فایل‌منیجر معتبر نبود؛ دوباره تلاش کنید.', 502, 'INVALID_FILE_MANAGER_RESPONSE');
+  if (!body) throw new CloudflareFileManagerError('INVALID_FILE_MANAGER_RESPONSE', 502);
   return body as T;
 }
 
@@ -92,11 +93,13 @@ export async function listCloudflareFileManagerFiles(
   folderId: string,
   limit = 100,
   offset = 0,
+  includeArchived = false,
 ): Promise<{ items: CloudflareFileManagerFile[]; total: number; limit: number; offset: number }> {
   const query = new URLSearchParams({
     folder_id: folderId,
     limit: String(limit),
     offset: String(offset),
+    ...(includeArchived ? { include_archived: 'true' } : {}),
   });
   return request('/api/file-manager/files?' + query.toString());
 }
@@ -115,6 +118,40 @@ export async function searchCloudflareFileManager(
 }>; total: number; normalizedQuery?: string }> {
   const params = new URLSearchParams({ q: query, limit: String(Math.min(50, Math.max(1, limit))) });
   return request('/api/file-manager/search?' + params.toString());
+}
+
+export async function renameCloudflareFileManagerFolder(
+  folderId: string,
+  displayName: string,
+): Promise<{ folder: CloudflareFileManagerFolder }> {
+  return request('/api/file-manager/folders/' + encodeURIComponent(folderId), {
+    method: 'PATCH',
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+export async function deleteCloudflareFileManagerFolder(folderId: string): Promise<{ deleted: boolean; id: string }> {
+  return request('/api/file-manager/folders/' + encodeURIComponent(folderId), { method: 'DELETE' });
+}
+
+export async function updateCloudflareFileManagerFile(
+  fileId: string,
+  input: { document_type?: string; document_name?: string; tags?: string[]; operation_sections?: string[] },
+): Promise<{ file: CloudflareFileManagerFile }> {
+  return request('/api/file-manager/files/' + encodeURIComponent(fileId), {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function moveCloudflareFileManagerFile(
+  fileId: string,
+  folderId: string,
+): Promise<{ file: CloudflareFileManagerFile }> {
+  return request('/api/file-manager/files/' + encodeURIComponent(fileId) + '/move', {
+    method: 'POST',
+    body: JSON.stringify({ folder_id: folderId }),
+  });
 }
 
 export async function createCloudflareFileManagerFolder(input: {
@@ -240,7 +277,7 @@ export async function uploadCloudflareFileManagerFile(
       FILE_ARCHIVE_METADATA_SAVE_FAILED: 'تلگرام رسید فایل را برگرداند، اما ثبت نهایی D1 کامل نشد؛ بازیابی همان Job لازم است.',
       FILE_TOO_LARGE_FOR_DESTINATION: 'حجم فایل از سقف ۲۰ مگابایت بیشتر است.',
     };
-    throw new CloudflareFileManagerError(messages[code] || 'آپلود فایل در Cloudflare انجام نشد؛ وضعیت آرشیو را بررسی کنید.', response.status, code);
+    throw new CloudflareFileManagerError(messages[code] || code, response.status);
   }
   if (
     typeof body.fileAssetId !== 'string' ||
@@ -261,7 +298,7 @@ export async function downloadCloudflareFileManagerFile(fileAssetId: string): Pr
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as Record<string, unknown>;
     const code = typeof body.error === 'string' ? body.error : 'TELEGRAM_DOWNLOAD_FAILED';
-    throw new CloudflareFileManagerError(safeFileManagerMessage(code), response.status, code);
+    throw new CloudflareFileManagerError(code, response.status);
   }
   return response.blob();
 }

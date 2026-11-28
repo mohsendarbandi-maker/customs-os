@@ -305,19 +305,21 @@ const listFiles = async (
   folderId: string,
   limit: number,
   offset: number,
+  includeArchived = false,
 ) => {
   const folder = await folderById(db, folderId, profile.organization_id);
   if (!folder || !canSeeFolder(profile, folder)) return null;
+  const archived = includeArchived ? 1 : 0;
   const rows = await db.prepare(
     'SELECT id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
     'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
     'storage_path,operation_sections,is_archived,created_at,organization_id,relative_path ' +
-    'FROM file_manager_files WHERE organization_id=? AND folder_id=? AND COALESCE(is_archived,0)=0 ' +
+    'FROM file_manager_files WHERE organization_id=? AND folder_id=? AND COALESCE(is_archived,0)=? ' +
     'ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
-  ).bind(profile.organization_id, folderId, limit, offset).all<FileRow>();
+  ).bind(profile.organization_id, folderId, archived, limit, offset).all<FileRow>();
   const total = await db.prepare(
-    'SELECT COUNT(*) AS total FROM file_manager_files WHERE organization_id=? AND folder_id=? AND COALESCE(is_archived,0)=0',
-  ).bind(profile.organization_id, folderId).first<{ total: number }>();
+    'SELECT COUNT(*) AS total FROM file_manager_files WHERE organization_id=? AND folder_id=? AND COALESCE(is_archived,0)=?',
+  ).bind(profile.organization_id, folderId, archived).first<{ total: number }>();
   return { items: rows.results.map(serializeFile), total: Number(total?.total || 0), limit, offset };
 };
 
@@ -644,8 +646,12 @@ export const handleFileManagerApi = async (
       if (!folderId) return fail('FOLDER_REQUIRED',400);
       const limit = Math.min(200,Math.max(1,Number(url.searchParams.get('limit')||100)));
       const offset = Math.max(0,Number(url.searchParams.get('offset')||0));
+      const includeArchived = url.searchParams.get('include_archived') === 'true';
+      if (includeArchived && profile.role !== 'owner' && profile.role !== 'admin') {
+        return fail('FILE_ARCHIVE_LIST_FORBIDDEN',403);
+      }
       if (!Number.isSafeInteger(limit)||!Number.isSafeInteger(offset)) return fail('INVALID_PAGINATION',400);
-      const result=await listFiles(db,profile,folderId,limit,offset);
+      const result=await listFiles(db,profile,folderId,limit,offset,includeArchived);
       return result ? json({ok:true,...result}) : fail('FOLDER_NOT_FOUND',404);
     }
 

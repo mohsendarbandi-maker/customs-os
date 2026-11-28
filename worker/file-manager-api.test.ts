@@ -33,6 +33,11 @@ class FakeD1 implements FileManagerD1Database {
   prepare(sql: string) { return new FakeStatement(sql, this); }
   async first<T>(sql: string, values: unknown[]): Promise<T | null> {
     this.queries.push({ sql, values });
+    if (sql.includes('SELECT COUNT(*) AS total FROM file_manager_files')) {
+      const archived = Number(values[2] || 0);
+      return { total: this.file && this.file.folder_id === values[1] &&
+        this.file.organization_id === values[0] && Number(this.file.is_archived) === archived ? 1 : 0 } as T;
+    }
     if (sql.includes('FROM file_manager_files WHERE id=?')) {
       return this.file && this.file.id === values[0] && this.file.organization_id === values[1] ? this.file as T : null;
     }
@@ -47,6 +52,11 @@ class FakeD1 implements FileManagerD1Database {
     if (sql.includes('customs_os_file_manager_search MATCH ?')) {
       const entityType = sql.includes("SELECT 'file' AS entity_type") ? 'file' : 'folder';
       return { results: this.searchResults.filter((item) => item.entity_type === entityType) as T[] };
+    }
+    if (sql.includes('FROM file_manager_files WHERE organization_id=? AND folder_id=?')) {
+      const archived = Number(values[2] || 0);
+      return { results: this.file && this.file.folder_id === values[1] &&
+        this.file.organization_id === values[0] && Number(this.file.is_archived) === archived ? [this.file as T] : [] };
     }
     return { results: [] };
   }
@@ -81,6 +91,29 @@ const makeRequest = (body: unknown, origin = 'https://staging.example') => new R
 );
 
 describe('Cloudflare D1 File Manager API', () => {
+
+  it('lists archived files only through the explicit owner/admin archive filter', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, is_archived: 1 };
+    db.folders = [folder('folder-old')];
+    const url = new URL('https://staging.example/api/file-manager/files?folder_id=folder-old&include_archived=true');
+    const request = new Request(url, { method: 'GET', headers: { 'sec-fetch-site': 'same-origin' } });
+    const response = await handleFileManagerApi(request, db, url, owner);
+    const body = await response.json() as { items: Array<{ id: string; is_archived: boolean }> };
+    expect(response.status).toBe(200);
+    expect(body.items.map((item) => item.id)).toEqual(['file-a']);
+    expect(body.items[0].is_archived).toBe(true);
+    expect(db.queries.some((query) => query.sql.includes('COALESCE(is_archived,0)=?') && query.values.includes(1))).toBe(true);
+  });
+
+  it('denies non-admin users from enumerating archived files', async () => {
+    const db = new FakeD1();
+    const url = new URL('https://staging.example/api/file-manager/files?folder_id=folder-old&include_archived=true');
+    const request = new Request(url, { method: 'GET', headers: { 'sec-fetch-site': 'same-origin' } });
+    const response = await handleFileManagerApi(request, db, url, { ...owner, role: 'broker' });
+    expect(response.status).toBe(403);
+  });
+
   it('moves a file through /files/:id/move and synchronizes linked documents', async () => {
     const db = new FakeD1();
     db.file = storedFile;
