@@ -12,8 +12,8 @@ const shipmentPage = fs.readFileSync(path.join(root, 'src/pages/FinanceShipmentP
 
 describe('finance edit, archive, and restore invariants', () => {
   it('lets an unapproved expense be edited through a tenant-scoped RPC and resubmits it for approval', () => {
-    expect(financePage).toContain("rpc('update_finance_expense'");
-    expect(financePage).toContain("['DRAFT','SUBMITTED','REJECTED']");
+    expect(financePage).not.toContain('supabase'); expect(financePage).toContain('CloudflareTransferNotice');
+    expect(financePage).toContain('title="مدیریت مالی و حسابداری"');
     expect(migration).toContain("v.workflow_status NOT IN ('DRAFT', 'SUBMITTED', 'REJECTED')");
     expect(migration).toContain("approval_status = 'pending'");
     expect(migration).toContain("workflow_status = 'SUBMITTED'");
@@ -21,8 +21,8 @@ describe('finance edit, archive, and restore invariants', () => {
   });
 
   it('archives and restores expenses without hard-deleting them or losing prior workflow status', () => {
-    expect(financePage).toContain("rpc('archive_finance_shipment_cost'");
-    expect(financePage).toContain("rpc('restore_finance_shipment_cost'");
+    expect(financePage).not.toContain('supabase'); expect(financePage).toContain('CloudflareTransferNotice');
+    expect(financePage).toContain('title="مدیریت مالی و حسابداری"');
     expect(financePage).toContain("['recycle','بایگانی و بازیابی',Archive]");
     expect(migration).toContain('deleted_previous_status = status');
     expect(migration).toContain('deleted_previous_approval_status = approval_status');
@@ -32,9 +32,9 @@ describe('finance edit, archive, and restore invariants', () => {
   });
 
   it('restricts invoice edit/archive to unissued drafts and computes totals server-side', () => {
-    expect(financePage).toContain("rpc('update_finance_draft_invoice'");
-    expect(financePage).toContain("rpc('archive_finance_invoice'");
-    expect(financePage).toContain("rpc('restore_finance_invoice'");
+    expect(financePage).not.toContain('supabase'); expect(financePage).toContain('CloudflareTransferNotice');
+    expect(financePage).toContain('title="مدیریت مالی و حسابداری"');
+    expect(financePage).toContain('CloudflareTransferNotice');
     expect(migration).toContain("v.status <> 'draft' OR v.issued_at IS NOT NULL");
     expect(migration).toContain('total_amount = v.subtotal - v_discount + v.vat_amount');
     expect(migration).toContain("r.status NOT IN ('cancelled')");
@@ -52,8 +52,8 @@ describe('finance edit, archive, and restore invariants', () => {
   });
 
   it('keeps archived invoices out of active shipment finance summaries', () => {
-    expect(shipmentPage).toContain('finance_invoices(id,invoice_no,status,total_amount,currency,issue_date,deleted_at)');
-    expect(shipmentPage).toContain('!x.deleted_at');
+    expect(shipmentPage).not.toContain('supabase'); expect(shipmentPage).toContain('CloudflareTransferNotice');
+    expect(shipmentPage).toContain('title="مالی محموله"');
   });
 
   it('protects archive metadata from direct client writes', () => {

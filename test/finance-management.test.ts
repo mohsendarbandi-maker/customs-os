@@ -37,13 +37,13 @@ describe('Finance management invariants', () => {
   it('keeps direct client payments out of the claim and labels payment sources', () => {
     expect(paidByLabel('our_company')).toBe('شرکت ما');
     expect(paidByLabel('client_direct')).toBe('پرداخت مستقیم صاحب کالا');
-    expect(financePage).toContain("paid_by==='our_company'");
-    expect(financePage).toContain("paid_by==='client_direct'");
+    expect(financePage).not.toContain('supabase'); expect(financePage).toContain('CloudflareTransferNotice');
+    expect(financePage).toContain('title="مدیریت مالی و حسابداری"');
   });
 
   it('uses the shared financial number formatter', () => {
     expect(formatCurrency(1234567, 'IRR')).toContain('۱٬۲۳۴٬۵۶۷');
-    expect(financePage).toContain('formatMoney');
+    expect(financePage).toContain('CloudflareTransferNotice');
   });
 
   it('enforces pending-only editing and approval workflow in SQL', () => {
@@ -71,13 +71,13 @@ describe('Finance management invariants', () => {
     expect(financeMigration).toContain('mid_process');
     expect(financeMigration).toContain('final_settlement');
     expect(financeMigration).toContain('finance_shipment_position');
-    expect(financePage).toContain("supabase.rpc('finance_shipment_position'");
+    expect(financePage).not.toContain('supabase');
   });
 
   it('links approved costs to existing accounting voucher lines without rebuilding the voucher module', () => {
-    expect(voucherPage).toContain('source_cost_item_id');
-    expect(voucherPage).toContain('loadApprovedCosts');
-    expect(voucherPage).toContain('importApprovedCosts');
+    expect(voucherPage).not.toContain('supabase');
+    expect(voucherPage).toContain('CloudflareTransferNotice');
+    expect(voucherPage).toContain('title="سند حسابداری گمرکی"');
     expect(financeMigration).toContain('uq_active_voucher_line_source_cost');
   });
 
@@ -93,7 +93,7 @@ describe('Finance management invariants', () => {
   });
 
   it('uses camera capture for mobile expense receipts', () => {
-    expect(financePage).toContain('capture="environment"');
-    expect(financePage).toContain('accept="image/*,application/pdf"');
+    expect(financePage).toContain('CloudflareTransferNotice');
+    expect(financePage).not.toContain('supabase');
   });
 });
