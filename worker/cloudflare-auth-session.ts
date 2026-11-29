@@ -20,7 +20,7 @@ interface SessionRow {
   revoked_at: string | null;
 }
 
-const AUTH_COOKIE_NAMES = ['customs_os_session', 'customs_os_stage_session'] as const;
+const AUTH_COOKIE_NAMES = ['__Host-customs_os_session', '__Host-customs_os_stage_session', 'customs_os_session', 'customs_os_stage_session'] as const;
 
 function readAuthToken(request: Request): string | null {
   const cookies = new Map<string, string>();

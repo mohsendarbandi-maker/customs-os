@@ -153,6 +153,9 @@ describe('D1 administrator login contract', () => {
     expect(response.status).toBe(200);
     expect(body.authenticated).toBe(true);
     expect((body.profile as Record<string, unknown>).role).toBe('owner');
+    const credentialLookup = database.statements.find((item) => item.sql.includes('SELECT c.email, c.user_id, c.verifier, p.id'));
+    expect(credentialLookup?.sql).toContain('NULL AS client_id');
+    expect(credentialLookup?.sql).toContain('NULL AS phone');
 
     const cookie = response.headers.get('set-cookie') || '';
     expect(cookie).toMatch(/^__Host-customs_os_session=[0-9a-f]{64};/i);
@@ -255,6 +258,11 @@ describe('D1 administrator login contract', () => {
     expect(response.status).toBe(200);
     expect(body.authenticated).toBe(true);
     expect((body.profile as Record<string, unknown>).id).toBe('synthetic-owner-user-id');
+    const profileLookup = database.statements.find((item) => item.sql.includes('FROM customs_admin_credentials c JOIN profiles p'));
+    expect(profileLookup?.sql).toContain('NULL AS client_id');
+    expect(profileLookup?.sql).toContain('NULL AS phone');
+    expect(profileLookup?.sql).not.toContain('p.client_id');
+    expect(profileLookup?.sql).not.toContain('p.phone');
   });
   it('revokes the synthetic current session and clears the single __Host cookie on logout', async () => {
     const database = makeDb({
