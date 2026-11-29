@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
-import { isCloudflareMode } from '../lib/recoveryHost';
 import { useAuth } from '../context/AuthContext';
 import { CustomsLogo } from '../components/CustomsLogo';
 import { readReminderLanguage, type ReminderLanguage } from '../features/reminders/reminderI18n';
@@ -35,31 +33,32 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
 
     try {
-      if (isCloudflareMode()) {
-        const response = await fetch('/api/auth/login', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { 'content-type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
-        });
-        const result = await response.json().catch(() => ({})) as { error?: string };
-        if (!response.ok) {
-          const messages: Record<string, string> = {
-            INVALID_CREDENTIALS: 'ایمیل یا رمز عبور صحیح نیست.',
-            RATE_LIMITED: '۵ تلاش ناموفق ثبت شده است. برای امنیت حساب، ۱۵ دقیقه بعد دوباره امتحان کنید.',
-            AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
-          };
-          throw new Error(messages[result.error || ''] || 'ورود انجام نشد. دوباره تلاش کنید.');
-        }
-        await refreshProfile();
-      } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) throw signInError;
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      });
+      const result = await response.json().catch(() => ({})) as {
+        error?: string;
+        retry_after_seconds?: number;
+        authenticated?: boolean;
+      };
+      if (!response.ok || result.authenticated !== true) {
+        const retryMinutes = Math.max(1, Math.ceil((result.retry_after_seconds || 900) / 60));
+        const messages: Record<string, string> = {
+          INVALID_CREDENTIALS: 'ایمیل یا رمز عبور صحیح نیست.',
+          RATE_LIMITED: `تلاش‌های ورود بیش از حد مجاز است. ${retryMinutes} دقیقه بعد دوباره امتحان کنید.`,
+          AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
+          AUTH_RATE_LIMIT_UNAVAILABLE: 'کنترل امنیتی ورود موقتاً در دسترس نیست.',
+          ORIGIN_FORBIDDEN: 'درخواست ورود از مبدأ نامعتبر ارسال شده است.',
+        };
+        throw new Error(messages[result.error || ''] || 'ورود انجام نشد. دوباره تلاش کنید.');
       }
+
+      await refreshProfile();
+      setPassword('');
     } catch (err: unknown) {
       setError(
         err instanceof Error
