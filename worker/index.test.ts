@@ -76,7 +76,7 @@ describe('Cloudflare Worker retired messenger and Edge Function routes', () => {
 
 describe('Cloudflare Worker WebRTC authentication', () => {
   it('validates the HttpOnly D1 session without a Supabase user endpoint or apikey', async () => {
-    const token = 'test-session-token';
+    const token = 'a'.repeat(64);
     const database = databaseReturning(activeSession);
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
@@ -110,7 +110,7 @@ describe('Cloudflare Worker WebRTC authentication', () => {
   });
 
   it('rejects a revoked session even when the cookie is present', async () => {
-    const token = 'revoked-session-token';
+    const token = 'b'.repeat(64);
     const database = databaseReturning({ ...activeSession, revoked_at: new Date().toISOString() });
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
@@ -126,7 +126,7 @@ describe('Cloudflare Worker WebRTC authentication', () => {
   });
 
   it('rejects an expired D1 session', async () => {
-    const token = 'expired-session-token';
+    const token = 'c'.repeat(64);
     const database = databaseReturning({ ...activeSession, expires_at: new Date(Date.now() - 1000).toISOString() });
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
@@ -142,7 +142,7 @@ describe('Cloudflare Worker WebRTC authentication', () => {
 });
 
 describe('Cloudflare Worker D1 shipments API routing', () => {
-  const token = 'shipment-session-token';
+  const token = 'd'.repeat(64);
   const sessionRow = {
     user_id: 'owner-1',
     session_id: 'session-1',
@@ -221,7 +221,7 @@ describe('Cloudflare Worker D1 shipments API routing', () => {
 });
 
 describe('Cloudflare Worker D1 cases and shared selector routing', () => {
-  const token = 'case-selector-session-token';
+  const token = 'e'.repeat(64);
   const sessionRow = {
     user_id: 'owner-1',
     session_id: 'session-1',
@@ -318,7 +318,7 @@ describe('Cloudflare Worker D1 cases and shared selector routing', () => {
 });
 
 describe('Cloudflare Worker D1 client CRUD routing', () => {
-  const token = 'client-crud-session-token';
+  const token = 'f'.repeat(64);
   const sessionRow = {
     user_id: 'owner-1',
     session_id: 'session-1',
@@ -384,7 +384,7 @@ describe('Cloudflare Worker D1 client CRUD routing', () => {
 });
 
 describe('Cloudflare Worker D1 registration-order routing', () => {
-  const token = 'registration-order-session-token';
+  const token = '1'.repeat(64);
   const sessionRow = {
     user_id: 'owner-1',
     session_id: 'session-1',
@@ -455,7 +455,7 @@ describe('Cloudflare Worker D1 registration-order routing', () => {
 });
 
 describe('Cloudflare Worker D1 File Manager routing', () => {
-  const token = 'file-manager-session-token';
+  const token = '2'.repeat(64);
   const sessionRow = {
     user_id: 'owner-1',
     session_id: 'session-1',
