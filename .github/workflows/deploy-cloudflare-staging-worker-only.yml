@@ -498,8 +498,8 @@ jobs:
             const html = await response.text();
             assert(response.status === 200 && /<title>Customs OS/i.test(html),
               'Staging SPA login shell is not healthy before upload.');
-            const match = html.match(/\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["']/i);
-            assert(match && match[1].startsWith('/assets/'),
+            const match = html.match(/\bsrc=["'](\/assets\/[^"']+\.js(?:\?[^"']*)?)["']/i);
+            assert(match,
               'Could not identify the existing Staging SPA JavaScript asset.');
             const assetResponse = await fetch(new URL(match[1], expected.workerUrl), {
               cache: 'no-store',
