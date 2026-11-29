@@ -31,7 +31,9 @@ describe('chat and reminders Cloudflare transfer boundary', () => {
 
   it('does not make the app shell call the retired assistant or messaging backend', () => {
     expect(appShell).toContain("!location.pathname.startsWith('/chat') && <AIWorkspace pageContext={location.pathname + location.search} />");
-    expect(aiWorkspace).toContain('در حال انتقال به Cloudflare');
+    expect(aiWorkspace).toContain('generateWithCloudflareAi');
+    expect(aiWorkspace).toContain('ai-chat-panel');
+    expect(aiWorkspace).toContain('اعمال موارد انتخاب‌شده در فرم');
     expect(aiWorkspace).not.toContain(disabledServiceMarker);
     expect(aiStyles).toContain('.ai-launcher');
     expect(aiStyles).toContain('var(--primary)');

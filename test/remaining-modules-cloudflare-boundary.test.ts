@@ -13,7 +13,7 @@ const gatedPages = [
   'src/pages/ShareImportPage.tsx',
 ];
 const gatedComponents = [
-  'src/components/AIOperatorPanel.tsx','src/components/AIWorkspace.tsx','src/components/AIWorkspaceUploadQueue.tsx',
+  'src/components/AIOperatorPanel.tsx','src/components/AIWorkspaceUploadQueue.tsx',
   'src/components/CloudSyncStatus.tsx','src/components/MaritimeDirectoryPanel.tsx','src/components/MaritimeTab.tsx',
   'src/components/OperationalAlertsDropdown.tsx','src/components/SessionLifecycle.tsx','src/components/SessionManagementPanel.tsx',
   'src/components/SettingsPersistenceBridge.tsx','src/components/QueryCachePersistence.tsx','src/features/chat/ChatPage.tsx',
@@ -27,6 +27,23 @@ describe('remaining modules Cloudflare migration boundary',()=>{
  it('gates pages without a complete D1 API behind the shared transfer notice',()=>{
   for(const page of gatedPages){const source=read(page);expect(source,page).toContain('CloudflareTransferNotice');expect(source,page).not.toContain(disabledServiceMarker);}
  });
+
+  it('routes the regular AI workspace through the authenticated Cloudflare Gemini Worker',()=>{
+    const page=read('src/components/AIWorkspace.tsx');
+    const client=read('src/lib/cloudflareAi.ts');
+    const worker=read('worker/migration-staging.ts');
+    expect(page).toContain('generateWithCloudflareAi');
+    expect(page).toContain('collectCurrentFormSchema');
+    expect(page).toContain('applyReviewedFields');
+    expect(page).toContain('هیچ فرمی خودکار ثبت یا ارسال نخواهد شد');
+    expect(page).not.toContain(disabledServiceMarker);
+    expect(client).toContain("fetch('/api/ai'");
+    expect(client).toContain("credentials: 'same-origin'");
+    expect(worker).toContain('activeSession.user_id !== profile.id');
+    expect(worker).toContain('persisted: false');
+    expect(worker).not.toContain('supabase.co');
+  });
+
  it('keeps local appearance preferences and D1 shipment status visible without old backend calls',()=>{
   const settings=read('src/pages/SettingsEnterprisePage.tsx');
   expect(settings).toContain('visual-theme-options');expect(settings).toContain('layout-preset-options');
