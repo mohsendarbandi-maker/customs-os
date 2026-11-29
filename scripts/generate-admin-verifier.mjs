@@ -2,7 +2,6 @@
 import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
 const parametersPath = fileURLToPath(
   new URL('../worker/auth-password-parameters.json', import.meta.url),
