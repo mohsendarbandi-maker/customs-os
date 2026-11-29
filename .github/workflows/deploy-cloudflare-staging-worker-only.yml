@@ -270,9 +270,16 @@ jobs:
             '```',
             '',
           ].join('\\n'));
-          for (const name of ['id','organization_id','role','client_id','full_name','phone','is_active']) {
+          for (const name of ['id','organization_id','role','full_name','is_active']) {
             assert(profileColumns.has(name), 'Staging profiles table is missing required auth column: ' + name);
           }
+          const authSource = [
+            readFileSync('worker/auth-api.ts', 'utf8'),
+            readFileSync('worker/migration-staging.ts', 'utf8'),
+            readFileSync('worker/cloudflare-auth-profile.ts', 'utf8'),
+          ].join('\n');
+          assert(authSource.includes('NULL AS client_id') && authSource.includes('NULL AS phone'),
+            'Worker auth queries must map optional client_id/phone to NULL for the imported D1 profiles schema.');
           for (const name of ['email','user_id','verifier']) {
             assert(credentialColumns.has(name), 'Staging admin credentials table is missing required column: ' + name);
           }
