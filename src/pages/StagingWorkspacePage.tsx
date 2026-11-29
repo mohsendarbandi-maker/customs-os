@@ -63,6 +63,7 @@ export const StagingWorkspacePage: React.FC = () => {
             const result = await response.json() as {
               ok?: boolean; error?: string; fileId?: string; pathType?: string; status?: string;
               downloadedBytes?: number | null; retrievable?: boolean; sizeMatches?: boolean | null;
+              done?: boolean;
             };
             if (!response.ok || result.ok !== true) {
               return {

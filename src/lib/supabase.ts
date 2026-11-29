@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { attachSupabaseClient, rpcWithOfflineQueue, startOfflineQueue, readOfflineQueryCache, saveOfflineQueryCache } from './offlineQueue';
+import { attachAuthClient, rpcWithOfflineQueue, startOfflineQueue, readOfflineQueryCache, saveOfflineQueryCache } from './offlineQueue';
 import { authSessionStorage } from './authStorage';
 import { createAuthRefreshResilientFetch } from './supabaseAuthFetch';
 
@@ -203,11 +203,11 @@ baseClient.auth.onAuthStateChange((_event, currentSession) => {
     : null;
   restCacheScopes.clear();
 });
-attachSupabaseClient(baseClient);
+attachAuthClient(baseClient);
 if (typeof window !== 'undefined') startOfflineQueue();
 
-// Keep the existing Supabase API unchanged while transparently queueing only
-// replay-safe workflow RPCs when the browser is offline or loses the connection.
+// Keep the legacy client bootstrap type-compatible while offline RPC replay remains
+// disabled until each operation has a real authenticated Cloudflare D1 endpoint.
 export const supabase = new Proxy(baseClient as SupabaseClient, {
   get(target, property, receiver) {
     if (property === 'rpc') {
