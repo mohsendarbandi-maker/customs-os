@@ -1,0 +1,137 @@
+name: Temporary Workers PBKDF2 runtime benchmark
+
+on:
+  push:
+    branches:
+      - rebuild/cloudflare-free-first
+    paths:
+      - ".github/workflows/temporary-workers-pbkdf2-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create isolated synthetic-only Worker harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pbkdf2-worker"
+          cat > "$RUNNER_TEMP/pbkdf2-worker/index.js" <<'WORKER'
+          const encoder = new TextEncoder();
+          const json = (body, status = 200) => new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/json", "cache-control": "no-store" },
+          });
+
+          export default {
+            async fetch(request) {
+              const iterations = Number(new URL(request.url).pathname.slice(1));
+              if (![100000, 600000].includes(iterations)) return json({ error: "unsupported_test_case" }, 400);
+              const syntheticPassword = encoder.encode("synthetic-only-worker-kdf-benchmark");
+              const syntheticSalt = new Uint8Array(16);
+              const key = await crypto.subtle.importKey("raw", syntheticPassword, "PBKDF2", false, ["deriveBits"]);
+              const started = performance.now();
+              try {
+                const derived = await crypto.subtle.deriveBits({
+                  name: "PBKDF2",
+                  hash: "SHA-256",
+                  salt: syntheticSalt,
+                  iterations,
+                }, key, 256);
+                const elapsedMs = performance.now() - started;
+                return json({
+                  accepted: true,
+                  iterations,
+                  outputBytes: derived.byteLength,
+                  elapsedMs: Number(elapsedMs.toFixed(3)),
+                });
+              } catch (error) {
+                const elapsedMs = performance.now() - started;
+                return json({
+                  accepted: false,
+                  iterations,
+                  errorName: error instanceof Error ? error.name : "UnknownError",
+                  elapsedMs: Number(elapsedMs.toFixed(3)),
+                });
+              }
+            },
+          };
+          WORKER
+          cat > "$RUNNER_TEMP/pbkdf2-worker/wrangler.jsonc" <<'CONFIG'
+          {
+            "name": "temporary-pbkdf2-runtime-benchmark-local-only",
+            "main": "index.js",
+            "compatibility_date": "2026-11-22",
+            "workers_dev": false
+          }
+          CONFIG
+      - name: Run workerd benchmark (no Cloudflare connection)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/pbkdf2-worker"
+          npx --yes wrangler@4 dev --local --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/pbkdf2-wrangler.log" 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=false
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/100000 >/dev/null 2>&1; then ready=true; break; fi
+            sleep 1
+          done
+          if [[ "$ready" != true ]]; then
+            cat "$RUNNER_TEMP/pbkdf2-wrangler.log"
+            echo "Local workerd benchmark server did not start."
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          const base = "http://127.0.0.1:8787";
+          const samples = [];
+          for (let index = 0; index < 5; index += 1) {
+            const response = await fetch(base + "/100000", { cache: "no-store" });
+            const payload = await response.json();
+            if (!response.ok || payload.accepted !== true || payload.outputBytes !== 32) {
+              throw new Error("100,000-iteration synthetic PBKDF2 benchmark did not complete successfully.");
+            }
+            samples.push(payload.elapsedMs);
+            console.log(JSON.stringify({ sample: index + 1, iterations: payload.iterations, outputBytes: payload.outputBytes, elapsedMs: payload.elapsedMs }));
+          }
+          const sorted = [...samples].sort((a, b) => a - b);
+          const median = sorted[Math.floor(sorted.length / 2)];
+          console.log(JSON.stringify({
+            summary: "workerd_local_only",
+            iterations: 100000,
+            samples: samples.length,
+            medianElapsedMs: median,
+            minimumElapsedMs: sorted[0],
+            maximumElapsedMs: sorted[sorted.length - 1],
+            freePlanCpuBudgetMs: 10,
+            medianExceedsFreePlanBudget: median > 10,
+            note: "Local workerd wall timing is an estimate, not Cloudflare production invocation CPU accounting. Local development does not enforce deployed CPU limits."
+          }));
+          const upperResponse = await fetch(base + "/600000", { cache: "no-store" });
+          const upper = await upperResponse.json();
+          console.log(JSON.stringify({
+            highIterationProbe: {
+              requestedIterations: upper.iterations,
+              accepted: upper.accepted,
+              errorName: upper.errorName ?? null,
+              outputBytes: upper.outputBytes ?? null
+            }
+          }));
+          if (upper.accepted !== false || upper.errorName !== "NotSupportedError") {
+            throw new Error("Expected the Workers WebCrypto 600,000-iteration limit to reject with NotSupportedError.");
+          }
+          NODE
