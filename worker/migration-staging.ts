@@ -563,20 +563,22 @@ export default {
       }
       if (url.pathname === '/health/db') {
         try {
+          const organizationId = await getMigrationOrganizationId(env);
+          if (!organizationId) return json({ ok: false, error: 'STAGING_ORGANIZATION_UNAVAILABLE' }, 503);
           const [manifest, operationalImport] = await Promise.all([
             env.MIGRATION_DB.prepare(
               "SELECT id, stage, schema_version, updated_at FROM _migration_manifest WHERE id = 'customs-os' LIMIT 1",
             ).first(),
             env.MIGRATION_DB.prepare(
               "SELECT status, expected_records, exported_at, imported_at FROM customs_os_organization_imports WHERE organization_id = ? LIMIT 1",
-            ).bind(profile.organization_id).first<{ status: string; expected_records: number; exported_at: string; imported_at: string }>(),
+            ).bind(organizationId).first<{ status: string; expected_records: number; exported_at: string; imported_at: string }>(),
           ]);
           return manifest
             ? json({
                 ok: true,
                 database: 'customs-os-migration-staging',
                 manifest,
-                organizationId: profile.organization_id,
+                organizationId,
                 operationalDataImported: operationalImport?.status === 'imported',
                 operationalImport: operationalImport ?? null,
               })
@@ -637,10 +639,12 @@ export default {
       }
       if (url.pathname === '/migration/parity') {
         try {
+          const organizationId = await getMigrationOrganizationId(env);
+          if (!organizationId) return json({ ok: false, error: 'STAGING_ORGANIZATION_UNAVAILABLE' }, 503);
           const [importRows, tableRows] = await Promise.all([
             env.MIGRATION_DB.prepare(
               'SELECT table_name, expected_rows, imported_rows, status FROM customs_os_import_table_status WHERE organization_id = ? ORDER BY table_name',
-            ).bind(profile.organization_id).all<{
+            ).bind(organizationId).all<{
               table_name: string;
               expected_rows: number;
               imported_rows: number;
@@ -1016,6 +1020,8 @@ export default {
       }
       if (url.pathname === '/migration/status') {
         try {
+          const organizationId = await getMigrationOrganizationId(env);
+          if (!organizationId) return json({ ok: false, error: 'STAGING_ORGANIZATION_UNAVAILABLE' }, 503);
           const [manifest, tableStates, archives] = await Promise.all([
             env.MIGRATION_DB.prepare(
               "SELECT id, stage, schema_version, updated_at FROM _migration_manifest WHERE id = 'customs-os' LIMIT 1",
@@ -1023,7 +1029,7 @@ export default {
             env.MIGRATION_DB.prepare(
               'SELECT status, COUNT(*) AS table_count, SUM(expected_rows) AS expected_rows, SUM(imported_rows) AS imported_rows ' +
               'FROM customs_os_import_table_status WHERE organization_id = ? GROUP BY status ORDER BY status',
-            ).bind(profile.organization_id).all<{
+            ).bind(organizationId).all<{
               status: string;
               table_count: number;
               expected_rows: number;
