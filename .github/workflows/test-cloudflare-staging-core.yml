@@ -46,6 +46,15 @@ jobs:
           else
             echo "No case-insensitive Supabase references found."
           fi
+          for legacy in AUTH_PEPPER CUSTOMS_ADMIN_PASSWORD; do
+            legacy_files="$(git grep -Iil "$legacy" -- . || true)"
+            if [[ -n "$legacy_files" ]]; then
+              echo "Legacy auth identifier still appears in these tracked files (paths only): $legacy"
+              printf '%s\\n' "$legacy_files"
+            else
+              echo "No tracked references to $legacy."
+            fi
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: 22
