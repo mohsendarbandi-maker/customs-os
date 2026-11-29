@@ -58,6 +58,6 @@ describe('Cloudflare D1 profile schema compatibility', () => {
     });
     const profileQuery = queries.find((sql) => sql.includes('FROM profiles'));
     expect(profileQuery).toContain('NULL AS client_id');
-    expect(profileQuery).not.toContain('client_id FROM profiles');
+    expect(profileQuery).not.toContain('p.client_id');
   });
 });
