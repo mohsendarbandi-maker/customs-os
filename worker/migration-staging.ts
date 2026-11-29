@@ -1,3 +1,4 @@
+import { buildStagingSessionCookie, isStagingLoginLocked, STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL, STAGING_LOGIN_LOCKOUT_MS, STAGING_LOGIN_MAX_ATTEMPTS, STAGING_LOGIN_WINDOW_SECONDS } from './staging-auth-policy';
 import { evaluateMigrationTableCount, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
 import { handleCasesApi } from './cases-api';
@@ -104,8 +105,8 @@ const readCookie = (request: Request) => {
   return '';
 };
 
-const setCookie = (value: string, maxAge: number) =>
-  `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+const setCookie = (value: string, maxAge: number, hostname: string) =>
+  buildStagingSessionCookie(COOKIE, value, maxAge, hostname);
 
 const isSameOrigin = (request: Request, url: URL) => {
   const origin = request.headers.get('origin');
@@ -1026,11 +1027,14 @@ export default {
       const ipHash = await sha256(request.headers.get('cf-connecting-ip') || 'unknown');
       const now = Date.now();
       const previous = await env.MIGRATION_DB.prepare(
-        'SELECT window_started_at, attempts FROM customs_admin_login_attempts WHERE ip_hash = ?',
-      ).bind(ipHash).first<{ window_started_at: string; attempts: number }>();
+        'SELECT window_started_at, attempts, locked_until FROM customs_admin_login_attempts WHERE ip_hash = ?',
+      ).bind(ipHash).first<{ window_started_at: string; attempts: number; locked_until: string | null }>();
 
-      if (previous && now - Date.parse(previous.window_started_at) < 10 * 60 * 1000 && previous.attempts >= 8) {
-        return json({ error: 'RATE_LIMITED' }, 429);
+      if (isStagingLoginLocked(previous?.locked_until, now)) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((Date.parse(previous!.locked_until!) - now) / 1000));
+        return json({ error: 'RATE_LIMITED', retry_after_seconds: retryAfterSeconds }, 429, {
+          'retry-after': String(retryAfterSeconds),
+        });
       }
 
       let body: { email?: string; password?: string };
@@ -1044,17 +1048,31 @@ export default {
       const password = body.password || '';
       if (password.length > 256 || email !== ADMIN_EMAIL ||
           !constantTimeEqual(password, env.CUSTOMS_ADMIN_PASSWORD)) {
-        if (!previous || now - Date.parse(previous.window_started_at) >= 10 * 60 * 1000) {
-          await env.MIGRATION_DB.prepare(
-            'INSERT INTO customs_admin_login_attempts (ip_hash, window_started_at, attempts) VALUES (?, ?, 1) ' +
-            'ON CONFLICT(ip_hash) DO UPDATE SET window_started_at = excluded.window_started_at, attempts = 1',
-          ).bind(ipHash, new Date(now).toISOString()).run();
-        } else {
-          await env.MIGRATION_DB.prepare(
-            'UPDATE customs_admin_login_attempts SET attempts = attempts + 1 WHERE ip_hash = ?',
-          ).bind(ipHash).run();
+        const attemptedAt = new Date(now).toISOString();
+        const lockUntil = new Date(now + STAGING_LOGIN_LOCKOUT_MS).toISOString();
+        const attemptState = await env.MIGRATION_DB.prepare(
+          STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL,
+        ).bind(
+          ipHash,
+          attemptedAt,
+          STAGING_LOGIN_WINDOW_SECONDS,
+          STAGING_LOGIN_WINDOW_SECONDS,
+          STAGING_LOGIN_WINDOW_SECONDS,
+          STAGING_LOGIN_MAX_ATTEMPTS,
+          lockUntil,
+        ).first<{ attempts: number; locked_until: string | null }>();
+        if (!attemptState) return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
+        const attempts = Number(attemptState.attempts);
+        if (attempts >= STAGING_LOGIN_MAX_ATTEMPTS) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil(((Date.parse(attemptState.locked_until || lockUntil) || (now + STAGING_LOGIN_LOCKOUT_MS)) - now) / 1000),
+          );
+          return json({ error: 'RATE_LIMITED', retry_after_seconds: retryAfterSeconds }, 429, {
+            'retry-after': String(retryAfterSeconds),
+          });
         }
-        return json({ error: 'INVALID_CREDENTIALS' }, 401);
+        return json({ error: 'INVALID_CREDENTIALS', attempts_remaining: STAGING_LOGIN_MAX_ATTEMPTS - attempts }, 401);
       }
 
       await env.MIGRATION_DB.prepare(
@@ -1091,7 +1109,7 @@ export default {
         user: { id: profile.id, email: ADMIN_EMAIL, full_name: profile.full_name },
         profile,
         session_id: sessionId,
-      }, 200, { 'set-cookie': setCookie(token, SESSION_HOURS * 60 * 60) });
+      }, 200, { 'set-cookie': setCookie(token, SESSION_HOURS * 60 * 60, url.hostname) });
     }
 
     if (url.pathname === '/api/auth/session') {
@@ -1128,7 +1146,7 @@ export default {
           ),
         ]);
       }
-      return json({ ok: true }, 200, { 'set-cookie': setCookie('', 0) });
+      return json({ ok: true }, 200, { 'set-cookie': setCookie('', 0, url.hostname) });
     }
 
     if (url.pathname === '/api/auth/devices' || url.pathname.startsWith('/api/auth/devices/')) {

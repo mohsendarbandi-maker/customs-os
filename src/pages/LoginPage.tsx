@@ -47,7 +47,7 @@ export const LoginPage: React.FC = () => {
         if (!response.ok) {
           const messages: Record<string, string> = {
             INVALID_CREDENTIALS: 'ایمیل یا رمز عبور صحیح نیست.',
-            RATE_LIMITED: 'تعداد تلاش‌ها زیاد است. چند دقیقه بعد دوباره امتحان کنید.',
+            RATE_LIMITED: '۵ تلاش ناموفق ثبت شده است. برای امنیت حساب، ۱۵ دقیقه بعد دوباره امتحان کنید.',
             AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
           };
           throw new Error(messages[result.error || ''] || 'ورود انجام نشد. دوباره تلاش کنید.');
