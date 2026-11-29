@@ -2,6 +2,7 @@ import parameters from './auth-password-parameters.json';
 
 export const AUTH_PASSWORD_PARAMETERS = Object.freeze({
   iterations: parameters.iterations,
+  minimumSupportedIterations: parameters.minimumSupportedIterations,
   saltBytes: parameters.saltBytes,
   derivedKeyBytes: parameters.derivedKeyBytes,
 });
@@ -83,7 +84,7 @@ function parseVerifier(verifier: string | null | undefined): ParsedVerifier | nu
   const iterations = Number(parts[1]);
   if (
     !Number.isSafeInteger(iterations) ||
-    iterations < 1 ||
+    iterations < AUTH_PASSWORD_PARAMETERS.minimumSupportedIterations ||
     iterations > AUTH_PASSWORD_PARAMETERS.iterations
   ) {
     return null;
