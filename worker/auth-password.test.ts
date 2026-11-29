@@ -6,7 +6,7 @@ import {
 } from './auth-password';
 
 describe('Worker PBKDF2 password verifier', () => {
-  it('uses the single shared iteration parameter and the selected byte lengths', () => {
+  it('uses the single shared iteration parameter and selected byte lengths', () => {
     expect(AUTH_PASSWORD_PARAMETERS.iterations).toBe(100_000);
     expect(AUTH_PASSWORD_PARAMETERS.minimumSupportedIterations).toBe(100_000);
     expect(AUTH_PASSWORD_PARAMETERS.saltBytes).toBe(16);
@@ -36,23 +36,14 @@ describe('Worker PBKDF2 password verifier', () => {
     expect(await verifyPassword(password, second)).toBe(true);
   });
 
-  it('rejects malformed, oversized and unsupported-iteration verifier formats', async () => {
-    await expect(verifyPassword('synthetic-only-password-E', 'invalid')).resolves.toBe(false);
-    await expect(verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$1
+  it('rejects malformed, downgraded and unsupported-iteration verifier formats', async () => {
+    const password = 'synthetic-only-password-E';
+    await expect(verifyPassword(password, 'invalid')).resolves.toBe(false);
     await expect(
-      verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$600000$00000000000000000000000000000000$' + '00'.repeat(32)),
+      verifyPassword(password, 'pbkdf2-sha256$1$' + '00'.repeat(16) + '$' + '00'.repeat(32)),
     ).resolves.toBe(false);
-  });
-});
- + '00'.repeat(16) + '
     await expect(
-      verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$600000$00000000000000000000000000000000$' + '00'.repeat(32)),
-    ).resolves.toBe(false);
-  });
-});
- + '00'.repeat(32))).resolves.toBe(false);
-    await expect(
-      verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$600000$00000000000000000000000000000000$' + '00'.repeat(32)),
+      verifyPassword(password, 'pbkdf2-sha256$600000$' + '00'.repeat(16) + '$' + '00'.repeat(32)),
     ).resolves.toBe(false);
   });
 });
