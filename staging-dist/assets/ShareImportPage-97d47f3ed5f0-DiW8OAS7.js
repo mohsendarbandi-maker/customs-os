@@ -1,1 +1,0 @@
-import{j as r}from"./index-97d47f3ed5f0-BiWf0fw-.js";import{C as o}from"./CloudflareTransferNotice-97d47f3ed5f0-B1DxtEsP.js";const a=()=>r.jsx(o,{title:"دریافت فایل و اشتراک‌گذاری",description:"ساخت و لغو توکن اشتراک‌گذاری و دریافت فایل از مسیر پیام‌رسان تا انتقال امن API توکن و وب‌هوک به Cloudflare موقتاً غیرفعال است."});export{a as ShareImportPage,a as default};

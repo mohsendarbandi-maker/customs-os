@@ -1,1 +1,0 @@
-import{j as t}from"./index-97d47f3ed5f0-BiWf0fw-.js";import{C as o}from"./CloudflareTransferNotice-97d47f3ed5f0-B1DxtEsP.js";const a=()=>t.jsx(o,{title:"چت سازمانی",description:"گفتگوها، پیوست‌ها، تماس صوتی، حضور کاربران و همگام‌سازی زنده تا انتقال API پیام‌رسان به Cloudflare موقتاً غیرفعال است. هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود."});export{a as ChatPage,a as default};
