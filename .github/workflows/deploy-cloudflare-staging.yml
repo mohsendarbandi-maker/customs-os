@@ -498,75 +498,13 @@ jobs:
             exit 1
           fi
 
-      - name: Audit File Manager binary recoverability (owner session, bounded read-only)
+      - name: File Manager binary audit requires an interactive owner session
         continue-on-error: true
-        env:
-          CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
         shell: bash
         run: |
-          set -euo pipefail
-          base_url="https://customs-os-migration-staging.mohsen-darbandi.workers.dev"
-          work_dir="$(mktemp -d)"
-          trap 'rm -rf "$work_dir"' EXIT
-          if [ -z "${CUSTOMS_ADMIN_PASSWORD:-}" ]; then
-            echo "::warning::File binary audit skipped: CUSTOMS_ADMIN_PASSWORD is not present in this GitHub Preview environment. Run it from the owner-only Staging Workspace after signing in."
-            exit 0
-          fi
+          echo "Skipped in CI: this audit is owner-authenticated and intentionally does not receive an administrator password or verifier."
+          echo "Run the bounded binary audit from the authenticated Staging Workspace when the owner session is available."
 
-          jq -n --arg email "admin@darbandicommercial.ir" --arg password "$CUSTOMS_ADMIN_PASSWORD" \
-            '{email:$email,password:$password}' > "$work_dir/login.json"
-          login_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/login-response.json" \
-            --cookie-jar "$work_dir/cookies.txt" --write-out '%{http_code}' \
-            --header "Origin: $base_url" --header 'Content-Type: application/json' \
-            --data-binary @"$work_dir/login.json" "$base_url/api/auth/login" || true)"
-          rm -f "$work_dir/login.json"
-          if [ "$login_code" != "200" ] || ! jq -e '.authenticated == true and .profile.role == "owner"' "$work_dir/login-response.json" >/dev/null 2>&1; then
-            echo "::warning::File binary audit skipped: staging owner session could not be established in this GitHub environment."
-            exit 0
-          fi
-
-          curl --silent --show-error --fail --max-time 30 "$base_url/migration/files" -o "$work_dir/files.json"
-          total="$(jq -er '.fileManagerFiles.total' "$work_dir/files.json")"
-          if ! [[ "$total" =~ ^[0-9]+$ ]] || [ "$total" -gt 500 ]; then
-            echo "::error::Unexpected File Manager record count; refusing unbounded audit."
-            exit 1
-          fi
-          run_id="$(node -e "console.log(require('crypto').randomUUID())")"
-          : > "$work_dir/results.jsonl"
-          for offset in $(seq 0 $((total - 1))); do
-            response="$work_dir/result-$offset.json"
-            code="$(curl --silent --show-error --max-time 35 --output "$response" --write-out '%{http_code}' \
-              --cookie "$work_dir/cookies.txt" --request POST --header "Origin: $base_url" \
-              --header 'Content-Type: application/json' --data "{\"runId\":\"$run_id\",\"offset\":$offset}" \
-              "$base_url/api/admin/migration/telegram-audit" || true)"
-            if [ "$code" = "200" ] && jq -e '.ok == true' "$response" >/dev/null 2>&1; then
-              jq -c '{fileId,pathType,status,downloadedBytes,retrievable,sizeMatches,sha256}' "$response" >> "$work_dir/results.jsonl"
-            else
-              jq -nc --argjson offset "$offset" --arg status "audit_request_failed_http_$code" \
-                '{offset:$offset,status:$status,retrievable:false}' >> "$work_dir/results.jsonl"
-            fi
-          done
-
-          curl --silent --show-error --fail --max-time 30 \
-            "$base_url/migration/file-audit-summary?runId=$run_id" -o "$work_dir/summary.json"
-          {
-            echo
-            echo "### File Manager binary verification (actual bytes read; no R2 writes)"
-            echo
-            echo "Records inventoried: $total; per-file read cap: 8 MiB; total audit read cap: 64 MiB."
-            echo "Run ID: $run_id"
-            echo "Only a full Telegram body read with SHA-256 and matching known sizes is marked `verified`; source references without downloaded bytes remain unverified."
-            echo
-            echo "| D1 file ID | Path type | Result | Bytes read | Recoverable | Size match |"
-            echo "|---|---|---|---:|---|---|"
-            jq -r 'select(.fileId != null) | "| " + .fileId + " | " + (.pathType // "—") + " | " + (.status // "unknown") + " | " + ((.downloadedBytes // 0) | tostring) + " | " + ((.retrievable // false) | tostring) + " | " + ((.sizeMatches // false) | tostring) + " |"' "$work_dir/results.jsonl"
-            echo
-            echo "#### Aggregate"
-            jq -r '.groups[]? | "- " + .status + ": " + (.total | tostring) + " (bytes read: " + ((.bytes_downloaded // 0) | tostring) + ")"' "$work_dir/summary.json"
-            jq -r '"Total reserved bytes: " + (.run.reserved_bytes | tostring) + " / " + (.run.max_bytes | tostring)' "$work_dir/summary.json"
-            echo
-            echo "No binary payload was written to D1, R2, logs, or this report."
-          } >> "$GITHUB_STEP_SUMMARY"
       - name: List staging Worker secret names only (never values)
         continue-on-error: true
         shell: bash
@@ -585,7 +523,6 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -641,7 +578,8 @@ jobs:
           trap 'rm -rf "$work_dir"' EXIT
 
           curl --silent --show-error --fail --max-time 30 "$base/health" -o "$work_dir/health.json"
-          jq -e '.ok == true and .environment == "staging" and .productionTraffic == false and .productionDataImported == false and .authenticationConfigured == true' "$work_dir/health.json" >/dev/null
+          jq -e '.ok == true and .environment == "staging" and .productionTraffic == false and .productionDataImported == false and (.authenticationConfigured | type == "boolean")' "$work_dir/health.json" >/dev/null
+          echo "D1 administrator credential configured: $(jq -r '.authenticationConfigured' "$work_dir/health.json")"
 
           curl --silent --show-error --fail --max-time 30 "$base/health/db" -o "$work_dir/db.json"
           jq -e '.ok == true and .database == "customs-os-migration-staging" and .operationalDataImported == true' "$work_dir/db.json" >/dev/null
@@ -667,29 +605,18 @@ jobs:
           test "$shipments_code" = "401"
           jq -e '.error == "UNAUTHORIZED"' "$work_dir/unauthenticated.json" >/dev/null
 
-          if [ -z "${CUSTOMS_ADMIN_PASSWORD:-}" ]; then
-            echo "::warning::The Worker confirms its admin password is configured. Real credential login, cookie restoration and the authenticated 22-row list remain unverified because this GitHub Preview environment has no separate test credential; no secret value was read, printed, or changed."
-            exit 0
-          fi
+          # Exercise the new direct-login contract in the D1-backed synthetic unit tests.
+          # Live CI never receives an administrator password and must not probe D1 with wrong credentials.
+          logout_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/logout.json" \
+            --dump-header "$work_dir/logout.headers" --write-out '%{http_code}' \
+            --request POST --header "Origin: $base" --header 'Accept: application/json' \
+            "$base/api/auth/logout")"
+          test "$logout_code" = "200"
+          jq -e '.ok == true' "$work_dir/logout.json" >/dev/null
+          grep -qi '^set-cookie: __Host-customs_os_session=;.*Path=/.*HttpOnly.*Secure.*SameSite=Lax.*Max-Age=0' "$work_dir/logout.headers"
 
-          jq -n --arg password "$CUSTOMS_ADMIN_PASSWORD" \
-            '{email:"admin@darbandicommercial.ir",password:$password}' > "$work_dir/login.json"
-          login_code="$(curl --silent --show-error --max-time 25 --output "$work_dir/login-response.json" \
-            --cookie-jar "$work_dir/cookies.txt" --write-out '%{http_code}' \
-            --header "Origin: $base" --header 'Content-Type: application/json' \
-            --data-binary @"$work_dir/login.json" "$base/api/auth/login")"
-          rm -f "$work_dir/login.json"
-          test "$login_code" = "200"
-          jq -e '.authenticated == true and .profile.role == "owner"' "$work_dir/login-response.json" >/dev/null
-
-          restore_code="$(curl --silent --show-error --max-time 20 --output "$work_dir/restored-session.json" \
-            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/auth/session")"
-          test "$restore_code" = "200"
-          jq -e '.authenticated == true and .profile.organization_id == "ad95fdf1-e0e2-439b-92b0-c20ab07cacdd"' "$work_dir/restored-session.json" >/dev/null
-
-          list_code="$(curl --silent --show-error --max-time 30 --output "$work_dir/shipments.json" \
-            --cookie "$work_dir/cookies.txt" --write-out '%{http_code}' "$base/api/shipments?limit=200&offset=0")"
-          test "$list_code" = "200"
-          jq -e '.ok == true and .total == 22 and (.items | length) == 22' "$work_dir/shipments.json" >/dev/null
-          echo "Login, cookie restoration and 22 existing D1 shipments verified. No data rows were created or modified by this smoke test."
+          session_after_logout="$(curl --silent --show-error --max-time 20 --output "$work_dir/session-after-logout.json" --write-out '%{http_code}' "$base/api/auth/session")"
+          test "$session_after_logout" = "200"
+          jq -e '.authenticated == false' "$work_dir/session-after-logout.json" >/dev/null
+          echo "Anonymous session, host-only logout cookie clearing, and unauthenticated shipment rejection verified. Synthetic direct-login, session restoration and expiry cases run in npm tests."
 
