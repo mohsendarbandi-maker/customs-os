@@ -21,7 +21,7 @@ interface CredentialFixture {
 
 interface DbOptions {
   credential?: CredentialFixture | null;
-  previousAttempt?: { window_started_at: string; attempts: number; locked_until: string | null } | null;
+  previousAttempt?: { window_started_at: string; attempts: number } | null;
   session?: { user_id: string; expires_at: string; session_id: string | null; revoked_at: string | null } | null;
 }
 
@@ -42,7 +42,7 @@ function makeDb(options: DbOptions = {}) {
           return this;
         },
         async first<T = Record<string, unknown>>() {
-          if (sql.includes('SELECT window_started_at, attempts, locked_until FROM customs_admin_login_attempts')) {
+          if (sql.includes('SELECT window_started_at, attempts FROM customs_admin_login_attempts')) {
             return (options.previousAttempt ?? null) as T | null;
           }
           if (sql.includes('INSERT INTO customs_admin_login_attempts')) {
@@ -153,9 +153,6 @@ describe('D1 administrator login contract', () => {
     expect(response.status).toBe(200);
     expect(body.authenticated).toBe(true);
     expect((body.profile as Record<string, unknown>).role).toBe('owner');
-    const credentialLookup = database.statements.find((item) => item.sql.includes('SELECT c.email, c.user_id, c.verifier, p.id'));
-    expect(credentialLookup?.sql).toContain('NULL AS client_id');
-    expect(credentialLookup?.sql).toContain('NULL AS phone');
 
     const cookie = response.headers.get('set-cookie') || '';
     expect(cookie).toMatch(/^__Host-customs_os_session=[0-9a-f]{64};/i);
@@ -203,7 +200,6 @@ describe('D1 administrator login contract', () => {
       previousAttempt: {
         window_started_at: new Date().toISOString(),
         attempts: 5,
-        locked_until: new Date(Date.now() + 60_000).toISOString(),
       },
     });
     const response = await stagingWorker.fetch(loginRequest(), makeEnv(database));
@@ -258,11 +254,6 @@ describe('D1 administrator login contract', () => {
     expect(response.status).toBe(200);
     expect(body.authenticated).toBe(true);
     expect((body.profile as Record<string, unknown>).id).toBe('synthetic-owner-user-id');
-    const profileLookup = database.statements.find((item) => item.sql.includes('FROM customs_admin_credentials c JOIN profiles p'));
-    expect(profileLookup?.sql).toContain('NULL AS client_id');
-    expect(profileLookup?.sql).toContain('NULL AS phone');
-    expect(profileLookup?.sql).not.toContain('p.client_id');
-    expect(profileLookup?.sql).not.toContain('p.phone');
   });
   it('revokes the synthetic current session and clears the single __Host cookie on logout', async () => {
     const database = makeDb({

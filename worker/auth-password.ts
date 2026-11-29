@@ -4,6 +4,8 @@ export const AUTH_PASSWORD_PARAMETERS = Object.freeze({
   iterations: parameters.iterations,
   saltBytes: parameters.saltBytes,
   derivedKeyBytes: parameters.derivedKeyBytes,
+  minVerifierIterations: parameters.minVerifierIterations,
+  maxVerifierIterations: parameters.maxVerifierIterations,
 });
 
 const VERIFIER_ALGORITHM = 'pbkdf2-sha256';
@@ -83,7 +85,8 @@ function parseVerifier(verifier: string | null | undefined): ParsedVerifier | nu
   const iterations = Number(parts[1]);
   if (
     !Number.isSafeInteger(iterations) ||
-    iterations !== AUTH_PASSWORD_PARAMETERS.iterations
+    iterations < AUTH_PASSWORD_PARAMETERS.minVerifierIterations ||
+    iterations > AUTH_PASSWORD_PARAMETERS.maxVerifierIterations
   ) {
     return null;
   }

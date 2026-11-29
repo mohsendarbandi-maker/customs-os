@@ -1,3 +1,5 @@
+import { readAuthSessionToken } from './auth-session-cookie';
+
 interface D1SessionStatement {
   bind(...values: unknown[]): D1SessionStatement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -20,23 +22,8 @@ interface SessionRow {
   revoked_at: string | null;
 }
 
-const AUTH_COOKIE_NAMES = ['__Host-customs_os_session', '__Host-customs_os_stage_session', 'customs_os_session', 'customs_os_stage_session'] as const;
-
 function readAuthToken(request: Request): string | null {
-  const cookies = new Map<string, string>();
-  for (const part of (request.headers.get('cookie') || '').split(';')) {
-    const separator = part.indexOf('=');
-    if (separator <= 0) continue;
-    const name = part.slice(0, separator).trim();
-    if (!AUTH_COOKIE_NAMES.includes(name as (typeof AUTH_COOKIE_NAMES)[number])) continue;
-    cookies.set(name, part.slice(separator + 1).trim());
-  }
-
-  for (const name of AUTH_COOKIE_NAMES) {
-    const token = cookies.get(name);
-    if (token) return token;
-  }
-  return null;
+  return readAuthSessionToken(request);
 }
 
 async function hashSessionToken(token: string): Promise<string> {

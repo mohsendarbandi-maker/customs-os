@@ -1,4 +1,5 @@
 import { resolveCloudflareAuthSession } from './cloudflare-auth-session';
+import { handleAuthApi } from './auth-api';
 import { resolveCloudflareAuthProfile, type CloudflareAppDatabase } from './cloudflare-auth-profile';
 import { handleShipmentsApi, type ShipmentsD1Database } from './shipments-api';
 import { handleCasesApi, type CasesD1Database } from './cases-api';
@@ -287,6 +288,8 @@ async function serveMaritimeConditions(request: Request): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const authResponse = await handleAuthApi(request, env.CUSTOMS_AUTH_DB, url);
+    if (authResponse) return authResponse;
 
     // Supabase-compatible API paths are retired. Return JSON instead of forwarding
     // traffic or allowing the SPA asset fallback to answer these requests.

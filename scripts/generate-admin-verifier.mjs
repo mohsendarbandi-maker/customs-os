@@ -1,125 +1,113 @@
 #!/usr/bin/env node
 import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
-const parametersPath = fileURLToPath(
-  new URL('../worker/auth-password-parameters.json', import.meta.url),
-);
-const parameters = JSON.parse(readFileSync(parametersPath, 'utf8'));
-const ADMIN_EMAIL = 'admin@darbandicommercial.ir';
+const parameterPath = new URL('../worker/auth-password-parameters.json', import.meta.url);
+const parameters = JSON.parse(readFileSync(parameterPath, 'utf8'));
+const iterations = Number(parameters.iterations);
+const saltBytes = Number(parameters.saltBytes);
+const derivedKeyBytes = Number(parameters.derivedKeyBytes);
+const minVerifierIterations = Number(parameters.minVerifierIterations);
+const maxVerifierIterations = Number(parameters.maxVerifierIterations);
 
-function readArgument(name) {
-  const index = process.argv.indexOf(name);
-  return index >= 0 ? process.argv[index + 1] : '';
+function assertParameters() {
+  if (!Number.isSafeInteger(iterations) || iterations < minVerifierIterations || iterations > maxVerifierIterations ||
+      !Number.isSafeInteger(minVerifierIterations) || minVerifierIterations < 1 ||
+      !Number.isSafeInteger(maxVerifierIterations) || maxVerifierIterations < minVerifierIterations ||
+      !Number.isSafeInteger(saltBytes) || saltBytes < 16 || saltBytes > 64 ||
+      !Number.isSafeInteger(derivedKeyBytes) || derivedKeyBytes < 32 || derivedKeyBytes > 64) {
+    throw new Error('Unsupported auth password parameter file; no verifier was generated.');
+  }
 }
 
-function sqlString(value) {
-  return "'" + String(value).replaceAll("'", "''") + "'";
-}
-
-async function readPasswordFromStdin() {
-  if (!process.stdin.isTTY) {
-    const chunks = [];
-    for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
-    return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+function readHiddenPassword() {
+  if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== 'function') {
+    throw new Error('Run this command in an interactive terminal so the password can be entered without echo.');
   }
 
   return new Promise((resolve, reject) => {
-    const stdin = process.stdin;
+    const input = process.stdin;
     let password = '';
     let finished = false;
-
+    const cleanup = () => {
+      input.removeListener('data', onData);
+      input.setRawMode(false);
+      input.pause();
+      process.stderr.write('\n');
+    };
     const finish = (error) => {
       if (finished) return;
       finished = true;
-      stdin.removeListener('data', onData);
-      stdin.setRawMode(false);
-      stdin.pause();
-      process.stderr.write('\n');
+      cleanup();
       if (error) reject(error);
       else resolve(password);
     };
-
     const onData = (chunk) => {
       for (const character of String(chunk)) {
-        if (character === '\u0003') {
-          finish(new Error('Password input cancelled.'));
-          return;
-        }
-        if (character === '\r' || character === '\n') {
-          finish();
-          return;
-        }
-        if (character === '\u0008' || character === '\u007f') {
-          password = password.slice(0, -1);
+        if (character === '\u0003') return finish(new Error('Cancelled.'));
+        if (character === '\r' || character === '\n') return finish();
+        if (character === '\u007f' || character === '\b') {
+          if (password.length) {
+            password = password.slice(0, -1);
+            process.stderr.write('\b \b');
+          }
           continue;
         }
-        password += character;
+        if (character >= ' ' && character !== '\u007f') {
+          password += character;
+          process.stderr.write('*');
+        }
       }
     };
-
-    stdin.setRawMode(true);
-    stdin.setEncoding('utf8');
-    stdin.resume();
-    stdin.on('data', onData);
-    process.stderr.write('Admin password (hidden): ');
+    process.stderr.write('Enter the new administrator password (input hidden): ');
+    input.setEncoding('utf8');
+    input.setRawMode(true);
+    input.resume();
+    input.on('data', onData);
   });
 }
 
 async function main() {
-  const userId = readArgument('--user-id');
-  if (!userId || process.argv.includes('--help') || process.argv.includes('-h')) {
-    process.stderr.write(
-      'Usage: node scripts/generate-admin-verifier.mjs --user-id <profiles.id> < admin-password.txt\n' +
-      'Or run interactively and type the password at the hidden stdin prompt.\n',
-    );
-    process.exitCode = 2;
+  assertParameters();
+
+  if (process.argv.includes('--check')) {
+    process.stdout.write(JSON.stringify({
+      algorithm: 'pbkdf2-sha256',
+      iterations,
+      minVerifierIterations,
+      maxVerifierIterations,
+      saltBytes,
+      derivedKeyBytes,
+      source: 'worker/auth-password-parameters.json',
+      secretRead: false,
+      verifierGenerated: false,
+    }, null, 2) + '\n');
     return;
   }
 
-  const password = await readPasswordFromStdin();
-  if (password.length < 12 || password.length > 256) {
-    throw new Error('Password must contain between 12 and 256 characters.');
+  if (process.argv.length > 2) {
+    throw new Error('No password may be supplied as an argument. Run without arguments and enter it at the hidden prompt.');
   }
 
-  const salt = randomBytes(parameters.saltBytes);
-  const hash = pbkdf2Sync(
-    password,
-    salt,
-    parameters.iterations,
-    parameters.derivedKeyBytes,
-    'sha256',
-  );
+  const password = await readHiddenPassword();
+  if (password.length < 8 || password.length > 256) {
+    throw new Error('Password length must be between 8 and 256 characters.');
+  }
+
+  const salt = randomBytes(saltBytes);
+  const derived = pbkdf2Sync(password, salt, iterations, derivedKeyBytes, 'sha256');
   const verifier = [
     'pbkdf2-sha256',
-    String(parameters.iterations),
+    String(iterations),
     salt.toString('hex'),
-    hash.toString('hex'),
+    derived.toString('hex'),
   ].join('$');
 
-  const now = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
-  const sql =
-    'INSERT INTO customs_admin_credentials (email, user_id, verifier, created_at, updated_at)\n' +
-    'VALUES (' + [
-      sqlString(ADMIN_EMAIL),
-      sqlString(userId),
-      sqlString(verifier),
-      now,
-      now,
-    ].join(', ') + ')\n' +
-    'ON CONFLICT(email) DO UPDATE SET\n' +
-    '  user_id = excluded.user_id,\n' +
-    '  verifier = excluded.verifier,\n' +
-    '  updated_at = ' + now + ';\n';
-
-  // Standard output intentionally contains only the SQL statement.
-  // Never log, echo, persist, or transmit the supplied password.
-  process.stdout.write(sql);
+  // The verifier is emitted only to this local terminal for the administrator's manual D1 update.
+  process.stdout.write(verifier + '\n');
 }
 
 main().catch((error) => {
-  const message = error instanceof Error ? error.message : 'Verifier generation failed.';
-  process.stderr.write(message + '\n');
+  process.stderr.write((error instanceof Error ? error.message : 'Verifier generation failed.') + '\n');
   process.exitCode = 1;
 });

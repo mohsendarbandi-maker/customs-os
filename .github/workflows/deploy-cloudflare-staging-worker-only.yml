@@ -1,4 +1,4 @@
-name: Customs OS Staging Worker-only Deploy (preserve existing site assets)
+name: Customs OS Staging Worker-only Deploy (preserve D1 and existing site assets)
 
 on:
   push:
@@ -28,32 +28,75 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-
+      - name: Read-only map of the live root and mobile host to Cloudflare Workers (before build/deploy)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const token = process.env.CLOUDFLARE_API_TOKEN || '';
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+          const api = 'https://api.cloudflare.com/client/v4';
+          const zoneId = 'cadeaeb6deb10539476b7acf2b3ebf63';
+          const hosts = ['darbandicommercial.ir', 'mobile.darbandicommercial.ir'];
+          if (!token || !accountId) throw new Error('Preview Cloudflare credentials are unavailable; no deployment will run.');
+          async function get(url) {
+            const response = await fetch(url, {
+              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+              cache: 'no-store',
+              signal: AbortSignal.timeout(20000),
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.success !== true) {
+              const codes = Array.isArray(payload?.errors) ? payload.errors.map((item) => item.code) : [];
+              throw new Error('Read-only Cloudflare route inventory failed (HTTP ' + response.status + ', codes ' + codes.join(',') + ').');
+            }
+            return Array.isArray(payload.result) ? payload.result : [];
+          }
+          const [routes, domains] = await Promise.all([
+            get(api + '/zones/' + zoneId + '/workers/routes'),
+            get(api + '/accounts/' + encodeURIComponent(accountId) + '/workers/domains'),
+          ]);
+          const mapping = hosts.map((hostname) => ({
+            hostname,
+            workerDomains: domains.filter((item) => String(item.hostname || '').toLowerCase() === hostname)
+              .map((item) => ({ service: item.service || null, environment: item.environment || null, enabled: item.enabled !== false })),
+            zoneRoutes: routes.filter((item) => {
+              const patternHost = String(item.pattern || '').split('/')[0].toLowerCase();
+              return patternHost === hostname ||
+                (patternHost === '*.darbandicommercial.ir' && hostname.endsWith('.darbandicommercial.ir'));
+            }).map((item) => ({ pattern: item.pattern, script: item.script || null })),
+          }));
+          const audit = { inspection: 'read_only', at: new Date().toISOString(), domainToWorker: mapping };
+          console.log('INITIAL_READ_ONLY_DOMAIN_ROUTE_AUDIT ' + JSON.stringify(audit));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Live Cloudflare domain-to-Worker mapping (read-only; before deployment)',
+            '',
+            '```json',
+            JSON.stringify(audit, null, 2),
+            '```',
+            '',
+          ].join('\\n'));
+          NODE
       - name: Install locked project dependencies
         run: npm install --no-audit --no-fund
-
-      - name: Run Cloudflare/D1/Worker staging tests
+      - name: Validate auth verifier configuration without reading any password or verifier
+        run: npm run auth:verifier:check
+      - name: Run Cloudflare and Worker tests
         run: npm run test:staging
-
       - name: Run every Worker-local test
         run: npx vitest run worker
-
       - name: TypeScript
         run: npm run typecheck
-
       - name: ESLint
         run: npm run lint
-
-      - name: Build source tree (assets are not uploaded by this workflow)
+      - name: Build source tree (assets will not be uploaded)
         run: npm run build
-
       - name: Bundle only the Staging Worker (dry-run; do not upload assets)
         shell: bash
         run: |
@@ -75,69 +118,50 @@ jobs:
             }
           };
           visit(root);
-          if (files.length !== 1) {
-            throw new Error('Expected exactly one self-contained Worker JS module; found ' + files.length + '. No deploy will run.');
-          }
+          if (files.length !== 1) throw new Error('Expected one self-contained Worker module; found ' + files.length + '.');
           const bytes = statSync(files[0]).size;
-          if (bytes < 1024) throw new Error('The bundled Worker module is unexpectedly small.');
+          if (bytes < 1024) throw new Error('Worker bundle is unexpectedly small.');
           const summary = { module: relative(root, files[0]), bytes, moduleCount: files.length };
           console.log(JSON.stringify(summary));
           writeFileSync(process.env.RUNNER_TEMP + '/customs-os-worker-only-bundle.json', JSON.stringify(summary));
           NODE
-
-      - name: Verify isolated Staging, D1 migration state, retain bindings/assets, deploy Worker, and smoke-test login
+      - name: Read-only preflight, map live domains, deploy Staging Worker, and verify without D1 writes
         shell: bash
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
-          import { execFileSync } from 'node:child_process';
           import { basename, join } from 'node:path';
           import { createHash } from 'node:crypto';
 
           const config = JSON.parse(readFileSync('wrangler.migration-staging.jsonc', 'utf8'));
-          const database = (config.d1_databases || []).find((item) => item.binding === 'MIGRATION_DB');
+          const d1 = (config.d1_databases || []).find((item) => item.binding === 'MIGRATION_DB');
           const expected = {
             worker: 'customs-os-migration-staging',
             database: 'customs-os-migration-staging',
             databaseId: 'b938fa3c-4995-4d27-aeda-f72f2d484a3c',
-            adminEmail: 'admin@darbandicommercial.ir',
             workerUrl: 'https://customs-os-migration-staging.mohsen-darbandi.workers.dev',
             productionHosts: ['darbandicommercial.ir', 'mobile.darbandicommercial.ir'],
             zoneId: 'cadeaeb6deb10539476b7acf2b3ebf63',
-            expectedPendingMigrations: [
-              '0010_file_manager_binary_verification.sql',
-              '0011_auth_login_lockout.sql',
-              '0012_operational_reminders.sql',
-              '0013_pdf_studio_recognition_samples.sql',
-              '0014_chat_text_core.sql',
-              '0015_admin_password_credentials.sql',
-            ],
           };
           const token = process.env.CLOUDFLARE_API_TOKEN || '';
           const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || '';
-          const password = process.env.CUSTOMS_ADMIN_PASSWORD || '';
           const apiBase = 'https://api.cloudflare.com/client/v4';
           const report = {
-            target: expected.worker,
-            d1Target: expected.database,
+            targetWorker: expected.worker,
+            targetDatabase: expected.database,
             staticAssetsUpload: false,
-            d1MigrationsApplied: false,
+            d1SchemaWrites: false,
+            d1DataWrites: false,
             bindingsPreserved: false,
             assetsPreserved: false,
             workerDeployed: false,
             healthVerified: false,
-            loginVerified: false,
-            sessionRestoreVerified: false,
-            logoutVerified: false,
-            postLogoutRejected: false,
+            authRoutesRespond: false,
           };
 
           function assert(condition, message) {
             if (!condition) throw new Error(message);
-          }
-          function normalize(value) {
-            return String(value ?? '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
           }
           function sha256(value) {
             return createHash('sha256').update(value).digest('hex');
@@ -154,7 +178,7 @@ jobs:
               headers: {
                 Authorization: 'Bearer ' + token,
                 Accept: 'application/json',
-                ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+                ...(init.body ? { 'Content-Type': 'application/json' } : {}),
                 ...(init.headers || {}),
               },
               cache: 'no-store',
@@ -172,13 +196,14 @@ jobs:
             );
             assert(Array.isArray(payload.result), 'D1 query returned no result list.');
             const failed = payload.result.filter((item) => item?.success !== true);
-            assert(failed.length === 0, 'A read-only D1 query failed; no Worker upload will run.');
+            assert(failed.length === 0, 'A read-only D1 query failed; no Worker deployment will run.');
             return payload.result.flatMap((item) => Array.isArray(item.results) ? item.results : []);
           }
           async function workerJson(path, init = {}) {
             const response = await fetch(expected.workerUrl + path, {
               ...init,
               cache: 'no-store',
+              redirect: 'manual',
               signal: AbortSignal.timeout(25000),
             });
             let body = null;
@@ -186,309 +211,170 @@ jobs:
             return { response, body };
           }
 
-          assert(Boolean(token && accountId && password), 'Preview environment credentials are missing.');
-          assert(password.length >= 8 && password.length <= 256, 'The existing Staging admin Secret is outside the Worker login length policy.');
+          assert(Boolean(token && accountId), 'Preview-scoped Cloudflare deployment credentials are unavailable.');
           assert(
             config.name === expected.worker &&
+            config.main === 'worker/migration-staging.ts' &&
             config.workers_dev === true &&
             config.preview_urls === false &&
             config.vars?.MIGRATION_ENVIRONMENT === 'staging' &&
             config.vars?.PRODUCTION_DATA_IMPORTED === 'false' &&
             (!Array.isArray(config.routes) || config.routes.length === 0) &&
-            database?.database_name === expected.database &&
-            String(database?.database_id || '').toLowerCase() === expected.databaseId &&
-            config.assets?.binding === 'ASSETS' &&
-            config.assets?.directory === './dist' &&
-            Boolean(database?.migrations_dir),
-            'The checked-in configuration is not the exact isolated Staging Worker/D1 target.',
+            d1?.binding === 'MIGRATION_DB' &&
+            d1?.database_name === expected.database &&
+            String(d1?.database_id || '').toLowerCase() === expected.databaseId &&
+            config.assets?.binding === 'ASSETS',
+            'Checked-in config is not the pinned isolated Staging Worker/D1 target.',
           );
           assert(!config.r2_buckets && !config.kv_namespaces && !config.queues && !config.ai &&
-            !config.vectorize && !config.services, 'A paid or non-approved resource binding exists in the Staging Wrangler config.');
+            !config.vectorize && !config.services, 'A non-approved paid or service binding exists in Staging config.');
 
-          const dir = database.migrations_dir;
-          const localMigrations = readdirSync(dir)
-            .filter((name) => name.toLowerCase().endsWith('.sql'))
-            .sort();
-          assert(localMigrations.length > 0, 'No versioned D1 migration files were found.');
-          const databaseInfo = await cloudflare(
+          const dbInfo = await cloudflare(
             apiBase + '/accounts/' + encodeURIComponent(accountId) + '/d1/database/' + expected.databaseId,
           );
-          const info = databaseInfo.result || {};
-          assert(
-            info.name === expected.database &&
-            String(info.uuid || info.id || info.database_id || '').toLowerCase() === expected.databaseId,
-            'Cloudflare live D1 identity did not match the pinned Staging database.',
-          );
+          assert(dbInfo.result?.name === expected.database &&
+            String(dbInfo.result?.uuid || dbInfo.result?.id || dbInfo.result?.database_id || '').toLowerCase() === expected.databaseId,
+            'Live D1 database identity does not match the pinned Staging database.');
 
-          const migrationTable = await d1Query(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='d1_migrations' LIMIT 1",
+          const tableRows = await d1Query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
           );
-          assert(migrationTable.length === 1, 'The D1 migration ledger is missing; refusing Worker-only deployment.');
-          const migrationColumns = await d1Query('PRAGMA table_info(d1_migrations)');
-          assert(migrationColumns.some((item) => item.name === 'name'), 'The D1 migration ledger schema is unexpected.');
-          const appliedRows = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
-          const appliedMigrations = appliedRows.map((item) => String(item.name));
-          const appliedSet = new Set(appliedMigrations);
-          const localSet = new Set(localMigrations);
-          const pending = localMigrations.filter((name) => !appliedSet.has(name));
-          const unknownApplied = appliedMigrations.filter((name) => !localSet.has(name));
-          const requiredHistoricalMigrations = [
-            '0001_migration_control.sql',
-            '0002_restore_customs_offices_reference_rows.sql',
-            '0003_clients_api_audit.sql',
-            '0004_cases_read_api_indexes.sql',
-            '0005_auth_device_sessions.sql',
-            '0006_registration_orders_api.sql',
-            '0007_registration_order_integer_capacity.sql',
-            '0008_file_manager_search_fts.sql',
-            '0009_file_manager_telegram_upload_jobs.sql',
-            '0010_customs_declaration_workflow.sql',
-            '0011_case_permits.sql',
-            '0012_customs_declaration_exit_checklists.sql',
-            '0013_case_exit_operations.sql',
-            '0014_cloudflare_native_auth_credentials.sql',
-            '0015_cloudflare_native_auth_sessions.sql',
-            '0016_cloudflare_auth_challenges.sql',
-          ];
-          assert(requiredHistoricalMigrations.every((name) => appliedSet.has(name)),
-            'A historically applied Staging migration is missing from D1 ledger; refusing to guess or rewrite migration history.');
-          const expectedPending = new Set(expected.expectedPendingMigrations);
-          assert(pending.every((name) => expectedPending.has(name)),
-            'D1 has an unrecognized pending migration; refusing to apply it.');
-          assert(unknownApplied.length === 0,
-            'D1 has an applied migration absent from this source tree; refusing to overwrite the Worker.');
-          const migrationLedgerAudit = {
-            localMigrationCount: localMigrations.length,
-            appliedMigrationCount: appliedMigrations.length,
-            pendingMigrationNames: pending,
-            unknownAppliedMigrationNames: unknownApplied,
-            historicalMigrationsVerified: requiredHistoricalMigrations.length,
-          };
-          console.log('Read-only D1 migration ledger audit:', JSON.stringify(migrationLedgerAudit, null, 2));
-
-          const listTables = async () => {
-            const rows = await d1Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
-            return new Set(rows.map((item) => String(item.name)));
-          };
-          const liveTables = await listTables();
+          const tableNames = new Set(tableRows.map((row) => String(row.name)));
           const requiredTables = [
             'profiles', 'customs_admin_credentials', 'customs_admin_sessions',
-            'customs_os_auth_credentials', 'customs_os_auth_principals', 'customs_os_auth_sessions',
-            'customs_os_auth_login_attempts', 'customs_os_auth_audit_events', 'customs_os_auth_events',
-            'customs_os_auth_challenges', 'customs_declaration_workflow', 'customs_declaration_workflow_events',
-            'permits', 'declaration_checklist_items', 'declaration_exit_checklist_items',
-            'customs_operation_rules', 'customs_operation_learning_events', 'case_exit_operations',
+            'customs_admin_login_attempts', 'customs_os_auth_events',
           ];
-          assert(requiredTables.every((name) => liveTables.has(name)),
-            'A table created by the verified historical migration set is missing from Staging D1.');
-          const profileColumns = await d1Query('PRAGMA table_info(profiles)');
-          const profileColumnNames = new Set(profileColumns.map((item) => String(item.name)));
-          for (const column of ['id', 'email', 'organization_id', 'role', 'is_active']) {
-            assert(profileColumnNames.has(column), 'A required profiles column is missing.');
-          }
-          const sessionColumns = await d1Query('PRAGMA table_info(customs_admin_sessions)');
-          assert(sessionColumns.some((item) => item.name === 'user_id'), 'The D1 session table cannot support the current Worker.');
-          const credentialColumns = await d1Query('PRAGMA table_info(customs_admin_credentials)');
-          const credentialColumnNames = new Set(credentialColumns.map((item) => String(item.name)));
-          for (const column of ['id', 'email', 'password_salt', 'password_hash', 'iterations', 'updated_at', 'user_id', 'verifier']) {
-            assert(credentialColumnNames.has(column), 'The pre-existing admin credential schema does not yet satisfy Worker auth requirements.');
-          }
-          const credentialIndexes = await d1Query('PRAGMA index_list(customs_admin_credentials)');
-          assert(credentialIndexes.some((item) => item.name === 'customs_admin_credentials_user_id_idx'),
-            'The additive admin credential index is absent; refusing Worker-only deployment.');
+          assert(requiredTables.every((name) => tableNames.has(name)),
+            'Staging D1 is missing one or more existing auth tables; no D1 changes were attempted.');
 
-          const loginAttemptColumns = await d1Query('PRAGMA table_info(customs_admin_login_attempts)');
-          const hasLockedUntil = loginAttemptColumns.some((item) => item.name === 'locked_until');
-          if (pending.includes('0011_auth_login_lockout.sql')) {
-            assert(!hasLockedUntil, 'The lockout migration is pending but its column already exists; refusing a duplicate ALTER.');
-          } else {
-            assert(hasLockedUntil, 'The lockout migration is recorded as applied but its column is missing.');
-          }
-          const pendingTableTargets = {
-            '0010_file_manager_binary_verification.sql': ['file_manager_binary_audit_runs', 'file_manager_binary_verification'],
-            '0012_operational_reminders.sql': ['operational_reminders'],
-            '0013_pdf_studio_recognition_samples.sql': ['pdf_document_recognition_samples'],
-            '0014_chat_text_core.sql': ['chat_conversations', 'chat_conversation_members', 'chat_messages'],
+          const columns = async (table) => new Set(
+            (await d1Query('PRAGMA table_info("' + table.replace(/"/g, '""') + '")'))
+              .map((column) => String(column.name)),
+          );
+          const profileColumns = await columns('profiles');
+          const credentialColumns = await columns('customs_admin_credentials');
+          const sessionColumns = await columns('customs_admin_sessions');
+          const attemptsColumns = await columns('customs_admin_login_attempts');
+          const authSchemaAudit = {
+            profiles: [...profileColumns].sort(),
+            customs_admin_credentials: [...credentialColumns].sort(),
+            customs_admin_sessions: [...sessionColumns].sort(),
+            customs_admin_login_attempts: [...attemptsColumns].sort(),
           };
-          for (const [migration, targets] of Object.entries(pendingTableTargets)) {
-            if (pending.includes(migration)) {
-              assert(targets.every((name) => !liveTables.has(name)),
-                'A pending migration target table already exists without its ledger entry: ' + migration);
-            }
+          console.log('READ_ONLY_AUTH_SCHEMA_AUDIT ' + JSON.stringify(authSchemaAudit));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Read-only auth table column inventory',
+            '',
+            '```json',
+            JSON.stringify(authSchemaAudit, null, 2),
+            '```',
+            '',
+          ].join('\\n'));
+          for (const name of ['id','organization_id','role','client_id','full_name','phone','is_active']) {
+            assert(profileColumns.has(name), 'Staging profiles table is missing required auth column: ' + name);
           }
-          if (pending.includes('0015_admin_password_credentials.sql')) {
-            assert(liveTables.has('customs_admin_credentials'), 'The pre-provisioned staging admin credential slot is missing.');
+          for (const name of ['email','user_id','verifier']) {
+            assert(credentialColumns.has(name), 'Staging admin credentials table is missing required column: ' + name);
+          }
+          for (const name of ['user_id','token_hash','expires_at','session_id','revoked_at','device_label','app_origin','last_seen_at']) {
+            assert(sessionColumns.has(name), 'Staging sessions table is missing required column: ' + name);
+          }
+          for (const name of ['ip_hash','window_started_at','attempts']) {
+            assert(attemptsColumns.has(name), 'Staging login-attempt table is missing required column: ' + name);
           }
 
-          // Snapshot every countable data table before any D1 mutation.
-          // _cf_KV is internal; d1_migrations is snapshotted separately because
-          // the migration runner is expected to append one ledger row per file.
+          const migrationsBefore = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
+          const migrationNamesBefore = migrationsBefore.map((row) => String(row.name));
           const beforeCounts = {};
-          for (const table of liveTables) {
+          for (const table of tableNames) {
             if (table === '_cf_KV' || table === 'd1_migrations') continue;
             const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
             const count = Number(rows[0]?.count ?? -1);
-            assert(Number.isSafeInteger(count) && count >= 0, 'Could not verify a Staging D1 baseline count for ' + table + '.');
+            assert(Number.isSafeInteger(count) && count >= 0, 'Could not verify Staging D1 baseline for ' + table);
             beforeCounts[table] = count;
           }
-          const migrationsBeforeCount = appliedMigrations.length;
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Read-only Staging D1 baseline',
+            '',
+            '- Database: `' + expected.database + '`',
+            '- Database ID: `' + expected.databaseId + '`',
+            '- D1 schema/data mutations in this workflow: **none**',
+            '- Migration ledger entries before deployment: **' + migrationNamesBefore.length + '**',
+            '- Existing tables row-count snapshotted: **' + Object.keys(beforeCounts).length + '**',
+            '- Credential/verifier/password rows or values were not selected.',
+            '',
+          ].join('\n'));
 
-          let preMigrationBookmark = null;
-          if (pending.length) {
-            // D1 uses FTS5 virtual tables, which the single-file SQL export command cannot dump.
-            // Time Travel is always on for production-backed D1 and provides a precise pre-migration restore point.
-            const timeTravelOutput = execFileSync('npx', [
-              'wrangler@4', 'd1', 'time-travel', 'info', expected.database,
-              '--config', 'wrangler.migration-staging.jsonc',
-            ], { encoding: 'utf8', env: process.env, maxBuffer: 8 * 1024 * 1024 });
-            const bookmarkMatch = timeTravelOutput.match(/current bookmark is ['\"]([^'\"]+)['\"]/i);
-            assert(bookmarkMatch && /^[0-9a-f-]{32,64}$/i.test(bookmarkMatch[1]),
-              'Cloudflare D1 did not return a valid pre-migration Time Travel bookmark; no schema migration will run.');
-            preMigrationBookmark = bookmarkMatch[1];
-            appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-              '## Staging D1 pre-migration recovery point',
-              '',
-              '- Database: `' + expected.database + '`',
-              '- Database ID: `' + expected.databaseId + '`',
-              '- Time Travel bookmark: `' + preMigrationBookmark + '`',
-              '- Migrations to apply: `' + pending.join('`, `') + '`',
-              '- No Production database or hostname is targeted.',
-              '',
-              'Rollback is destructive and must only be executed after an explicit rollback decision:',
-              '',
-              '```bash',
-              'npx wrangler@4 d1 time-travel restore ' + expected.database + ' --bookmark=' + preMigrationBookmark + ' --config wrangler.migration-staging.jsonc',
-              '```',
-              '',
-            ].join('\n'));
-            console.log('Pre-migration D1 Time Travel bookmark verified:', JSON.stringify({ bookmark: preMigrationBookmark, pendingMigrationCount: pending.length }));
-
-            // Wrangler captures a D1 backup during migrations apply and rolls back a migration that fails.
-            // All pre-existing table row counts are verified unchanged below.
-            execFileSync('npx', [
-              'wrangler@4', 'd1', 'migrations', 'apply', expected.database, '--remote',
-              '--config', 'wrangler.migration-staging.jsonc',
-            ], { encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024 });
-          }
-
-          const appliedAfterRows = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
-          const appliedAfter = appliedAfterRows.map((item) => String(item.name));
-          const appliedAfterSet = new Set(appliedAfter);
-          assert(localMigrations.every((name) => appliedAfterSet.has(name)) &&
-            appliedAfter.length === localMigrations.length,
-            'D1 migration ledger does not exactly match the versioned Staging migration source after apply.');
-          const newlyApplied = appliedAfter.filter((name) => !appliedSet.has(name));
-          assert(newlyApplied.length === pending.length && pending.every((name) => newlyApplied.includes(name)),
-            'The set of applied Staging migrations differs from the preflight allowlist.');
-          report.d1MigrationsApplied = newlyApplied.length > 0;
-          const tablesAfterMigrations = await listTables();
-          const requiredNewTables = [
-            'file_manager_binary_audit_runs', 'file_manager_binary_verification',
-            'operational_reminders', 'pdf_document_recognition_samples',
-            'chat_conversations', 'chat_conversation_members', 'chat_messages',
-          ];
-          assert(requiredNewTables.every((name) => tablesAfterMigrations.has(name)),
-            'One or more additive Staging D1 feature tables were not created.');
-          for (const table of requiredNewTables) {
-            const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table + '"');
-            assert(Number(rows[0]?.count ?? -1) === 0, 'A newly created feature table unexpectedly contains rows: ' + table);
-          }
-          const loginAttemptColumnsAfter = await d1Query('PRAGMA table_info(customs_admin_login_attempts)');
-          assert(loginAttemptColumnsAfter.some((item) => item.name === 'locked_until'),
-            'The Staging auth lockout column is missing after migrations.');
-          const appliedCredentialColumnsAfter = await d1Query('PRAGMA table_info(customs_admin_credentials)');
-          const appliedCredentialColumnNamesAfter = new Set(appliedCredentialColumnsAfter.map((item) => String(item.name)));
-          assert(['user_id', 'verifier'].every((name) => appliedCredentialColumnNamesAfter.has(name)),
-            'The D1 administrator verifier columns are missing after migrations.');
-          const preservedAfterMigration = {};
-          for (const [table, beforeCount] of Object.entries(beforeCounts)) {
-            const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
-            preservedAfterMigration[table] = Number(rows[0]?.count ?? -1);
-            assert(preservedAfterMigration[table] === beforeCount,
-              'A pre-existing Staging table row count changed during additive migrations: ' + table);
-          }
-          const migrationSummary = {
-            backupCreated: pending.length > 0,
-            backupType: pending.length > 0 ? 'Cloudflare D1 Time Travel bookmark' : 'not required; no pending migrations',
-            preMigrationBookmark: pending.length > 0 ? preMigrationBookmark : null,
-            previousMigrationCount: migrationsBeforeCount,
-            appliedMigrationCount: appliedAfter.length,
-            newlyAppliedMigrations: newlyApplied,
-            preservedExistingTableCount: Object.keys(beforeCounts).length,
-            verifiedNewEmptyTables: requiredNewTables,
+          const [routePayload, domainPayload] = await Promise.all([
+            cloudflare(apiBase + '/zones/' + expected.zoneId + '/workers/routes'),
+            cloudflare(apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/domains'),
+          ]);
+          const routes = Array.isArray(routePayload.result) ? routePayload.result : [];
+          const domains = Array.isArray(domainPayload.result) ? domainPayload.result : [];
+          const matchingRoutes = (hostname) => routes.filter((item) => {
+            const patternHost = String(item.pattern || '').split('/')[0].toLowerCase();
+            return patternHost === hostname ||
+              (patternHost === '*.darbandicommercial.ir' && hostname.endsWith('.darbandicommercial.ir'));
+          }).map((item) => ({ pattern: item.pattern, script: item.script || null }));
+          const domainMapping = expected.productionHosts.map((hostname) => ({
+            hostname,
+            workerDomain: domains.filter((item) => String(item.hostname || '').toLowerCase() === hostname)
+              .map((item) => ({ service: item.service || null, environment: item.environment || null, enabled: item.enabled !== false })),
+            zoneRoutes: matchingRoutes(hostname),
+          }));
+          const routeAudit = {
+            checkedAt: new Date().toISOString(),
+            productionHostWorkerMapping: domainMapping,
+            stagingWorker: expected.worker,
+            stagingWorkersDevOnly: true,
+            stagingWorkerHasProductionRoute: routes.some((item) =>
+              item.script === expected.worker &&
+              expected.productionHosts.some((hostname) => matchingRoutes(hostname).some((route) => route.pattern === item.pattern))),
+            stagingWorkerHasProductionDomain: domains.some((item) =>
+              expected.productionHosts.includes(String(item.hostname || '').toLowerCase()) &&
+              item.service === expected.worker && item.enabled !== false),
           };
-          console.log('Staging D1 additive migration result:', JSON.stringify(migrationSummary, null, 2));
+          console.log('READ_ONLY_DOMAIN_ROUTE_AUDIT ' + JSON.stringify(routeAudit));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Read-only Cloudflare domain-to-Worker routing audit',
+            '',
+            '```json',
+            JSON.stringify(routeAudit, null, 2),
+            '```',
+            '',
+          ].join('\n'));
+          assert(!routeAudit.stagingWorkerHasProductionRoute && !routeAudit.stagingWorkerHasProductionDomain,
+            'A Production hostname is bound to the Staging Worker; refusing deployment.');
 
-          const workerSettings = await cloudflare(
+          const settingsResponse = await cloudflare(
             apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + encodeURIComponent(expected.worker) + '/settings',
           );
-          const settings = workerSettings.result || {};
+          const settings = settingsResponse.result || {};
           const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
-          assert(bindings.length > 0, 'Live Worker bindings were not returned; refusing to overwrite the version.');
+          assert(bindings.length > 0, 'Live Staging Worker bindings were not returned.');
           const byName = new Map();
           for (const binding of bindings) {
-            assert(typeof binding.name === 'string' && binding.name.length > 0, 'A live Worker binding has no name.');
-            assert(!byName.has(binding.name), 'Live Worker settings contain duplicate binding names.');
+            assert(typeof binding.name === 'string' && binding.name.length > 0 && !byName.has(binding.name),
+              'Worker binding names are missing or duplicated.');
+            assert(['assets','d1','plain_text','secret_text'].includes(binding.type),
+              'Unexpected Worker binding type; refusing to overwrite the Staging Worker.');
             byName.set(binding.name, binding);
-            assert(['assets', 'd1', 'plain_text', 'secret_text'].includes(binding.type),
-              'A non-approved live Worker binding type exists; refusing to copy or overwrite it.');
           }
-          const d1Binding = byName.get('MIGRATION_DB');
-          const assetsBinding = byName.get('ASSETS');
-          const environmentBinding = byName.get('MIGRATION_ENVIRONMENT');
-          const productionImportBinding = byName.get('PRODUCTION_DATA_IMPORTED');
-          assert(d1Binding?.type === 'd1' &&
-            String(d1Binding.id || d1Binding.database_id || '').toLowerCase() === expected.databaseId,
-            'Live Worker MIGRATION_DB binding does not point to the pinned Staging D1.');
-          assert(assetsBinding?.type === 'assets', 'Live Worker ASSETS binding is missing.');
-          assert(environmentBinding?.type === 'plain_text' && environmentBinding.text === 'staging',
-            'Live Worker environment variable is not staging.');
-          assert(productionImportBinding?.type === 'plain_text' && productionImportBinding.text === 'false',
-            'Live Worker production-data flag is not false.');
-          assert(settings.compatibility_date === config.compatibility_date,
-            'Live Worker compatibility date differs from the checked-out Staging configuration.');
+          assert(byName.get('MIGRATION_DB')?.type === 'd1' &&
+            String(byName.get('MIGRATION_DB')?.id || byName.get('MIGRATION_DB')?.database_id || '').toLowerCase() === expected.databaseId,
+            'Live Worker MIGRATION_DB binding does not target the pinned Staging D1.');
+          assert(byName.get('ASSETS')?.type === 'assets', 'Live Worker ASSETS binding is missing.');
+          assert(byName.get('MIGRATION_ENVIRONMENT')?.type === 'plain_text' &&
+            byName.get('MIGRATION_ENVIRONMENT')?.text === 'staging', 'Live Worker environment is not staging.');
+          assert(byName.get('PRODUCTION_DATA_IMPORTED')?.type === 'plain_text' &&
+            byName.get('PRODUCTION_DATA_IMPORTED')?.text === 'false', 'Live Worker production-data flag is not false.');
+          assert(settings.compatibility_date === config.compatibility_date, 'Worker compatibility date differs from checked-in Staging config.');
 
-          const subdomainResponse = await cloudflare(
+          const subdomain = await cloudflare(
             apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + encodeURIComponent(expected.worker) + '/subdomain',
           );
-          assert(subdomainResponse.result?.enabled === true && subdomainResponse.result?.previews_enabled === false,
-            'The workers.dev Staging hostname is not enabled exclusively without preview URLs.');
-
-          const routesResponse = await cloudflare(
-            apiBase + '/zones/' + expected.zoneId + '/workers/routes',
-          );
-          const domainsResponse = await cloudflare(
-            apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/domains',
-          );
-          const productionHosts = new Set(expected.productionHosts);
-          const unsafeDomains = (Array.isArray(domainsResponse.result) ? domainsResponse.result : []).filter((item) =>
-            productionHosts.has(String(item.hostname || '').toLowerCase()) &&
-            item.service === expected.worker && item.enabled !== false,
-          );
-          const unsafeRoutes = (Array.isArray(routesResponse.result) ? routesResponse.result : []).filter((item) => {
-            const host = String(item.pattern || '').split('/')[0].toLowerCase();
-            const targetsProductionHost = productionHosts.has(host) ||
-              (host === '*.darbandicommercial.ir' && expected.productionHosts.some((name) => name.endsWith('.darbandicommercial.ir')));
-            return item.script === expected.worker && targetsProductionHost;
-          });
-          assert(unsafeDomains.length === 0 && unsafeRoutes.length === 0,
-            'A Production hostname or route targets the Staging Worker; refusing deployment.');
-
-          const currentHealth = await workerJson('/health');
-          assert(currentHealth.response.status === 200 &&
-            currentHealth.body?.ok === true &&
-            currentHealth.body?.service === 'customs-os-staging' &&
-            currentHealth.body?.environment === 'staging' &&
-            currentHealth.body?.database === 'd1' &&
-            currentHealth.body?.productionTraffic === false &&
-            currentHealth.body?.productionDataImported === false,
-            'The currently deployed Worker did not prove isolated Staging mode.');
-          const currentDbHealth = await workerJson('/health/db');
-          assert(currentDbHealth.response.status === 200 &&
-            currentDbHealth.body?.ok === true &&
-            currentDbHealth.body?.database === expected.database &&
-            currentDbHealth.body?.operationalDataImported === true,
-            'The currently deployed Worker did not prove imported Staging D1 health.');
+          assert(subdomain.result?.enabled === true && subdomain.result?.previews_enabled === false,
+            'Staging workers.dev-only endpoint is not exclusively enabled.');
 
           async function readLoginAssets() {
             const response = await fetch(expected.workerUrl + '/login', {
@@ -496,44 +382,36 @@ jobs:
               signal: AbortSignal.timeout(25000),
             });
             const html = await response.text();
-            assert(response.status === 200 && /<title>Customs OS/i.test(html),
-              'Staging SPA login shell is not healthy before upload.');
-            const match = html.match(/\bsrc=["'](\/assets\/[^"']+\.js(?:\?[^"']*)?)["']/i);
-            assert(match,
-              'Could not identify the existing Staging SPA JavaScript asset.');
+            assert(response.status === 200 && /<title>Customs OS/i.test(html), 'Staging login shell is not healthy before upload.');
+            const match = html.match(/\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["']/i);
+            assert(match && match[1].startsWith('/assets/'), 'Could not identify existing Staging SPA asset.');
             const assetResponse = await fetch(new URL(match[1], expected.workerUrl), {
               cache: 'no-store',
               signal: AbortSignal.timeout(25000),
             });
             const assetBytes = new Uint8Array(await assetResponse.arrayBuffer());
-            assert(assetResponse.status === 200 && assetBytes.length > 0,
-              'Existing Staging SPA JavaScript asset is not readable.');
-            return {
-              htmlHash: sha256(html),
-              assetPath: match[1],
-              assetHash: sha256(assetBytes),
-              assetBytes: assetBytes.length,
-            };
+            assert(assetResponse.status === 200 && assetBytes.length > 0, 'Existing Staging SPA asset is not readable.');
+            return { htmlHash: sha256(html), assetPath: match[1], assetHash: sha256(assetBytes), assetBytes: assetBytes.length };
           }
           const assetsBefore = await readLoginAssets();
 
           const bundleInfo = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/customs-os-worker-only-bundle.json', 'utf8'));
           const bundleRoot = process.env.RUNNER_TEMP + '/customs-os-worker-only-bundle';
-          const bundleCandidates = [];
+          const candidates = [];
           const visit = (folder) => {
             for (const entry of readdirSync(folder, { withFileTypes: true })) {
               const full = join(folder, entry.name);
               if (entry.isDirectory()) visit(full);
-              else if (/\.(?:mjs|js)$/i.test(entry.name)) bundleCandidates.push(full);
+              else if (/\.(?:mjs|js)$/i.test(entry.name)) candidates.push(full);
             }
           };
           visit(bundleRoot);
-          assert(bundleCandidates.length === 1, 'Worker bundle output changed after the dry-run check.');
-          const moduleFile = bundleCandidates[0];
+          assert(candidates.length === 1, 'Worker bundle changed after dry-run verification.');
+          const moduleFile = candidates[0];
           const moduleName = basename(moduleFile);
           const moduleBytes = readFileSync(moduleFile);
           assert(moduleName === bundleInfo.module && moduleBytes.length === bundleInfo.bytes,
-            'The compiled Worker module does not match the verified dry-run bundle.');
+            'Compiled Worker bundle differs from its dry-run verification.');
 
           const inheritedBindings = bindings.map((binding) => ({
             type: 'inherit',
@@ -553,13 +431,11 @@ jobs:
             },
             bindings: inheritedBindings,
             annotations: {
-              'workers/message': 'Staging-only Worker code update; retain existing static assets and bindings.',
+              'workers/message': 'Staging-only D1 auth route update; preserve the current D1, binding set and static assets.',
               'workers/commit_sha': process.env.GITHUB_SHA || '',
             },
           };
-          if (Array.isArray(settings.compatibility_flags) && settings.compatibility_flags.length) {
-            metadata.compatibility_flags = settings.compatibility_flags;
-          }
+          if (Array.isArray(settings.compatibility_flags) && settings.compatibility_flags.length) metadata.compatibility_flags = settings.compatibility_flags;
           if (settings.usage_model) metadata.usage_model = settings.usage_model;
           if (settings.logpush !== undefined) metadata.logpush = settings.logpush;
           if (Array.isArray(settings.tail_consumers) && settings.tail_consumers.length) metadata.tail_consumers = settings.tail_consumers;
@@ -573,10 +449,7 @@ jobs:
               encodeURIComponent(expected.worker) + '?bindings_inherit=strict',
             {
               method: 'PUT',
-              headers: {
-                Authorization: 'Bearer ' + token,
-                Accept: 'application/json',
-              },
+              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
               body: form,
               cache: 'no-store',
               signal: AbortSignal.timeout(60000),
@@ -584,152 +457,99 @@ jobs:
           );
           let uploadPayload = null;
           try { uploadPayload = await uploadResponse.json(); } catch {}
-          if (!uploadResponse.ok || uploadPayload?.success !== true) {
-            throw safeError('Worker-only upload', uploadResponse, uploadPayload);
-          }
+          if (!uploadResponse.ok || uploadPayload?.success !== true) throw safeError('Staging Worker upload', uploadResponse, uploadPayload);
           report.workerDeployed = true;
 
-          const deployedHealth = await workerJson('/health');
-          assert(deployedHealth.response.status === 200 &&
-            deployedHealth.body?.ok === true &&
-            deployedHealth.body?.service === 'customs-os-staging' &&
-            deployedHealth.body?.environment === 'staging' &&
-            deployedHealth.body?.database === 'd1' &&
-            deployedHealth.body?.productionTraffic === false &&
-            deployedHealth.body?.productionDataImported === false,
-            'The newly deployed Worker did not prove isolated Staging health.');
-          const deployedDbHealth = await workerJson('/health/db');
-          assert(deployedDbHealth.response.status === 200 &&
-            deployedDbHealth.body?.ok === true &&
-            deployedDbHealth.body?.database === expected.database &&
-            deployedDbHealth.body?.operationalDataImported === true,
-            'The newly deployed Worker did not prove operational D1 health.');
+          const deployedHealthResponse = await workerJson('/health');
+          assert(deployedHealthResponse.response.status === 200 &&
+            deployedHealthResponse.body?.ok === true &&
+            deployedHealthResponse.body?.service === 'customs-os-staging' &&
+            deployedHealthResponse.body?.environment === 'staging' &&
+            deployedHealthResponse.body?.database === 'd1' &&
+            deployedHealthResponse.body?.productionTraffic === false &&
+            deployedHealthResponse.body?.productionDataImported === false,
+            'Deployed Staging Worker did not prove isolated health.');
+          const dbHealthResponse = await workerJson('/health/db');
+          assert(dbHealthResponse.response.status === 200 &&
+            dbHealthResponse.body?.ok === true &&
+            dbHealthResponse.body?.database === expected.database &&
+            dbHealthResponse.body?.operationalDataImported === true,
+            'Deployed Staging Worker did not prove operational D1 health.');
           report.healthVerified = true;
 
           const assetsAfter = await readLoginAssets();
           assert(assetsBefore.htmlHash === assetsAfter.htmlHash &&
             assetsBefore.assetPath === assetsAfter.assetPath &&
             assetsBefore.assetHash === assetsAfter.assetHash,
-            'The existing Staging SPA assets changed during the Worker-only deployment.');
+            'Existing Staging SPA assets changed during Worker-only deployment.');
           report.assetsPreserved = true;
 
-          const settingsAfterResponse = await cloudflare(
+          const settingsAfter = (await cloudflare(
             apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + encodeURIComponent(expected.worker) + '/settings',
-          );
-          const bindingsAfter = Array.isArray(settingsAfterResponse.result?.bindings) ? settingsAfterResponse.result.bindings : [];
+          )).result || {};
           const bindingSummary = (items) => items.map((item) => ({
             name: String(item.name),
             type: String(item.type),
             id: item.type === 'd1' ? String(item.id || item.database_id || '') : undefined,
             text: item.type === 'plain_text' ? String(item.text ?? '') : undefined,
           })).sort((a, b) => a.name.localeCompare(b.name));
-          assert(JSON.stringify(bindingSummary(bindings)) === JSON.stringify(bindingSummary(bindingsAfter)),
-            'The Worker bindings differ after upload; refusing to mark Staging verification successful.');
-          assert(settingsAfterResponse.result?.compatibility_date === config.compatibility_date,
-            'The deployed Worker compatibility date changed unexpectedly.');
-          const subdomainAfter = await cloudflare(
-            apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + encodeURIComponent(expected.worker) + '/subdomain',
-          );
-          assert(subdomainAfter.result?.enabled === true && subdomainAfter.result?.previews_enabled === false,
-            'The Staging workers.dev-only subdomain settings changed.');
+          assert(JSON.stringify(bindingSummary(bindings)) === JSON.stringify(bindingSummary(settingsAfter.bindings || [])),
+            'Worker bindings changed during deployment.');
+          assert(settingsAfter.compatibility_date === config.compatibility_date, 'Worker compatibility date changed during deployment.');
           report.bindingsPreserved = true;
 
           const afterCounts = {};
           for (const table of Object.keys(beforeCounts)) {
-            const count = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
-            afterCounts[table] = Number(count[0]?.count ?? -1);
+            const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
+            afterCounts[table] = Number(rows[0]?.count ?? -1);
           }
           assert(JSON.stringify(beforeCounts) === JSON.stringify(afterCounts),
-            'The Worker-only upload unexpectedly changed protected Staging D1 row counts.');
-          const finalMigrationRows = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
-          const finalMigrationNames = finalMigrationRows.map((item) => String(item.name));
-          assert(finalMigrationNames.length === localMigrations.length &&
-            localMigrations.every((name) => finalMigrationNames.includes(name)),
-            'The live D1 migration ledger changed after the Worker upload.');
+            'Staging D1 row counts changed during Worker-only deployment.');
+          const migrationRowsAfter = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
+          const migrationNamesAfter = migrationRowsAfter.map((row) => String(row.name));
+          assert(JSON.stringify(migrationNamesBefore) === JSON.stringify(migrationNamesAfter),
+            'Staging D1 migration ledger changed during Worker-only deployment.');
 
-          const loginResponse = await fetch(expected.workerUrl + '/api/auth/login', {
+          const sessionResponse = await workerJson('/api/auth/session', {
+            headers: { Accept: 'application/json' },
+          });
+          assert(sessionResponse.response.status === 200 && sessionResponse.body?.authenticated === false,
+            'Staging /api/auth/session did not answer unauthenticated without a cookie.');
+          const loginMethodResponse = await workerJson('/api/auth/login', { method: 'GET' });
+          assert(loginMethodResponse.response.status === 405 &&
+            loginMethodResponse.body?.error === 'METHOD_NOT_ALLOWED',
+            'Staging /api/auth/login route is not wired with the expected method.');
+          const logoutResponse = await workerJson('/api/auth/logout', {
             method: 'POST',
-            headers: {
-              Origin: expected.workerUrl,
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
-            body: JSON.stringify({ email: expected.adminEmail, password }),
-            cache: 'no-store',
-            signal: AbortSignal.timeout(30000),
+            headers: { Origin: expected.workerUrl, Accept: 'application/json' },
           });
-          let loginBody = null;
-          try { loginBody = await loginResponse.json(); } catch {}
-          assert(loginResponse.status === 200 && loginBody?.authenticated === true,
-            'Live Staging admin login failed after Worker deployment (HTTP ' + loginResponse.status + ').');
-          report.loginVerified = true;
-
-          const cookieName = '__Host-customs_os_session';
-          const setCookies = typeof loginResponse.headers.getSetCookie === 'function'
-            ? loginResponse.headers.getSetCookie()
-            : [loginResponse.headers.get('set-cookie') || ''];
-          const cookieHeader = setCookies.find((value) =>
-            value.trimStart().startsWith(cookieName + '='),
-          ) || '';
-          const firstPair = cookieHeader.trimStart().split(';', 1)[0].trim();
-          const cookie = firstPair.startsWith(cookieName + '=') ? firstPair : '';
-          assert(Boolean(cookie), 'The new Worker did not return the expected secure session cookie.');
-          const attributes = cookieHeader.split(';').slice(1).map((value) => value.trim().toLowerCase());
-          assert(attributes.includes('path=/') &&
-            attributes.includes('httponly') &&
-            attributes.includes('secure') &&
-            attributes.includes('samesite=lax') &&
-            !attributes.some((value) => value.startsWith('domain=')),
-            'The new Worker session cookie attributes are not secure.');
-
-          const sessionResponse = await fetch(expected.workerUrl + '/api/auth/session', {
-            headers: { Cookie: cookie, Accept: 'application/json' },
-            cache: 'no-store',
-            signal: AbortSignal.timeout(20000),
-          });
-          let sessionBody = null;
-          try { sessionBody = await sessionResponse.json(); } catch {}
-          assert(sessionResponse.status === 200 && sessionBody?.authenticated === true,
-            'The new Worker session could not be restored.');
-          report.sessionRestoreVerified = true;
-
-          const logoutResponse = await fetch(expected.workerUrl + '/api/auth/logout', {
-            method: 'POST',
-            headers: { Origin: expected.workerUrl, Cookie: cookie, Accept: 'application/json' },
-            cache: 'no-store',
-            signal: AbortSignal.timeout(20000),
-          });
-          let logoutBody = null;
-          try { logoutBody = await logoutResponse.json(); } catch {}
-          assert(logoutResponse.status === 200 && logoutBody?.ok === true,
-            'The new Worker logout endpoint did not revoke the test session.');
-          report.logoutVerified = true;
-
-          const afterLogoutResponse = await fetch(expected.workerUrl + '/api/auth/session', {
-            headers: { Cookie: cookie, Accept: 'application/json' },
-            cache: 'no-store',
-            signal: AbortSignal.timeout(20000),
-          });
-          let afterLogoutBody = null;
-          try { afterLogoutBody = await afterLogoutResponse.json(); } catch {}
-          assert(afterLogoutResponse.status === 200 && afterLogoutBody?.authenticated === false,
-            'The new Worker accepted a session after logout.');
-          report.postLogoutRejected = true;
+          const clearCookie = logoutResponse.response.headers.get('set-cookie') || '';
+          assert(logoutResponse.response.status === 200 && logoutResponse.body?.ok === true &&
+            clearCookie.startsWith('__Host-customs_os_session=;') &&
+            /HttpOnly/i.test(clearCookie) && /Secure/i.test(clearCookie) &&
+            /SameSite=Lax/i.test(clearCookie) && !/Domain=/i.test(clearCookie),
+            'Staging /api/auth/logout did not return a canonical cookie clear without an existing session.');
+          report.authRoutesRespond = true;
 
           console.log(JSON.stringify({
             ...report,
             sourceCommit: process.env.GITHUB_SHA,
-            d1AppliedMigrationCount: appliedMigrations.length,
-            d1PendingMigrations: pending,
-            safeNoopMigrationSchemaAlreadyReady: pending.length === 1,
+            d1TableCount: tableNames.size,
+            d1RowCountTablesSnapshotted: Object.keys(beforeCounts).length,
+            d1MigrationLedgerCount: migrationNamesAfter.length,
+            d1SchemaWrites: false,
+            d1DataWrites: false,
+            d1CountsPreserved: true,
+            authRoutes: {
+              loginMethodGuardStatus: loginMethodResponse.response.status,
+              sessionStatus: sessionResponse.response.status,
+              logoutStatus: logoutResponse.response.status,
+            },
+            productionHostMapping: domainMapping,
+            stagingWorkerHasProductionRoute: routeAudit.stagingWorkerHasProductionRoute,
+            stagingWorkerHasProductionDomain: routeAudit.stagingWorkerHasProductionDomain,
             preservedBindingNames: bindings.map((item) => item.name).sort(),
-            preservedBindingTypes: [...new Set(bindings.map((item) => item.type))].sort(),
             preservedAssetPath: assetsAfter.assetPath,
             preservedAssetBytes: assetsAfter.assetBytes,
-            secureCookieName: cookieName,
-            loginHttpStatus: loginResponse.status,
-            sessionHttpStatus: sessionResponse.status,
-            logoutHttpStatus: logoutResponse.status,
-            postLogoutHttpStatus: afterLogoutResponse.status,
           }, null, 2));
           NODE

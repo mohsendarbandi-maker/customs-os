@@ -1,5 +1,5 @@
-import { AUTH_SESSION_COOKIE_NAME, buildStagingSessionCookie, isStagingLoginLocked, STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL, STAGING_LOGIN_LOCKOUT_MS, STAGING_LOGIN_MAX_ATTEMPTS, STAGING_LOGIN_WINDOW_SECONDS } from './staging-auth-policy';
-import { verifyPassword } from './auth-password';
+import { readAuthSessionToken } from './auth-session-cookie';
+import { handleAuthApi } from './auth-api';
 import { evaluateMigrationTableCount, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
 import { handleRemindersApi } from './reminders-api';
@@ -55,8 +55,6 @@ const MIGRATION_SEEDED_REFERENCE_ROWS: Record<string, readonly string[]> = {
   ],
 };
 
-const COOKIE = AUTH_SESSION_COOKIE_NAME;
-const SESSION_HOURS = 12;
 
 interface AuthProfile {
   id: string;
@@ -92,23 +90,6 @@ const sha256 = async (value: string) => {
   return toHex(new Uint8Array(digest));
 };
 
-const createToken = () => {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return toHex(bytes);
-};
-
-const readCookie = (request: Request) => {
-  for (const part of (request.headers.get('cookie') || '').split(';')) {
-    const [name, ...value] = part.trim().split('=');
-    if (name === COOKIE) return value.join('=');
-  }
-  return '';
-};
-
-const setCookie = (value: string, maxAge: number) =>
-  buildStagingSessionCookie(value, maxAge);
-
 const isSameOrigin = (request: Request, url: URL) => {
   const origin = request.headers.get('origin');
   return (!origin || origin === url.origin) &&
@@ -122,7 +103,7 @@ interface ActiveStageSession {
 }
 
 const getSession = async (request: Request, env: Env): Promise<ActiveStageSession | null> => {
-  const token = readCookie(request);
+  const token = readAuthSessionToken(request) || '';
   if (!/^[0-9a-f]{64}$/i.test(token)) return null;
   const tokenHash = await sha256(token);
   const row = await env.MIGRATION_DB.prepare(
@@ -151,7 +132,7 @@ const getAuthenticatedAccount = async (
   const session = await getSession(request, env);
   if (!session) return null;
   const row = await env.MIGRATION_DB.prepare(
-    'SELECT c.email, p.id, p.organization_id, p.role, NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
+    'SELECT c.email, p.id, p.organization_id, p.role, p.client_id, p.full_name, p.phone, p.is_active ' +
     'FROM customs_admin_credentials c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = ? LIMIT 1',
   ).bind(session.user_id).first<{
     email: string;
@@ -190,16 +171,6 @@ const getMigrationOrganizationId = async (env: Env): Promise<string | null> => {
     'SELECT organization_id FROM customs_os_organization_imports LIMIT 1',
   ).first<{ organization_id: string }>();
   return row?.organization_id || null;
-};
-
-const deviceLabelFromUserAgent = (userAgent: string) => {
-  if (/iPhone/i.test(userAgent)) return 'iPhone';
-  if (/iPad/i.test(userAgent)) return 'iPad';
-  if (/Android/i.test(userAgent)) return 'Android';
-  if (/Windows/i.test(userAgent)) return 'Windows';
-  if (/Macintosh|Mac OS X/i.test(userAgent)) return 'macOS';
-  if (/Linux/i.test(userAgent)) return 'Linux';
-  return 'مرورگر وب';
 };
 
 const handleGemini = async (request: Request, env: Env): Promise<Response> => {
@@ -1096,205 +1067,8 @@ export default {
       return json({ ok: false, error: 'NOT_FOUND' }, 404);
     }
 
-    if (url.pathname === '/api/auth/login') {
-      if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
-      if (url.protocol !== 'https:') return json({ error: 'HTTPS_REQUIRED' }, 426);
-      if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
-
-      // Rate limiting is deliberately checked before any password KDF work.
-      const ipHash = await sha256(request.headers.get('cf-connecting-ip') || 'unknown');
-      const now = Date.now();
-      const previous = await env.MIGRATION_DB.prepare(
-        'SELECT window_started_at, attempts, locked_until FROM customs_admin_login_attempts WHERE ip_hash = ?',
-      ).bind(ipHash).first<{ window_started_at: string; attempts: number; locked_until: string | null }>();
-
-      if (isStagingLoginLocked(previous?.locked_until, now)) {
-        const retryAfterSeconds = Math.max(1, Math.ceil((Date.parse(previous!.locked_until!) - now) / 1000));
-        return json({ error: 'RATE_LIMITED', retry_after_seconds: retryAfterSeconds }, 429, {
-          'retry-after': String(retryAfterSeconds),
-        });
-      }
-
-      let body: { email?: unknown; password?: unknown };
-      try {
-        const rawBody = await request.text();
-        if (new TextEncoder().encode(rawBody).byteLength > 8192) {
-          return json({ error: 'INVALID_REQUEST' }, 400);
-        }
-        const parsed: unknown = JSON.parse(rawBody);
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          return json({ error: 'INVALID_REQUEST' }, 400);
-        }
-        body = parsed as { email?: unknown; password?: unknown };
-      } catch {
-        return json({ error: 'INVALID_REQUEST' }, 400);
-      }
-
-      const email = typeof body.email === 'string'
-        ? body.email.trim().toLowerCase().slice(0, 254)
-        : '';
-      const suppliedPassword = typeof body.password === 'string' ? body.password : '';
-      const passwordTooLong = suppliedPassword.length > 256;
-      const password = suppliedPassword.slice(0, 256);
-
-      let credential: {
-        email: string;
-        user_id: string;
-        verifier: string;
-        id: string | null;
-        organization_id: string | null;
-        role: string | null;
-        client_id: string | null;
-        full_name: string | null;
-        phone: string | null;
-        is_active: number | boolean | null;
-      } | null = null;
-
-      try {
-        credential = await env.MIGRATION_DB.prepare(
-          'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
-          'NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
-          'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
-          'WHERE c.email = ? LIMIT 1',
-        ).bind(email).first<{
-          email: string;
-          user_id: string;
-          verifier: string;
-          id: string | null;
-          organization_id: string | null;
-          role: string | null;
-          client_id: string | null;
-          full_name: string | null;
-          phone: string | null;
-          is_active: number | boolean | null;
-        }>();
-      } catch {
-        return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
-      }
-
-      // verifyPassword performs a fixed-cost dummy PBKDF2 when the row/verifier
-      // is absent or malformed, so a missing account is not a cheap lookup oracle.
-      const passwordMatches = await verifyPassword(password, credential?.verifier ?? null);
-      const profileIsUsable = Boolean(
-        credential?.id &&
-        credential.organization_id &&
-        credential.role &&
-        ['owner', 'admin'].includes(credential.role) &&
-        (credential.is_active === true || credential.is_active === 1),
-      );
-
-      if (!passwordMatches || passwordTooLong || !profileIsUsable || !credential) {
-        const attemptedAt = new Date(now).toISOString();
-        const lockUntil = new Date(now + STAGING_LOGIN_LOCKOUT_MS).toISOString();
-        const attemptState = await env.MIGRATION_DB.prepare(
-          STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL,
-        ).bind(
-          ipHash,
-          attemptedAt,
-          STAGING_LOGIN_WINDOW_SECONDS,
-          STAGING_LOGIN_WINDOW_SECONDS,
-          STAGING_LOGIN_WINDOW_SECONDS,
-          STAGING_LOGIN_MAX_ATTEMPTS,
-          lockUntil,
-        ).first<{ attempts: number; locked_until: string | null }>();
-        if (!attemptState) return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
-        const attempts = Number(attemptState.attempts);
-        if (attempts >= STAGING_LOGIN_MAX_ATTEMPTS) {
-          const retryAfterSeconds = Math.max(
-            1,
-            Math.ceil(((Date.parse(attemptState.locked_until || lockUntil) || (now + STAGING_LOGIN_LOCKOUT_MS)) - now) / 1000),
-          );
-          return json({ error: 'RATE_LIMITED', retry_after_seconds: retryAfterSeconds }, 429, {
-            'retry-after': String(retryAfterSeconds),
-          });
-        }
-        // Identical status and body for unknown email, invalid password or inactive profile.
-        return json({ error: 'INVALID_CREDENTIALS' }, 401);
-      }
-
-      await env.MIGRATION_DB.prepare(
-        'DELETE FROM customs_admin_login_attempts WHERE ip_hash = ?',
-      ).bind(ipHash).run();
-
-      const token = createToken();
-      const tokenHash = await sha256(token);
-      const sessionId = crypto.randomUUID();
-      const createdAt = new Date(now).toISOString();
-      const expiresAt = new Date(now + SESSION_HOURS * 60 * 60 * 1000).toISOString();
-      const userAgent = (request.headers.get('user-agent') || '').slice(0, 500);
-      const deviceLabel = deviceLabelFromUserAgent(userAgent);
-      const appOrigin = url.origin;
-      const requestId = request.headers.get('cf-ray') || crypto.randomUUID();
-      const authenticatedProfile: AuthProfile = {
-        id: credential.id!,
-        organization_id: credential.organization_id!,
-        role: credential.role!,
-        client_id: credential.client_id ?? null,
-        full_name: credential.full_name || '',
-        phone: credential.phone ?? null,
-        is_active: true,
-      };
-
-      await env.MIGRATION_DB.batch([
-        env.MIGRATION_DB.prepare(
-          'INSERT INTO customs_admin_sessions ' +
-          '(token_hash, user_id, expires_at, session_id, device_label, app_origin, last_seen_at, revoked_at) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
-        ).bind(tokenHash, credential.user_id, expiresAt, sessionId, deviceLabel, appOrigin, createdAt),
-        env.MIGRATION_DB.prepare(
-          'INSERT INTO customs_os_auth_events ' +
-          '(id, actor_user_id, target_user_id, event_type, session_id, request_id, details_json, created_at) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        ).bind(
-          crypto.randomUUID(), credential.user_id, credential.user_id, 'login', sessionId, requestId,
-          JSON.stringify({ device_label: deviceLabel }), createdAt,
-        ),
-      ]);
-
-      return json({
-        authenticated: true,
-        user: { id: credential.user_id, email: credential.email, full_name: authenticatedProfile.full_name },
-        profile: authenticatedProfile,
-        session_id: sessionId,
-      }, 200, { 'set-cookie': setCookie(token, SESSION_HOURS * 60 * 60) });
-    }
-
-    if (url.pathname === '/api/auth/session') {
-      if (request.method !== 'GET') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET' });
-      const account = await getAuthenticatedAccount(request, env);
-      if (!account) return json({ authenticated: false });
-      return json({
-        authenticated: true,
-        user: { id: account.profile.id, email: account.email, full_name: account.profile.full_name },
-        profile: account.profile,
-        session_id: account.session.session_id,
-      });
-    }
-
-    if (url.pathname === '/api/auth/logout') {
-      if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
-      if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
-      const token = readCookie(request);
-      const activeSession = await getSession(request, env);
-      if (token && activeSession) {
-        const now = new Date().toISOString();
-        const requestId = request.headers.get('cf-ray') || crypto.randomUUID();
-        await env.MIGRATION_DB.batch([
-          env.MIGRATION_DB.prepare(
-            'DELETE FROM customs_admin_sessions WHERE token_hash = ?',
-          ).bind(activeSession.token_hash),
-          env.MIGRATION_DB.prepare(
-            'INSERT INTO customs_os_auth_events ' +
-            '(id, actor_user_id, target_user_id, event_type, session_id, request_id, details_json, created_at) ' +
-            'SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0',
-          ).bind(
-            crypto.randomUUID(), activeSession.user_id, activeSession.user_id, 'logout',
-            activeSession.session_id, requestId, JSON.stringify({ scope: 'current_device' }), now,
-          ),
-        ]);
-      }
-      return json({ ok: true }, 200, { 'set-cookie': setCookie('', 0) });
-    }
+    const authResponse = await handleAuthApi(request, env.MIGRATION_DB, url);
+    if (authResponse) return authResponse;
 
     if (url.pathname === '/api/auth/devices' || url.pathname.startsWith('/api/auth/devices/')) {
       const account = await getAuthenticatedAccount(request, env);
