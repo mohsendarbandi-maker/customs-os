@@ -37,6 +37,8 @@ describe('chat architecture invariants',()=>{
     const linked=read('src/features/reminders/AddReminderButton.tsx');
     const api=read('worker/reminders-api.ts');
     expect(page).toContain('cloudflareRemindersApi.create');
+    expect(page).toContain('quickShipmentSearch');
+    expect(page).toContain("entityType:quickShipment?'shipments':null");
     expect(linked).toContain('entityType');
     expect(linked).toContain('entityId');
     expect(api).toContain("if (type === 'shipments')");

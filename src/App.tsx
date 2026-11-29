@@ -71,7 +71,6 @@ const CLOUDFLARE_D1_READY_ROUTES = new Set([
   '/cases',
   '/history',
   '/registration-orders',
-  '/reminders',
   '/operations',
   '/shipment-showcase',
   '/file-manager',

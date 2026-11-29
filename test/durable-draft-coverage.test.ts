@@ -43,10 +43,11 @@ describe('durable unfinished-work protection', () => {
     expect(chat).toContain("window.addEventListener('pagehide',persistNow)");
   });
 
-  it('retains the pre-existing offline queue as the authoritative outbox for unsent messages and reminders', () => {
+  it('keeps legacy RPC outbox read-only while reminder drafts and writes use Cloudflare', () => {
     expect(queue).toContain('subscribeOfflineQueue');
     expect(queue).toContain('rpcWithOfflineQueue');
-    expect(chat).toContain('sendMessage(selectedId,clientUuid,body');
-    expect(reminders).toContain('rpcWithOfflineQueue');
+    expect(chat).toContain('CloudflareTransferNotice');
+    expect(reminders).toContain('cloudflareRemindersApi.create');
+    expect(reminders).not.toContain('rpcWithOfflineQueue');
   });
 });

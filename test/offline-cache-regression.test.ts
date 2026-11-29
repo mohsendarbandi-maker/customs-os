@@ -34,8 +34,10 @@ describe('offline cache and retired RPC queue migration boundary', () => {
     expect(auth).toContain("readOfflineQueryCache<UserProfile | null>('auth-profile', userId, userId)");
     expect(auth).toContain('offlineProfile.id === userId');
     expect(auth).toContain('offlineProfile.is_active');
-    expect(reminders).toContain('CloudflareTransferNotice');
+    expect(reminders).toContain('cloudflareRemindersApi');
+    expect(reminders).toContain('readDraftValue(composerDraftKey)');
+    expect(reminders).toContain('customs-os-reminder-composer-v2:');
     expect(reminders).not.toContain('readOfflineQueryCache');
-    expect(reminders).not.toContain('customs-os-reminder-composer-v2');
+    expect(reminders).not.toContain('rpcWithOfflineQueue');
   });
 });
