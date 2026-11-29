@@ -92,7 +92,20 @@ describe('Cloudflare D1 PDF Studio API',()=>{
   expect((await handlePdfStudioApi(request('POST',url.pathname,input),db,url,{...owner,role:'client'})).status).toBe(403);
   expect((await handlePdfStudioApi(request('POST',url.pathname,input,'https://evil.example'),db,url,owner)).status).toBe(403);
   expect((await handlePdfStudioApi(request('POST',url.pathname,{...input,pageCount:2}),db,url,owner)).status).toBe(422);
-  expect((await handlePdfStudioApi(request('POST',url.pathname,{...input,features:{...features,pages:[{...features.pages[0],anchors:[{token:'bad',x:2,y:0,weight:1}]}]}},db,url,owner)).status).toBe(422);
+  const invalidFeatures = {
+    ...features,
+    pages: [{
+      ...features.pages[0],
+      anchors: [{ token: 'bad', x: 2, y: 0, weight: 1 }],
+    }],
+  };
+  const invalidFeatureResponse = await handlePdfStudioApi(
+    request('POST', url.pathname, { ...input, features: invalidFeatures }),
+    db,
+    url,
+    owner,
+  );
+  expect(invalidFeatureResponse.status).toBe(422);
   expect(db.samples).toHaveLength(0);
  });
 });
