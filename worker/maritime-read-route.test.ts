@@ -133,7 +133,7 @@ describe('Staging Worker maritime read routes', () => {
       headers: {
         origin,
         'sec-fetch-site': 'same-origin',
-        cookie: 'customs_os_stage_session=' + token,
+        cookie: '__Host-customs_os_session=' + token,
       },
     });
 
@@ -154,7 +154,7 @@ describe('Staging Worker maritime read routes', () => {
       headers: {
         origin,
         'sec-fetch-site': 'same-origin',
-        cookie: 'customs_os_stage_session=' + token,
+        cookie: '__Host-customs_os_session=' + token,
       },
     });
 

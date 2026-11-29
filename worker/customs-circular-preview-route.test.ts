@@ -74,7 +74,7 @@ const makeRequest = (options: {
     origin: options.originHeader ?? origin,
     'sec-fetch-site': options.fetchSite ?? 'same-origin',
   });
-  if (options.cookie) headers.set('cookie', 'customs_os_stage_session=' + options.cookie);
+  if (options.cookie) headers.set('cookie', '__Host-customs_os_session=' + options.cookie);
   return new Request(endpoint, {
     method: options.method ?? 'GET',
     headers,

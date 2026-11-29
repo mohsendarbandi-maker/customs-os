@@ -115,7 +115,7 @@ describe('Staging Worker AISFriends compatibility route', () => {
       headers: {
         origin,
         'sec-fetch-site': 'same-origin',
-        cookie: 'customs_os_stage_session=' + token,
+        cookie: '__Host-customs_os_session=' + token,
         'content-type': 'application/json',
       },
       body: '{}',
