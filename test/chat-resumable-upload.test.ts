@@ -15,6 +15,13 @@ describe('chat attachment migration boundary', () => {
     expect(api).not.toContain('supabase.storage');
     expect(api).not.toContain('/storage/v1/upload/resumable');
   });
+
+  it('does not expose upload progress or cleanup controls while chat attachments are gated', () => {
+    expect(page).not.toContain('type="file"');
+    expect(page).not.toContain('attachmentProgress');
+    expect(api).not.toContain('Upload-Offset');
+    expect(api).not.toContain('storage.from');
+  });
 });
 
 describe('chat attachment scanning is disabled', () => {
