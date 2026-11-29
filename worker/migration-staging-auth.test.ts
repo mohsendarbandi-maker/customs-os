@@ -237,4 +237,37 @@ describe('D1 administrator login contract', () => {
     expect(body.authenticated).toBe(true);
     expect((body.profile as Record<string, unknown>).id).toBe('synthetic-owner-user-id');
   });
+  it('revokes the synthetic current session and clears the single __Host cookie on logout', async () => {
+    const database = makeDb({
+      credential: credentialFixture('synthetic-session-verifier'),
+      session: {
+        user_id: 'synthetic-owner-user-id',
+        expires_at: '2999-01-01T00:00:00.000Z',
+        session_id: 'synthetic-logout-session',
+        revoked_at: null,
+      },
+    });
+    const response = await stagingWorker.fetch(
+      new Request('https://' + host + '/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          origin: 'https://' + host,
+          cookie: cookieName + '=' + 'c'.repeat(64),
+        },
+      }),
+      makeEnv(database),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    const cookie = response.headers.get('set-cookie') || '';
+    expect(cookie).toContain('__Host-customs_os_session=;');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('Secure');
+    expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).toContain('Max-Age=0');
+    expect(database.batches).toHaveLength(1);
+    expect(database.batches[0].some((item) => item.sql.includes('DELETE FROM customs_admin_sessions'))).toBe(true);
+  });
+
 });
