@@ -80,7 +80,7 @@ describe('Cloudflare Worker WebRTC authentication', () => {
     const database = databaseReturning(activeSession);
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
-        headers: { cookie: 'customs_os_session=' + token },
+        headers: { cookie: '__Host-customs_os_session=' + token },
       }),
       {
         ASSETS: assets,
@@ -114,7 +114,7 @@ describe('Cloudflare Worker WebRTC authentication', () => {
     const database = databaseReturning({ ...activeSession, revoked_at: new Date().toISOString() });
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
-        headers: { cookie: 'customs_os_session=' + token },
+        headers: { cookie: '__Host-customs_os_session=' + token },
       }),
       {
         ASSETS: assets,
@@ -130,7 +130,7 @@ describe('Cloudflare Worker WebRTC authentication', () => {
     const database = databaseReturning({ ...activeSession, expires_at: new Date(Date.now() - 1000).toISOString() });
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/webrtc/ice', {
-        headers: { cookie: 'customs_os_session=' + token },
+        headers: { cookie: '__Host-customs_os_session=' + token },
       }),
       {
         ASSETS: assets,
@@ -197,7 +197,7 @@ describe('Cloudflare Worker D1 shipments API routing', () => {
     const database = appDatabase();
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/shipments', {
-        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+        headers: { cookie: '__Host-customs_os_session=' + token, accept: 'application/json' },
       }),
       { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
     );
@@ -211,7 +211,7 @@ describe('Cloudflare Worker D1 shipments API routing', () => {
     const database = appDatabase({ profile: { ...profileRow, is_active: 0 } });
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/shipments', {
-        headers: { cookie: 'customs_os_session=' + token },
+        headers: { cookie: '__Host-customs_os_session=' + token },
       }),
       { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
     );
@@ -282,7 +282,7 @@ describe('Cloudflare Worker D1 cases and shared selector routing', () => {
     const database = appDatabase();
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/case-selector-data', {
-        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+        headers: { cookie: '__Host-customs_os_session=' + token, accept: 'application/json' },
       }),
       { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
     );
@@ -306,7 +306,7 @@ describe('Cloudflare Worker D1 cases and shared selector routing', () => {
     expect(response.status).toBe(401);
     const authenticated = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/cases?limit=10', {
-        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+        headers: { cookie: '__Host-customs_os_session=' + token, accept: 'application/json' },
       }),
       { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
     );
@@ -373,7 +373,7 @@ describe('Cloudflare Worker D1 client CRUD routing', () => {
     const database = appDatabase();
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/clients', {
-        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+        headers: { cookie: '__Host-customs_os_session=' + token, accept: 'application/json' },
       }),
       { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
     );
@@ -440,7 +440,7 @@ describe('Cloudflare Worker D1 registration-order routing', () => {
     const database = appDatabase();
     const response = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/registration-orders?limit=20', {
-        headers: { cookie: 'customs_os_session=' + token, accept: 'application/json' },
+        headers: { cookie: '__Host-customs_os_session=' + token, accept: 'application/json' },
       }),
       { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
     );
@@ -513,7 +513,7 @@ describe('Cloudflare Worker D1 File Manager routing', () => {
 
   it('serves File Manager folders and aggregate archive status from D1', async () => {
     const database = appDatabase();
-    const headers = { cookie: 'customs_os_session=' + token, accept: 'application/json' };
+    const headers = { cookie: '__Host-customs_os_session=' + token, accept: 'application/json' };
     const folders = await worker.fetch(
       new Request('https://customs-os-migration-preview.workers.dev/api/file-manager/folders', { headers }),
       { ASSETS: assets, CUSTOMS_AUTH_DB: database } as never,
@@ -538,7 +538,7 @@ describe('Cloudflare Worker D1 File Manager routing', () => {
       new Request('https://customs-os-migration-preview.workers.dev/api/file-manager/uploads', {
         method: 'POST',
         headers: {
-          cookie: 'customs_os_session=' + token,
+          cookie: '__Host-customs_os_session=' + token,
           'content-type': 'application/pdf',
           'x-file-name': 'test.pdf',
           'x-file-size': '3',
