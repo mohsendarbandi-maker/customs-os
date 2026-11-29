@@ -574,9 +574,10 @@ jobs:
           set -euo pipefail
           npx wrangler@4 secret list --config wrangler.migration-staging.jsonc --format json | jq -r '.[].name' | sort
 
-  # Independent priority lane: it deploys only the current D1-compatible API
-  # and static app. It intentionally does not apply migrations or alter D1 rows.
+  # Post-deploy priority verification; the D1 migration and Worker publication
+  # must complete before this lane can exercise the live login and shipment APIs.
   priority-login-shipments:
+    needs: build-and-deploy
     environment:
       name: Preview – customs-os
     runs-on: ubuntu-24.04
@@ -630,12 +631,6 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
-
-      - name: Deploy Staging Worker without D1 migrations
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx wrangler@4 deploy --config wrangler.migration-staging.jsonc
 
       - name: Verify live Staging D1 API and authorization boundary
         shell: bash
