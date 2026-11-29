@@ -43,6 +43,13 @@ const makeDatabase = async () => {
               revoked_at: null,
             };
           }
+          if (sql.includes('FROM customs_admin_credentials c JOIN profiles p') && values[0] === 'owner-cloudflare-staging') {
+            return {
+              email: 'admin@darbandicommercial.ir', id: 'owner-cloudflare-staging',
+              organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd', role: 'owner',
+              client_id: null, full_name: 'Staging Test Owner', phone: null, is_active: 1,
+            };
+          }
           return null;
         },
         async all() {
