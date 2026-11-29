@@ -9,6 +9,7 @@ import { handleDeviceSessionsApi } from './device-sessions-api';
 import { handleRegistrationOrdersApi } from './registration-orders-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
 import { handleFileManagerApi } from './file-manager-api';
+import { handlePdfStudioApi } from './pdf-studio-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleVesselMultiSourceLookup } from './vessel-multi-source-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
@@ -1267,6 +1268,14 @@ export default {
 
     if (url.pathname === '/api/ai' || url.pathname === '/functions/v1/ai-assistant') {
       return handleGemini(request, env);
+    }
+
+    if (url.pathname === '/api/pdf-studio/files' || url.pathname === '/api/pdf-studio/recognition-samples' ||
+        url.pathname.startsWith('/api/pdf-studio/recognition-samples/')) {
+      if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      const activeSession = await getSession(request, env);
+      if (!activeSession || activeSession.user_id !== profile.id) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handlePdfStudioApi(request, env.MIGRATION_DB, url, profile);
     }
 
     if (url.pathname === '/api/reminders' || url.pathname === '/api/reminders/' ||
