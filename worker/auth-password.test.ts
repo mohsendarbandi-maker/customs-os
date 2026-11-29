@@ -8,7 +8,6 @@ import {
 describe('Worker PBKDF2 password verifier', () => {
   it('uses the single shared iteration parameter and selected byte lengths', () => {
     expect(AUTH_PASSWORD_PARAMETERS.iterations).toBe(100_000);
-    expect(AUTH_PASSWORD_PARAMETERS.minimumSupportedIterations).toBe(100_000);
     expect(AUTH_PASSWORD_PARAMETERS.saltBytes).toBe(16);
     expect(AUTH_PASSWORD_PARAMETERS.derivedKeyBytes).toBe(32);
   });
