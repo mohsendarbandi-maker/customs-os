@@ -72,7 +72,11 @@ jobs:
             "main": "index.js",
             "compatibility_date": "2026-11-22",
             "workers_dev": false,
-            "preview_urls": false
+            "preview_urls": false,
+            "observability": {
+              "enabled": true,
+              "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 }
+            }
           }
           CONFIG
       - name: Run isolated remote Workers runtime test
@@ -123,5 +127,74 @@ jobs:
           }));
           if (payload600k.accepted !== false || payload600k.errorName !== "NotSupportedError") {
             throw new Error("The hosted Workers runtime did not reject 600,000 PBKDF2 iterations with NotSupportedError.");
+          }
+
+          // Read the CPU metric for this synthetic-only temporary Worker.
+          // The query is dry-run and returns only CPU/wall metrics for this script.
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const endpoint = "https://api.cloudflare.com/client/v4/accounts/" +
+            encodeURIComponent(accountId) + "/workers/observability/telemetry/query";
+          let metricRows = [];
+          let metricStatus = 0;
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 3000));
+            const metricResponse = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + token,
+                "content-type": "application/json",
+                accept: "application/json",
+              },
+              body: JSON.stringify({
+                queryId: "customs-os-temporary-pbkdf2-benchmark",
+                timeframe: { from: Date.now() - 180000, to: Date.now() },
+                dry: true,
+                view: "events",
+                limit: 50,
+                parameters: {
+                  datasets: ["cloudflare-workers"],
+                  filterCombination: "and",
+                  filters: [{
+                    key: "$workers.scriptName",
+                    operation: "eq",
+                    type: "string",
+                    value: "customs-os-temporary-pbkdf2-benchmark",
+                  }],
+                },
+              }),
+              cache: "no-store",
+            });
+            metricStatus = metricResponse.status;
+            if (!metricResponse.ok) break;
+            const metricPayload = await metricResponse.json();
+            const events = metricPayload?.result?.events?.events;
+            if (Array.isArray(events)) {
+              metricRows = events
+                .filter((event) => event?.["$workers"]?.scriptName === "customs-os-temporary-pbkdf2-benchmark")
+                .map((event) => ({
+                  cpuTimeMs: event["$workers"]?.cpuTimeMs ?? null,
+                  wallTimeMs: event["$workers"]?.wallTimeMs ?? null,
+                  outcome: event["$workers"]?.outcome ?? null,
+                  url: event["$metadata"]?.url ?? null,
+                }))
+                .filter((event) => event.url?.endsWith("/100000"))
+                .map(({ cpuTimeMs, wallTimeMs, outcome }) => ({ cpuTimeMs, wallTimeMs, outcome }));
+              if (metricRows.length) break;
+            }
+          }
+          if (metricStatus !== 200) {
+            console.log(JSON.stringify({
+              cloudflareCpuMetrics: "unavailable",
+              httpStatus: metricStatus,
+              note: "The temporary Worker runtime test passed, but Workers Observability query permission or availability was not sufficient to retrieve CPUTimeMs."
+            }));
+          } else {
+            console.log(JSON.stringify({
+              cloudflareCpuMetrics: metricRows.length ? "available" : "no_matching_invocations_returned",
+              invocations: metricRows,
+              freePlanCpuBudgetMs: 10,
+              exceedsFreeBudget: metricRows.some((row) => typeof row.cpuTimeMs === "number" && row.cpuTimeMs > 10)
+            }));
           }
           NODE
