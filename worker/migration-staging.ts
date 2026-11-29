@@ -1305,23 +1305,27 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/files/')) {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleTelegramFileDownload(request, env, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleTelegramFileDownload(request, env, url, account.profile);
     }
 
     if (url.pathname === '/api/file-manager/archive-status' && request.method === 'GET') {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      return getFileManagerArchiveStatus(env.MIGRATION_DB, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return getFileManagerArchiveStatus(env.MIGRATION_DB, account.profile);
     }
 
     if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST') {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleFileManagerUpload(request, env, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleFileManagerUpload(request, env, url, account.profile);
     }
 
     if (url.pathname === '/api/file-manager' || url.pathname.startsWith('/api/file-manager/')) {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleFileManagerApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleFileManagerApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/functions/v1/vessel-multi-source') {
@@ -1334,7 +1338,7 @@ export default {
       if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403, corsHeaders);
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
       if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, corsHeaders);
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401, corsHeaders);
+      if (!await getAuthenticatedAccount(request, env)) return json({ error: 'UNAUTHORIZED' }, 401, corsHeaders);
 
       const lookup = await handleVesselMultiSourceLookup(request);
       const headers = new Headers(lookup.headers);
@@ -1357,15 +1361,16 @@ export default {
       if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403, corsHeaders);
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
       if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, corsHeaders);
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401, corsHeaders);
-      if (!profile.is_active || !['owner', 'admin', 'broker'].includes(profile.role)) {
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401, corsHeaders);
+      if (!['owner', 'admin', 'broker'].includes(account.profile.role)) {
         return json({ error: 'FORBIDDEN' }, 403, corsHeaders);
       }
 
       const result = await handleLegacySyncVesselAis(
         request,
         env.MIGRATION_DB,
-        profile.organization_id,
+        account.profile.organization_id,
       );
       const headers = new Headers(result.headers);
       for (const [name, value] of Object.entries(corsHeaders)) headers.set(name, value);
@@ -1387,8 +1392,9 @@ export default {
       if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403, corsHeaders);
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
       if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, corsHeaders);
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401, corsHeaders);
-      if (!profile.is_active || !['owner', 'admin', 'broker'].includes(profile.role)) {
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401, corsHeaders);
+      if (!['owner', 'admin', 'broker'].includes(account.profile.role)) {
         return json({ error: 'FORBIDDEN' }, 403, corsHeaders);
       }
 
@@ -1397,7 +1403,7 @@ export default {
         env.MIGRATION_DB,
         env.OPENWATERS_API_TOKEN,
         undefined,
-        profile.organization_id,
+        account.profile.organization_id,
       );
       const headers = new Headers(result.headers);
       for (const [name, value] of Object.entries(corsHeaders)) headers.set(name, value);
@@ -1416,64 +1422,66 @@ export default {
     if (url.pathname === '/api/pdf-studio/files' || url.pathname === '/api/pdf-studio/recognition-samples' ||
         url.pathname.startsWith('/api/pdf-studio/recognition-samples/')) {
       if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
-      const activeSession = await getSession(request, env);
-      if (!activeSession || activeSession.user_id !== profile.id) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
-      return handlePdfStudioApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handlePdfStudioApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/chat/users' || url.pathname === '/api/chat/conversations' ||
         url.pathname === '/api/chat/conversations/' || url.pathname.startsWith('/api/chat/conversations/') ||
         url.pathname.startsWith('/api/chat/messages/')) {
       if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
-      const activeSession = await getSession(request, env);
-      if (!activeSession || activeSession.user_id !== profile.id) {
-        return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
-      }
-      return handleChatApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleChatApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/reminders' || url.pathname === '/api/reminders/' ||
         url.pathname === '/api/reminders/summary' || url.pathname.startsWith('/api/reminders/')) {
       if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
-      const activeSession = await getSession(request, env);
-      if (!activeSession || activeSession.user_id !== profile.id) {
-        return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
-      }
-      return handleRemindersApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleRemindersApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/clients' || url.pathname.startsWith('/api/clients/')) {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      if (!profile.is_active || !['owner', 'admin', 'broker'].includes(profile.role)) return json({ error: 'FORBIDDEN' }, 403);
-      return handleClientsApi(request, env, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      if (!['owner', 'admin', 'broker'].includes(account.profile.role)) return json({ error: 'FORBIDDEN' }, 403);
+      return handleClientsApi(request, env, url, account.profile);
     }
 
     if (url.pathname === '/api/shipments' || url.pathname.startsWith('/api/shipments/')) {
       if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
-      if (!await getSession(request, env)) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
-      return handleShipmentsApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleShipmentsApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/case-selector-data') {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleCaseSelectorApi(request, env.MIGRATION_DB, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleCaseSelectorApi(request, env.MIGRATION_DB, account.profile);
     }
 
     if (url.pathname === '/api/cases' || url.pathname.startsWith('/api/cases/')) {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleCasesApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleCasesApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/registration-orders' || url.pathname.startsWith('/api/registration-orders/')) {
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleRegistrationOrdersApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleRegistrationOrdersApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/maritime/vessels' || url.pathname === '/api/maritime/shipments') {
       if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
       if (request.method !== 'GET') return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-      if (!await getSession(request, env)) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
-      return handleMaritimeReadApi(request, env.MIGRATION_DB, url, profile);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleMaritimeReadApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname.startsWith('/api/map/tiles/')) {
@@ -1489,8 +1497,9 @@ export default {
       if (request.method !== 'GET') {
         return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET' });
       }
-      if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
-      if (!profile.is_active || !['owner', 'admin'].includes(profile.role)) {
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      if (!['owner', 'admin'].includes(account.profile.role)) {
         return json({ error: 'FORBIDDEN' }, 403);
       }
       return handleCircularSourcePreview(request);
