@@ -2,6 +2,7 @@ import { buildStagingSessionCookie, isStagingLoginLocked, STAGING_FAILED_LOGIN_A
 import { evaluateMigrationTableCount, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
 import { handleRemindersApi } from './reminders-api';
+import { handleChatApi } from './chat-api';
 import { handleCasesApi } from './cases-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleCaseSelectorApi } from './case-selector-api';
@@ -1276,6 +1277,17 @@ export default {
       const activeSession = await getSession(request, env);
       if (!activeSession || activeSession.user_id !== profile.id) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
       return handlePdfStudioApi(request, env.MIGRATION_DB, url, profile);
+    }
+
+    if (url.pathname === '/api/chat/users' || url.pathname === '/api/chat/conversations' ||
+        url.pathname === '/api/chat/conversations/' || url.pathname.startsWith('/api/chat/conversations/') ||
+        url.pathname.startsWith('/api/chat/messages/')) {
+      if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      const activeSession = await getSession(request, env);
+      if (!activeSession || activeSession.user_id !== profile.id) {
+        return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      }
+      return handleChatApi(request, env.MIGRATION_DB, url, profile);
     }
 
     if (url.pathname === '/api/reminders' || url.pathname === '/api/reminders/' ||
