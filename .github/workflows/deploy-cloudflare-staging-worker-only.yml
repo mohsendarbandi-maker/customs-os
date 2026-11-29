@@ -90,7 +90,8 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          import { readFileSync, readdirSync, statSync } from 'node:fs';
+          import { chmodSync, readFileSync, readdirSync, statSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
           import { basename, join } from 'node:path';
           import { createHash } from 'node:crypto';
 
@@ -104,7 +105,14 @@ jobs:
             workerUrl: 'https://customs-os-migration-staging.mohsen-darbandi.workers.dev',
             productionHosts: ['darbandicommercial.ir', 'mobile.darbandicommercial.ir'],
             zoneId: 'cadeaeb6deb10539476b7acf2b3ebf63',
-            safeNoopMigration: '0015_admin_password_credentials.sql',
+            expectedPendingMigrations: [
+              '0010_file_manager_binary_verification.sql',
+              '0011_auth_login_lockout.sql',
+              '0012_operational_reminders.sql',
+              '0013_pdf_studio_recognition_samples.sql',
+              '0014_chat_text_core.sql',
+              '0015_admin_password_credentials.sql',
+            ],
           };
           const token = process.env.CLOUDFLARE_API_TOKEN || '';
           const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || '';
@@ -224,41 +232,55 @@ jobs:
           const localSet = new Set(localMigrations);
           const pending = localMigrations.filter((name) => !appliedSet.has(name));
           const unknownApplied = appliedMigrations.filter((name) => !localSet.has(name));
+          const requiredHistoricalMigrations = [
+            '0001_migration_control.sql',
+            '0002_restore_customs_offices_reference_rows.sql',
+            '0003_clients_api_audit.sql',
+            '0004_cases_read_api_indexes.sql',
+            '0005_auth_device_sessions.sql',
+            '0006_registration_orders_api.sql',
+            '0007_registration_order_integer_capacity.sql',
+            '0008_file_manager_search_fts.sql',
+            '0009_file_manager_telegram_upload_jobs.sql',
+            '0010_customs_declaration_workflow.sql',
+            '0011_case_permits.sql',
+            '0012_customs_declaration_exit_checklists.sql',
+            '0013_case_exit_operations.sql',
+            '0014_cloudflare_native_auth_credentials.sql',
+            '0015_cloudflare_native_auth_sessions.sql',
+            '0016_cloudflare_auth_challenges.sql',
+          ];
+          assert(requiredHistoricalMigrations.every((name) => appliedSet.has(name)),
+            'A historically applied Staging migration is missing from D1 ledger; refusing to guess or rewrite migration history.');
+          const expectedPending = new Set(expected.expectedPendingMigrations);
+          assert(pending.every((name) => expectedPending.has(name)),
+            'D1 has an unrecognized pending migration; refusing to apply it.');
+          assert(unknownApplied.length === 0,
+            'D1 has an applied migration absent from this source tree; refusing to overwrite the Worker.');
           const migrationLedgerAudit = {
             localMigrationCount: localMigrations.length,
             appliedMigrationCount: appliedMigrations.length,
             pendingMigrationNames: pending,
             unknownAppliedMigrationNames: unknownApplied,
-            localMigrationNames: localMigrations,
-            appliedMigrationNames: appliedMigrations,
+            historicalMigrationsVerified: requiredHistoricalMigrations.length,
           };
           console.log('Read-only D1 migration ledger audit:', JSON.stringify(migrationLedgerAudit, null, 2));
-          if (unknownApplied.length) {
-            throw new Error('D1 migration ledger contains names absent from source: ' + unknownApplied.join(', '));
-          }
-          if (pending.length) {
-            assert(
-              pending.length === 1 && pending[0] === expected.safeNoopMigration,
-              'D1 has pending schema migrations; this Worker-only workflow will not apply them.',
-            );
-            const credentialColumns = await d1Query('PRAGMA table_info(customs_admin_credentials)');
-            const columnNames = new Set(credentialColumns.map((item) => String(item.name)));
-            for (const column of ['id', 'email', 'password_salt', 'password_hash', 'iterations', 'updated_at', 'user_id', 'verifier']) {
-              assert(columnNames.has(column), 'The pre-existing admin credential schema does not yet satisfy Worker auth requirements.');
-            }
-            const indexes = await d1Query('PRAGMA index_list(customs_admin_credentials)');
-            assert(
-              indexes.some((item) => item.name === 'customs_admin_credentials_user_id_idx'),
-              'The additive admin credential index is absent; refusing Worker-only deployment.',
-            );
-          }
 
-          const requiredTables = ['profiles', 'customs_admin_credentials', 'customs_admin_sessions'];
-          const tables = await d1Query(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('profiles','customs_admin_credentials','customs_admin_sessions')",
-          );
-          const tableNames = new Set(tables.map((item) => String(item.name)));
-          assert(requiredTables.every((name) => tableNames.has(name)), 'A required D1 auth table is missing.');
+          const listTables = async () => {
+            const rows = await d1Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+            return new Set(rows.map((item) => String(item.name)));
+          };
+          const liveTables = await listTables();
+          const requiredTables = [
+            'profiles', 'customs_admin_credentials', 'customs_admin_sessions',
+            'customs_os_auth_credentials', 'customs_os_auth_principals', 'customs_os_auth_sessions',
+            'customs_os_auth_login_attempts', 'customs_os_auth_audit_events', 'customs_os_auth_events',
+            'customs_os_auth_challenges', 'customs_declaration_workflow', 'customs_declaration_workflow_events',
+            'permits', 'declaration_checklist_items', 'declaration_exit_checklist_items',
+            'customs_operation_rules', 'customs_operation_learning_events', 'case_exit_operations',
+          ];
+          assert(requiredTables.every((name) => liveTables.has(name)),
+            'A table created by the verified historical migration set is missing from Staging D1.');
           const profileColumns = await d1Query('PRAGMA table_info(profiles)');
           const profileColumnNames = new Set(profileColumns.map((item) => String(item.name)));
           for (const column of ['id', 'email', 'organization_id', 'role', 'is_active']) {
@@ -266,14 +288,115 @@ jobs:
           }
           const sessionColumns = await d1Query('PRAGMA table_info(customs_admin_sessions)');
           assert(sessionColumns.some((item) => item.name === 'user_id'), 'The D1 session table cannot support the current Worker.');
-
-          const tableNamesForSnapshot = ['d1_migrations', 'profiles', 'customs_admin_credentials', 'customs_admin_sessions'];
-          const beforeCounts = {};
-          for (const table of tableNamesForSnapshot) {
-            const count = await d1Query('SELECT COUNT(*) AS count FROM "' + table + '"');
-            beforeCounts[table] = Number(count[0]?.count ?? -1);
-            assert(Number.isSafeInteger(beforeCounts[table]) && beforeCounts[table] >= 0, 'Could not verify a Staging D1 baseline count.');
+          const credentialColumns = await d1Query('PRAGMA table_info(customs_admin_credentials)');
+          const credentialColumnNames = new Set(credentialColumns.map((item) => String(item.name)));
+          for (const column of ['id', 'email', 'password_salt', 'password_hash', 'iterations', 'updated_at', 'user_id', 'verifier']) {
+            assert(credentialColumnNames.has(column), 'The pre-existing admin credential schema does not yet satisfy Worker auth requirements.');
           }
+          const credentialIndexes = await d1Query('PRAGMA index_list(customs_admin_credentials)');
+          assert(credentialIndexes.some((item) => item.name === 'customs_admin_credentials_user_id_idx'),
+            'The additive admin credential index is absent; refusing Worker-only deployment.');
+
+          const loginAttemptColumns = await d1Query('PRAGMA table_info(customs_admin_login_attempts)');
+          const hasLockedUntil = loginAttemptColumns.some((item) => item.name === 'locked_until');
+          if (pending.includes('0011_auth_login_lockout.sql')) {
+            assert(!hasLockedUntil, 'The lockout migration is pending but its column already exists; refusing a duplicate ALTER.');
+          } else {
+            assert(hasLockedUntil, 'The lockout migration is recorded as applied but its column is missing.');
+          }
+          const pendingTableTargets = {
+            '0010_file_manager_binary_verification.sql': ['file_manager_binary_audit_runs', 'file_manager_binary_verification'],
+            '0012_operational_reminders.sql': ['operational_reminders'],
+            '0013_pdf_studio_recognition_samples.sql': ['pdf_document_recognition_samples'],
+            '0014_chat_text_core.sql': ['chat_conversations', 'chat_conversation_members', 'chat_messages'],
+          };
+          for (const [migration, targets] of Object.entries(pendingTableTargets)) {
+            if (pending.includes(migration)) {
+              assert(targets.every((name) => !liveTables.has(name)),
+                'A pending migration target table already exists without its ledger entry: ' + migration);
+            }
+          }
+          if (pending.includes('0015_admin_password_credentials.sql')) {
+            assert(liveTables.has('customs_admin_credentials'), 'The pre-provisioned staging admin credential slot is missing.');
+          }
+
+          // Snapshot every countable existing table before any D1 mutation.
+          // _cf_KV is a Cloudflare-internal object whose row count is not exposed.
+          const beforeCounts = {};
+          for (const table of liveTables) {
+            if (table === '_cf_KV') continue;
+            const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
+            const count = Number(rows[0]?.count ?? -1);
+            assert(Number.isSafeInteger(count) && count >= 0, 'Could not verify a Staging D1 baseline count for ' + table + '.');
+            beforeCounts[table] = count;
+          }
+          const migrationsBeforeCount = appliedMigrations.length;
+
+          if (pending.length) {
+            const backupPath = join(process.env.RUNNER_TEMP, 'customs-os-staging-before-migrations.sql');
+            execFileSync('npx', [
+              'wrangler@4', 'd1', 'export', expected.database, '--remote', '--output', backupPath,
+              '--skip-confirmation', '--config', 'wrangler.migration-staging.jsonc',
+            ], { encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024 });
+            chmodSync(backupPath, 0o600);
+            const backupBytes = statSync(backupPath).size;
+            assert(backupBytes > 0, 'The full Staging D1 export is empty; refusing schema migration.');
+            const backupHash = createHash('sha256').update(readFileSync(backupPath)).digest('hex');
+            console.log('Secure Staging D1 pre-migration export verified:', JSON.stringify({ bytes: backupBytes, sha256: backupHash }));
+
+            // Wrangler runs the exact pending files in its deterministic filename order.
+            // Its D1 migration runner also takes a backup and rolls back a failed migration.
+            execFileSync('npx', [
+              'wrangler@4', 'd1', 'migrations', 'apply', expected.database, '--remote',
+              '--config', 'wrangler.migration-staging.jsonc',
+            ], { encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024 });
+          }
+
+          const appliedAfterRows = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
+          const appliedAfter = appliedAfterRows.map((item) => String(item.name));
+          const appliedAfterSet = new Set(appliedAfter);
+          assert(localMigrations.every((name) => appliedAfterSet.has(name)) &&
+            appliedAfter.length === localMigrations.length,
+            'D1 migration ledger does not exactly match the versioned Staging migration source after apply.');
+          const newlyApplied = appliedAfter.filter((name) => !appliedSet.has(name));
+          assert(newlyApplied.length === pending.length && pending.every((name) => newlyApplied.includes(name)),
+            'The set of applied Staging migrations differs from the preflight allowlist.');
+          report.d1MigrationsApplied = newlyApplied.length > 0;
+          const tablesAfterMigrations = await listTables();
+          const requiredNewTables = [
+            'file_manager_binary_audit_runs', 'file_manager_binary_verification',
+            'operational_reminders', 'pdf_document_recognition_samples',
+            'chat_conversations', 'chat_conversation_members', 'chat_messages',
+          ];
+          assert(requiredNewTables.every((name) => tablesAfterMigrations.has(name)),
+            'One or more additive Staging D1 feature tables were not created.');
+          for (const table of requiredNewTables) {
+            const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table + '"');
+            assert(Number(rows[0]?.count ?? -1) === 0, 'A newly created feature table unexpectedly contains rows: ' + table);
+          }
+          const loginAttemptColumnsAfter = await d1Query('PRAGMA table_info(customs_admin_login_attempts)');
+          assert(loginAttemptColumnsAfter.some((item) => item.name === 'locked_until'),
+            'The Staging auth lockout column is missing after migrations.');
+          const appliedCredentialColumnsAfter = await d1Query('PRAGMA table_info(customs_admin_credentials)');
+          const appliedCredentialColumnNamesAfter = new Set(appliedCredentialColumnsAfter.map((item) => String(item.name)));
+          assert(['user_id', 'verifier'].every((name) => appliedCredentialColumnNamesAfter.has(name)),
+            'The D1 administrator verifier columns are missing after migrations.');
+          const preservedAfterMigration = {};
+          for (const [table, beforeCount] of Object.entries(beforeCounts)) {
+            const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
+            preservedAfterMigration[table] = Number(rows[0]?.count ?? -1);
+            assert(preservedAfterMigration[table] === beforeCount,
+              'A pre-existing Staging table row count changed during additive migrations: ' + table);
+          }
+          const migrationSummary = {
+            backupCreated: pending.length > 0,
+            previousMigrationCount: migrationsBeforeCount,
+            appliedMigrationCount: appliedAfter.length,
+            newlyAppliedMigrations: newlyApplied,
+            preservedExistingTableCount: Object.keys(beforeCounts).length,
+            verifiedNewEmptyTables: requiredNewTables,
+          };
+          console.log('Staging D1 additive migration result:', JSON.stringify(migrationSummary, null, 2));
 
           const workerSettings = await cloudflare(
             apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + encodeURIComponent(expected.worker) + '/settings',
@@ -492,12 +615,16 @@ jobs:
 
           const afterCounts = {};
           for (const table of Object.keys(beforeCounts)) {
-            const count = await d1Query('SELECT COUNT(*) AS count FROM "' + table + '"');
+            const count = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
             afterCounts[table] = Number(count[0]?.count ?? -1);
           }
           assert(JSON.stringify(beforeCounts) === JSON.stringify(afterCounts),
             'The Worker-only upload unexpectedly changed protected Staging D1 row counts.');
-          report.d1MigrationsApplied = false;
+          const finalMigrationRows = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
+          const finalMigrationNames = finalMigrationRows.map((item) => String(item.name));
+          assert(finalMigrationNames.length === localMigrations.length &&
+            localMigrations.every((name) => finalMigrationNames.includes(name)),
+            'The live D1 migration ledger changed after the Worker upload.');
 
           const loginResponse = await fetch(expected.workerUrl + '/api/auth/login', {
             method: 'POST',
