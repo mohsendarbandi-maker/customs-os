@@ -148,6 +148,11 @@ describe('shared Cloudflare D1 auth API', () => {
     expect(response?.status).toBe(200);
     expect(body.authenticated).toBe(true);
     expect(body.profile).toMatchObject({ role: 'owner', organization_id: 'synthetic-organization-id' });
+    const loginLookup = database.statements.find((item) => item.sql.includes('SELECT c.email, c.user_id, c.verifier, p.id'));
+    expect(loginLookup?.sql).toContain('NULL AS client_id');
+    expect(loginLookup?.sql).toContain('NULL AS phone');
+    expect(loginLookup?.sql).not.toContain('p.client_id');
+    expect(loginLookup?.sql).not.toContain('p.phone');
     expect(JSON.stringify(body)).not.toContain('verifier');
     expect(JSON.stringify(body)).not.toContain(syntheticPassword);
 
@@ -193,6 +198,11 @@ describe('shared Cloudflare D1 auth API', () => {
     const sessionBody = await session!.json() as Record<string, unknown>;
     expect(session?.status).toBe(200);
     expect(sessionBody.authenticated).toBe(true);
+    const profileLookup = database.statements.find((item) => item.sql.includes('FROM customs_admin_credentials c JOIN profiles p'));
+    expect(profileLookup?.sql).toContain('NULL AS client_id');
+    expect(profileLookup?.sql).toContain('NULL AS phone');
+    expect(profileLookup?.sql).not.toContain('p.client_id');
+    expect(profileLookup?.sql).not.toContain('p.phone');
 
     const logoutRequest = new Request('https://' + host + '/api/auth/logout', {
       method: 'POST',
