@@ -132,7 +132,7 @@ const getAuthenticatedAccount = async (
   const session = await getSession(request, env);
   if (!session) return null;
   const row = await env.MIGRATION_DB.prepare(
-    'SELECT c.email, p.id, p.organization_id, p.role, p.client_id, p.full_name, p.phone, p.is_active ' +
+    'SELECT c.email, p.id, p.organization_id, p.role, NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
     'FROM customs_admin_credentials c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = ? LIMIT 1',
   ).bind(session.user_id).first<{
     email: string;
