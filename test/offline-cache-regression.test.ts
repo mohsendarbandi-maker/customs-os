@@ -11,13 +11,13 @@ describe('offline cache and retired RPC queue migration boundary', () => {
     expect(queue).toContain("const DB_NAME = 'customs-os-offline'");
     expect(queue).toContain("const STORE_NAME = 'rpc_queue'");
     expect(queue).toContain("const QUERY_CACHE_STORE_NAME = 'query_cache'");
-    expect(queue).toContain('const DB_VERSION = 4');
+    expect(queue).toContain('const DB_VERSION = 6');
     expect(queue).toContain('indexedDB.open(DB_NAME, DB_VERSION)');
     expect(queue).toContain('MAX_QUERY_CACHE_AGE_MS');
     expect(queue).toContain('MAX_AUTH_PROFILE_CACHE_AGE_MS');
   });
   it('scopes cache entries to both user and organization and bounds their age and count', () => {
-    expect(queue).toContain('makeQueryCacheKey(namespace: string, userId: string, organizationId: string)');
+    expect(queue).toContain('const makeQueryCacheKey = (namespace: string, userId: string, organizationId: string) =>');
     expect(queue).toContain('userId, organizationId, namespace');
     expect(queue).toContain('record.userId !== userId');
     expect(queue).toContain('record.organizationId !== organizationId');
@@ -26,7 +26,11 @@ describe('offline cache and retired RPC queue migration boundary', () => {
   it('never replays queued RPC writes while the corresponding Cloudflare API is pending', () => {
     expect(queue).toContain('CLOUDFLARE_TRANSFER_IN_PROGRESS');
     expect(queue).toContain('rpcWithOfflineQueue');
-    expect(queue).toContain('flushOfflineQueue = async (): Promise<QueuedRpc[]> => []');
+    expect(queue).toContain('flushOfflineQueue = async (): Promise<QueuedRpc[]> => listQueue()');
+    expect(queue).toContain('export const enqueueRpc = async (functionName: string): Promise<null> =>');
+    expect(queue).toContain('throw new Error');
+    expect(queue).toContain('CLOUDFLARE_TRANSFER_IN_PROGRESS');
+    expect(queue).toContain('export const retryQueuedRpc = async (_id: string): Promise<void> =>');
     expect(queue).not.toContain("window.addEventListener('online'");
     expect(queue).not.toContain('currentUserId');
   });

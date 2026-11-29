@@ -42,15 +42,13 @@ describe('Phase 2 — keyboard-aware chat and reminder workspaces', () => {
     expect(finalMobileLayer).not.toContain('bottom: calc(92px + env(safe-area-inset-bottom))');
   });
 
-  it('keeps chat history as its own scroll region and bounds attachment previews above the composer', () => {
-    expect(chat).toContain('className="chat-message-area relative flex-1 min-h-0 overflow-y-auto');
-    expect(chat).toContain('className="chat-composer shrink-0');
+  it('keeps the not-yet-migrated chat route explicitly gated while reminders remain D1-backed', () => {
+    expect(chat).toContain('CloudflareTransferNotice');
+    expect(chat).not.toContain('chat-message-area relative flex-1');
+    expect(reminders).toContain('cloudflareRemindersApi.create');
+    expect(reminders).toContain('reminders-app-standalone');
     expect(finalMobileLayer).toContain('.app-shell.is-chat-route .chat-message-area');
-    expect(finalMobileLayer).toContain('overscroll-behavior-y: contain !important');
-    expect(finalMobileLayer).toContain('.app-shell.is-chat-route .chat-composer [data-unsaved="true"]');
-    expect(finalMobileLayer).toContain('max-height: min(20dvh, 140px)');
     expect(finalMobileLayer).toContain('.app-shell.is-chat-route .chat-composer textarea');
-    expect(finalMobileLayer).toContain('font-size: 16px !important');
   });
 
   it('uses the shared shell header and keeps the body-portal dock visible during an open chat', () => {

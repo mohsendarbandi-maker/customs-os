@@ -8,9 +8,11 @@ describe('reminder contextual action migration boundary',()=>{
   expect(shell).toContain("disabled={location.pathname.startsWith('/reminders') || location.pathname.startsWith('/chat')}");
   expect(shell).toContain("go('/reminders')");
  });
- it('does not listen for reminder compose events on the disabled route',()=>{
+ it('does not listen for the retired compose event and persists drafts on page lifecycle events',()=>{
   const page=read('src/features/reminders/RemindersPage.tsx');
-  expect(page).toContain('cloudflareRemindersApi.create');expect(page).not.toContain('customs-os:reminder-compose');
-  expect(page).not.toContain('addEventListener(');
+  expect(page).toContain('cloudflareRemindersApi.create');
+  expect(page).not.toContain('customs-os:reminder-compose');
+  expect(page).toContain("window.addEventListener('pagehide',persistNow)");
+  expect(page).toContain("document.addEventListener('visibilitychange',persistWhenHidden)");
  });
 });

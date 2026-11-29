@@ -28,19 +28,17 @@ describe('durable unfinished-work protection', () => {
     expect(reminders).toContain("import {readDraftValue,removeDraftValue,writeDraftValue} from '../../lib/draftStorage'");
     expect(reminders).toContain('customs-os-reminder-composer-v2:');
     expect(reminders).toContain('readDraftValue(composerDraftKey)');
-    expect(reminders).toContain('await writeDraftValue(composerDraftKey,saved)');
+    expect(reminders).toContain('await writeDraftValue(composerDraftKey,legacy)');
     expect(reminders).toContain('shipment:quickShipment');
     expect(reminders).toContain("window.addEventListener('pagehide',persistNow)");
     expect(reminders).toContain("sessionStorage.getItem('customs-os-reminder-composer-v1:");
   });
 
-  it('scopes chat drafts to user, organization and selected conversation', () => {
-    expect(chat).toContain("import{readDraftValue,removeDraftValue,writeDraftValue}from'../../lib/draftStorage'");
-    expect(chat).toContain("'customs-os:chat-composer:v1:'+encodeURIComponent(user.id)+':'+encodeURIComponent(profile.organization_id)+':'+encodeURIComponent(selectedId)");
-    expect(chat).toContain('readDraftValue(key)');
-    expect(chat).toContain('writeDraftValue(draftKey,{text,updatedAt})');
-    expect(chat).toContain('removeDraftValue(draftKey)');
-    expect(chat).toContain("window.addEventListener('pagehide',persistNow)");
+  it('does not expose chat drafts while the legacy chat workspace remains gated', () => {
+    expect(chat).toContain('CloudflareTransferNotice');
+    expect(chat).not.toContain('readDraftValue');
+    expect(chat).not.toContain('writeDraftValue');
+    expect(chat).not.toContain('customs-os:chat-composer');
   });
 
   it('keeps legacy RPC outbox read-only while reminder drafts and writes use Cloudflare', () => {
