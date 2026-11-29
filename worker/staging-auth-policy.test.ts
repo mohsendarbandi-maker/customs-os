@@ -19,7 +19,8 @@ describe('Cloudflare staging authentication policy', () => {
   it('keeps a lock active only until its stored expiry', () => {
     const now = Date.parse('2026-11-29T12:00:00.000Z');
     expect(isStagingLoginLocked('2026-11-29T12:14:59.000Z', now)).toBe(true);
-    expect(isStagingLoginLocked('2026-11-29T12:15:00.000Z', now)).toBe(false);
+    const expiresAt = Date.parse('2026-11-29T12:15:00.000Z');
+    expect(isStagingLoginLocked('2026-11-29T12:15:00.000Z', expiresAt)).toBe(false);
     expect(isStagingLoginLocked(null, now)).toBe(false);
   });
 
