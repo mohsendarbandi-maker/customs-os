@@ -7,6 +7,11 @@ on:
     paths:
       - "worker/**"
       - "src/lib/**"
+      - "src/context/AuthContext.tsx"
+      - "src/pages/LoginPage.tsx"
+      - "scripts/generate-admin-verifier.mjs"
+      - "worker/auth-password-parameters.json"
+      - ".github/workflows/deploy-cloudflare-staging.yml"
       - "src/pages/OrgConnectionsPage.tsx"
       - "src/pages/StagingWorkspacePage.tsx"
       - "test/registration-order-d1-migration.test.ts"
@@ -29,6 +34,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Inventory remaining Supabase references (file paths only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          matches="$(grep -ril supabase . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=coverage || true)"
+          if [[ -n "$matches" ]]; then
+            echo "Remaining case-insensitive Supabase references (file paths only):"
+            printf '%s\\n' "$matches"
+            echo "File count: $(printf '%s\\n' "$matches" | wc -l | tr -d ' ')"
+          else
+            echo "No case-insensitive Supabase references found."
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,6 +53,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Cloudflare D1 core tests
         run: npm run test:staging
+      - name: Dry-run the actual Staging Worker bundle (no deploy)
+        run: npx wrangler@4 deploy --dry-run --config wrangler.migration-staging.jsonc
       - name: TypeScript
         run: npm run typecheck
       - name: ESLint
