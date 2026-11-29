@@ -1,0 +1,1 @@
+import{j as o}from"./index-5e7543fc8d81-B63t6cWq.js";import{C as t}from"./CloudflareTransferNotice-5e7543fc8d81-1xnbLQzt.js";const s=()=>o.jsx(t,{title:"گزارش کارهای باقی‌مانده گمرکی",description:"تجمیع کارهای باقی‌مانده از گردش‌کار، چک‌لیست، مجوزها و مالی تا انتقال منبع داده و گزارش‌گیری به Cloudflare D1 موقتاً غیرفعال است."});export{s as CustomsPendingReportPage,s as default};

@@ -1,1 +1,0 @@
-import{j as t}from"./index-c059d9250cc8-dusUcht0.js";import{C as e}from"./CloudflareTransferNotice-c059d9250cc8-D4FfGBBm.js";const s=()=>t.jsx(e,{title:"چاپ درخواست وجه",description:"نمایش و چاپ درخواست وجه تا آماده‌شدن API امن دریافت اطلاعات درخواست، مشتری، محموله و ردیف‌ها از Cloudflare D1 موقتاً غیرفعال است."});export{s as PaymentRequestPrintPage,s as default};
