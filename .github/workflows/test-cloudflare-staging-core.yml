@@ -6,7 +6,9 @@ on:
       - rebuild/cloudflare-free-first
     paths:
       - "worker/**"
-      - "src/lib/cloudflare*.ts"
+      - "src/lib/**"
+      - "src/pages/OrgConnectionsPage.tsx"
+      - "src/pages/StagingWorkspacePage.tsx"
       - "test/registration-order-d1-migration.test.ts"
       - "supabase/migrations-cloudflare/**"
       - "package.json"
