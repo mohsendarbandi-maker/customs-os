@@ -10,7 +10,7 @@ const gatedPages = [
   'src/pages/KnowledgeCenterV2Page.tsx','src/pages/OfficeAutomationPage.tsx','src/pages/CustomsOfficesPage.tsx',
   'src/pages/CaspianMaritimePage.tsx','src/pages/MaritimePage.tsx','src/pages/ShippingManagementPage.tsx',
   'src/pages/VesselSearchPage.tsx','src/pages/VesselMultiSourcePage.tsx','src/pages/VesselTrackingPage.tsx',
-  'src/pages/ShareImportPage.tsx','src/pages/PdfStudioPage.tsx',
+  'src/pages/ShareImportPage.tsx',
 ];
 const gatedComponents = [
   'src/components/AIOperatorPanel.tsx','src/components/AIWorkspace.tsx','src/components/AIWorkspaceUploadQueue.tsx',
