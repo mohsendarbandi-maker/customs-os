@@ -320,11 +320,12 @@ jobs:
             assert(liveTables.has('customs_admin_credentials'), 'The pre-provisioned staging admin credential slot is missing.');
           }
 
-          // Snapshot every countable existing table before any D1 mutation.
-          // _cf_KV is a Cloudflare-internal object whose row count is not exposed.
+          // Snapshot every countable data table before any D1 mutation.
+          // _cf_KV is internal; d1_migrations is snapshotted separately because
+          // the migration runner is expected to append one ledger row per file.
           const beforeCounts = {};
           for (const table of liveTables) {
-            if (table === '_cf_KV') continue;
+            if (table === '_cf_KV' || table === 'd1_migrations') continue;
             const rows = await d1Query('SELECT COUNT(*) AS count FROM "' + table.replace(/"/g, '""') + '"');
             const count = Number(rows[0]?.count ?? -1);
             assert(Number.isSafeInteger(count) && count >= 0, 'Could not verify a Staging D1 baseline count for ' + table + '.');
