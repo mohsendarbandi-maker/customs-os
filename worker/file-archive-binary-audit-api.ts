@@ -64,8 +64,12 @@ const parseMetadata = (value: string | null): Record<string, unknown> => {
 };
 const telegramIdFrom = (metadata: Record<string, unknown>) => {
   const value = metadata.telegramFileId;
-  return typeof value === 'string' && value.length > 0 && value.length <= 2048 &&
-    !/[\u0000-\u001f\u007f]/.test(value) ? value : null;
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return null;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return null;
+  }
+  return value;
 };
 const fetchWithTimeout = async (input: RequestInfo | URL, init: RequestInit): Promise<Response> => {
   const controller = new AbortController();
@@ -314,10 +318,14 @@ export const handleFileArchiveBinaryAudit = async (
     const reader = downloadResponse.body.getReader();
     const chunks: Uint8Array[] = [];
     let downloadedBytes = 0;
+    let streamFinished = false;
     try {
-      while (true) {
+      while (!streamFinished) {
         const part = await reader.read();
-        if (part.done) break;
+        if (part.done) {
+          streamFinished = true;
+          break;
+        }
         if (!part.value) continue;
         downloadedBytes += part.value.byteLength;
         if (downloadedBytes > MAX_FILE_BYTES || downloadedBytes > expectedSize) {

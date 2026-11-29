@@ -32,5 +32,4 @@ describe('File Manager binary audit migration', () => {
     expect(worker).toContain("url.pathname === '/migration/file-audit-summary'");
     expect(worker).toContain('handleFileArchiveBinaryAuditSummary(env.MIGRATION_DB');
   });
-  });
 });

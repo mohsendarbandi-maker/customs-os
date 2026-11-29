@@ -42,7 +42,7 @@ describe('Cloudflare staging authentication policy', () => {
 
   it('uses an additive D1 migration and wires the policy into the live Worker route', () => {
     const worker = readFileSync(new URL('./migration-staging.ts', import.meta.url), 'utf8');
-    const migration = readFileSync(new URL('../supabase/migrations-cloudflare/0010_auth_login_lockout.sql', import.meta.url), 'utf8');
+    const migration = readFileSync(new URL('../supabase/migrations-cloudflare/0011_auth_login_lockout.sql', import.meta.url), 'utf8');
     expect(worker).toContain('STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL');
     expect(worker).toContain('STAGING_LOGIN_MAX_ATTEMPTS');
     expect(worker).toContain('isStagingLoginLocked(previous?.locked_until, now)');
