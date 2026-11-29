@@ -1,0 +1,1 @@
+import{j as t}from"./index-2f9caf2defdc-CSKRx3Xp.js";import{C as o}from"./CloudflareTransferNotice-2f9caf2defdc-DKUWy7KO.js";const s=()=>t.jsx(o,{title:"مرحله خروج گمرکی",description:"تأیید مجوز خروج، اسناد انبارداری و ثبت نهایی خروج تا انتقال کنترل‌های قانونی و API خروج به Cloudflare D1 موقتاً غیرفعال است."});export{s as ExitPage,s as default};
