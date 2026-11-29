@@ -24,7 +24,7 @@ class Statement {
     if (this.sql.includes('FROM customs_admin_sessions') && this.values[0] === this.tokenHash) {
       return this.session as T;
     }
-    if (sql.includes('FROM customs_admin_credentials c JOIN profiles p') && values[0] === 'owner-cloudflare-staging') {
+    if (this.sql.includes('FROM customs_admin_credentials c JOIN profiles p') && this.values[0] === 'owner-cloudflare-staging') {
       return {
         email: 'admin@darbandicommercial.ir', id: 'owner-cloudflare-staging',
         organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd', role: 'owner',
