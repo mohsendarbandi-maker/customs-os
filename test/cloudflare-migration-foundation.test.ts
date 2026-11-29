@@ -200,6 +200,7 @@ describe('Cloudflare migration foundation', () => {
 
   it('exposes read-only staging health and migration gates without claiming operational parity', () => {
     const worker = read('../worker/migration-staging.ts');
+    const authApi = read('../worker/auth-api.ts');
     expect(worker).toContain("request.method !== 'GET' && request.method !== 'HEAD'");
     expect(worker).toContain("url.pathname === '/health/db'");
     expect(worker).toContain("url.pathname === '/migration/status'");
@@ -209,13 +210,13 @@ describe('Cloudflare migration foundation', () => {
     expect(worker).toContain("operationalRows: rowCountParity ? 'row_count_parity_verified' : 'incomplete'");
     expect(worker).toContain('migrationTotals: { ...migrationTotals, rowCountParity }');
     expect(worker).toContain("productionCutover: 'blocked'");
-    expect(worker).toContain("url.pathname === '/api/auth/login'");
-    expect(worker).toContain('FROM customs_admin_credentials c LEFT JOIN profiles p');
-    expect(worker).toContain("customs_admin_sessions");
-    expect(worker).not.toContain(['CUSTOMS_ADMIN', 'PASSWORD'].join('_'));
-    expect(worker).not.toContain("url.pathname === '/api/auth/challenge'");
-    expect(worker).not.toContain("url.pathname === '/api/auth/bootstrap'");
-    expect(worker).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+    expect(authApi).toContain("url.pathname === '/api/auth/login'");
+    expect(authApi).toContain('FROM customs_admin_credentials c LEFT JOIN profiles p');
+    expect(authApi).toContain('customs_admin_sessions');
+    expect(authApi).not.toContain(['CUSTOMS_ADMIN', 'PASSWORD'].join('_'));
+    expect(authApi).not.toContain("url.pathname === '/api/auth/challenge'");
+    expect(authApi).not.toContain("url.pathname === '/api/auth/bootstrap'");
+    expect(authApi).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 
   it('keeps the free-first source and data preservation gates documented', () => {
@@ -247,36 +248,23 @@ describe('customs office reference restoration migration', () => {
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE|DELETE FROM)\b/i);
   });
 
-  it('applies the versioned migration to the explicitly identified Staging D1 before Worker deploy', () => {
+  it('keeps D1 mutations and staging deployment behind an explicit manual gate', () => {
     const workflow = read('../.github/workflows/deploy-cloudflare-staging.yml');
-    const migration = workflow.indexOf('d1 migrations apply customs-os-migration-staging');
-    const deploy = workflow.indexOf('wrangler@4 deploy --config wrangler.migration-staging.jsonc');
-    expect(migration).toBeGreaterThan(-1);
-    expect(deploy).toBeGreaterThan(migration);
-    const liveInfo = workflow.indexOf("'d1', 'info', 'customs-os-migration-staging', '--json'");
-    expect(liveInfo).toBeGreaterThan(-1);
-    expect(liveInfo).toBeLessThan(migration);
-    expect(workflow).toContain('liveDatabaseIdMatchesConfig');
-    expect(workflow).toContain('configuredDatabaseId');
-    expect(workflow).toContain('MIGRATION_DB');
-    const auditStep = workflow.slice(
-      workflow.indexOf('Audit remaining Supabase runtime dependencies'),
-      workflow.indexOf('Build application'),
-    );
-    expect(auditStep).toContain('report.categories');
-    expect(auditStep).toContain('report.counts');
-    expect(auditStep).toContain('report.perFile');
-    const d1Step = workflow.slice(workflow.indexOf('Apply versioned migrations'), migration);
-    expect(d1Step).toContain('secrets.CLOUDFLARE_D1_API_TOKEN');
-    expect(d1Step).toContain('Account D1 Write permission');
+    expect(workflow).toContain('workflow_dispatch:');
+    expect(workflow).toContain('manual-only');
+    expect(workflow).toContain('No D1 migration or data write was performed.');
+    expect(workflow).toContain('obtain explicit approval before dispatch');
+    expect(workflow).not.toContain('d1 migrations apply customs-os-migration-staging');
+    expect(workflow).not.toContain('wrangler@4 deploy --config wrangler.migration-staging.jsonc');
   });
 });
 describe('Supabase dependency inventory completeness', () => {
-  it('emits literal object names and callsite files without network or credential reads', () => {
-    const workflow = read('../.github/workflows/deploy-cloudflare-staging.yml');
+  it('emits literal dependency categories and per-file callsites without network or credential reads', () => {
+    const workflow = read('../.github/workflows/test-cloudflare-staging-core.yml');
     const audit = read('../scripts/audit-cloudflare-dependencies.mjs');
-    expect(workflow).toContain('categories: report.categories');
-    expect(workflow).toContain('perFileCount: report.perFile.length');
+    expect(workflow).toContain('Inventory remaining backend references (file paths only)');
+    expect(audit).toContain('categories: Object.fromEntries');
+    expect(audit).toContain('perFile.push({ file: relative, dependencies: found })');
     expect(audit).toContain('networkAccess: false');
     expect(audit).toContain('environmentVariablesRead: false');
     expect(audit).toContain('credentialValuesPrinted: false');
