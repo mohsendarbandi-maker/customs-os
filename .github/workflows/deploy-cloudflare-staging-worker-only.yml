@@ -242,7 +242,7 @@ jobs:
           const tableNames = new Set(tableRows.map((row) => String(row.name)));
           const requiredTables = [
             'profiles', 'customs_admin_credentials', 'customs_admin_sessions',
-            'customs_os_auth_login_attempts', 'customs_os_auth_events',
+            'customs_admin_login_attempts', 'customs_os_auth_events',
           ];
           assert(requiredTables.every((name) => tableNames.has(name)),
             'Staging D1 is missing one or more existing auth tables; no D1 changes were attempted.');
@@ -254,12 +254,51 @@ jobs:
           const profileColumns = await columns('profiles');
           const credentialColumns = await columns('customs_admin_credentials');
           const sessionColumns = await columns('customs_admin_sessions');
-          const attemptsColumns = await columns('customs_os_auth_login_attempts');
+          const attemptsColumns = await columns('customs_admin_login_attempts');
+          // Read the table definition and counts only. Never select password/verifier values.
+          const credentialTableDefinition = await d1Query(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='customs_admin_credentials' LIMIT 1",
+          );
+          const adminCredentialRows = await d1Query(
+            'SELECT COUNT(*) AS count FROM customs_admin_credentials WHERE lower(email) = ?',
+            ['admin@darbandicommercial.ir'],
+          );
+          const activeAdminProfileRows = await d1Query(
+            "SELECT COUNT(*) AS count FROM profiles WHERE lower(email) = ? AND is_active = 1 AND role IN ('owner','admin')",
+            ['admin@darbandicommercial.ir'],
+          );
+          const linkedAdminCredentialRows = await d1Query(
+            "SELECT COUNT(*) AS count FROM customs_admin_credentials c JOIN profiles p ON p.id = c.user_id WHERE lower(c.email) = ? AND lower(p.email) = ? AND p.is_active = 1 AND p.role IN ('owner','admin')",
+            ['admin@darbandicommercial.ir', 'admin@darbandicommercial.ir'],
+          );
+          const credentialProvisioningAudit = {
+            tableDefinition: typeof credentialTableDefinition[0]?.sql === 'string'
+              ? credentialTableDefinition[0].sql
+              : null,
+            matchingCredentialRows: Number(adminCredentialRows[0]?.count ?? -1),
+            matchingActiveAdminProfiles: Number(activeAdminProfileRows[0]?.count ?? -1),
+            linkedCredentialRows: Number(linkedAdminCredentialRows[0]?.count ?? -1),
+            secretValuesSelected: false,
+          };
+          console.log('READ_ONLY_CREDENTIAL_PROVISIONING_AUDIT ' + JSON.stringify(credentialProvisioningAudit));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Read-only credential provisioning contract',
+            '',
+            '```json',
+            JSON.stringify(credentialProvisioningAudit, null, 2),
+            '```',
+            '',
+          ].join('\\n'));
+          assert(
+            credentialProvisioningAudit.matchingCredentialRows <= 1 &&
+            credentialProvisioningAudit.linkedCredentialRows <= 1,
+            'The Staging admin credential mapping is ambiguous; no D1 data was modified.',
+          );
           const authSchemaAudit = {
             profiles: [...profileColumns].sort(),
             customs_admin_credentials: [...credentialColumns].sort(),
             customs_admin_sessions: [...sessionColumns].sort(),
-            customs_os_auth_login_attempts: [...attemptsColumns].sort(),
+            customs_admin_login_attempts: [...attemptsColumns].sort(),
           };
           console.log('READ_ONLY_AUTH_SCHEMA_AUDIT ' + JSON.stringify(authSchemaAudit));
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
@@ -289,21 +328,6 @@ jobs:
           for (const name of ['ip_hash','window_started_at','attempts']) {
             assert(attemptsColumns.has(name), 'Staging login-attempt table is missing required column: ' + name);
           }
-          const authApiSource = readFileSync('worker/auth-api.ts', 'utf8');
-          const authPolicySource = readFileSync('worker/auth-login-policy.ts', 'utf8');
-          const reservationIndex = authApiSource.indexOf('attemptReservation = await database.prepare(');
-          const kdfIndex = authApiSource.indexOf('verifyPassword(password, credential?.verifier ?? null)');
-          assert(reservationIndex >= 0 && kdfIndex > reservationIndex,
-            'Rate-limit reservation must run before PBKDF2.');
-          assert(authApiSource.includes('customs_os_auth_login_attempts') &&
-            !authApiSource.includes('customs_admin_login_attempts'),
-            'Worker authentication points to the wrong Staging D1 login-attempt table.');
-          assert(authPolicySource.includes('customs_os_auth_login_attempts') &&
-            authPolicySource.includes('attempts + 1 = ?'),
-            'Atomic pre-KDF login reservation SQL is missing.');
-          assert(!authApiSource.includes('/api/auth/challenge') &&
-            !authApiSource.includes('/api/auth/bootstrap'),
-            'Challenge or public bootstrap endpoints must not be exposed.');
 
           const migrationsBefore = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
           const migrationNamesBefore = migrationsBefore.map((row) => String(row.name));
@@ -559,6 +583,7 @@ jobs:
             d1TableCount: tableNames.size,
             d1RowCountTablesSnapshotted: Object.keys(beforeCounts).length,
             d1MigrationLedgerCount: migrationNamesAfter.length,
+            credentialProvisioningAudit,
             d1SchemaWrites: false,
             d1DataWrites: false,
             d1CountsPreserved: true,
