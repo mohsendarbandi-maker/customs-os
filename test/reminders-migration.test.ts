@@ -5,6 +5,9 @@ const root=path.resolve(__dirname,'..');const read=(p:string)=>fs.readFileSync(p
 describe('reminders Cloudflare migration boundary',()=>{
  it('connects the reminders route to the authenticated D1-backed workspace',()=>{
   expect(read('src/App.tsx')).toContain('RemindersPage');
+  const app=read('src/App.tsx');
+  const readyRoutes=app.slice(app.indexOf('const CLOUDFLARE_D1_READY_ROUTES'),app.indexOf(']);',app.indexOf('const CLOUDFLARE_D1_READY_ROUTES')));
+  expect(readyRoutes).toContain("'/reminders'");
   expect(read('src/features/reminders/RemindersPage.tsx')).toContain('cloudflareRemindersApi');
   expect(read('worker/migration-staging.ts')).toContain('handleRemindersApi');
   expect(read('supabase/migrations-cloudflare/0012_operational_reminders.sql')).toContain('CREATE TABLE IF NOT EXISTS operational_reminders');

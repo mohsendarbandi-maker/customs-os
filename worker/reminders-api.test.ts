@@ -142,9 +142,14 @@ describe('Cloudflare D1 operational reminders API',()=>{
   const cross=await handleRemindersApi(req('POST','/api/reminders',{title:'X'},'https://attacker.example'),db,url,profile);expect(cross.status).toBe(403);
  });
  it('calculates tenant-scoped summary counts over requested date window',async()=>{
-  const db=new FakeD1();db.reminders=[seed('today','org-a',{due_at:'2026-11-29T23:00:00.000Z'}),seed('done','org-a',{status:'done'}),
-    seed('team-old','org-a',{visibility:'team',created_by:'u2',due_at:'2026-11-28T10:00:00.000Z'}),seed('foreign','org-b')];
-  const start='2026-11-29T00:00:00.000Z',end='2026-11-30T00:00:00.000Z',path='/api/reminders/summary?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end);
+  const db=new FakeD1();
+  const now=new Date(),startDate=new Date(now);startDate.setUTCHours(0,0,0,0);
+  const endDate=new Date(startDate);endDate.setUTCDate(endDate.getUTCDate()+1);
+  const todayDue=new Date(now.getTime()+60*60*1000).toISOString();
+  const yesterdayDue=new Date(now.getTime()-24*60*60*1000).toISOString();
+  db.reminders=[seed('today','org-a',{due_at:todayDue}),seed('done','org-a',{status:'done'}),
+    seed('team-old','org-a',{visibility:'team',created_by:'u2',due_at:yesterdayDue}),seed('foreign','org-b')];
+  const start=startDate.toISOString(),end=endDate.toISOString(),path='/api/reminders/summary?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end);
   const url=new URL('https://stage.example'+path),res=await handleRemindersApi(req('GET',path),db,url,profile);
   const body=await res.json() as {summary:{total:number;open:number;done:number;today:number;overdue:number}};
   expect(res.status).toBe(200);expect(body.summary.total).toBe(3);expect(body.summary.open).toBe(2);expect(body.summary.done).toBe(1);
