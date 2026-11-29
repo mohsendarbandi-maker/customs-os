@@ -205,8 +205,8 @@ const handleGemini = async (request: Request, env: Env): Promise<Response> => {
   if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
   const url = new URL(request.url);
   if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
-  const activeSession = await getSession(request, env);
-  if (!activeSession || activeSession.user_id !== profile.id) return json({ error: 'UNAUTHORIZED' }, 401);
+  const account = await getAuthenticatedAccount(request, env);
+  if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
   if (!env.GEMINI_API_KEY) return json({ error: 'AI_NOT_CONFIGURED' }, 503);
   const declaredLength = Number(request.headers.get('content-length') || 0);
   if (declaredLength > 18 * 1024 * 1024) return json({ error: 'DOCUMENT_TOO_LARGE', limit_mb: 12 }, 413);
@@ -330,7 +330,8 @@ const handleTelegramArchiveProbe = async (request: Request, env: Env, url: URL):
     return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
   }
   if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
-  if (!await getSession(request, env)) return json({ error: 'UNAUTHORIZED' }, 401);
+  const account = await getAuthenticatedAccount(request, env);
+  if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
   if (!env.TELEGRAM_BOT_TOKEN) return json({ error: 'TELEGRAM_NOT_CONFIGURED' }, 503);
 
   const candidate = await env.MIGRATION_DB.prepare(
@@ -343,7 +344,7 @@ const handleTelegramArchiveProbe = async (request: Request, env: Env, url: URL):
     "AND json_type(metadata, '$.telegramFileId') = 'text' " +
     "AND length(json_extract(metadata, '$.telegramFileId')) > 0 " +
     "ORDER BY size_bytes ASC LIMIT 1",
-  ).bind(profile.organization_id, MAX_TELEGRAM_PROBE_BYTES).first<{
+  ).bind(account.profile.organization_id, MAX_TELEGRAM_PROBE_BYTES).first<{
     id: string;
     size_bytes: number;
     telegram_file_id: string;
@@ -535,9 +536,9 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/admin/migration/telegram-audit') {
-      const activeSession = await getSession(request, env);
-      if (!activeSession || activeSession.user_id !== profile.id) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleFileArchiveBinaryAudit(request, env, url, profile.organization_id);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleFileArchiveBinaryAudit(request, env, url, account.profile.organization_id);
     }
 
     if (url.pathname === '/health') {
@@ -547,8 +548,10 @@ export default {
         environment: env.MIGRATION_ENVIRONMENT ?? 'staging',
         database: 'd1',
         authentication: 'cloudflare-d1-session',
-        // Reports presence only; never expose or log the credential value.
-        authenticationConfigured: Boolean(env.CUSTOMS_ADMIN_PASSWORD),
+        // Reports credential-row presence only; no verifier or password is exposed.
+        authenticationConfigured: await env.MIGRATION_DB.prepare(
+          'SELECT 1 FROM customs_admin_credentials LIMIT 1',
+        ).first().then(Boolean).catch(() => false),
         productionTraffic: isProductionTrafficHost(url.hostname),
         productionDataImported: env.PRODUCTION_DATA_IMPORTED === 'true',
       });
