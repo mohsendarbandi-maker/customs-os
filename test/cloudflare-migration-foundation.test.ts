@@ -207,8 +207,12 @@ describe('Cloudflare migration foundation', () => {
     expect(worker).toContain("operationalRows: rowCountParity ? 'row_count_parity_verified' : 'incomplete'");
     expect(worker).toContain('migrationTotals: { ...migrationTotals, rowCountParity }');
     expect(worker).toContain("productionCutover: 'blocked'");
-    expect(worker).toContain("CUSTOMS_ADMIN_PASSWORD");
+    expect(worker).toContain("url.pathname === '/api/auth/login'");
+    expect(worker).toContain('FROM customs_admin_credentials c LEFT JOIN profiles p');
     expect(worker).toContain("customs_admin_sessions");
+    expect(worker).not.toContain(['CUSTOMS_ADMIN', 'PASSWORD'].join('_'));
+    expect(worker).not.toContain("url.pathname === '/api/auth/challenge'");
+    expect(worker).not.toContain("url.pathname === '/api/auth/bootstrap'");
     expect(worker).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 
