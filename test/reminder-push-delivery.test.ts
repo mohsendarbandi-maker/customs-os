@@ -13,7 +13,8 @@ describe('reminder push migration boundary',()=>{
  });
  it('gates reminders instead of presenting a successful test notification',()=>{
   const page=read('src/features/reminders/RemindersPage.tsx');
-  expect(page).toContain('CloudflareTransferNotice');
-  expect(page).toContain('موقتاً غیرفعال است');
+  expect(page).not.toContain('CloudflareTransferNotice');
+  expect(page).toContain('اعلان Push');
+  expect(page).toContain('فعال نیست');
  });
 });

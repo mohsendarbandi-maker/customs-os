@@ -10,6 +10,6 @@ describe('reminder notification transfer boundary',()=>{
  });
  it('shows the transfer notice instead of claiming reminders were sent or completed',()=>{
   const page=read('src/features/reminders/RemindersPage.tsx');
-  expect(page).toContain('CloudflareTransferNotice');expect(page).toContain('اعلان Push');expect(page).not.toContain('ارسال شد');
+  expect(page).not.toContain('CloudflareTransferNotice');expect(page).toContain('اعلان Push');expect(page).toContain('فعال نیست');expect(page).not.toContain('ارسال شد');
  });
 });

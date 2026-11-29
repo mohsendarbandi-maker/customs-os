@@ -1,4 +1,4 @@
-import React,{useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
 import {Bell,CalendarClock,CheckCircle2,Circle,Pencil,Plus,RefreshCw,Trash2} from 'lucide-react';
 import {useAuth} from '../../context/AuthContext';
@@ -13,9 +13,12 @@ export const RemindersPage:React.FC=()=>{
  const [priority,setPriority]=useState<CloudflareReminderRecord['priority']>('normal');
  const [visibility,setVisibility]=useState<CloudflareReminderRecord['visibility']>('private');
  const [picker,setPicker]=useState(false),[editing,setEditing]=useState<CloudflareReminderRecord|null>(null),[formError,setFormError]=useState('');
+ const [searchPanelVisible,setSearchPanelVisible]=useState(false),[search,setSearch]=useState('');
+ const searchInputRef=useRef<HTMLInputElement|null>(null);
  const start=useMemo(()=>startOfTehranDay(),[]),end=useMemo(()=>addJalaliDays(start,1),[start]);
  const range=useMemo(()=>({start:start.toISOString(),end:end.toISOString()}),[start,end]);
- const list=useQuery({queryKey:['cloudflare-reminders',profile?.organization_id,filter],enabled:Boolean(profile?.organization_id),staleTime:15000,queryFn:()=>cloudflareRemindersApi.list({filter,limit:100})});
+ const list=useQuery({queryKey:['cloudflare-reminders',profile?.organization_id,filter,search],enabled:Boolean(profile?.organization_id),staleTime:15000,queryFn:()=>cloudflareRemindersApi.list({filter,search,limit:100})});
+ useEffect(()=>{if(searchPanelVisible)searchInputRef.current?.focus();},[searchPanelVisible]);
  const stats=useQuery({queryKey:['cloudflare-reminders-summary',profile?.organization_id,range.start,range.end],enabled:Boolean(profile?.organization_id),staleTime:15000,queryFn:()=>cloudflareRemindersApi.summary(range)});
  const refresh=async()=>{await Promise.all([
    qc.invalidateQueries({queryKey:['cloudflare-reminders']}),qc.invalidateQueries({queryKey:['cloudflare-reminders-summary']}),
@@ -31,10 +34,20 @@ export const RemindersPage:React.FC=()=>{
    else create.mutate();
  };
  const summary=stats.data?.summary,items=list.data?.items||[],saving=create.isPending||update.isPending;
- return <main dir="rtl" className="min-h-screen bg-[var(--bg)] text-[var(--text)] p-4 md:p-6"><div className="mx-auto max-w-5xl">
+ return <main dir="rtl" className="reminders-page reminders-app-standalone reminders-timeline-screen min-h-screen bg-[var(--bg)] text-[var(--text)] p-4 md:p-6"><div className="mx-auto max-w-5xl">
   <header className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><div className="text-xs app-muted">CUSTOMS OS / D1</div><h1 className="mt-1 flex items-center gap-2 text-2xl font-black"><Bell size={22}/> یادآورهای عملیاتی</h1><p className="mt-1 text-xs app-muted">ذخیره و بازیابی از Cloudflare Worker و D1 انجام می‌شود.</p></div>
    <button type="button" onClick={()=>void refresh()} disabled={list.isFetching||stats.isFetching} className="inline-flex min-h-11 items-center gap-2 rounded-xl border app-border px-3"><RefreshCw size={16}/> بازخوانی</button></header>
-  <section className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['باز',summary?.open??'—'],['امروز',summary?.today??'—'],['معوق',summary?.overdue??'—'],['انجام‌شده',summary?.done??'—']].map(([label,count])=><div key={String(label)} className="rounded-2xl border app-border bg-[var(--surface)] p-3"><div className="text-2xl font-black tabular-nums">{count}</div><div className="text-xs app-muted">{label}</div></div>)}</section>
+  <div className="reminders-timeline-actions mb-3 flex justify-end">
+   <button type="button" onClick={()=>setSearchPanelVisible(v=>!v)} className="min-h-10 rounded-xl border app-border px-3 text-sm">جست‌وجوی یادآور</button>
+  </div>
+  {searchPanelVisible&&<div className={'reminders-timeline-search-shell '+(searchPanelVisible?'is-open':'is-closing')}>
+   <input ref={searchInputRef} value={search} onChange={e=>setSearch(e.target.value)} aria-label="جست‌وجوی یادآور" placeholder="عنوان یا توضیحات…" className="min-h-11 w-full rounded-xl border app-border bg-[var(--surface-2)] px-3"/>
+   <div className="mt-2 flex gap-2">
+    <button type="button" onClick={()=>setSearch('')} aria-label="پاک‌کردن جست‌وجو" className="min-h-10 rounded-lg border app-border px-3 text-xs">پاک‌کردن</button>
+    <button type="button" onClick={()=>{setSearchPanelVisible(false);setSearch('');}} aria-label="بستن جست‌وجو" className="min-h-10 rounded-lg border app-border px-3 text-xs">بستن</button>
+   </div>
+  </div>}
+    <section className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['باز',summary?.open??'—'],['امروز',summary?.today??'—'],['معوق',summary?.overdue??'—'],['انجام‌شده',summary?.done??'—']].map(([label,count])=><div key={String(label)} className="rounded-2xl border app-border bg-[var(--surface)] p-3"><div className="text-2xl font-black tabular-nums">{count}</div><div className="text-xs app-muted">{label}</div></div>)}</section>
   <form onSubmit={submit} className="mb-5 rounded-2xl border app-border bg-[var(--surface)] p-4">
    <div className="mb-3 flex items-center justify-between"><h2 className="font-black">{editing?'ویرایش یادآور':'یادآور جدید'}</h2>{editing&&<button type="button" onClick={reset} className="min-h-10 rounded-lg border app-border px-3 text-xs">لغو ویرایش</button>}</div>
    <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={240} required placeholder="عنوان یادآور" className="min-h-12 w-full rounded-xl border app-border bg-[var(--surface-2)] px-3"/>
@@ -49,11 +62,11 @@ export const RemindersPage:React.FC=()=>{
    <button type="submit" disabled={saving} className="mt-3 min-h-12 w-full rounded-xl bg-[var(--primary)] px-4 font-black text-white disabled:opacity-60">{saving?'در حال ذخیره در D1…':editing?'ذخیره ویرایش':<><Plus className="ml-1 inline" size={16}/> ثبت یادآور</>}</button>
   </form>
   <div className="mb-3 flex gap-2">{([['open','باز'],['done','انجام‌شده'],['all','همه']] as const).map(([v,label])=><button type="button" key={v} onClick={()=>setFilter(v)} aria-pressed={filter===v} className={'min-h-10 rounded-xl border px-4 text-sm '+(filter===v?'border-[var(--primary)] bg-[var(--primary)]/10 font-bold':'app-border')}>{label}</button>)}</div>
-  {list.isError&&<p role="alert" className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm">بارگذاری یادآورها ناموفق بود: {list.error instanceof Error?list.error.message:'خطای نامشخص'}</p>}
+  {list.isError&&<p role="alert" aria-live="assertive" className="reminders-timeline-error mb-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm">بارگذاری یادآورها ناموفق بود: {list.error instanceof Error?list.error.message:'خطای نامشخص'}</p>}
   {status.isError&&<p role="alert" className="mb-3 text-sm text-red-600">تغییر وضعیت یادآور انجام نشد.</p>}
   {remove.isError&&<p role="alert" className="mb-3 text-sm text-red-600">حذف یادآور انجام نشد.</p>}
-  <section className="space-y-2">{list.isPending&&<div className="rounded-xl border app-border p-4 text-sm app-muted">در حال دریافت از D1…</div>}
-   {!list.isPending&&!list.isError&&!items.length&&<div className="rounded-xl border app-border bg-[var(--surface)] p-6 text-center text-sm app-muted">یادآوری در این فهرست ثبت نشده است.</div>}
+  <section aria-busy={list.isPending||stats.isPending} className="space-y-2">{list.isPending&&<div className="rounded-xl border app-border p-4 text-sm app-muted"><span className="reminders-count-loading" aria-label="در حال بارگذاری یادآورها">در حال دریافت از D1…</span></div>}
+   {!list.isPending&&!list.isError&&!items.length&&<div role="status" aria-live="polite" className="reminders-empty-state reminders-timeline-empty rounded-xl border app-border bg-[var(--surface)] p-6 text-center text-sm app-muted">یادآوری در این فهرست ثبت نشده است.</div>}
    {items.map(item=><article key={item.id} className="rounded-2xl border app-border bg-[var(--surface)] p-4"><div className="flex items-start gap-3">
     <button type="button" disabled={status.isPending} onClick={()=>status.mutate({id:item.id,status:item.status==='done'?'open':'done'})} aria-label={item.status==='done'?'بازکردن دوباره':'تکمیل یادآور'} className="mt-1 grid min-h-9 min-w-9 place-items-center rounded-lg border app-border">{item.status==='done'?<CheckCircle2 size={18}/>:<Circle size={18}/>}</button>
     <div className="min-w-0 flex-1"><div className={'font-bold '+(item.status==='done'?'line-through app-muted':'')}>{item.title}</div>{item.notes&&<p className="mt-1 whitespace-pre-wrap text-sm app-muted">{item.notes}</p>}

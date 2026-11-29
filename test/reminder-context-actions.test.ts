@@ -10,7 +10,7 @@ describe('reminder contextual action migration boundary',()=>{
  });
  it('does not listen for reminder compose events on the disabled route',()=>{
   const page=read('src/features/reminders/RemindersPage.tsx');
-  expect(page).toContain('CloudflareTransferNotice');expect(page).not.toContain('customs-os:reminder-compose');
+  expect(page).toContain('cloudflareRemindersApi.create');expect(page).not.toContain('customs-os:reminder-compose');
   expect(page).not.toContain('addEventListener(');
  });
 });

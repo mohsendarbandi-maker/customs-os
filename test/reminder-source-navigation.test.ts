@@ -5,7 +5,8 @@ const page=fs.readFileSync(path.resolve(__dirname,'../src/features/reminders/Rem
 const core=fs.readFileSync(path.resolve(__dirname,'../src/features/reminders/reminderCore.ts'),'utf8');
 describe('reminder source navigation migration boundary',()=>{
  it('does not show linked-source navigation while reminder relationship APIs are pending',()=>{
-  expect(page).toContain('CloudflareTransferNotice');
+  expect(page).toContain('cloudflareRemindersApi');
+  expect(fs.readFileSync(path.resolve(__dirname,'../worker/reminders-api.ts'),'utf8')).toContain('resolveLink');
   expect(page).not.toContain('رفتن به مورد مرتبط');
   expect(page).not.toContain('navigate(');
  });

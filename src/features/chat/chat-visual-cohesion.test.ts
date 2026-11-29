@@ -23,7 +23,8 @@ describe('chat and reminders Cloudflare transfer boundary', () => {
 
   it('shows a transfer notice instead of rendering legacy chat and reminder operations', () => {
     expect(chatPage).toContain('CloudflareTransferNotice');
-    expect(reminders).toContain('CloudflareTransferNotice');
+    expect(reminders).toContain('cloudflareRemindersApi');
+    expect(reminders).toContain('reminders-app-standalone');
     expect(chatPage).not.toContain(disabledServiceMarker);
     expect(reminders).not.toContain(disabledServiceMarker);
   });

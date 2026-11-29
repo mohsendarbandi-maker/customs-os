@@ -4,13 +4,14 @@ import path from 'node:path';
 const root=path.resolve(__dirname,'..');
 const read=(p:string)=>fs.readFileSync(path.join(root,p),'utf8');
 describe('Reminder calendar Cloudflare migration boundary',()=>{
- it('shows a transfer notice instead of rendering a calendar backed by the legacy service',()=>{
+ it('uses the Jalali picker with the D1-backed reminder form and no legacy events',()=>{
   const page=read('src/features/reminders/RemindersPage.tsx');
-  expect(page).toContain('CloudflareTransferNotice');
-  expect(page).toContain('یادآورهای عملیاتی');
-  expect(page).toContain('موقتاً غیرفعال است');
+  expect(page).toContain('cloudflareRemindersApi.create');
+  expect(page).toContain('JalaliDateTimePicker');
+  expect(page).toContain('setPicker(true)');
   expect(page).not.toContain('reminders-calendar-cell-gregorian');
   expect(page).not.toContain('customs-os:reminder-compose');
+  expect(page).not.toContain('supabase');
  });
  it('retains the independent Jalali date picker for future D1-backed screens',()=>{
   const picker=read('src/features/reminders/JalaliDateTimePicker.tsx');

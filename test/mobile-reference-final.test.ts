@@ -50,34 +50,33 @@ describe('maritime six-screen mobile reference', () => {
   });
 
   it('hides the overdue tab and opens the reminders timeline on the Open tab by default', () => {
-    expect(reminders).toContain("const TIMELINE_TABS=[{id:'all',label:'همه',section:'all'},{id:'today',label:'امروز',section:'today'},{id:'open',label:'باز',section:'open'},{id:'scheduled',label:'آینده',section:'scheduled'},{id:'done',label:'انجام‌شده',section:'done'}] as const;");
-    expect(reminders).not.toContain("{id:'overdue',label:'معوق',section:'overdue'}");
-    expect(reminders).toContain("pathToken==='home'?'open':pathToken");
-    expect(reminders).toContain("const isHome=currentSection==='open'");
+    expect(reminders).toContain("type Filter='open'|'done'|'all'");
+    expect(reminders).toContain("useState<Filter>('open')");
+    expect(reminders).not.toContain("['overdue','معوق']");
   });
 
-  it('opens reminder actions on touch-and-hold and dismisses them on release/cancel', () => {
-    expect(reminders).toContain("window.setTimeout(()=>{const trigger=card.querySelector('.reminder-overflow-trigger')");
-    expect(reminders).toContain("card.dataset.longPressMenu='true'");
-    expect(reminders).toContain("if(card.dataset.longPressMenu==='true'){delete card.dataset.longPressMenu;closeCardMenu();}");
-    expect(reminders).toContain('onPointerCancel={onCardPointerCancel}');
+  it('keeps reminder completion, edit and delete actions directly accessible on touch screens', () => {
+    expect(reminders).toContain("aria-label={item.status==='done'?'بازکردن دوباره':'تکمیل یادآور'}");
+    expect(reminders).toContain('aria-label="ویرایش"');
+    expect(reminders).toContain('aria-label="حذف یادآور"');
+    expect(reminders).toContain('min-h-9 min-w-9');
   });
 
   it('keeps the reminder search panel animated, keyboard-accessible, and explicitly clearable/closable', () => {
     expect(reminders).toContain('searchInputRef.current?.focus()');
     expect(reminders).toContain('searchPanelVisible');
-    expect(reminders).toContain("className={'reminders-timeline-search-shell '+(isSearchPage?'is-open':'is-closing')}");
-    expect(reminders).toContain("aria-label={t('پاک‌کردن جست‌وجو')}");
-    expect(reminders).toContain("aria-label={t('بستن جست‌وجو')}");
+    expect(reminders).toContain("className={'reminders-timeline-search-shell '+(searchPanelVisible?'is-open':'is-closing')}");
+    expect(reminders).toContain('aria-label="پاک‌کردن جست‌وجو"');
+    expect(reminders).toContain('aria-label="بستن جست‌وجو"');
     expect(reminderTimeline).toContain('.reminders-timeline-search-shell.is-closing');
     expect(reminderTimeline).toContain('prefers-reduced-motion:reduce');
   });
 
   it('exposes accessible loading, error, empty and live-count states in the timeline', () => {
-    expect(reminders).toContain('aria-busy={statsQuery.isPending}');
+    expect(reminders).toContain('aria-busy={list.isPending||stats.isPending}');
     expect(reminders).toContain('className="reminders-count-loading"');
-    expect(reminders).toContain('aria-label={t(\'در حال بارگذاری یادآورها\')}');
-    expect(reminders).toContain('role="alert" aria-live="assertive" className="reminders-timeline-error"');
+    expect(reminders).toContain('aria-label="در حال بارگذاری یادآورها"');
+    expect(reminders).toContain('role="alert" aria-live="assertive" className="reminders-timeline-error');
     expect(reminders).toContain('role="status" aria-live="polite" className="reminders-empty-state reminders-timeline-empty"');
   });
 
@@ -85,6 +84,7 @@ describe('maritime six-screen mobile reference', () => {
     expect(showcase).toContain('showcase-ship-icon');
     expect(chat).toContain('chat-conversation-view');
     expect(reminders).toContain('reminders-timeline-screen');
+    expect(reminders).toContain('cloudflareRemindersApi');
     expect(reminderTimeline).toContain('.reminders-timeline-card');
     expect(reminderTimeline).toContain('.reminders-timeline-tabs');
     expect(settings).toContain('visual-theme-options');

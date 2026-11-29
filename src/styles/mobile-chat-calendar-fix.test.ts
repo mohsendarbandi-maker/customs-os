@@ -33,7 +33,8 @@ describe('mobile chat and reminders Cloudflare transfer boundaries', () => {
     expect(picker).toContain('getIranCalendarDayInfo');
     expect(picker).toContain('reminders-calendar-picker-day-gregorian');
     expect(css).toContain('.reminders-calendar-panel');
-    expect(reminderPage).toContain('CloudflareTransferNotice');
+    expect(reminderPage).toContain('JalaliDateTimePicker');
+    expect(reminderPage).toContain('cloudflareRemindersApi.create');
   });
   it('keeps the date-picker stylesheet loaded without making a disabled reminders screen look interactive', () => {
     expect(css).toContain('reminders-calendar-backdrop[role="dialog"]');

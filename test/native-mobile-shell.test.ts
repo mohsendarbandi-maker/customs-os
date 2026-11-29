@@ -62,7 +62,7 @@ describe('Customs OS native unified mobile shell', () => {
     expect(shell).toContain("go('/reminders')");
     expect(shell).toContain("go('/chat')");
     expect(shell).toContain("disabled={location.pathname.startsWith('/reminders') || location.pathname.startsWith('/chat')}");
-    expect(read('src/features/reminders/RemindersPage.tsx')).toContain('CloudflareTransferNotice');
+    expect(read('src/features/reminders/RemindersPage.tsx')).toContain('cloudflareRemindersApi.create');
     expect(read('src/features/chat/ChatPage.tsx')).toContain('CloudflareTransferNotice');
   });
 

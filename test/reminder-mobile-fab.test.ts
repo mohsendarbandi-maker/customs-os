@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 const root=path.resolve(__dirname,'..');const read=(p:string)=>fs.readFileSync(path.join(root,p),'utf8');
 describe('reminder mobile action migration boundary',()=>{
- it('does not render a working create button or form before the D1 write API exists',()=>{
+ it('uses the D1-backed inline form and surfaces errors for linked reminder writes',()=>{
   const page=read('src/features/reminders/RemindersPage.tsx');const button=read('src/features/reminders/AddReminderButton.tsx');
-  expect(page).toContain('CloudflareTransferNotice');expect(button).toContain('disabled');
-  expect(button).toContain('یادآور در حال انتقال');expect(page).not.toContain('setComposerOpen');
+  expect(page).toContain('cloudflareRemindersApi.create');expect(button).toContain('cloudflareRemindersApi.create');
+  expect(button).toContain('role="alert"');expect(button).toContain('ثبت یادآور انجام نشد');expect(page).not.toContain('setComposerOpen');
  });
  it('keeps the reminder bottom-navigation destination discoverable',()=>{
   expect(read('src/components/AppShell.tsx')).toContain("go('/reminders')");

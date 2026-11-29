@@ -126,7 +126,7 @@ describe('Cloudflare D1 operational reminders API',()=>{
   const cross=await handleRemindersApi(req('POST','/api/reminders',{title:'X'},'https://attacker.example'),db,url,profile);expect(cross.status).toBe(403);
  });
  it('calculates tenant-scoped summary counts over requested date window',async()=>{
-  const db=new FakeD1();db.reminders=[seed('today','org-a',{due_at:'2026-11-29T10:00:00.000Z'}),seed('done','org-a',{status:'done'}),
+  const db=new FakeD1();db.reminders=[seed('today','org-a',{due_at:'2026-11-29T23:00:00.000Z'}),seed('done','org-a',{status:'done'}),
     seed('team-old','org-a',{visibility:'team',created_by:'u2',due_at:'2026-11-28T10:00:00.000Z'}),seed('foreign','org-b')];
   const start='2026-11-29T00:00:00.000Z',end='2026-11-30T00:00:00.000Z',path='/api/reminders/summary?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end);
   const url=new URL('https://stage.example'+path),res=await handleRemindersApi(req('GET',path),db,url,profile);

@@ -12,18 +12,12 @@ describe('Phase 2 — keyboard-aware chat and reminder workspaces', () => {
   const shell = read('src/components/AppShell.tsx');
   const main = read('src/main.tsx');
 
-  it('tracks iOS visualViewport while the quick reminder composer is open', () => {
-    expect(reminders).toContain("if(!composerOpen)return;");
-    expect(reminders).toContain("window.visualViewport");
-    expect(reminders).toContain("viewport?.height??window.innerHeight");
-    expect(reminders).toContain("viewport?.offsetTop??0");
-    expect(reminders).toContain("setProperty('--reminder-visual-height'");
-    expect(reminders).toContain("setProperty('--reminder-visual-top'");
-    expect(reminders).toContain("viewport?.addEventListener('resize',scheduleSync)");
-    expect(reminders).toContain("viewport?.addEventListener('scroll',scheduleSync)");
-    expect(reminders).toContain("viewport?.removeEventListener('resize',scheduleSync)");
-    expect(reminders).toContain("removeProperty('--reminder-visual-height')");
-    expect(reminders).toContain("},[composerOpen]);");
+  it('keeps reminder creation as an inline, scrollable D1-backed editor', () => {
+    expect(reminders).toContain('<form onSubmit={submit}');
+    expect(reminders).toContain('cloudflareRemindersApi.create');
+    expect(reminders).toContain('reminders-app-standalone');
+    expect(reminders).not.toContain('composerOpen');
+    expect(reminders).not.toContain('--reminder-visual-height');
   });
 
   it('constrains the create sheet to the visible viewport and makes its own content scrollable', () => {
@@ -41,9 +35,8 @@ describe('Phase 2 — keyboard-aware chat and reminder workspaces', () => {
     expect(finalMobileLayer).toContain('.reminders-compose-actions .reminders-submit-button');
   });
 
-  it('keeps reminder creation in the visible page header without adding a duplicate floating action', () => {
-    expect(reminders).toContain('className="reminders-timeline-actions"');
-    expect(reminders).toContain('className="is-primary" onClick={openComposer}');
+  it('keeps reminder creation in the page flow without adding a duplicate floating action', () => {
+    expect(reminders).toContain('className="reminders-timeline-actions');
     expect(reminders).toContain('reminders-timeline-screen');
     expect(finalMobileLayer).not.toContain('.reminders-page .reminders-mobile-fab');
     expect(finalMobileLayer).not.toContain('bottom: calc(92px + env(safe-area-inset-bottom))');
