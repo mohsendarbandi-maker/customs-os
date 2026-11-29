@@ -9,6 +9,7 @@ on:
       - "src/lib/**"
       - "src/context/AuthContext.tsx"
       - "src/pages/LoginPage.tsx"
+      - "src/pages/DesktopHomePage.tsx"
       - "scripts/generate-admin-verifier.mjs"
       - "worker/auth-password-parameters.json"
       - ".github/workflows/deploy-cloudflare-staging.yml"
