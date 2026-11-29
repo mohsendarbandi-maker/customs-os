@@ -24,20 +24,15 @@ describe('Cloudflare staging authentication policy', () => {
     expect(isStagingLoginLocked(null, now)).toBe(false);
   });
 
-  it('sets the parent-domain cookie on primary-domain hosts and clears it on logout', () => {
-    const cookie = buildStagingSessionCookie('customs_os_stage_session', 'opaque', 43200, 'mobile.darbandicommercial.ir');
-    expect(cookie).toContain('Domain=.darbandicommercial.ir');
+  it('uses one host-only HttpOnly cookie name and clears it on logout', () => {
+    const cookie = buildStagingSessionCookie('opaque', 43200);
+    expect(cookie).toContain('__Host-customs_os_session=opaque');
+    expect(cookie).toContain('Path=/');
     expect(cookie).toContain('Secure');
     expect(cookie).toContain('HttpOnly');
-    expect(cookie).toContain('SameSite=Strict');
-    expect(buildStagingSessionCookie('customs_os_stage_session', '', 0, 'darbandicommercial.ir')).toContain('Max-Age=0');
-  });
-
-  it('does not send an invalid parent-domain cookie from workers.dev', () => {
-    const cookie = buildStagingSessionCookie('customs_os_stage_session', 'opaque', 43200, 'customs-os-migration-staging.mohsen-darbandi.workers.dev');
+    expect(cookie).toContain('SameSite=Lax');
     expect(cookie).not.toContain('Domain=');
-    expect(cookie).toContain('Secure');
-    expect(cookie).toContain('HttpOnly');
+    expect(buildStagingSessionCookie('', 0)).toContain('Max-Age=0');
   });
 
   it('uses an additive D1 migration and wires the policy into the live Worker route', () => {
@@ -46,8 +41,17 @@ describe('Cloudflare staging authentication policy', () => {
     expect(worker).toContain('STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL');
     expect(worker).toContain('STAGING_LOGIN_MAX_ATTEMPTS');
     expect(worker).toContain('isStagingLoginLocked(previous?.locked_until, now)');
-    expect(worker).toContain('setCookie(token, SESSION_HOURS * 60 * 60, url.hostname)');
+    expect(worker).toContain('setCookie(token, SESSION_HOURS * 60 * 60)');
     expect(migration).toContain('ALTER TABLE customs_admin_login_attempts ADD COLUMN locked_until TEXT');
     expect(migration).not.toMatch(/\b(DROP|TRUNCATE|DELETE FROM)\b/i);
   });
+
+  it('prepares an additive D1 credentials table linked to the imported profile identity', () => {
+    const migration = readFileSync(new URL('../supabase/migrations-cloudflare/0015_admin_password_credentials.sql', import.meta.url), 'utf8');
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS customs_admin_credentials');
+    expect(migration).toContain('email TEXT PRIMARY KEY COLLATE NOCASE');
+    expect(migration).toContain('FOREIGN KEY (user_id) REFERENCES profiles(id)');
+    expect(migration).not.toMatch(/\\b(DROP|TRUNCATE|DELETE FROM)\\b/i);
+  });
+
 });
