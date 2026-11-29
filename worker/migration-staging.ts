@@ -123,7 +123,7 @@ interface ActiveStageSession {
 
 const getSession = async (request: Request, env: Env): Promise<ActiveStageSession | null> => {
   const token = readCookie(request);
-  if (!token) return null;
+  if (!/^[0-9a-f]{64}$/i.test(token)) return null;
   const tokenHash = await sha256(token);
   const row = await env.MIGRATION_DB.prepare(
     'SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions WHERE token_hash = ? LIMIT 1',
@@ -134,7 +134,8 @@ const getSession = async (request: Request, env: Env): Promise<ActiveStageSessio
     revoked_at: string | null;
   }>();
   if (!row || row.revoked_at || !row.session_id) return null;
-  if (Date.parse(row.expires_at) <= Date.now()) {
+  const expiresAt = Date.parse(row.expires_at);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
     await env.MIGRATION_DB.prepare(
       'DELETE FROM customs_admin_sessions WHERE token_hash = ?',
     ).bind(tokenHash).run();
@@ -1295,9 +1296,9 @@ export default {
     }
 
     if (url.pathname === '/api/auth/devices' || url.pathname.startsWith('/api/auth/devices/')) {
-      const activeSession = await getSession(request, env);
-      if (!activeSession) return json({ error: 'UNAUTHORIZED' }, 401);
-      return handleDeviceSessionsApi(request, env.MIGRATION_DB, url, activeSession);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleDeviceSessionsApi(request, env.MIGRATION_DB, url, account.session);
     }
 
     if (url.pathname === '/api/admin/migration/telegram-probe') {
