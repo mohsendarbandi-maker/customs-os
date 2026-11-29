@@ -53,11 +53,11 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Cloudflare D1 core tests
         run: npm run test:staging
-      - name: Dry-run the actual Staging Worker bundle (no deploy)
-        run: npx wrangler@4 deploy --dry-run --config wrangler.migration-staging.jsonc
       - name: TypeScript
         run: npm run typecheck
       - name: ESLint
         run: npm run lint
       - name: Build
         run: npm run build
+      - name: Dry-run the actual Staging Worker bundle (no deploy)
+        run: npx wrangler@4 deploy --dry-run --config wrangler.migration-staging.jsonc
