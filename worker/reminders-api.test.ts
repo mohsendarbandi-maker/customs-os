@@ -69,7 +69,7 @@ class FakeD1 implements RemindersD1Database{
     entity_type:v[10] as string|null,entity_id:v[11] as string|null,created_by:String(v[12]),completed_at:v[13] as string|null,completed_by:v[14] as string|null,
     visibility:String(v[15]) as ReminderRecord['visibility'],all_day:Number(v[16]),timezone:String(v[17]),client_uuid:v[18] as string|null,deleted_at:v[19] as string|null,
     created_at:String(v[20]),updated_at:String(v[21])};
-   if(r.client_uuid&&this.reminders.some(x=>x.organization_id===r.organization_id&&x.client_uuid===r.client_uuid))return 0;
+   if(r.client_uuid&&this.reminders.some(x=>x.organization_id===r.organization_id&&x.created_by===r.created_by&&x.client_uuid===r.client_uuid&&!x.deleted_at))return 0;
    this.reminders.push(r);return 1;
   }
   if(sql.startsWith('UPDATE operational_reminders SET')){
@@ -112,10 +112,11 @@ describe('Cloudflare D1 operational reminders API',()=>{
   db.reminders=[seed('private-other','org-a',{title:'اطلاعات محرمانه کاربر دیگر',created_by:'user-b',client_uuid:'collision-key'})];
   const collision=await handleRemindersApi(req('POST','/api/reminders',{title:'درخواست من',clientUuid:'collision-key'}),db,url,profile);
   const collisionBody=await collision.json() as {error?:string;reminder?:ReminderRecord};
-  expect(collision.status).toBe(500);
-  expect(collisionBody.reminder).toBeUndefined();
+  expect(collision.status).toBe(201);
+  expect(collisionBody.reminder?.title).toBe('درخواست من');
   expect(JSON.stringify(collisionBody)).not.toContain('اطلاعات محرمانه کاربر دیگر');
-  expect(db.reminders).toHaveLength(1);
+  expect(db.reminders).toHaveLength(2);
+  expect(db.reminders[0].title).toBe('اطلاعات محرمانه کاربر دیگر');
  });
  it('rejects cross-organization links and unsupported finance invoice link types',async()=>{
   const db=new FakeD1(),url=new URL('https://stage.example/api/reminders');

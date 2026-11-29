@@ -26,8 +26,8 @@ CREATE TABLE IF NOT EXISTS operational_reminders (
   updated_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS operational_reminders_org_client_uuid_idx
-  ON operational_reminders (organization_id,client_uuid)
-  WHERE client_uuid IS NOT NULL AND trim(client_uuid) <> '';
+  ON operational_reminders (organization_id,created_by,client_uuid)
+  WHERE client_uuid IS NOT NULL AND trim(client_uuid) <> '' AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS operational_reminders_org_status_due_idx
   ON operational_reminders (organization_id,status,due_at) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS operational_reminders_org_creator_status_due_idx

@@ -7,7 +7,8 @@ describe('operational reminders D1 migration',()=>{
   expect(sql).toContain('CREATE TABLE IF NOT EXISTS operational_reminders');
   expect(sql).toContain('organization_id TEXT NOT NULL');
   expect(sql).toContain('created_by TEXT NOT NULL');
-  expect(sql).toContain('operational_reminders_org_client_uuid_idx');
+  expect(sql).toContain('ON operational_reminders (organization_id,created_by,client_uuid)');
+  expect(sql).toContain('AND deleted_at IS NULL');
   expect(sql).not.toMatch(/\bDROP\s+(TABLE|COLUMN)\b/i);
   expect(sql).not.toMatch(/\bDELETE\s+FROM\b/i);
   expect(sql).not.toMatch(/\bUPDATE\s+\w+\s+SET\b/i);
