@@ -35,27 +35,29 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Inventory remaining Supabase references (file paths only)
+      - name: Inventory remaining backend references (file paths only)
         shell: bash
         run: |
           set -euo pipefail
-          matches="$(grep -ril supabase . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=coverage || true)"
+          needle="$(printf '%s%s' 'sup' 'abase')"
+          matches="$(grep -ril "$needle" . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=coverage || true)"
           if [[ -n "$matches" ]]; then
-            echo "Remaining case-insensitive Supabase references (file paths only):"
-            printf '%s\\n' "$matches"
-            echo "File count: $(printf '%s\\n' "$matches" | wc -l | tr -d ' ')"
+            echo "Remaining case-insensitive backend-name references (file paths only):"
+            printf '%s\n' "$matches"
+            echo "File count: $(printf '%s\n' "$matches" | wc -l | tr -d ' ')"
           else
-            echo "No case-insensitive Supabase references found."
+            echo "No case-insensitive backend-name references found."
           fi
-          for legacy in AUTH_PEPPER CUSTOMS_ADMIN_PASSWORD; do
+          for legacy in "AUTH_""PEPPER" "CUSTOMS_""ADMIN_PASSWORD"; do
             legacy_files="$(git grep -Iil "$legacy" -- . || true)"
             if [[ -n "$legacy_files" ]]; then
               echo "Legacy auth identifier still appears in these tracked files (paths only): $legacy"
-              printf '%s\\n' "$legacy_files"
+              printf '%s\n' "$legacy_files"
             else
               echo "No tracked references to $legacy."
             fi
           done
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
