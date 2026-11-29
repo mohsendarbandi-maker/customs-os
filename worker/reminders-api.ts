@@ -86,9 +86,9 @@ const parseInput = (body: Record<string, unknown>): Input | Response => {
 const getVisible = (db: RemindersD1Database, id: string, org: string, actor: string) =>
   db.prepare('SELECT '+COLUMNS+' FROM operational_reminders WHERE id=? AND organization_id=? AND deleted_at IS NULL AND (visibility=\'team\' OR created_by=?) LIMIT 1')
     .bind(id,org,actor).first<ReminderRecord>();
-const getByUuid = (db: RemindersD1Database, org: string, uuid: string) =>
-  db.prepare('SELECT '+COLUMNS+' FROM operational_reminders WHERE organization_id=? AND client_uuid=? AND deleted_at IS NULL LIMIT 1')
-    .bind(org,uuid).first<ReminderRecord>();
+const getByUuid = (db: RemindersD1Database, org: string, uuid: string, actor: string) =>
+  db.prepare('SELECT '+COLUMNS+' FROM operational_reminders WHERE organization_id=? AND client_uuid=? AND created_by=? AND deleted_at IS NULL LIMIT 1')
+    .bind(org,uuid,actor).first<ReminderRecord>();
 
 type Link = { entityType:string; entityId:string; caseId:string|null; shipmentId:string|null };
 const resolveLink = async (db: RemindersD1Database, org: string, type: string | null, id: string | null): Promise<Link|null|Response> => {
@@ -250,7 +250,7 @@ export const handleRemindersApi = async (request:Request,db:RemindersD1Database,
       const body=await readBody(request);if(body instanceof Response)return body;
       const input=parseInput(body);if(input instanceof Response)return input;
       if(input.clientUuid){
-        try{const existing=await getByUuid(db,profile.organization_id,input.clientUuid);if(existing)return json({ok:true,reminder:existing,replayed:true});}
+        try{const existing=await getByUuid(db,profile.organization_id,input.clientUuid,profile.id);if(existing)return json({ok:true,reminder:existing,replayed:true});}
         catch{return fail('REMINDERS_IDEMPOTENCY_CHECK_FAILED',503);}
       }
       let link:Link|null;
@@ -275,10 +275,10 @@ export const handleRemindersApi = async (request:Request,db:RemindersD1Database,
         ]);
         const saved=await getVisible(db,id,profile.organization_id,profile.id);
         if(saved)return json({ok:true,reminder:saved},201);
-        if(input.clientUuid){const existing=await getByUuid(db,profile.organization_id,input.clientUuid);if(existing)return json({ok:true,reminder:existing,replayed:true});}
+        if(input.clientUuid){const existing=await getByUuid(db,profile.organization_id,input.clientUuid,profile.id);if(existing)return json({ok:true,reminder:existing,replayed:true});}
         return fail('REMINDER_CREATE_NOT_CONFIRMED',500);
       }catch{
-        if(input.clientUuid){try{const existing=await getByUuid(db,profile.organization_id,input.clientUuid);if(existing)return json({ok:true,reminder:existing,replayed:true});}catch{}}
+        if(input.clientUuid){try{const existing=await getByUuid(db,profile.organization_id,input.clientUuid,profile.id);if(existing)return json({ok:true,reminder:existing,replayed:true});}catch{}}
         return fail('REMINDER_CREATE_FAILED',500);
       }
     }

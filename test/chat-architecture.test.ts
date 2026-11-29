@@ -32,12 +32,15 @@ describe('chat architecture invariants',()=>{
     expect(migration).toContain('SET search_path TO');
   });
 
-  it('keeps reminder creation simple and collapses optional shipment linking',()=>{
+  it('keeps reminder creation simple and links optional shipment context through the D1 API',()=>{
     const page=read('src/features/reminders/RemindersPage.tsx');
-    expect(page).toContain('<details open={Boolean(quickShipmentSearch||quickShipment)} className="mt-2 rounded-xl border app-border bg-[var(--surface-2)] p-2.5">');
-    expect(page).toContain("{quickShipment?quickShipment.label:'انتخاب محموله (اختیاری)'}");
-    expect(page).toContain('محموله به یادآور متصل است');
-    expect(page).toContain('<details className="rounded-2xl border app-border p-3"><summary');
+    const linked=read('src/features/reminders/AddReminderButton.tsx');
+    const api=read('worker/reminders-api.ts');
+    expect(page).toContain('cloudflareRemindersApi.create');
+    expect(linked).toContain('entityType');
+    expect(linked).toContain('entityId');
+    expect(api).toContain("if (type === 'shipments')");
+    expect(api).toContain('SELECT id,case_id FROM shipments WHERE id=? AND organization_id=? LIMIT 1');
   });
 
   it('keeps kotaj registration disabled until its D1 API and Jalali date validation are migrated',()=>{

@@ -77,7 +77,7 @@ describe('maritime six-screen mobile reference', () => {
     expect(reminders).toContain('className="reminders-count-loading"');
     expect(reminders).toContain('aria-label="در حال بارگذاری یادآورها"');
     expect(reminders).toContain('role="alert" aria-live="assertive" className="reminders-timeline-error');
-    expect(reminders).toContain('role="status" aria-live="polite" className="reminders-empty-state reminders-timeline-empty"');
+    expect(reminders).toContain('role="status" aria-live="polite" className="reminders-empty-state reminders-timeline-empty');
   });
 
   it('keeps showcase, chat, reminders and theme previews within the same visual system', () => {

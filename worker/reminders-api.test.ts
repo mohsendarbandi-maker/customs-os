@@ -46,7 +46,7 @@ class FakeD1 implements RemindersD1Database{
   }
   if(sql.includes('FROM operational_reminders')&&sql.includes('COUNT(*) AS total'))return {total:this.filtered(sql,v).length} as T;
   if(sql.includes('FROM operational_reminders')&&sql.includes('client_uuid=?')){
-   const row=this.reminders.find(r=>r.organization_id===String(v[0])&&r.client_uuid===String(v[1])&&!r.deleted_at);
+   const row=this.reminders.find(r=>r.organization_id===String(v[0])&&r.client_uuid===String(v[1])&&r.created_by===String(v[2])&&!r.deleted_at);
    return row?{...row} as T:null;
   }
   if(sql.includes('FROM operational_reminders')&&sql.includes('id=? AND organization_id=?')){
@@ -100,6 +100,22 @@ describe('Cloudflare D1 operational reminders API',()=>{
   const res=await handleRemindersApi(req('POST','/api/reminders',{title:'پیگیری اسناد',entityType:'shipments',entityId:'shipment-a',clientUuid:'client-op-1'}),db,url,profile);
   const body=await res.json() as {reminder:ReminderRecord};expect(res.status).toBe(201);expect(body.reminder.shipment_id).toBe('shipment-a');
   expect(body.reminder.case_id).toBe('case-a');expect(db.reminders).toHaveLength(1);expect(db.auditRows[0].action).toBe('create');
+ });
+ it('replays idempotent requests only for the same creator and never leaks another user private reminder',async()=>{
+  const db=new FakeD1(),url=new URL('https://stage.example/api/reminders');
+  db.reminders=[seed('existing','org-a',{title:'یادآور خصوصی موجود',client_uuid:'retry-key'})];
+  const replay=await handleRemindersApi(req('POST','/api/reminders',{title:'عنوان دوباره',clientUuid:'retry-key'}),db,url,profile);
+  const replayBody=await replay.json() as {reminder:ReminderRecord;replayed?:boolean};
+  expect(replay.status).toBe(200);expect(replayBody.replayed).toBe(true);
+  expect(replayBody.reminder.id).toBe('existing');expect(db.reminders).toHaveLength(1);
+
+  db.reminders=[seed('private-other','org-a',{title:'اطلاعات محرمانه کاربر دیگر',created_by:'user-b',client_uuid:'collision-key'})];
+  const collision=await handleRemindersApi(req('POST','/api/reminders',{title:'درخواست من',clientUuid:'collision-key'}),db,url,profile);
+  const collisionBody=await collision.json() as {error?:string;reminder?:ReminderRecord};
+  expect(collision.status).toBe(500);
+  expect(collisionBody.reminder).toBeUndefined();
+  expect(JSON.stringify(collisionBody)).not.toContain('اطلاعات محرمانه کاربر دیگر');
+  expect(db.reminders).toHaveLength(1);
  });
  it('rejects cross-organization links and unsupported finance invoice link types',async()=>{
   const db=new FakeD1(),url=new URL('https://stage.example/api/reminders');
