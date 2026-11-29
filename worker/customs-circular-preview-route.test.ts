@@ -3,7 +3,7 @@ import migrationWorker from './migration-staging';
 
 const origin = 'https://customs-os-migration-staging.mohsen-darbandi.workers.dev';
 const endpoint = origin + '/api/knowledge/circular-preview';
-const sessionToken = 'circular-preview-test-session';
+const sessionToken = 'c'.repeat(64);
 
 const rss = '<rss><channel><item>' +
   '<title>بخشنامه گمرکی و ترخیص کالا</title>' +

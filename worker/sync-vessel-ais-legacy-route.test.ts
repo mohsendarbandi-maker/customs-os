@@ -3,7 +3,7 @@ import migrationWorker from './migration-staging';
 
 const origin = 'https://customs-os-migration-staging.mohsen-darbandi.workers.dev';
 const endpoint = origin + '/functions/v1/sync-vessel-ais';
-const token = 'aisfriends-route-session-token';
+const token = 'b'.repeat(64);
 
 const hash = async (value: string) => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));

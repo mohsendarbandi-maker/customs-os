@@ -97,7 +97,7 @@ describe('Staging Worker vessel multi-source route', () => {
   });
 
   it('serves the same-origin lookup only after verifying the D1 session', async () => {
-    const token = 'unit-test-session-token';
+    const token = 'e'.repeat(64);
     const hash = await tokenHash(token);
     const now = new Date();
     const row = {

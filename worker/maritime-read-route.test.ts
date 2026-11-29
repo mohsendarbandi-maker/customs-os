@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import migrationWorker from './migration-staging';
 
 const origin = 'https://customs-os-migration-staging.mohsen-darbandi.workers.dev';
-const token = 'maritime-read-session-token';
+const token = 'a'.repeat(64);
 
 const hashToken = async (value: string) => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));

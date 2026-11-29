@@ -64,7 +64,7 @@ const feature = (mmsi: string) => ({
 const makeEnv = async (
   vessels: Array<Record<string, unknown>> = [],
 ) => {
-  const token = 'ais-route-session-token';
+  const token = 'd'.repeat(64);
   const sessionHash = await hashToken(token);
   const updates: Array<{ sql: string; values: unknown[] }> = [];
   const queries: Array<{ sql: string; values: unknown[] }> = [];
