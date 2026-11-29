@@ -1,0 +1,43 @@
+name: Cloudflare Staging Core Validation (No Deploy)
+
+on:
+  push:
+    branches:
+      - rebuild/cloudflare-free-first
+    paths:
+      - "worker/**"
+      - "src/lib/cloudflare*.ts"
+      - "test/registration-order-d1-migration.test.ts"
+      - "supabase/migrations-cloudflare/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/test-cloudflare-staging-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: customs-os-cloudflare-staging-core-validation
+  cancel-in-progress: true
+
+jobs:
+  validate-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run Cloudflare D1 core tests
+        run: npm run test:staging
+      - name: TypeScript
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Build
+        run: npm run build
