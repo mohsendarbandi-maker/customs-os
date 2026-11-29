@@ -1,131 +1,139 @@
 import { describe, expect, it, vi } from 'vitest';
 import stagingWorker from './migration-staging';
 
-const health = async (password?: string) => {
-  const response = await stagingWorker.fetch(
-    new Request('https://customs-os-migration-staging.mohsen-darbandi.workers.dev/health'),
-    {
-      MIGRATION_ENVIRONMENT: 'staging',
-      PRODUCTION_DATA_IMPORTED: 'false',
-      CUSTOMS_ADMIN_PASSWORD: password,
-    } as never,
-  );
-  return { response, body: await response.json() as Record<string, unknown> };
-};
+const host = 'customs-os-migration-staging.mohsen-darbandi.workers.dev';
+const sessionCookie = '__Host-customs_os_session=ab'.padEnd('__Host-customs_os_session='.length + 64, 'a');
 
-describe('staging health auth configuration', () => {
-  it('reports only whether the admin secret exists', async () => {
-    const { response, body } = await health('test-only-secret');
-    expect(response.status).toBe(200);
-    expect(body.authenticationConfigured).toBe(true);
-    expect(JSON.stringify(body)).not.toContain('test-only-secret');
-  });
+interface DbOptions {
+  hasCredential?: boolean;
+  sessionUserId?: string;
+  sessionExpiresAt?: string;
+}
 
+const makeDb = (options: DbOptions = {}) => {
+  const statements: string[] = [];
+  const profile = {
+    email: 'admin@darbandicommercial.ir',
+    id: 'synthetic-owner-profile',
+    organization_id: 'synthetic-organization',
+    role: 'owner',
+    client_id: null,
+    full_name: 'Synthetic Test Owner',
+    phone: null,
+    is_active: 1,
+  };
 
-  it('rejects a valid session issued to a different subject before entering the owner-scoped reminders API', async () => {
-    const statements: string[] = [];
-    const db = {
-      prepare(sql: string) {
-        statements.push(sql);
-        return {
-          bind() {
-            return {
-              async first<T = Record<string, unknown>>() {
-                return {
-                  user_id: 'different-user',
-                  expires_at: '2999-01-01T00:00:00.000Z',
-                  session_id: 'session-for-different-user',
-                  revoked_at: null,
-                } as T;
-              },
-              async all<T = Record<string, unknown>>() { return { results: [] as T[] }; },
-              async run() { return { meta: { changes: 0 } }; },
-            };
-          },
-        };
-      },
-      async batch() { return []; },
-    };
-    const host = 'customs-os-migration-staging.mohsen-darbandi.workers.dev';
-    const response = await stagingWorker.fetch(new Request(
-      'https://' + host + '/api/reminders',
-      {
-        method: 'GET',
-        headers: {
-          cookie: 'customs_os_stage_session=valid-token-for-other-user',
-          origin: 'https://' + host,
-        },
-      },
-    ), {
-      MIGRATION_DB: db,
-      MIGRATION_ENVIRONMENT: 'staging',
-      PRODUCTION_DATA_IMPORTED: 'false',
-    } as never);
-
-    expect(response.status).toBe(401);
-    expect(statements.some((sql) => sql.includes('operational_reminders'))).toBe(false);
-  });
-
-  it('reports an absent admin secret without changing health status', async () => {
-    const { response, body } = await health();
-    expect(response.status).toBe(200);
-    expect(body.authenticationConfigured).toBe(false);
-  });
-});
-
-
-describe('Cloudflare Worker Gemini API', () => {
-  const host = 'customs-os-migration-staging.mohsen-darbandi.workers.dev';
-  const makeDb = (userId = 'owner-cloudflare-staging') => ({
+  const db = {
+    statements,
     prepare(sql: string) {
+      statements.push(sql);
       return {
         bind(..._values: unknown[]) {
           return {
             async first<T = Record<string, unknown>>() {
-              if (sql.includes('customs_admin_sessions')) {
+              if (sql.includes('SELECT 1 FROM customs_admin_credentials')) {
+                return options.hasCredential === false ? null : ({ 1: 1 } as T);
+              }
+              if (sql.includes('SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions')) {
                 return {
-                  user_id: userId,
-                  expires_at: '2999-01-01T00:00:00.000Z',
-                  session_id: 'session-a',
+                  user_id: options.sessionUserId ?? 'synthetic-owner-profile',
+                  expires_at: options.sessionExpiresAt ?? '2999-01-01T00:00:00.000Z',
+                  session_id: 'synthetic-session-id',
                   revoked_at: null,
                 } as T;
               }
+              if (sql.includes('FROM customs_admin_credentials c JOIN profiles p')) {
+                return options.hasCredential === false ? null : (profile as T);
+              }
               return null;
             },
-            async all<T = Record<string, unknown>>() { return { results: [] as T[] }; },
-            async run() { return { meta: { changes: 0 } }; },
+            async all<T = Record<string, unknown>>() {
+              return { results: [] as T[] };
+            },
+            async run() {
+              return { meta: { changes: 1 } };
+            },
           };
         },
       };
     },
-    async batch() { return []; },
+    async batch() {
+      return [];
+    },
+  };
+  return db;
+};
+
+const makeEnv = (database: ReturnType<typeof makeDb>, extra: Record<string, unknown> = {}) => ({
+  MIGRATION_DB: database,
+  MIGRATION_ENVIRONMENT: 'staging',
+  PRODUCTION_DATA_IMPORTED: 'false',
+  ...extra,
+} as never);
+
+describe('staging health auth configuration', () => {
+  it('reports only whether a D1 administrator credential row exists', async () => {
+    const database = makeDb();
+    const response = await stagingWorker.fetch(
+      new Request('https://' + host + '/health'),
+      makeEnv(database),
+    );
+    const body = await response.json() as Record<string, unknown>;
+    expect(response.status).toBe(200);
+    expect(body.authenticationConfigured).toBe(true);
+    expect(JSON.stringify(body)).not.toContain('verifier');
+    expect(database.statements.some((sql) => sql.includes('CUSTOMS_ADMIN_PASSWORD'))).toBe(false);
   });
 
-  const env = (userId = 'owner-cloudflare-staging') => ({
-    MIGRATION_DB: makeDb(userId),
-    MIGRATION_ENVIRONMENT: 'staging',
-    PRODUCTION_DATA_IMPORTED: 'false',
-    GEMINI_API_KEY: 'test-gemini-key',
-  } as never);
+  it('reports that authentication is not configured when the D1 credential table is empty', async () => {
+    const database = makeDb({ hasCredential: false });
+    const response = await stagingWorker.fetch(
+      new Request('https://' + host + '/health'),
+      makeEnv(database),
+    );
+    const body = await response.json() as Record<string, unknown>;
+    expect(response.status).toBe(200);
+    expect(body.authenticationConfigured).toBe(false);
+  });
 
+  it('rejects a session whose user has no linked active D1 administrator credential', async () => {
+    const database = makeDb({ hasCredential: false, sessionUserId: 'synthetic-unlinked-user' });
+    const response = await stagingWorker.fetch(
+      new Request('https://' + host + '/api/reminders', {
+        headers: {
+          cookie: sessionCookie,
+          origin: 'https://' + host,
+        },
+      }),
+      makeEnv(database),
+    );
+
+    expect(response.status).toBe(401);
+    expect(database.statements.some((sql) => sql.includes('operational_reminders'))).toBe(false);
+  });
+});
+
+describe('Cloudflare Worker Gemini API', () => {
   const request = (body: Record<string, unknown>, origin = 'https://' + host) =>
     new Request('https://' + host + '/api/ai', {
       method: 'POST',
       headers: {
         origin,
-        cookie: 'customs_os_stage_session=valid-session-token',
+        cookie: sessionCookie,
         'content-type': 'application/json',
       },
       body: JSON.stringify(body),
     });
 
-  it('requires a valid same-origin session that matches the staging profile before calling Gemini', async () => {
+  it('requires an active D1-linked administrator session before calling Gemini', async () => {
     const providerFetch = vi.fn(async () => new Response(JSON.stringify({
       candidates: [{ content: { parts: [{ text: 'پاسخ آزمایشی ارائه‌دهنده' }] } }],
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', providerFetch);
     try {
-      const response = await stagingWorker.fetch(request({ query: 'سلام' }), env());
+      const response = await stagingWorker.fetch(request({ query: 'سلام' }), makeEnv(makeDb(), {
+        GEMINI_API_KEY: 'synthetic-gemini-api-key',
+      }));
       const body = await response.json() as Record<string, unknown>;
       expect(response.status).toBe(200);
       expect(body.answer).toBe('پاسخ آزمایشی ارائه‌دهنده');
@@ -134,8 +142,12 @@ describe('Cloudflare Worker Gemini API', () => {
       expect(providerFetch).toHaveBeenCalledTimes(1);
 
       providerFetch.mockClear();
-      const wrongSubject = await stagingWorker.fetch(request({ query: 'سلام' }), env('different-user'));
-      expect(wrongSubject.status).toBe(401);
+      const missingCredential = makeDb({ hasCredential: false });
+      const unauthorized = await stagingWorker.fetch(
+        request({ query: 'سلام' }),
+        makeEnv(missingCredential, { GEMINI_API_KEY: 'synthetic-gemini-api-key' }),
+      );
+      expect(unauthorized.status).toBe(401);
       expect(providerFetch).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -158,7 +170,7 @@ describe('Cloudflare Worker Gemini API', () => {
         document_mime_type: 'application/pdf',
         document_data: 'JVBERi0xLjQ=',
         formSchema: [{ key: 'billOfLading', label: 'شماره بارنامه' }],
-      }), env());
+      }), makeEnv(makeDb(), { GEMINI_API_KEY: 'synthetic-gemini-api-key' }));
       const body = await response.json() as Record<string, unknown>;
       expect(response.status).toBe(200);
       expect(body.data).toEqual({ billOfLading: 'BL-12345' });
@@ -175,14 +187,15 @@ describe('Cloudflare Worker Gemini API', () => {
     const providerFetch = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', providerFetch);
     try {
-      const empty = await stagingWorker.fetch(request({ extraction: true }), env());
+      const env = makeEnv(makeDb(), { GEMINI_API_KEY: 'synthetic-gemini-api-key' });
+      const empty = await stagingWorker.fetch(request({ extraction: true }), env);
       expect(empty.status).toBe(422);
 
       const unsupported = await stagingWorker.fetch(request({
         extraction: true,
         document_mime_type: 'application/x-msdownload',
         document_data: 'AAAA',
-      }), env());
+      }), env);
       expect(unsupported.status).toBe(415);
 
       const badSchema = await stagingWorker.fetch(request({
@@ -190,7 +203,7 @@ describe('Cloudflare Worker Gemini API', () => {
         document_mime_type: 'application/pdf',
         document_data: 'JVBERi0xLjQ=',
         formSchema: [{ key: 'bad key', label: 'فیلد نامعتبر' }],
-      }), env());
+      }), env);
       expect(badSchema.status).toBe(422);
       expect(providerFetch).not.toHaveBeenCalled();
     } finally {
@@ -202,7 +215,10 @@ describe('Cloudflare Worker Gemini API', () => {
     const providerFetch = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', providerFetch);
     try {
-      const response = await stagingWorker.fetch(request({ query: 'سلام' }, 'https://attacker.example'), env());
+      const response = await stagingWorker.fetch(
+        request({ query: 'سلام' }, 'https://attacker.example'),
+        makeEnv(makeDb(), { GEMINI_API_KEY: 'synthetic-gemini-api-key' }),
+      );
       expect(response.status).toBe(403);
       expect(providerFetch).not.toHaveBeenCalled();
     } finally {
