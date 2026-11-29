@@ -316,9 +316,13 @@ jobs:
             exit 1
           fi
           echo "No direct browser weather or map tile provider requests found."
-      - name: Verify production Supabase client uses the same-origin proxy
+      - name: Verify Cloudflare bundle does not expose legacy Supabase credentials
         shell: bash
         run: |
           set -euo pipefail
-          grep -R -F -q "$VITE_SUPABASE_ANON_KEY" dist/assets
+          if grep -R -F -q "$VITE_SUPABASE_ANON_KEY" dist/assets; then
+            echo "::error::The legacy Supabase publishable key must not be embedded in the Cloudflare browser bundle."
+            exit 1
+          fi
           grep -R -F -q "location.origin" dist/assets
+          echo "No Supabase publishable key is bundled; remaining legacy client paths use the same-origin origin."
