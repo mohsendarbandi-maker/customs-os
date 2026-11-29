@@ -1272,7 +1272,10 @@ export default {
     if (url.pathname === '/api/reminders' || url.pathname === '/api/reminders/' ||
         url.pathname === '/api/reminders/summary' || url.pathname.startsWith('/api/reminders/')) {
       if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
-      if (!await getSession(request, env)) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      const activeSession = await getSession(request, env);
+      if (!activeSession || activeSession.user_id !== profile.id) {
+        return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      }
       return handleRemindersApi(request, env.MIGRATION_DB, url, profile);
     }
 
