@@ -200,23 +200,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = useCallback(async () => {
     if (mounted.current) setLoading(true);
     try {
-      await fetch('/api/auth/logout', {
+      const response = await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'same-origin',
         cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
-    } catch (cause) {
-      console.warn('[Auth] Server logout request failed; clearing local identity state.', cause);
-    } finally {
+      if (!response.ok) {
+        throw new Error('خروج از حساب انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
+      }
       if (mounted.current) {
         setUser(null);
         setSession(null);
         setProfile(null);
         setNeedsOnboarding(false);
         setError(null);
-        setLoading(false);
       }
+    } catch (cause) {
+      // The session cookie is HttpOnly: keep local identity until the server confirms revocation.
+      if (mounted.current) {
+        setError(cause instanceof Error ? cause.message : 'خروج از حساب ناموفق بود.');
+      }
+    } finally {
+      if (mounted.current) setLoading(false);
     }
   }, []);
 
