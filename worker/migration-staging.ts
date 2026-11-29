@@ -1,6 +1,7 @@
 import { buildStagingSessionCookie, isStagingLoginLocked, STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL, STAGING_LOGIN_LOCKOUT_MS, STAGING_LOGIN_MAX_ATTEMPTS, STAGING_LOGIN_WINDOW_SECONDS } from './staging-auth-policy';
 import { evaluateMigrationTableCount, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
+import { handleRemindersApi } from './reminders-api';
 import { handleCasesApi } from './cases-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleCaseSelectorApi } from './case-selector-api';
@@ -1266,6 +1267,13 @@ export default {
 
     if (url.pathname === '/api/ai' || url.pathname === '/functions/v1/ai-assistant') {
       return handleGemini(request, env);
+    }
+
+    if (url.pathname === '/api/reminders' || url.pathname === '/api/reminders/' ||
+        url.pathname === '/api/reminders/summary' || url.pathname.startsWith('/api/reminders/')) {
+      if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      if (!await getSession(request, env)) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleRemindersApi(request, env.MIGRATION_DB, url, profile);
     }
 
     if (url.pathname === '/api/clients' || url.pathname.startsWith('/api/clients/')) {
