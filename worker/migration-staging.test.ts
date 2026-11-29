@@ -85,7 +85,7 @@ describe('staging health auth configuration', () => {
     expect(response.status).toBe(200);
     expect(body.authenticationConfigured).toBe(true);
     expect(JSON.stringify(body)).not.toContain('verifier');
-    expect(database.statements.some((sql) => sql.includes('CUSTOMS_ADMIN_PASSWORD'))).toBe(false);
+    expect(database.statements.some((statement) => statement.sql.includes('CUSTOMS_ADMIN_PASSWORD'))).toBe(false);
   });
 
   it('reports that authentication is not configured when the D1 credential table is empty', async () => {
@@ -112,7 +112,7 @@ describe('staging health auth configuration', () => {
     );
 
     expect(response.status).toBe(401);
-    expect(database.statements.some((sql) => sql.includes('operational_reminders'))).toBe(false);
+    expect(database.statements.some((statement) => statement.sql.includes('operational_reminders'))).toBe(false);
   });
 });
 
