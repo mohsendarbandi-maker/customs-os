@@ -71,7 +71,7 @@ describe('Cloudflare D1 PDF Studio API',()=>{
   expect(res.status).toBe(201);expect(body.sample.document_type).toBe('بارنامه');expect(body.replayed).toBe(false);
   expect(db.samples).toHaveLength(1);expect(db.audits).toHaveLength(1);expect(db.audits[0].entity_type).toBe('pdf_document_recognition_sample');
  });
- it('returns an existing duplicate sample without leaking a second user's private sample or features',async()=>{
+ it("returns an existing duplicate organization sample without creating another row",async()=>{
   const db=new FakeD1();db.samples.push({id:'existing',organization_id:'org-a',document_type:'بارنامه',sample_name:'نمونه خصوصی',source_filename:'secret.pdf',source_mime_type:'application/pdf',sample_hash:'b'.repeat(64),page_count:1,features_json:JSON.stringify(features),created_by:'owner-a',created_at:'2026-11-28T00:00:00Z',updated_at:'2026-11-28T00:00:00Z',deleted_at:null});
   const url=new URL('https://stage.example/api/pdf-studio/recognition-samples');
   const input={documentType:'بارنامه',sampleName:'نمونه تکراری',sourceFilename:'again.pdf',sourceMimeType:'application/pdf',sampleHash:'b'.repeat(64),pageCount:1,features};
