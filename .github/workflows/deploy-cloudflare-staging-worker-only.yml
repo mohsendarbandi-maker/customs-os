@@ -224,7 +224,18 @@ jobs:
           const localSet = new Set(localMigrations);
           const pending = localMigrations.filter((name) => !appliedSet.has(name));
           const unknownApplied = appliedMigrations.filter((name) => !localSet.has(name));
-          assert(unknownApplied.length === 0, 'D1 contains migration ledger entries missing from the checked-out source.');
+          const migrationLedgerAudit = {
+            localMigrationCount: localMigrations.length,
+            appliedMigrationCount: appliedMigrations.length,
+            pendingMigrationNames: pending,
+            unknownAppliedMigrationNames: unknownApplied,
+            localMigrationNames: localMigrations,
+            appliedMigrationNames: appliedMigrations,
+          };
+          console.log('Read-only D1 migration ledger audit:', JSON.stringify(migrationLedgerAudit, null, 2));
+          if (unknownApplied.length) {
+            throw new Error('D1 migration ledger contains names absent from source: ' + unknownApplied.join(', '));
+          }
           if (pending.length) {
             assert(
               pending.length === 1 && pending[0] === expected.safeNoopMigration,
