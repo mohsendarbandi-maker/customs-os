@@ -51,7 +51,7 @@ describe('remaining modules Cloudflare migration boundary',()=>{
   expect(settings).toContain('appearance.setLayoutPreset');expect(settings).toContain('در حال انتقال');expect(settings).not.toContain(disabledServiceMarker);
   const home=read('src/pages/DesktopHomePage.tsx');
   expect(home).toContain('<LatestShipmentStatuses/>');expect(home).toContain('نمای کلی سازمان');expect(home).toContain('کل محموله‌ها');
-  expect(home).toContain('در حال انتقال');expect(home).not.toContain(disabledServiceMarker);
+  expect(home).toContain('دریافت شاخص‌های سازمانی از Cloudflare ناموفق بود');expect(home).not.toContain(disabledServiceMarker);
  });
  it('removes direct legacy backend requests from inactive chat, reminders, AI and maritime components',()=>{
   for(const component of gatedComponents)expect(read(component),component).not.toContain(disabledServiceMarker);
