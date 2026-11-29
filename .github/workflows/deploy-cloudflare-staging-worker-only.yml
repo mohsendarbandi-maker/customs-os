@@ -333,6 +333,7 @@ jobs:
           }
           const migrationsBeforeCount = appliedMigrations.length;
 
+          let preMigrationBookmark = null;
           if (pending.length) {
             // D1 uses FTS5 virtual tables, which the single-file SQL export command cannot dump.
             // Time Travel is always on for production-backed D1 and provides a precise pre-migration restore point.
@@ -343,7 +344,7 @@ jobs:
             const bookmarkMatch = timeTravelOutput.match(/current bookmark is ['\"]([^'\"]+)['\"]/i);
             assert(bookmarkMatch && /^[0-9a-f-]{32,64}$/i.test(bookmarkMatch[1]),
               'Cloudflare D1 did not return a valid pre-migration Time Travel bookmark; no schema migration will run.');
-            const preMigrationBookmark = bookmarkMatch[1];
+            preMigrationBookmark = bookmarkMatch[1];
             appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
               '## Staging D1 pre-migration recovery point',
               '',
