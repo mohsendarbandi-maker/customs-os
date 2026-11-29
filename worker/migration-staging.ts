@@ -1098,6 +1098,7 @@ export default {
 
     if (url.pathname === '/api/auth/login') {
       if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
+      if (url.protocol !== 'https:') return json({ error: 'HTTPS_REQUIRED' }, 426);
       if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
 
       // Rate limiting is deliberately checked before any password KDF work.
