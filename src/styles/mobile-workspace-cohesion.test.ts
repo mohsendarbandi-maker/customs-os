@@ -157,7 +157,7 @@ describe('primary-domain mobile viewport and selectable UI presets', () => {
     expect(appearanceSettings).toContain("title:'استاندارد'");
     expect(appearanceSettings).toContain("title:'کارت‌محور'");
     expect(appearanceSettings).toContain("title:'فشرده'");
-    expect(appearanceSettings).toContain('aria-pressed={appearance.layoutPreset===p.value}');
+    expect(appearanceSettings).toContain('aria-pressed={appearance.layoutPreset===preset.value}');
     expect(appearanceSettings).toContain('appearance.setLayoutPreset');
   });
 

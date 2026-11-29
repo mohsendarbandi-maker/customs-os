@@ -21,7 +21,9 @@ describe('premium native mobile workspace', () => {
   });
 
   it('keeps unsupported chat composer actions gated while preserving the shared mobile shell', () => {
-    expect(chat).toContain('data-chat-selected={selectedId?\'true\':\'false\'}');
+    expect(chat).toContain('<CloudflareTransferNotice title="چت سازمانی"');
+    expect(chat).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
+    expect(chat).not.toContain('data-chat-selected');
     expect(css).not.toContain('.app-mobile-dock');
     expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
     expect(canonicalDock).toContain('--cos-tab-safe-area: env(safe-area-inset-bottom, 0px);');

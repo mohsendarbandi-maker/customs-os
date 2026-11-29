@@ -11,18 +11,19 @@ describe('chat architecture invariants',()=>{
     expect(legacy).not.toContain("localStorage.setItem('customs-settings'");
   });
 
-  it('opens member DMs from the canonical conversation id',()=>{
+  it('keeps member DMs gated until the authenticated Cloudflare conversation API is deployed',()=>{
     const page=read('src/features/chat/ChatPage.tsx');
-    expect(page).toContain('const conversationId=conversation.id;');
-    expect(page).not.toContain("setSelectedId(c.conversation_id)");
+    expect(page).toContain('<CloudflareTransferNotice title="چت سازمانی"');
+    expect(page).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
+    expect(page).not.toContain('supabase');
   });
 
-  it('marks visible messages read within the active conversation and exposes receipt failures',()=>{
+  it('does not mount message-read or realtime listeners before the Cloudflare chat API exists',()=>{
     const page=read('src/features/chat/ChatPage.tsx');
-    expect(page).toContain(`area.querySelectorAll<HTMLElement>('[data-chat-message="true"]')`);
-    expect(page).toContain('rect.top<bounds.bottom&&rect.bottom>bounds.top');
-    expect(page).toContain('readIndexRef.current=-1;setError(err(error))');
-    expect(page).toContain("document.addEventListener('visibilitychange',onVisibilityChange)");
+    expect(page).toContain('CloudflareTransferNotice');
+    expect(page).not.toContain('querySelectorAll');
+    expect(page).not.toContain('visibilitychange');
+    expect(page).not.toContain('channel(');
   });
 
   it("excludes a user's own messages from the unread counter",()=>{
@@ -62,15 +63,16 @@ describe('chat architecture invariants',()=>{
 
   it('does not expose duplicate owner/group directory logic',()=>{
     const quickNav=read('src/features/chat/ChatQuickNav.tsx');
-    expect(quickNav).toContain("export type ChatDirectoryMode='calls'|'members';");
+    expect(quickNav).toContain("export type ChatDirectoryMode = 'calls' | 'members';");
     expect(quickNav).not.toContain("mode==='groups'");
     expect(quickNav).not.toContain("mode==='owners'");
   });
 
-  it('does not persist chat preferences in global localStorage keys',()=>{
+  it('keeps chat preferences visibly gated instead of persisting an incomplete settings form',()=>{
     const settings=read('src/features/chat/ChatSettingsPanel.tsx');
-    expect(settings).toContain('userChatPreferencesStorageKey(user.id)');
-    expect(settings).not.toContain("localStorage.setItem('customs-chat-preferences'");
+    expect(settings).toContain('تنظیمات چت در حال انتقال به Cloudflare است.');
+    expect(settings).not.toContain('localStorage.setItem');
+    expect(settings).not.toContain('supabase');
   });
 
   it('keeps the shared offline queue worker singleton',()=>{
@@ -88,8 +90,9 @@ describe('chat architecture invariants',()=>{
     expect(migration).toContain('external_message_id');
     expect(gateway).toContain('external_sender_name');
     expect(gateway).toContain('CORE_CHAT_MIRROR_FAILED');
-    expect(integration).toContain('گفتگوی داخلی Customs OS');
-    expect(integration).toContain('conversationId:conversationId||null');
+    expect(integration).toContain('<CloudflareTransferNotice');
+    expect(integration).toContain('اتصال پیام‌رسان‌ها');
+    expect(integration).not.toContain('conversationId:conversationId||null');
   });
 
   it('requires routed messenger destinations to link to a canonical conversation',()=>{
@@ -99,8 +102,8 @@ describe('chat architecture invariants',()=>{
     expect(migration).toContain("purpose not in ('inbox','shipment_notifications','shipment')");
     expect(migration).toContain('conversation_id is not null');
     expect(gateway).toContain('["inbox","shipment_notifications","shipment"].includes(purpose)');
-    expect(integration).toContain('required={['+'"inbox","shipment_notifications","shipment"'+'].includes(purpose)}');
-    expect(integration).toContain('(["inbox","shipment_notifications","shipment"].includes(purpose)&&!conversationId)');
+    expect(integration).toContain('<CloudflareTransferNotice');
+    expect(integration).not.toContain('required={');
   });
 
   it('makes chat attachments immediately available without scan gates',()=>{
@@ -172,8 +175,9 @@ describe('chat architecture invariants',()=>{
     expect(migration).toContain('trg_chat_attachment_realtime_update');
     expect(migration).toContain("'attachment:update'");
     expect(migration).toContain("security_status, security_checked_at, security_error");
-    expect(page).toContain("event:'attachment:update'");
-    expect(page).toContain('void loadConversation(selectedId,false)');
+    expect(page).toContain('CloudflareTransferNotice');
+    expect(page).not.toContain("event:'attachment:update'");
+    expect(page).not.toContain('loadConversation(');
   });
 
   it('focuses daily reports on shipment status, completed work, pending tasks and recorded changes',()=>{
@@ -214,8 +218,9 @@ describe('chat architecture invariants',()=>{
     expect(gateway).toContain('BALE_CHAT_DISCOVERY_SAVE_FAILED');
     expect(gateway).toContain('شناسهٔ گفت‌وگوی بله (Chat ID) شما:');
     expect(gateway).toContain('BALE_CHAT_ID_NOT_FOUND');
-    expect(page).toContain('شناسهٔ گفت‌وگو (Chat ID)');
-    expect(page).toContain('شمارهٔ موبایل را وارد نکنید');
+    expect(page).toContain('<CloudflareTransferNotice');
+    expect(page).not.toContain('شناسهٔ گفت‌وگو (Chat ID)');
+    expect(page).not.toContain('شمارهٔ موبایل را وارد نکنید');
   });
 
 });

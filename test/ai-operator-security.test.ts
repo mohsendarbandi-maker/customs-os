@@ -31,7 +31,10 @@ describe('Cloudflare AI security invariants', () => {
   });
 
   it('binds Gemini to the active staging session subject and blocks cross-origin requests', () => {
-    expect(worker).toContain('activeSession.user_id !== profile.id');
+    expect(worker).toContain('const account = await getAuthenticatedAccount(request, env);');
+    expect(worker).toContain("if (!account) return json({ error: 'UNAUTHORIZED' }, 401);");
+    expect(worker).toContain('const session = await getSession(request, env);');
+    expect(worker).toContain('.bind(session.user_id)');
     expect(worker).toContain('ORIGIN_FORBIDDEN');
     expect(worker).toContain('AI_NOT_CONFIGURED');
     expect(worker).toContain('AI_RATE_LIMITED');

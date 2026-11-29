@@ -20,7 +20,7 @@ describe('appearance theme and comfort compatibility', () => {
     expect(appearance).toContain("layoutPreset:'adaptive'");
     expect(appearance).toContain('layoutPresetVersion:2');
     expect(settings).toContain("value:'adaptive'");
-    expect(settings).toContain('appearance.layoutPreset===p.value');
+    expect(settings).toContain('appearance.layoutPreset===preset.value');
   });
 
   it('lets every palette use the light appearance mode', () => {

@@ -85,7 +85,8 @@ describe('STATIC TESTS -- Database Invariant Verification', () => {
     expect(q).toContain("const STORE_NAME = 'rpc_queue'");
     expect(q).toContain("const QUERY_CACHE_STORE_NAME = 'query_cache'");
     expect(q).toContain('indexedDB.open');
-    expect(q).toContain('attachSupabaseClient');
+    expect(q).not.toContain('attachSupabaseClient');
+    expect(q).not.toContain('supabase');
     expect(q).toContain('OFFLINE_QUEUEABLE_RPCS');
     expect(q).toContain('CLOUDFLARE_TRANSFER_IN_PROGRESS');
     expect(q).toContain('userId');

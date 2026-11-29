@@ -4,25 +4,19 @@ import path from 'node:path';
 
 const page = fs.readFileSync(path.resolve(__dirname, '../src/features/chat/ChatPage.tsx'), 'utf8');
 
-describe('chat list refresh performance', () => {
-  it('coalesces overlapping refresh requests within the same user and organization', () => {
-    expect(page).toContain('const conversationRefreshInFlight = useRef<{scope:string|null;promise:Promise<void>}|null>(null)');
-    expect(page).toContain('if(inFlight&&inFlight.scope===scope)return inFlight.promise');
-    expect(page).toContain('conversationRefreshInFlight.current={scope,promise:task}');
+describe('chat refresh migration boundary', () => {
+  it('does not mount recurring conversation refresh loops before the D1 chat API is ready', () => {
+    expect(page).toContain('CloudflareTransferNotice');
+    expect(page).not.toContain('conversationRefreshInFlight');
+    expect(page).not.toContain('listOrgConnections');
+    expect(page).not.toContain('setInterval');
+    expect(page).not.toContain('refresh()');
   });
 
-  it('loads people and organization connections when the workspace changes, not on every conversation switch', () => {
-    const start = page.indexOf('useEffect(()=>{\n  const organizationId=profile?.organization_id;');
-    const end = page.indexOf('useEffect(()=>{\n  const on=()=>{setOnline(true)', start);
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    const workspaceEffect = page.slice(start, end);
-    expect(workspaceEffect).toContain('listOrgConnections()');
-    expect(workspaceEffect).not.toContain('selectedId');
-
-    const onlineEffectEnd = page.indexOf('useEffect(()=>{\n  if(!selectedId||!user?.id)return;', end);
-    const onlineEffect = page.slice(end, onlineEffectEnd);
-    expect(onlineEffect).toContain('selectedIdRef.current');
-    expect(onlineEffect).not.toContain('void refresh()');
+  it('does not attach per-conversation online or visibility listeners while chat is gated', () => {
+    expect(page).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
+    expect(page).not.toContain("addEventListener('online'");
+    expect(page).not.toContain("addEventListener('visibilitychange'");
+    expect(page).not.toContain('selectedIdRef');
   });
 });

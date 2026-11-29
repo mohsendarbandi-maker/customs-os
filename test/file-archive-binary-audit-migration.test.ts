@@ -27,8 +27,9 @@ describe('File Manager binary audit migration', () => {
   it('protects the audit execution with the authenticated Staging owner session', () => {
     const worker = read('worker/migration-staging.ts');
     expect(worker).toContain("url.pathname === '/api/admin/migration/telegram-audit'");
-    expect(worker).toContain('const activeSession = await getSession(request, env)');
-    expect(worker).toContain('activeSession.user_id !== profile.id');
+    expect(worker).toContain('if (!isSameOrigin(request, url))');
+    expect(worker).toContain('const account = await getAuthenticatedAccount(request, env);');
+    expect(worker).toContain('handleFileArchiveBinaryAudit(request, env, url, account.profile.organization_id)');
     expect(worker).toContain("url.pathname === '/migration/file-audit-summary'");
     expect(worker).toContain('handleFileArchiveBinaryAuditSummary(env.MIGRATION_DB');
   });

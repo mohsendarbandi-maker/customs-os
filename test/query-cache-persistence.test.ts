@@ -37,10 +37,13 @@ describe('workspace cache persistence', () => {
     expect(app).toContain('gcTime:24*60*60*1000');
     expect(app).toContain('refetchOnReconnect:true');
   });
-  it('restores the cached auth profile before launching the background profile refresh', () => {
+  it('restores the HttpOnly Cloudflare session before releasing the application loading state', () => {
     const auth = read('src/context/AuthContext.tsx');
-    expect(auth).toContain("'auth-profile'");
-    expect(auth).toContain('void fetchProfile(userId)');
-    expect(auth).toContain('setLoading(false)');
+    expect(auth).toContain("fetch('/api/auth/session'");
+    expect(auth).toContain('await loadSession(false)');
+    expect(auth).toContain('if (mounted.current) setLoading(false)');
+    expect(auth).toContain("credentials: 'same-origin'");
+    expect(auth).toContain("cache: 'no-store'");
+    expect(auth).not.toContain('fetchProfile(');
   });
 });

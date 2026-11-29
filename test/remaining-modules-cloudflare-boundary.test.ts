@@ -35,11 +35,12 @@ describe('remaining modules Cloudflare migration boundary',()=>{
     expect(page).toContain('generateWithCloudflareAi');
     expect(page).toContain('collectCurrentFormSchema');
     expect(page).toContain('applyReviewedFields');
-    expect(page).toContain('هیچ فرمی خودکار ثبت یا ارسال نمی‌شود');
+    expect(page).toContain('فرم خودکار ثبت نمی‌شود.');
     expect(page).not.toContain(disabledServiceMarker);
     expect(client).toContain("fetch('/api/ai'");
     expect(client).toContain("credentials: 'same-origin'");
-    expect(worker).toContain('activeSession.user_id !== profile.id');
+    expect(worker).toContain('const account = await getAuthenticatedAccount(request, env);');
+    expect(worker).toContain('if (!account) return json({ error: \'UNAUTHORIZED\' }, 401);');
     expect(worker).toContain('persisted: false');
     expect(worker).not.toContain('supabase.co');
   });
@@ -49,7 +50,7 @@ describe('remaining modules Cloudflare migration boundary',()=>{
   expect(settings).toContain('visual-theme-options');expect(settings).toContain('layout-preset-options');
   expect(settings).toContain('appearance.setLayoutPreset');expect(settings).toContain('در حال انتقال');expect(settings).not.toContain(disabledServiceMarker);
   const home=read('src/pages/DesktopHomePage.tsx');
-  expect(home).toContain('<LatestShipmentStatuses/>');expect(home).toContain('آمار تجمیعی سازمانی');
+  expect(home).toContain('<LatestShipmentStatuses/>');expect(home).toContain('نمای کلی سازمان');expect(home).toContain('کل محموله‌ها');
   expect(home).toContain('در حال انتقال');expect(home).not.toContain(disabledServiceMarker);
  });
  it('removes direct legacy backend requests from inactive chat, reminders, AI and maritime components',()=>{

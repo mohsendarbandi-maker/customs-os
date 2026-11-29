@@ -14,9 +14,9 @@ describe('mobile command center and shared floating dock',()=>{
   expect(home).toContain('shipmentTracker={<LatestShipmentStatuses/>}');
   expect(home).toContain('reminders={<RemindersHomeCard/>}');
   expect(home).toContain('setInterval(()=>setNow(new Date()),60_000)');
-  expect(dashboard).toContain('stats.active.toLocaleString');
+  expect(dashboard).toContain('formatMetric(stats.active)');
   expect(dashboard).toContain("{key:'activeCases'");
-  expect(dashboard).toContain('stats[key].toLocaleString');
+  expect(dashboard).toContain('formatMetric(stats[key])');
  });
  it('connects quick access and settings to established routes',()=>{
   expect(dashboard).toContain('to="/settings"');

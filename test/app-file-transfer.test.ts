@@ -18,31 +18,26 @@ describe('cross-workspace file handoff', () => {
     expect(transfer).toContain('export async function consumeAppFileTransfer(');
   });
 
-  it('connects Chat, PDF Studio and File Manager in both directions', () => {
+  it('keeps PDF Studio and File Manager handoff active while Chat remains explicitly gated', () => {
     const chat = read('src/features/chat/ChatPage.tsx');
     const studio = read('src/pages/PdfStudioPage.tsx');
     const manager = read('src/pages/FileManagerPage.tsx');
 
-    expect(chat).toContain("consumeAppFileTransfer(incomingFileTransferId,'chat')");
-    expect(chat).toContain("transferMessageAttachments('pdf-studio')");
-    expect(chat).toContain("transferMessageAttachments('file-manager')");
-    expect(chat).toContain("from('chat-files').download(attachment.storage_path)");
-
-    expect(studio).toContain("consumeAppFileTransferWithContext(incomingTransferId, 'pdf-studio')");
+    expect(chat).toContain('<CloudflareTransferNotice title="چت سازمانی"');
+    expect(chat).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
+    expect(studio).toContain("consumeAppFileTransfer(incomingTransferId, 'pdf-studio')");
     expect(studio).toContain("transferReadyOutput(output, 'file-manager')");
-    expect(studio).toContain("transferReadyOutput(output, 'chat')");
-
     expect(manager).toContain("consumeAppFileTransfer(incomingTransferId, 'file-manager')");
     expect(manager).toContain("transferFileFromManager(file,'pdf-studio')");
-    expect(manager).toContain("transferFileFromManager(file,'chat')");
     expect(manager).toContain('uploadCloudflareFileManagerFile');
   });
 
-  it('keeps the existing chat-to-chat forward operation intact', () => {
+  it('does not expose a false chat-forward action while the Cloudflare chat API is pending', () => {
     const chat = read('src/features/chat/ChatPage.tsx');
     const api = read('src/features/chat/api.ts');
-    expect(chat).toContain('await forwardChatMessage(forwardId,targetId,operationId)');
-    expect(api).toContain('uploadChatForwardAttachment(storagePath, file)');
-    expect(api).toContain("rpc('chat_register_attachment'");
+    expect(chat).toContain('CloudflareTransferNotice');
+    expect(api).toContain('former direct database/realtime chat adapter has been retired');
+    expect(api).not.toContain('supabase');
+    expect(api).not.toContain('forwardChatMessage');
   });
 });

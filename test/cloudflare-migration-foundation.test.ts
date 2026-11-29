@@ -127,28 +127,30 @@ describe('Cloudflare migration foundation', () => {
     expect(worker).toContain('MIGRATION_PARITY_UNAVAILABLE');
   });
 
-  it('shows the one-shot Telegram archive probe only to the staging owner', () => {
+  it('shows the bounded binary audit only to the Staging owner', () => {
     const page = read('../src/pages/StagingWorkspacePage.tsx');
     expect(page).toContain("profile?.role === 'owner'");
-    expect(page).toContain("fetch('/api/admin/migration/telegram-probe'");
-    expect(page).toContain('telegramProbeAttempted');
-    expect(page).toContain('disabled={telegramProbeLoading || telegramProbeAttempted}');
-    expect(page).toContain('بایت‌ها ذخیره نشدند و محتوا نمایش داده نشد.');
-    expect(page).toContain('هیچ فایلی ذخیره یا نمایش داده نشد.');
+    expect(page).toContain("fetch('/api/admin/migration/telegram-audit'");
+    expect(page).toContain("fetch('/migration/file-audit-summary?runId='");
+    expect(page).toContain('const batchSize = 4');
+    expect(page).toContain('disabled={telegramAuditLoading}');
+    expect(page).toContain('سقف هر فایل ۸ MiB و سقف کل اجرا ۶۴ MiB است');
+    expect(page).toContain('فایل‌ها در D1 یا R2 ذخیره نمی‌شوند.');
   });
 
-  it('probes one bounded Telegram binary only behind a same-origin staging session', () => {
+  it('audits bounded Telegram binaries only behind a same-origin authenticated Staging owner session', () => {
     const worker = read('../worker/migration-staging.ts');
+    const auditApi = read('../worker/file-archive-binary-audit-api.ts');
     const config = read('../wrangler.migration-staging.jsonc');
-    expect(worker).toContain("url.pathname === '/api/admin/migration/telegram-probe'");
+    expect(worker).toContain("url.pathname === '/api/admin/migration/telegram-audit'");
     expect(worker).toContain('if (!isSameOrigin(request, url))');
-    expect(worker).toContain('if (!await getSession(request, env))');
-    expect(worker).toContain('TELEGRAM_BOT_TOKEN');
-    expect(worker).toContain("json_extract(metadata, '$.telegramFileId')");
-    expect(worker).toContain('MAX_TELEGRAM_PROBE_BYTES = 8 * 1024 * 1024');
-    expect(worker).toContain('crypto.subtle.digest(\'SHA-256\', bytes)');
-    expect(worker).toContain("stored: false");
-    expect(worker).toContain("contentExposed: false");
+    expect(worker).toContain('const account = await getAuthenticatedAccount(request, env);');
+    expect(worker).toContain('handleFileArchiveBinaryAudit(request, env, url, account.profile.organization_id)');
+    expect(auditApi).toContain('MAX_FILE_BYTES = 8 * 1024 * 1024');
+    expect(auditApi).toContain('MAX_RUN_BYTES = 64 * 1024 * 1024');
+    expect(auditApi).toContain("crypto.subtle.digest('SHA-256', bytes)");
+    expect(auditApi).toContain('stored: false');
+    expect(auditApi).toContain('contentExposed: false');
     expect(config).toContain('"TELEGRAM_BOT_TOKEN"');
   });
 
@@ -289,11 +291,15 @@ describe('Cloudflare Mode device session workspace', () => {
     expect(app).toContain('<CloudflareTransferPage pathname={location.pathname} />');
   });
 
-  it('does not load legacy Supabase settings tables or expose their save action in Cloudflare mode', () => {
+  it('keeps appearance settings local and organization/device settings explicitly unavailable until D1 APIs exist', () => {
     const settings = read('../src/pages/SettingsEnterprisePage.tsx');
-    expect(settings).toContain('if(isCloudflareMode())return;');
-    expect(settings).toContain('{!isCloudflareMode()&&<button onClick={save}');
-    expect(settings).toContain('<SessionManagementPanel/>');
+    const bridge = read('../src/components/SettingsPersistenceBridge.tsx');
+    expect(settings).toContain('تنظیمات محلی ظاهر در مرورگر ذخیره می‌شوند');
+    expect(settings).toContain('ذخیرهٔ تنظیمات مشترک سازمان و مدیریت کاربران');
+    expect(settings).not.toContain('supabase');
+    expect(settings).not.toContain('<SessionManagementPanel/>');
+    expect(bridge).toContain('SettingsPersistenceBridge: React.FC = () => null');
+    expect(bridge).not.toContain('supabase');
   });
 
   it('provides a direct entry to the D1-backed session management page from recovery workspace', () => {
@@ -326,7 +332,7 @@ describe('Cloudflare registration orders vertical slice', () => {
     expect(worker).toContain("import { handleRegistrationOrdersApi } from './registration-orders-api'");
     expect(worker).toContain("url.pathname === '/api/registration-orders'");
     expect(worker).toContain("url.pathname.startsWith('/api/registration-orders/')");
-    expect(worker).toContain('return handleRegistrationOrdersApi(request, env.MIGRATION_DB, url, profile)');
+    expect(worker).toContain('return handleRegistrationOrdersApi(request, env.MIGRATION_DB, url, account.profile)');
   });
 
   it('defines additive D1 order-allocation storage and hard capacity/finalization triggers', () => {

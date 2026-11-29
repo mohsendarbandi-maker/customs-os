@@ -5,34 +5,39 @@ import path from 'node:path';
 const root = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
-describe('simple Windows/web cloud synchronization', () => {
+describe('Cloudflare cloud-sync migration boundary', () => {
   const component = read('src/components/CloudSyncStatus.tsx');
   const shell = read('src/components/AppShell.tsx');
+  const offlineStatus = read('src/components/OfflineQueueStatus.tsx');
   const queue = read('src/lib/offlineQueue.ts');
 
-  it('shows the same cloud sync control in the signed-in desktop shell', () => {
+  it('does not claim cross-device cloud sync before its Cloudflare API is deployed', () => {
     expect(shell).toContain("import { CloudSyncStatus } from './CloudSyncStatus';");
     expect(shell).toContain('<CloudSyncStatus online={online} enabled={Boolean(profile)} />');
-    expect(component).toContain('داده‌ها بین دستگاه‌هایی که با یک حساب و سازمان وارد شده‌اند از فضای ابری مشترک می‌شوند');
+    expect(component).toContain('همگام‌سازی ابری در حال انتقال');
+    expect(component).toContain('همگام‌سازی ابری غیرفعال');
+    expect(component).toContain('CloudOff');
+    expect(component).not.toContain('از فضای ابری مشترک می‌شوند');
   });
 
-  it('uses the real IndexedDB queue, retries failed chat items, and flushes pending work', () => {
-    expect(component).toContain('subscribeOfflineQueue(setItems)');
-    expect(component).toContain('listQueue()');
-    expect(component).toContain('retryQueuedRpc(item.id)');
-    expect(component).toContain('flushOfflineQueue()');
+  it('keeps the local IndexedDB queue observable without replaying retired RPC writes', () => {
+    expect(offlineStatus).toContain('subscribeOfflineQueue');
+    expect(offlineStatus).toContain('listQueue()');
+    expect(offlineStatus).toContain('flushOfflineQueue()');
     expect(queue).toContain("const DB_NAME = 'customs-os-offline'");
+    expect(queue).toContain('CLOUDFLARE_TRANSFER_IN_PROGRESS');
+    expect(queue).toContain('flushOfflineQueue = async (): Promise<QueuedRpc[]> => listQueue()');
   });
 
-  it('does not reload the page while queued work remains, and warns before refreshing cloud data', () => {
-    expect(component).toContain('window.confirm(');
-    expect(component).toContain('if (remaining.length > 0)');
-    expect(component).toContain('اطلاعات محلی حفظ شد');
-    expect(component).toContain('window.location.reload()');
+  it('does not offer a destructive page reload as a substitute for cloud synchronization', () => {
+    expect(component).not.toContain('window.confirm(');
+    expect(component).not.toContain('window.location.reload()');
+    expect(component).toContain('role="status"');
   });
 
-  it('refreshes queue counts when the desktop app becomes active', () => {
-    expect(component).toContain("window.addEventListener('focus', refresh)");
-    expect(component).toContain("document.addEventListener('visibilitychange', refreshWhenVisible)");
+  it('updates local queue counts on queue and connectivity changes', () => {
+    expect(offlineStatus).toContain('subscribeOfflineQueue(items=>setCount(items.length))');
+    expect(offlineStatus).toContain("window.addEventListener('online',on)");
+    expect(offlineStatus).toContain("window.addEventListener('offline',offLine)");
   });
 });

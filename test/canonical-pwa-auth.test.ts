@@ -19,7 +19,6 @@ const vercel = JSON.parse(read('vercel.json')) as { redirects?: Array<{ source?:
 const pwaLifecycle = read('src/features/reminders/PwaLifecycle.tsx');
 const app = read('src/App.tsx');
 const mainEntry = read('src/main.tsx');
-const supabaseClient = read('src/lib/supabase.ts');
 const authContext = read('src/context/AuthContext.tsx');
 
 describe('one canonical Customs OS PWA', () => {
@@ -120,13 +119,14 @@ describe('one canonical Customs OS PWA', () => {
     expect(mainEntry).toContain('ReactDOM.createRoot(rootElement).render(');
   });
 
-  it('bounds session and workspace-profile bootstrap so the desktop cannot spin forever', () => {
-    expect(authContext).toContain("import { withTimeout } from '../lib/withTimeout'");
-    expect(authContext).toContain("AUTH_SESSION_TIMEOUT_MS = 10_000");
-    expect(authContext).toContain("AUTH_PROFILE_TIMEOUT_MS = 12_000");
-    expect(authContext).toContain("AUTH_CACHE_TIMEOUT_MS = 2_500");
-    expect(authContext).toContain("'loading the workspace profile'");
-    expect(authContext).toContain("'reading the cached workspace profile'");
+  it('restores the Cloudflare HttpOnly session with a single-flight bootstrap', () => {
+    expect(authContext).toContain("fetch('/api/auth/session'");
+    expect(authContext).toContain("credentials: 'same-origin'");
+    expect(authContext).toContain("cache: 'no-store'");
+    expect(authContext).toContain('if (refreshInFlight.current) return refreshInFlight.current');
+    expect(authContext).toContain('const data = await requestSession()');
+    expect(authContext).toContain('if (mounted.current) setLoading(false)');
+    expect(authContext).not.toContain('supabase');
   });
 
   it('registers the root service worker directly without depending on the window load event', () => {
@@ -140,14 +140,14 @@ describe('one canonical Customs OS PWA', () => {
     expect(mainEntry).not.toContain("window.addEventListener('load', start, { once: true })");
   });
 
-  it('preserves Supabase auto-refresh and performs throttled recovery on visibility, focus and pageshow', () => {
-    expect(supabaseClient).toContain('persistSession: true');
-    expect(supabaseClient).toContain('autoRefreshToken: true');
-    expect(supabaseClient).toContain('storage: authSessionStorage');
-    expect(authContext).toContain("document.addEventListener('visibilitychange', handleVisibilityChange)");
-    expect(authContext).toContain("window.addEventListener('focus', handleVisibilityChange)");
-    expect(authContext).toContain("window.addEventListener('pageshow', handleVisibilityChange)");
-    expect(authContext).toContain('lifecycleRecoveryInFlight');
-    expect(authContext).toContain('authSessionStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY)');
+  it('revalidates the HttpOnly Cloudflare session on visibility, focus and pageshow', () => {
+    expect(authContext).toContain("document.addEventListener('visibilitychange', recoverOnReturn)");
+    expect(authContext).toContain("window.addEventListener('focus', recoverOnReturn)");
+    expect(authContext).toContain("window.addEventListener('pageshow', recoverOnReturn)");
+    expect(authContext).toContain('Date.now() - lastLifecycleRefresh.current < 15_000');
+    expect(authContext).toContain("fetch('/api/auth/session'");
+    expect(authContext).toContain("credentials: 'same-origin'");
+    expect(authContext).toContain("cache: 'no-store'");
+    expect(authContext).not.toContain('supabase');
   });
 });

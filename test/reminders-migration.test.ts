@@ -16,7 +16,7 @@ describe('reminders Cloudflare migration boundary',()=>{
  it('guards D1 reminder endpoints with session, same-origin and tenant-scoped API checks',()=>{
   const worker=read('worker/migration-staging.ts'),api=read('worker/reminders-api.ts');
   expect(worker).toContain("url.pathname === '/api/reminders'");
-  expect(worker).toContain('handleRemindersApi(request, env.MIGRATION_DB, url, profile)');
+  expect(worker).toContain('handleRemindersApi(request, env.MIGRATION_DB, url, account.profile)');
   expect(api).toContain('ORIGIN_FORBIDDEN');
   expect(api).toContain('organization_id=?');
   expect(api).toContain('customs_os_audit_events');

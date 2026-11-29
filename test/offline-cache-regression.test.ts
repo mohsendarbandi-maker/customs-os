@@ -34,10 +34,12 @@ describe('offline cache and retired RPC queue migration boundary', () => {
     expect(queue).not.toContain("window.addEventListener('online'");
     expect(queue).not.toContain('currentUserId');
   });
-  it('retains the offline auth-profile snapshot without exposing reminders as an active offline workflow', () => {
-    expect(auth).toContain("readOfflineQueryCache<UserProfile | null>('auth-profile', userId, userId)");
-    expect(auth).toContain('offlineProfile.id === userId');
-    expect(auth).toContain('offlineProfile.is_active');
+  it('keeps the server-owned HttpOnly session authoritative and preserves identity on temporary network errors', () => {
+    expect(auth).toContain("fetch('/api/auth/session'");
+    expect(auth).toContain("credentials: 'same-origin'");
+    expect(auth).toContain("cache: 'no-store'");
+    expect(auth).toContain('A temporary network error must not silently erase the last known identity.');
+    expect(auth).not.toContain('readOfflineQueryCache');
     expect(reminders).toContain('cloudflareRemindersApi');
     expect(reminders).toContain('readDraftValue(composerDraftKey)');
     expect(reminders).toContain('customs-os-reminder-composer-v2:');
