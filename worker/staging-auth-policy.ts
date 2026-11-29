@@ -30,15 +30,10 @@ export function isStagingLoginLocked(lockedUntil: string | null | undefined, now
   return Number.isFinite(expiresAt) && expiresAt > now;
 }
 
-export function buildStagingSessionCookie(
-  cookieName: string,
-  value: string,
-  maxAgeSeconds: number,
-  hostname: string,
-): string {
-  const host = hostname.trim().toLowerCase();
-  const belongsToPrimaryDomain = host === 'darbandicommercial.ir' || host.endsWith('.darbandicommercial.ir');
-  const domainAttribute = belongsToPrimaryDomain ? '; Domain=.darbandicommercial.ir' : '';
+export const AUTH_SESSION_COOKIE_NAME = '__Host-customs_os_session';
+
+export function buildStagingSessionCookie(value: string, maxAgeSeconds: number): string {
   const safeMaxAge = Number.isFinite(maxAgeSeconds) ? Math.max(0, Math.floor(maxAgeSeconds)) : 0;
-  return `${cookieName}=${value}${domainAttribute}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${safeMaxAge}`;
+  // __Host- cookies must be Secure, Path=/, and must not carry a Domain attribute.
+  return `${AUTH_SESSION_COOKIE_NAME}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${safeMaxAge}`;
 }
