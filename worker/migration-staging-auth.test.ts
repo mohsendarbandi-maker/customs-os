@@ -125,6 +125,25 @@ function hex(bytes: Uint8Array): string {
 }
 
 describe('D1 administrator login contract', () => {
+  it('rejects plaintext HTTP before accessing credentials or running PBKDF2', async () => {
+    const database = makeDb({ credential: null });
+    const response = await stagingWorker.fetch(
+      new Request('http://' + host + '/api/auth/login', {
+        method: 'POST',
+        headers: {
+          origin: 'http://' + host,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ email: 'admin@darbandicommercial.ir', password: syntheticPassword }),
+      }),
+      makeEnv(database),
+    );
+
+    expect(response.status).toBe(426);
+    expect(await response.json()).toEqual({ error: 'HTTPS_REQUIRED' });
+    expect(database.statements.some((item) => item.sql.includes('customs_admin_credentials'))).toBe(false);
+  });
+
   it('accepts a synthetic correct password and issues a 12-hour __Host HttpOnly session cookie', async () => {
     const verifier = await hashPassword(syntheticPassword);
     const database = makeDb({ credential: credentialFixture(verifier) });
