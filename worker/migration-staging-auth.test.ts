@@ -254,6 +254,11 @@ describe('D1 administrator login contract', () => {
     expect(response.status).toBe(200);
     expect(body.authenticated).toBe(true);
     expect((body.profile as Record<string, unknown>).id).toBe('synthetic-owner-user-id');
+    const profileLookup = database.statements.find((item) => item.sql.includes('FROM customs_admin_credentials c JOIN profiles p'));
+    expect(profileLookup?.sql).toContain('NULL AS client_id');
+    expect(profileLookup?.sql).toContain('NULL AS phone');
+    expect(profileLookup?.sql).not.toContain('p.client_id');
+    expect(profileLookup?.sql).not.toContain('p.phone');
   });
   it('revokes the synthetic current session and clears the single __Host cookie on logout', async () => {
     const database = makeDb({
