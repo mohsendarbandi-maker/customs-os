@@ -11,7 +11,7 @@ interface DbOptions {
 }
 
 const makeDb = (options: DbOptions = {}) => {
-  const statements: string[] = [];
+  const statements: Array<{ sql: string; values: unknown[] }> = [];
   const profile = {
     email: 'admin@darbandicommercial.ir',
     id: 'synthetic-owner-profile',
@@ -26,36 +26,39 @@ const makeDb = (options: DbOptions = {}) => {
   const db = {
     statements,
     prepare(sql: string) {
-      statements.push(sql);
-      return {
-        bind(..._values: unknown[]) {
-          return {
-            async first<T = Record<string, unknown>>() {
-              if (sql.includes('SELECT 1 FROM customs_admin_credentials')) {
-                return options.hasCredential === false ? null : ({ 1: 1 } as T);
-              }
-              if (sql.includes('SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions')) {
-                return {
-                  user_id: options.sessionUserId ?? 'synthetic-owner-profile',
-                  expires_at: options.sessionExpiresAt ?? '2999-01-01T00:00:00.000Z',
-                  session_id: 'synthetic-session-id',
-                  revoked_at: null,
-                } as T;
-              }
-              if (sql.includes('FROM customs_admin_credentials c JOIN profiles p')) {
-                return options.hasCredential === false ? null : (profile as T);
-              }
-              return null;
-            },
-            async all<T = Record<string, unknown>>() {
-              return { results: [] as T[] };
-            },
-            async run() {
-              return { meta: { changes: 1 } };
-            },
-          };
+      const statement: any = {
+        sql,
+        values: [],
+        bind(...values: unknown[]) {
+          this.values = values;
+          return this;
+        },
+        async first<T = Record<string, unknown>>() {
+          if (sql.includes('SELECT 1 FROM customs_admin_credentials')) {
+            return options.hasCredential === false ? null : ({ 1: 1 } as T);
+          }
+          if (sql.includes('SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions')) {
+            return {
+              user_id: options.sessionUserId ?? 'synthetic-owner-profile',
+              expires_at: options.sessionExpiresAt ?? '2999-01-01T00:00:00.000Z',
+              session_id: 'synthetic-session-id',
+              revoked_at: null,
+            } as T;
+          }
+          if (sql.includes('FROM customs_admin_credentials c JOIN profiles p')) {
+            return options.hasCredential === false ? null : (profile as T);
+          }
+          return null;
+        },
+        async all<T = Record<string, unknown>>() {
+          return { results: [] as T[] };
+        },
+        async run() {
+          return { meta: { changes: 1 } };
         },
       };
+      statements.push(statement);
+      return statement;
     },
     async batch() {
       return [];
