@@ -2,8 +2,9 @@ import React, { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, ArrowUpLeft, Bell, ClipboardList, FileText, FolderOpen, Plus, Settings, Ship, Users, Wallet } from 'lucide-react';
 
-type DashboardStats={shipments:number;clients:number;cases:number;active:number;activeCases:number};
-type Props={profileName:string;dateText:string;timeText:string;stats:DashboardStats;shipmentTracker:ReactNode;reminders:ReactNode};
+type DashboardStats={shipments:number|null;clients:number|null;cases:number|null;active:number|null;activeCases:number|null};
+type Props={profileName:string;dateText:string;timeText:string;stats:DashboardStats;statsUnavailable?:boolean;shipmentTracker:ReactNode;reminders:ReactNode};
+const formatMetric=(value:number|null)=>value===null?'—':value.toLocaleString('fa-IR');
 const metrics=[
  {key:'shipments',label:'کل محموله‌ها',to:'/shipment-showcase',Icon:Ship},
  {key:'activeCases',label:'پرونده‌های باز',to:'/cases',Icon:ClipboardList},
@@ -17,7 +18,7 @@ const actions=[
  {label:'امور مالی',detail:'هزینه و پرداخت',to:'/finance',Icon:Wallet,tone:'slate'},
 ] as const;
 
-export const MobileCommandDashboard:React.FC<Props>=({profileName,dateText,timeText,stats,shipmentTracker,reminders})=>(
+export const MobileCommandDashboard:React.FC<Props>=({profileName,dateText,timeText,stats,statsUnavailable=false,shipmentTracker,reminders})=>(
  <div className="mobile-command-dashboard" dir="rtl">
   <header className="mobile-command-greeting">
    <div className="mobile-command-brand"><span className="mobile-command-brand-mark" aria-hidden="true"><Ship size={21}/></span><span className="mobile-command-brand-copy"><small>DARBANDI · MARITIME OPERATIONS</small><b>میزکار عملیات</b></span></div>
@@ -26,11 +27,12 @@ export const MobileCommandDashboard:React.FC<Props>=({profileName,dateText,timeT
   <section className="mobile-command-hero" aria-labelledby="mobile-command-title">
    <span className="mobile-command-hero-orbit" aria-hidden="true"/>
    <div className="mobile-command-hero-copy"><span className="mobile-command-eyebrow">OPERATION CONTROL CENTER</span><h1 id="mobile-command-title">سلام، {profileName}</h1><p>{dateText}<span aria-hidden="true"> · </span>{timeText}</p></div>
-   <div className="mobile-command-active"><div><span>محموله‌های در جریان</span><strong>{stats.active.toLocaleString('fa-IR')}</strong><small>از {stats.shipments.toLocaleString('fa-IR')} محموله ثبت‌شده</small></div><span className="mobile-command-active-icon" aria-hidden="true"><Activity size={25}/></span></div>
+   <div className="mobile-command-active"><div><span>محموله‌های در جریان</span><strong>{formatMetric(stats.active)}</strong><small>از {formatMetric(stats.shipments)} محموله ثبت‌شده</small></div><span className="mobile-command-active-icon" aria-hidden="true"><Activity size={25}/></span></div>
    <div className="mobile-command-hero-footer"><span><i aria-hidden="true"/> نمای عملیاتی بر اساس اطلاعات ثبت‌شده</span><Link to="/shipment-showcase">مشاهده همه <ArrowUpLeft size={14}/></Link></div>
   </section>
+  {statsUnavailable&&<p role="alert" className="mobile-command-stats-error">دریافت شاخص‌های عملیاتی از Cloudflare انجام نشد؛ برای جلوگیری از نمایش عدد نادرست، شاخص‌ها خالی مانده‌اند.</p>}
   <section className="mobile-command-metrics" aria-label="شاخص‌های عملیاتی">
-   {metrics.map(({key,label,to,Icon})=><Link className="mobile-command-metric" to={to} key={key}><span className="mobile-command-metric-icon"><Icon size={17}/></span><span className="mobile-command-metric-copy"><small>{label}</small><strong>{stats[key].toLocaleString('fa-IR')}</strong></span><ArrowUpLeft className="mobile-command-metric-arrow" size={13}/></Link>)}
+   {metrics.map(({key,label,to,Icon})=><Link className="mobile-command-metric" to={to} key={key}><span className="mobile-command-metric-icon"><Icon size={17}/></span><span className="mobile-command-metric-copy"><small>{label}</small><strong>{formatMetric(stats[key])}</strong></span><ArrowUpLeft className="mobile-command-metric-arrow" size={13}/></Link>)}
   </section>
   <section className="mobile-command-actions" aria-labelledby="mobile-command-actions-title">
    <div className="mobile-command-section-heading"><div><span>QUICK ACCESS</span><h2 id="mobile-command-actions-title">دسترسی سریع</h2></div></div>
