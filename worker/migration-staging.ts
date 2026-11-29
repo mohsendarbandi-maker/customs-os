@@ -1,4 +1,5 @@
-import { buildStagingSessionCookie, isStagingLoginLocked, STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL, STAGING_LOGIN_LOCKOUT_MS, STAGING_LOGIN_MAX_ATTEMPTS, STAGING_LOGIN_WINDOW_SECONDS } from './staging-auth-policy';
+import { AUTH_SESSION_COOKIE_NAME, buildStagingSessionCookie, isStagingLoginLocked, STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL, STAGING_LOGIN_LOCKOUT_MS, STAGING_LOGIN_MAX_ATTEMPTS, STAGING_LOGIN_WINDOW_SECONDS } from './staging-auth-policy';
+import { verifyPassword } from './auth-password';
 import { evaluateMigrationTableCount, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
 import { handleRemindersApi } from './reminders-api';
@@ -39,7 +40,6 @@ interface Env {
   ASSETS?: StaticAssets;
   MIGRATION_ENVIRONMENT?: string;
   PRODUCTION_DATA_IMPORTED?: string;
-  CUSTOMS_ADMIN_PASSWORD?: string;
   GEMINI_API_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   OPENWATERS_API_TOKEN?: string;
@@ -55,16 +55,24 @@ const MIGRATION_SEEDED_REFERENCE_ROWS: Record<string, readonly string[]> = {
   ],
 };
 
-const COOKIE = 'customs_os_stage_session';
-const ADMIN_EMAIL = 'admin@darbandicommercial.ir';
+const COOKIE = AUTH_SESSION_COOKIE_NAME;
 const SESSION_HOURS = 12;
-const profile = {
-  id: 'owner-cloudflare-staging',
-  organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
-  role: 'owner',
-  full_name: 'مدیر سامانه',
-  is_active: true,
-};
+
+interface AuthProfile {
+  id: string;
+  organization_id: string;
+  role: string;
+  client_id: string | null;
+  full_name: string;
+  phone: string | null;
+  is_active: boolean;
+}
+
+interface AuthenticatedAccount {
+  session: ActiveStageSession;
+  email: string;
+  profile: AuthProfile;
+}
 
 const json = (body: unknown, status = 200, extra: HeadersInit = {}) => {
   const headers = new Headers(extra);
@@ -90,16 +98,6 @@ const createToken = () => {
   return toHex(bytes);
 };
 
-const constantTimeEqual = (left: string, right: string) => {
-  const a = new TextEncoder().encode(left);
-  const b = new TextEncoder().encode(right);
-  let difference = a.length ^ b.length;
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    difference |= (a[index] || 0) ^ (b[index] || 0);
-  }
-  return difference === 0;
-};
-
 const readCookie = (request: Request) => {
   for (const part of (request.headers.get('cookie') || '').split(';')) {
     const [name, ...value] = part.trim().split('=');
@@ -108,8 +106,8 @@ const readCookie = (request: Request) => {
   return '';
 };
 
-const setCookie = (value: string, maxAge: number, hostname: string) =>
-  buildStagingSessionCookie(COOKIE, value, maxAge, hostname);
+const setCookie = (value: string, maxAge: number) =>
+  buildStagingSessionCookie(value, maxAge);
 
 const isSameOrigin = (request: Request, url: URL) => {
   const origin = request.headers.get('origin');
@@ -143,6 +141,54 @@ const getSession = async (request: Request, env: Env): Promise<ActiveStageSessio
     return null;
   }
   return { user_id: row.user_id, token_hash: tokenHash, session_id: row.session_id };
+};
+
+const getAuthenticatedAccount = async (
+  request: Request,
+  env: Env,
+): Promise<AuthenticatedAccount | null> => {
+  const session = await getSession(request, env);
+  if (!session) return null;
+  const row = await env.MIGRATION_DB.prepare(
+    'SELECT c.email, p.id, p.organization_id, p.role, p.client_id, p.full_name, p.phone, p.is_active ' +
+    'FROM customs_admin_credentials c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = ? LIMIT 1',
+  ).bind(session.user_id).first<{
+    email: string;
+    id: string;
+    organization_id: string;
+    role: string;
+    client_id: string | null;
+    full_name: string;
+    phone: string | null;
+    is_active: number | boolean;
+  }>();
+  if (
+    !row?.id ||
+    !row.organization_id ||
+    !['owner', 'admin'].includes(row.role) ||
+    !(row.is_active === true || row.is_active === 1)
+  ) return null;
+
+  return {
+    session,
+    email: row.email,
+    profile: {
+      id: row.id,
+      organization_id: row.organization_id,
+      role: row.role,
+      client_id: row.client_id ?? null,
+      full_name: row.full_name,
+      phone: row.phone ?? null,
+      is_active: true,
+    },
+  };
+};
+
+const getMigrationOrganizationId = async (env: Env): Promise<string | null> => {
+  const row = await env.MIGRATION_DB.prepare(
+    'SELECT organization_id FROM customs_os_organization_imports LIMIT 1',
+  ).first<{ organization_id: string }>();
+  return row?.organization_id || null;
 };
 
 const deviceLabelFromUserAgent = (userAgent: string) => {
