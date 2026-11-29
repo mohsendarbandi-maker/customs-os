@@ -40,13 +40,13 @@ describe('Customs OS production native mobile shell', () => {
   });
 
   it('keeps the shared header and five tabs visible when a chat conversation is open', () => {
-    expect(chat).toContain('className={chatRootClass}');
+    expect(chat).toContain('CloudflareTransferNotice');
+    expect(chat).not.toContain('chat-composer');
     expect(shell).toContain('app-mobilebar native-app-header');
     expect(css).toContain('.app-shell.is-chat-route .app-mobilebar.native-app-header');
     expect(css).not.toContain('.app-mobile-dock');
     expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
     expect(canonicalDock).toContain('display: grid;');
-    expect(css).toContain('.app-shell.is-chat-route .chat-composer');
     expect(css).toContain('--chat-visible-height');
     expect(css).toContain('--chat-visible-top');
   });

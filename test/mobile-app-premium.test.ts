@@ -20,7 +20,7 @@ describe('premium native mobile workspace', () => {
     expect(premiumImport).toBeGreaterThan(referenceImport);
   });
 
-  it('keeps the chat composer above the keyboard and away from the global dock', () => {
+  it('keeps unsupported chat composer actions gated while preserving the shared mobile shell', () => {
     expect(chat).toContain('data-chat-selected={selectedId?\'true\':\'false\'}');
     expect(css).not.toContain('.app-mobile-dock');
     expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
