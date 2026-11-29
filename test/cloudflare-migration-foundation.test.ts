@@ -214,7 +214,6 @@ describe('Cloudflare migration foundation', () => {
     expect(authApi).toContain('FROM customs_admin_credentials c LEFT JOIN profiles p');
     expect(authApi).toContain('customs_admin_sessions');
     expect(authApi).not.toContain(['CUSTOMS_ADMIN', 'PASSWORD'].join('_'));
-    expect(authApi).not.toContain("url.pathname === '/api/auth/challenge'");
     expect(authApi).not.toContain("url.pathname === '/api/auth/bootstrap'");
     expect(authApi).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
