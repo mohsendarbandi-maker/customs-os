@@ -512,9 +512,9 @@ jobs:
           set -euo pipefail
           npx wrangler@4 secret list --config wrangler.migration-staging.jsonc --format json | jq -r '.[].name' | sort
 
-  # Post-deploy priority verification; the D1 migration and Worker publication
-  # must complete before this lane can exercise the live login and shipment APIs.
-  priority-login-shipments:
+  # Post-deploy priority verification; live checks cover anonymous session/logout
+  # and authorization boundaries. Synthetic direct-login cases run in unit tests.
+  priority-session-security:
     needs: build-and-deploy
     environment:
       name: Preview – customs-os
