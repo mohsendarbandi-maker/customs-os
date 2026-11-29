@@ -1,6 +1,6 @@
 import { verifyPassword } from './auth-password';
 import {
-  AUTH_FAILED_LOGIN_ATTEMPT_UPSERT_SQL,
+  AUTH_LOGIN_ATTEMPT_RESERVE_SQL,
   AUTH_LOGIN_LOCKOUT_MS,
   AUTH_LOGIN_MAX_ATTEMPTS,
   AUTH_LOGIN_WINDOW_SECONDS,
@@ -188,7 +188,7 @@ async function handleLogin(
   let previousAttempt: { window_started_at: string; attempts: number } | null;
   try {
     previousAttempt = await database.prepare(
-      'SELECT window_started_at, attempts FROM customs_admin_login_attempts WHERE ip_hash = ?',
+      'SELECT window_started_at, attempts FROM customs_os_auth_login_attempts WHERE ip_hash = ?',
     ).bind(ipHash).first<{ window_started_at: string; attempts: number }>();
   } catch {
     return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
@@ -235,8 +235,39 @@ async function handleLogin(
     return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
   }
 
-  // verifyPassword performs fixed-cost dummy PBKDF2 for absent/malformed verifiers
-  // and a constant-time byte comparison for the self-describing verifier format.
+  // Atomically reserve the attempt before PBKDF2. This prevents simultaneous
+  // requests from all passing the pre-check and starting expensive KDF work.
+  const attemptedAt = new Date(now).toISOString();
+  let attemptReservation: { attempts: number; window_started_at: string } | null;
+  try {
+    attemptReservation = await database.prepare(
+      AUTH_LOGIN_ATTEMPT_RESERVE_SQL,
+    ).bind(
+      ipHash,
+      attemptedAt,
+      AUTH_LOGIN_WINDOW_SECONDS,
+      AUTH_LOGIN_WINDOW_SECONDS,
+      AUTH_LOGIN_MAX_ATTEMPTS,
+    ).first<{ attempts: number; window_started_at: string }>();
+  } catch {
+    return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
+  }
+  if (!attemptReservation) return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
+
+  const reservedAttempts = Number(attemptReservation.attempts);
+  const retryAfter = getLoginLockRetrySeconds(
+    reservedAttempts,
+    attemptReservation.window_started_at,
+    now,
+  );
+  if (reservedAttempts > AUTH_LOGIN_MAX_ATTEMPTS) {
+    const waitSeconds = retryAfter || Math.ceil(AUTH_LOGIN_LOCKOUT_MS / 1000);
+    return json({ error: 'RATE_LIMITED', retry_after_seconds: waitSeconds }, 429, {
+      'retry-after': String(waitSeconds),
+    });
+  }
+
+  // Unknown accounts and malformed verifiers still perform a fixed-cost dummy KDF.
   const passwordMatches = await verifyPassword(password, credential?.verifier ?? null);
   const profileIsUsable = Boolean(
     credential?.id &&
@@ -247,38 +278,16 @@ async function handleLogin(
   );
 
   if (!passwordMatches || passwordTooLong || !profileIsUsable || !credential) {
-    const attemptedAt = new Date(now).toISOString();
-    let attemptState: { attempts: number; window_started_at: string } | null;
-    try {
-      attemptState = await database.prepare(
-        AUTH_FAILED_LOGIN_ATTEMPT_UPSERT_SQL,
-      ).bind(
-        ipHash,
-        attemptedAt,
-        AUTH_LOGIN_WINDOW_SECONDS,
-        AUTH_LOGIN_WINDOW_SECONDS,
-      ).first<{ attempts: number; window_started_at: string }>();
-    } catch {
-      return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
-    }
-    if (!attemptState) return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
-
-    const attempts = Number(attemptState.attempts);
-    if (attempts >= AUTH_LOGIN_MAX_ATTEMPTS) {
-      try {
-        // Start the full lockout at attempt five, using existing columns only.
-        await database.prepare(
-          'UPDATE customs_admin_login_attempts SET window_started_at = ? WHERE ip_hash = ?',
-        ).bind(attemptedAt, ipHash).run();
-      } catch {
-        return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
-      }
-      const retryAfter = Math.ceil(AUTH_LOGIN_LOCKOUT_MS / 1000);
-      return json({ error: 'RATE_LIMITED', retry_after_seconds: retryAfter }, 429, {
-        'retry-after': String(retryAfter),
+    if (reservedAttempts >= AUTH_LOGIN_MAX_ATTEMPTS) {
+      const remaining = getLoginLockRetrySeconds(
+        reservedAttempts,
+        attemptReservation.window_started_at,
+        Date.now(),
+      );
+      return json({ error: 'RATE_LIMITED', retry_after_seconds: remaining }, 429, {
+        'retry-after': String(remaining),
       });
     }
-
     // Unknown email, wrong password and inactive profile intentionally share one response.
     return json({ error: 'INVALID_CREDENTIALS' }, 401);
   }
@@ -304,7 +313,7 @@ async function handleLogin(
   try {
     await database.batch([
       database.prepare(
-        'DELETE FROM customs_admin_login_attempts WHERE ip_hash = ?',
+        'DELETE FROM customs_os_auth_login_attempts WHERE ip_hash = ?',
       ).bind(ipHash),
       database.prepare(
         'INSERT INTO customs_admin_sessions ' +

@@ -39,7 +39,7 @@ function makeDb(fixture: Fixture = {}) {
           return this;
         },
         async first<T = Record<string, unknown>>() {
-          if (sql.includes('SELECT window_started_at, attempts FROM customs_admin_login_attempts')) {
+          if (sql.includes('SELECT window_started_at, attempts FROM customs_os_auth_login_attempts')) {
             return (fixture.previousAttempt ?? null) as T | null;
           }
           if (sql.includes('SELECT c.email, c.user_id, c.verifier, p.id')) {
@@ -62,7 +62,7 @@ function makeDb(fixture: Fixture = {}) {
               is_active: credential.is_active,
             } as T;
           }
-          if (sql.includes('INSERT INTO customs_admin_login_attempts')) {
+          if (sql.includes('INSERT INTO customs_os_auth_login_attempts')) {
             return { attempts: 1, window_started_at: new Date().toISOString() } as T;
           }
           return null;
@@ -245,4 +245,15 @@ describe('shared Cloudflare D1 auth API', () => {
     expect(response.status).toBe(429);
     expect(database.statements.some((item) => item.sql.includes('customs_admin_credentials'))).toBe(false);
   });
+  it('does not expose challenge, proof or public bootstrap endpoints on the main Worker', async () => {
+    for (const path of ['/api/auth/challenge', '/api/auth/proof', '/api/auth/bootstrap']) {
+      const response = await productionWorker.fetch(
+        new Request('https://' + host + path),
+        { CUSTOMS_AUTH_DB: makeDb() } as never,
+      );
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: 'AUTH_ROUTE_NOT_FOUND' });
+    }
+  });
+
 });

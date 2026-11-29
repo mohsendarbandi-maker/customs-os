@@ -51,6 +51,8 @@ export const LoginPage: React.FC = () => {
           INVALID_CREDENTIALS: 'ایمیل یا رمز عبور صحیح نیست.',
           RATE_LIMITED: `تلاش‌های ورود بیش از حد مجاز است. ${retryMinutes} دقیقه بعد دوباره امتحان کنید.`,
           AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
+          AUTH_DATABASE_UNAVAILABLE: 'اتصال پایگاه داده احراز هویت در دسترس نیست.',
+          AUTH_SESSION_CREATE_FAILED: 'ساخت نشست ورود در پایگاه داده ناموفق بود. دوباره تلاش کنید.',
           AUTH_RATE_LIMIT_UNAVAILABLE: 'کنترل امنیتی ورود موقتاً در دسترس نیست.',
           ORIGIN_FORBIDDEN: 'درخواست ورود از مبدأ نامعتبر ارسال شده است.',
         };

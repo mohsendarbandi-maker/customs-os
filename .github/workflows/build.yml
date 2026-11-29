@@ -25,6 +25,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - run: npm run auth:verifier:check
       - run: npm test
       - run: npm run typecheck
       - run: npm run lint

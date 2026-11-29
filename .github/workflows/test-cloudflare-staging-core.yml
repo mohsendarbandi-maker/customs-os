@@ -63,6 +63,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Validate PBKDF2 parameter file without reading secrets
+        run: npm run auth:verifier:check
       - name: Run Cloudflare D1 core tests
         run: npm run test:staging
       - name: TypeScript

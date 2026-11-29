@@ -288,8 +288,14 @@ async function serveMaritimeConditions(request: Request): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/auth/') && !env.CUSTOMS_AUTH_DB) {
+      return json({ error: 'AUTH_DATABASE_UNAVAILABLE' }, 503);
+    }
     const authResponse = await handleAuthApi(request, env.CUSTOMS_AUTH_DB, url);
     if (authResponse) return authResponse;
+    if (url.pathname.startsWith('/api/auth/')) {
+      return json({ error: 'AUTH_ROUTE_NOT_FOUND' }, 404);
+    }
 
     // Supabase-compatible API paths are retired. Return JSON instead of forwarding
     // traffic or allowing the SPA asset fallback to answer these requests.

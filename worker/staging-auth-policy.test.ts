@@ -15,6 +15,7 @@ describe('Cloudflare D1 authentication policy', () => {
     expect(STAGING_LOGIN_WINDOW_SECONDS).toBe(10 * 60);
     expect(STAGING_LOGIN_LOCKOUT_MS).toBe(15 * 60 * 1000);
     expect(STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL).toContain('ON CONFLICT(ip_hash)');
+    expect(STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL).toContain('attempts + 1 = ?');
     expect(STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL).toContain('RETURNING attempts, window_started_at');
     expect(STAGING_FAILED_LOGIN_ATTEMPT_UPSERT_SQL).not.toContain('locked_until');
   });
@@ -42,8 +43,12 @@ describe('Cloudflare D1 authentication policy', () => {
     const worker = readFileSync(new URL('./migration-staging.ts', import.meta.url), 'utf8');
     const authApi = readFileSync(new URL('./auth-api.ts', import.meta.url), 'utf8');
     expect(worker).toContain('handleAuthApi(request, env.MIGRATION_DB, url)');
+    const reservationAt = authApi.indexOf('attemptReservation = await database.prepare(');
+    const kdfAt = authApi.indexOf('const passwordMatches = await verifyPassword(password, credential?.verifier ?? null)');
+    expect(reservationAt).toBeGreaterThan(0);
+    expect(reservationAt).toBeLessThan(kdfAt);
     expect(authApi).toContain('verifyPassword(password, credential?.verifier ?? null)');
-    expect(authApi).toContain('customs_admin_login_attempts');
+    expect(authApi).toContain('customs_os_auth_login_attempts');
     expect(authApi).not.toContain('locked_until');
     expect(authApi).not.toContain('AUTH_PEPPER');
     expect(authApi).not.toContain('/api/auth/challenge');

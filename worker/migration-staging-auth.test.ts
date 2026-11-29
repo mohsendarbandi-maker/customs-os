@@ -42,11 +42,11 @@ function makeDb(options: DbOptions = {}) {
           return this;
         },
         async first<T = Record<string, unknown>>() {
-          if (sql.includes('SELECT window_started_at, attempts FROM customs_admin_login_attempts')) {
+          if (sql.includes('SELECT window_started_at, attempts FROM customs_os_auth_login_attempts')) {
             return (options.previousAttempt ?? null) as T | null;
           }
-          if (sql.includes('INSERT INTO customs_admin_login_attempts')) {
-            return { attempts: 1, locked_until: null } as T;
+          if (sql.includes('INSERT INTO customs_os_auth_login_attempts')) {
+            return { attempts: 1, window_started_at: new Date().toISOString() } as T;
           }
           if (sql.includes('SELECT c.email, c.user_id, c.verifier, p.id')) {
             return (credential ?? null) as T | null;
@@ -291,6 +291,17 @@ describe('D1 administrator login contract', () => {
     expect(cookie).toContain('Max-Age=0');
     expect(database.batches).toHaveLength(1);
     expect(database.batches[0].some((item) => item.sql.includes('DELETE FROM customs_admin_sessions'))).toBe(true);
+  });
+
+  it('does not expose challenge, proof or public bootstrap endpoints on Staging', async () => {
+    for (const path of ['/api/auth/challenge', '/api/auth/proof', '/api/auth/bootstrap']) {
+      const response = await stagingWorker.fetch(
+        new Request('https://' + host + path),
+        makeEnv(makeDb()),
+      );
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: 'AUTH_ROUTE_NOT_FOUND' });
+    }
   });
 
 });

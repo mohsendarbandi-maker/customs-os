@@ -242,7 +242,7 @@ jobs:
           const tableNames = new Set(tableRows.map((row) => String(row.name)));
           const requiredTables = [
             'profiles', 'customs_admin_credentials', 'customs_admin_sessions',
-            'customs_admin_login_attempts', 'customs_os_auth_events',
+            'customs_os_auth_login_attempts', 'customs_os_auth_events',
           ];
           assert(requiredTables.every((name) => tableNames.has(name)),
             'Staging D1 is missing one or more existing auth tables; no D1 changes were attempted.');
@@ -254,12 +254,12 @@ jobs:
           const profileColumns = await columns('profiles');
           const credentialColumns = await columns('customs_admin_credentials');
           const sessionColumns = await columns('customs_admin_sessions');
-          const attemptsColumns = await columns('customs_admin_login_attempts');
+          const attemptsColumns = await columns('customs_os_auth_login_attempts');
           const authSchemaAudit = {
             profiles: [...profileColumns].sort(),
             customs_admin_credentials: [...credentialColumns].sort(),
             customs_admin_sessions: [...sessionColumns].sort(),
-            customs_admin_login_attempts: [...attemptsColumns].sort(),
+            customs_os_auth_login_attempts: [...attemptsColumns].sort(),
           };
           console.log('READ_ONLY_AUTH_SCHEMA_AUDIT ' + JSON.stringify(authSchemaAudit));
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
@@ -289,6 +289,21 @@ jobs:
           for (const name of ['ip_hash','window_started_at','attempts']) {
             assert(attemptsColumns.has(name), 'Staging login-attempt table is missing required column: ' + name);
           }
+          const authApiSource = readFileSync('worker/auth-api.ts', 'utf8');
+          const authPolicySource = readFileSync('worker/auth-login-policy.ts', 'utf8');
+          const reservationIndex = authApiSource.indexOf('attemptReservation = await database.prepare(');
+          const kdfIndex = authApiSource.indexOf('verifyPassword(password, credential?.verifier ?? null)');
+          assert(reservationIndex >= 0 && kdfIndex > reservationIndex,
+            'Rate-limit reservation must run before PBKDF2.');
+          assert(authApiSource.includes('customs_os_auth_login_attempts') &&
+            !authApiSource.includes('customs_admin_login_attempts'),
+            'Worker authentication points to the wrong Staging D1 login-attempt table.');
+          assert(authPolicySource.includes('customs_os_auth_login_attempts') &&
+            authPolicySource.includes('attempts + 1 = ?'),
+            'Atomic pre-KDF login reservation SQL is missing.');
+          assert(!authApiSource.includes('/api/auth/challenge') &&
+            !authApiSource.includes('/api/auth/bootstrap'),
+            'Challenge or public bootstrap endpoints must not be exposed.');
 
           const migrationsBefore = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
           const migrationNamesBefore = migrationsBefore.map((row) => String(row.name));

@@ -1076,6 +1076,10 @@ export default {
       return handleDeviceSessionsApi(request, env.MIGRATION_DB, url, account.session);
     }
 
+    if (url.pathname.startsWith('/api/auth/')) {
+      return json({ error: 'AUTH_ROUTE_NOT_FOUND' }, 404);
+    }
+
     if (url.pathname === '/api/admin/migration/telegram-probe') {
       return handleTelegramArchiveProbe(request, env, url);
     }
