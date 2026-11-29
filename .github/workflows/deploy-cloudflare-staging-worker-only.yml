@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          import { chmodSync, readFileSync, readdirSync, statSync } from 'node:fs';
+          import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
           import { execFileSync } from 'node:child_process';
           import { basename, join } from 'node:path';
           import { createHash } from 'node:crypto';
@@ -334,19 +334,36 @@ jobs:
           const migrationsBeforeCount = appliedMigrations.length;
 
           if (pending.length) {
-            const backupPath = join(process.env.RUNNER_TEMP, 'customs-os-staging-before-migrations.sql');
-            execFileSync('npx', [
-              'wrangler@4', 'd1', 'export', expected.database, '--remote', '--output', backupPath,
-              '--skip-confirmation', '--config', 'wrangler.migration-staging.jsonc',
-            ], { encoding: 'utf8', env: process.env, maxBuffer: 16 * 1024 * 1024 });
-            chmodSync(backupPath, 0o600);
-            const backupBytes = statSync(backupPath).size;
-            assert(backupBytes > 0, 'The full Staging D1 export is empty; refusing schema migration.');
-            const backupHash = createHash('sha256').update(readFileSync(backupPath)).digest('hex');
-            console.log('Secure Staging D1 pre-migration export verified:', JSON.stringify({ bytes: backupBytes, sha256: backupHash }));
+            // D1 uses FTS5 virtual tables, which the single-file SQL export command cannot dump.
+            // Time Travel is always on for production-backed D1 and provides a precise pre-migration restore point.
+            const timeTravelOutput = execFileSync('npx', [
+              'wrangler@4', 'd1', 'time-travel', 'info', expected.database,
+              '--config', 'wrangler.migration-staging.jsonc',
+            ], { encoding: 'utf8', env: process.env, maxBuffer: 8 * 1024 * 1024 });
+            const bookmarkMatch = timeTravelOutput.match(/current bookmark is ['\"]([^'\"]+)['\"]/i);
+            assert(bookmarkMatch && /^[0-9a-f-]{32,64}$/i.test(bookmarkMatch[1]),
+              'Cloudflare D1 did not return a valid pre-migration Time Travel bookmark; no schema migration will run.');
+            const preMigrationBookmark = bookmarkMatch[1];
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+              '## Staging D1 pre-migration recovery point',
+              '',
+              '- Database: `' + expected.database + '`',
+              '- Database ID: `' + expected.databaseId + '`',
+              '- Time Travel bookmark: `' + preMigrationBookmark + '`',
+              '- Migrations to apply: `' + pending.join('`, `') + '`',
+              '- No Production database or hostname is targeted.',
+              '',
+              'Rollback is destructive and must only be executed after an explicit rollback decision:',
+              '',
+              '```bash',
+              'npx wrangler@4 d1 time-travel restore ' + expected.database + ' --bookmark=' + preMigrationBookmark + ' --config wrangler.migration-staging.jsonc',
+              '```',
+              '',
+            ].join('\n'));
+            console.log('Pre-migration D1 Time Travel bookmark verified:', JSON.stringify({ bookmark: preMigrationBookmark, pendingMigrationCount: pending.length }));
 
-            // Wrangler runs the exact pending files in its deterministic filename order.
-            // Its D1 migration runner also takes a backup and rolls back a failed migration.
+            // Wrangler captures a D1 backup during migrations apply and rolls back a migration that fails.
+            // All pre-existing table row counts are verified unchanged below.
             execFileSync('npx', [
               'wrangler@4', 'd1', 'migrations', 'apply', expected.database, '--remote',
               '--config', 'wrangler.migration-staging.jsonc',
@@ -391,6 +408,8 @@ jobs:
           }
           const migrationSummary = {
             backupCreated: pending.length > 0,
+            backupType: pending.length > 0 ? 'Cloudflare D1 Time Travel bookmark' : 'not required; no pending migrations',
+            preMigrationBookmark: pending.length > 0 ? preMigrationBookmark : null,
             previousMigrationCount: migrationsBeforeCount,
             appliedMigrationCount: appliedAfter.length,
             newlyAppliedMigrations: newlyApplied,
