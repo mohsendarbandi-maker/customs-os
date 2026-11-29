@@ -1098,8 +1098,8 @@ export default {
     if (url.pathname === '/api/auth/login') {
       if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
       if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
-      if (!env.CUSTOMS_ADMIN_PASSWORD) return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
 
+      // Rate limiting is deliberately checked before any password KDF work.
       const ipHash = await sha256(request.headers.get('cf-connecting-ip') || 'unknown');
       const now = Date.now();
       const previous = await env.MIGRATION_DB.prepare(
@@ -1113,17 +1113,75 @@ export default {
         });
       }
 
-      let body: { email?: string; password?: string };
+      let body: { email?: unknown; password?: unknown };
       try {
-        body = await request.json() as { email?: string; password?: string };
+        const rawBody = await request.text();
+        if (new TextEncoder().encode(rawBody).byteLength > 8192) {
+          return json({ error: 'INVALID_REQUEST' }, 400);
+        }
+        const parsed: unknown = JSON.parse(rawBody);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          return json({ error: 'INVALID_REQUEST' }, 400);
+        }
+        body = parsed as { email?: unknown; password?: unknown };
       } catch {
         return json({ error: 'INVALID_REQUEST' }, 400);
       }
 
-      const email = (body.email || '').trim().toLowerCase();
-      const password = body.password || '';
-      if (password.length > 256 || email !== ADMIN_EMAIL ||
-          !constantTimeEqual(password, env.CUSTOMS_ADMIN_PASSWORD)) {
+      const email = typeof body.email === 'string'
+        ? body.email.trim().toLowerCase().slice(0, 254)
+        : '';
+      const suppliedPassword = typeof body.password === 'string' ? body.password : '';
+      const passwordTooLong = suppliedPassword.length > 256;
+      const password = suppliedPassword.slice(0, 256);
+
+      let credential: {
+        email: string;
+        user_id: string;
+        verifier: string;
+        id: string | null;
+        organization_id: string | null;
+        role: string | null;
+        client_id: string | null;
+        full_name: string | null;
+        phone: string | null;
+        is_active: number | boolean | null;
+      } | null = null;
+
+      try {
+        credential = await env.MIGRATION_DB.prepare(
+          'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
+          'p.client_id, p.full_name, p.phone, p.is_active ' +
+          'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
+          'WHERE c.email = ? LIMIT 1',
+        ).bind(email).first<{
+          email: string;
+          user_id: string;
+          verifier: string;
+          id: string | null;
+          organization_id: string | null;
+          role: string | null;
+          client_id: string | null;
+          full_name: string | null;
+          phone: string | null;
+          is_active: number | boolean | null;
+        }>();
+      } catch {
+        return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
+      }
+
+      // verifyPassword performs a fixed-cost dummy PBKDF2 when the row/verifier
+      // is absent or malformed, so a missing account is not a cheap lookup oracle.
+      const passwordMatches = await verifyPassword(password, credential?.verifier ?? null);
+      const profileIsUsable = Boolean(
+        credential?.id &&
+        credential.organization_id &&
+        credential.role &&
+        ['owner', 'admin'].includes(credential.role) &&
+        (credential.is_active === true || credential.is_active === 1),
+      );
+
+      if (!passwordMatches || passwordTooLong || !profileIsUsable || !credential) {
         const attemptedAt = new Date(now).toISOString();
         const lockUntil = new Date(now + STAGING_LOGIN_LOCKOUT_MS).toISOString();
         const attemptState = await env.MIGRATION_DB.prepare(
@@ -1148,7 +1206,8 @@ export default {
             'retry-after': String(retryAfterSeconds),
           });
         }
-        return json({ error: 'INVALID_CREDENTIALS', attempts_remaining: STAGING_LOGIN_MAX_ATTEMPTS - attempts }, 401);
+        // Identical status and body for unknown email, invalid password or inactive profile.
+        return json({ error: 'INVALID_CREDENTIALS' }, 401);
       }
 
       await env.MIGRATION_DB.prepare(
@@ -1164,39 +1223,49 @@ export default {
       const deviceLabel = deviceLabelFromUserAgent(userAgent);
       const appOrigin = url.origin;
       const requestId = request.headers.get('cf-ray') || crypto.randomUUID();
+      const authenticatedProfile: AuthProfile = {
+        id: credential.id!,
+        organization_id: credential.organization_id!,
+        role: credential.role!,
+        client_id: credential.client_id ?? null,
+        full_name: credential.full_name || '',
+        phone: credential.phone ?? null,
+        is_active: true,
+      };
+
       await env.MIGRATION_DB.batch([
         env.MIGRATION_DB.prepare(
           'INSERT INTO customs_admin_sessions ' +
           '(token_hash, user_id, expires_at, session_id, device_label, app_origin, last_seen_at, revoked_at) ' +
           'VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
-        ).bind(tokenHash, profile.id, expiresAt, sessionId, deviceLabel, appOrigin, createdAt),
+        ).bind(tokenHash, credential.user_id, expiresAt, sessionId, deviceLabel, appOrigin, createdAt),
         env.MIGRATION_DB.prepare(
           'INSERT INTO customs_os_auth_events ' +
           '(id, actor_user_id, target_user_id, event_type, session_id, request_id, details_json, created_at) ' +
           'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         ).bind(
-          crypto.randomUUID(), profile.id, profile.id, 'login', sessionId, requestId,
+          crypto.randomUUID(), credential.user_id, credential.user_id, 'login', sessionId, requestId,
           JSON.stringify({ device_label: deviceLabel }), createdAt,
         ),
       ]);
 
       return json({
         authenticated: true,
-        user: { id: profile.id, email: ADMIN_EMAIL, full_name: profile.full_name },
-        profile,
+        user: { id: credential.user_id, email: credential.email, full_name: authenticatedProfile.full_name },
+        profile: authenticatedProfile,
         session_id: sessionId,
-      }, 200, { 'set-cookie': setCookie(token, SESSION_HOURS * 60 * 60, url.hostname) });
+      }, 200, { 'set-cookie': setCookie(token, SESSION_HOURS * 60 * 60) });
     }
 
     if (url.pathname === '/api/auth/session') {
       if (request.method !== 'GET') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET' });
-      const activeSession = await getSession(request, env);
-      if (!activeSession) return json({ authenticated: false });
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ authenticated: false });
       return json({
         authenticated: true,
-        user: { id: profile.id, email: ADMIN_EMAIL, full_name: profile.full_name },
-        profile,
-        session_id: activeSession.session_id,
+        user: { id: account.profile.id, email: account.email, full_name: account.profile.full_name },
+        profile: account.profile,
+        session_id: account.session.session_id,
       });
     }
 
@@ -1222,7 +1291,7 @@ export default {
           ),
         ]);
       }
-      return json({ ok: true }, 200, { 'set-cookie': setCookie('', 0, url.hostname) });
+      return json({ ok: true }, 200, { 'set-cookie': setCookie('', 0) });
     }
 
     if (url.pathname === '/api/auth/devices' || url.pathname.startsWith('/api/auth/devices/')) {
