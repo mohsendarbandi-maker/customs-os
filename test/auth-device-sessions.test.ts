@@ -9,7 +9,7 @@ const authContext = read('src/context/AuthContext.tsx');
 const sessionLifecycle = read('src/components/SessionLifecycle.tsx');
 const sessionPanel = read('src/components/SessionManagementPanel.tsx');
 const app = read('src/App.tsx');
-const worker = read('worker/migration-staging.ts');
+const authApi = read('worker/auth-api.ts');
 const migration = read('supabase/migrations/20261031134658_user_device_sessions.sql');
 
 describe('multi-device authentication migration boundary', () => {
@@ -23,8 +23,8 @@ describe('multi-device authentication migration boundary', () => {
     expect(signOutBody).toContain("credentials: 'same-origin'");
     expect(signOutBody).toContain("cache: 'no-store'");
     expect(signOutBody).not.toContain('supabase');
-    expect(worker).toContain("JSON.stringify({ scope: 'current_device' })");
-    expect(worker).toContain('DELETE FROM customs_admin_sessions WHERE token_hash = ?');
+    expect(authApi).toContain("JSON.stringify({ scope: 'current_device' })");
+    expect(authApi).toContain('DELETE FROM customs_admin_sessions WHERE token_hash = ?');
   });
 
   it('gates cross-device management until the authenticated D1 endpoint is mounted', () => {
