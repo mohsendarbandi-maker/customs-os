@@ -8,6 +8,7 @@ import {
 describe('Worker PBKDF2 password verifier', () => {
   it('uses the single shared iteration parameter and the selected byte lengths', () => {
     expect(AUTH_PASSWORD_PARAMETERS.iterations).toBe(100_000);
+    expect(AUTH_PASSWORD_PARAMETERS.minimumSupportedIterations).toBe(100_000);
     expect(AUTH_PASSWORD_PARAMETERS.saltBytes).toBe(16);
     expect(AUTH_PASSWORD_PARAMETERS.derivedKeyBytes).toBe(32);
   });
@@ -37,6 +38,19 @@ describe('Worker PBKDF2 password verifier', () => {
 
   it('rejects malformed, oversized and unsupported-iteration verifier formats', async () => {
     await expect(verifyPassword('synthetic-only-password-E', 'invalid')).resolves.toBe(false);
+    await expect(verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$1
+    await expect(
+      verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$600000$00000000000000000000000000000000$' + '00'.repeat(32)),
+    ).resolves.toBe(false);
+  });
+});
+ + '00'.repeat(16) + '
+    await expect(
+      verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$600000$00000000000000000000000000000000$' + '00'.repeat(32)),
+    ).resolves.toBe(false);
+  });
+});
+ + '00'.repeat(32))).resolves.toBe(false);
     await expect(
       verifyPassword('synthetic-only-password-E', 'pbkdf2-sha256$600000$00000000000000000000000000000000$' + '00'.repeat(32)),
     ).resolves.toBe(false);
