@@ -192,7 +192,7 @@ const handleGemini = async (request: Request, env: Env): Promise<Response> => {
     if (typeof rawField !== 'object' || rawField === null || Array.isArray(rawField)) return json({ error: 'INVALID_FORM_SCHEMA' }, 422);
     const field = rawField as Record<string, unknown>;
     const key = typeof field.key === 'string' ? field.key : '';
-    const label = typeof field.label === 'string' ? field.label.replace(/[\\r\n\\u0000-\\u001f]/g, ' ').trim().slice(0, 120) : '';
+    const label = typeof field.label === 'string' ? field.label.trim().slice(0, 120) : '';
     if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) || !label || formKeys.has(key)) return json({ error: 'INVALID_FORM_SCHEMA' }, 422);
     formKeys.add(key);
     const options = Array.isArray(field.options) ? field.options.slice(0, 30).filter((item): item is string => typeof item === 'string').map(item => item.slice(0, 80)) : [];

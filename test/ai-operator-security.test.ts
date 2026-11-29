@@ -22,7 +22,7 @@ describe('Cloudflare AI security invariants', () => {
 
   it('routes ordinary assistant chat only through the same-origin Cloudflare Worker', () => {
     expect(workspace).toContain('generateWithCloudflareAi');
-    expect(workspace).toContain("fetch('/api/ai'").toBe(false);
+    expect(workspace).not.toContain("fetch('/api/ai'");
     expect(client).toContain("fetch('/api/ai'");
     expect(client).toContain("credentials: 'same-origin'");
     expect(client).toContain("cache: 'no-store'");
@@ -43,7 +43,7 @@ describe('Cloudflare AI security invariants', () => {
     expect(worker).toContain("new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp'])");
     expect(worker).toContain('AI_DOCUMENT_REQUIRED');
     expect(worker).toContain('INVALID_FORM_SCHEMA');
-    expect(worker).toContain("! /");
+    expect(worker).toContain("A-Za-z0-9_]{0,63}");
     expect(client).toContain('DOCUMENT_TOO_LARGE');
     expect(client).toContain('UNSUPPORTED_DOCUMENT_TYPE');
   });
@@ -74,6 +74,6 @@ describe('Cloudflare AI security invariants', () => {
     expect(workspace).toContain("application/pdf");
     expect(workspace).toContain("image/webp");
     expect(workspace).toContain('fileToBase64');
-    expect(workspace).toContain('send(\\'extract\\')');
+    expect(workspace).toContain("send('extract')");
   });
 });

@@ -35,7 +35,7 @@ describe('remaining modules Cloudflare migration boundary',()=>{
     expect(page).toContain('generateWithCloudflareAi');
     expect(page).toContain('collectCurrentFormSchema');
     expect(page).toContain('applyReviewedFields');
-    expect(page).toContain('هیچ فرمی خودکار ثبت یا ارسال نخواهد شد');
+    expect(page).toContain('هیچ فرمی خودکار ثبت یا ارسال نمی‌شود');
     expect(page).not.toContain(disabledServiceMarker);
     expect(client).toContain("fetch('/api/ai'");
     expect(client).toContain("credentials: 'same-origin'");
