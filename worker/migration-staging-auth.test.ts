@@ -28,56 +28,56 @@ interface DbOptions {
 function makeDb(options: DbOptions = {}) {
   const statements: Array<{ sql: string; values: unknown[] }> = [];
   const batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
-  const credential = options.credential === undefined
-    ? null
-    : options.credential;
+  const credential = options.credential === undefined ? null : options.credential;
 
   const db = {
     statements,
     batches,
     prepare(sql: string) {
-      return {
+      const statement: any = {
+        sql,
+        values: [],
         bind(...values: unknown[]) {
-          const statement = { sql, values };
-          statements.push(statement);
-          return {
-            async first<T = Record<string, unknown>>() {
-              if (sql.includes('SELECT window_started_at, attempts, locked_until FROM customs_admin_login_attempts')) {
-                return (options.previousAttempt ?? null) as T | null;
-              }
-              if (sql.includes('INSERT INTO customs_admin_login_attempts')) {
-                return { attempts: 1, locked_until: null } as T;
-              }
-              if (sql.includes('SELECT c.email, c.user_id, c.verifier, p.id')) {
-                return (credential ?? null) as T | null;
-              }
-              if (sql.includes('SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions')) {
-                return (options.session ?? null) as T | null;
-              }
-              if (sql.includes('FROM customs_admin_credentials c JOIN profiles p')) {
-                if (!credential) return null;
-                return {
-                  email: credential.email,
-                  id: credential.id,
-                  organization_id: credential.organization_id,
-                  role: credential.role,
-                  client_id: credential.client_id,
-                  full_name: credential.full_name,
-                  phone: credential.phone,
-                  is_active: credential.is_active,
-                } as T;
-              }
-              return null;
-            },
-            async all<T = Record<string, unknown>>() {
-              return { results: [] as T[] };
-            },
-            async run() {
-              return { meta: { changes: 1 } };
-            },
-          };
+          this.values = values;
+          return this;
+        },
+        async first<T = Record<string, unknown>>() {
+          if (sql.includes('SELECT window_started_at, attempts, locked_until FROM customs_admin_login_attempts')) {
+            return (options.previousAttempt ?? null) as T | null;
+          }
+          if (sql.includes('INSERT INTO customs_admin_login_attempts')) {
+            return { attempts: 1, locked_until: null } as T;
+          }
+          if (sql.includes('SELECT c.email, c.user_id, c.verifier, p.id')) {
+            return (credential ?? null) as T | null;
+          }
+          if (sql.includes('SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions')) {
+            return (options.session ?? null) as T | null;
+          }
+          if (sql.includes('FROM customs_admin_credentials c JOIN profiles p')) {
+            if (!credential) return null;
+            return {
+              email: credential.email,
+              id: credential.id,
+              organization_id: credential.organization_id,
+              role: credential.role,
+              client_id: credential.client_id,
+              full_name: credential.full_name,
+              phone: credential.phone,
+              is_active: credential.is_active,
+            } as T;
+          }
+          return null;
+        },
+        async all<T = Record<string, unknown>>() {
+          return { results: [] as T[] };
+        },
+        async run() {
+          return { meta: { changes: 1 } };
         },
       };
+      statements.push(statement);
+      return statement;
     },
     async batch(statementsToRun: Array<{ sql: string; values: unknown[] }>) {
       batches.push(statementsToRun);
