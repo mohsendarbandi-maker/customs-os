@@ -1,1 +1,0 @@
-import{j as t}from"./index-47335e1eba66-OHX0M4K1.js";import{C as e}from"./CloudflareTransferNotice-47335e1eba66-DG1AE5aj.js";const a=()=>t.jsx(e,{title:"چک‌لیست عملیات گمرکی",description:"مراحل کارشناسی، مجوزها، صندوق، بارگیری و کنترل خروج تا انتقال کامل گردش‌کار به Cloudflare D1 موقتاً غیرفعال هستند."});export{a as DeclarationOperationsChecklistPage,a as default};

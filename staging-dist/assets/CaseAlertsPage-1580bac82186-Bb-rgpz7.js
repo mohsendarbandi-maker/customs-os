@@ -1,0 +1,1 @@
+import{j as r}from"./index-1580bac82186-pcW2WjXO.js";import{C as t}from"./CloudflareTransferNotice-1580bac82186-BrtSsP2z.js";const s=()=>r.jsx(t,{title:"هشدارهای عملیاتی پرونده",description:"هشدارهای پرونده به اسناد، اظهارنامه‌ها و مجوزها وابسته‌اند. تا انتقال همه منابع به D1، هشدار ناقص یا حدسی نمایش داده نمی‌شود."});export{s as CaseAlertsPage};
