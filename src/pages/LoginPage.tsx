@@ -66,7 +66,7 @@ export const LoginPage: React.FC = () => {
       ) {
         const retryMinutes = Math.max(1, Math.ceil((challengeResult.retry_after_seconds || 900) / 60));
         const challengeMessages: Record<string, string> = {
-          RATE_LIMITED: \`تلاش‌های ورود بیش از حد مجاز است. \${retryMinutes} دقیقه بعد دوباره امتحان کنید.\`,
+          RATE_LIMITED: `تلاش‌های ورود بیش از حد مجاز است. ${retryMinutes} دقیقه بعد دوباره امتحان کنید.`,
           AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
           AUTH_DATABASE_UNAVAILABLE: 'اتصال پایگاه داده احراز هویت در دسترس نیست.',
           AUTH_CHALLENGE_UNAVAILABLE: 'آماده‌سازی امن ورود موقتاً ناموفق بود. دوباره تلاش کنید.',
@@ -109,7 +109,7 @@ export const LoginPage: React.FC = () => {
         const retryMinutes = Math.max(1, Math.ceil((result.retry_after_seconds || 900) / 60));
         const messages: Record<string, string> = {
           INVALID_CREDENTIALS: 'ایمیل یا رمز عبور صحیح نیست.',
-          RATE_LIMITED: \`تلاش‌های ورود بیش از حد مجاز است. \${retryMinutes} دقیقه بعد دوباره امتحان کنید.\`,
+          RATE_LIMITED: `تلاش‌های ورود بیش از حد مجاز است. ${retryMinutes} دقیقه بعد دوباره امتحان کنید.`,
           AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
           AUTH_DATABASE_UNAVAILABLE: 'اتصال پایگاه داده احراز هویت در دسترس نیست.',
           AUTH_SESSION_CREATE_FAILED: 'ساخت نشست ورود در پایگاه داده ناموفق بود. دوباره تلاش کنید.',
