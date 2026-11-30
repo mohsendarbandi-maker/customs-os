@@ -242,7 +242,7 @@ jobs:
           const tableNames = new Set(tableRows.map((row) => String(row.name)));
           const requiredTables = [
             'profiles', 'customs_admin_credentials', 'customs_admin_sessions',
-            'customs_admin_login_attempts', 'customs_os_auth_events',
+            'customs_admin_login_attempts', 'customs_os_auth_events', 'customs_os_auth_challenges',
           ];
           assert(requiredTables.every((name) => tableNames.has(name)),
             'Staging D1 is missing one or more existing auth tables; no D1 changes were attempted.');
@@ -255,6 +255,7 @@ jobs:
           const credentialColumns = await columns('customs_admin_credentials');
           const sessionColumns = await columns('customs_admin_sessions');
           const attemptsColumns = await columns('customs_admin_login_attempts');
+          const challengeColumns = await columns('customs_os_auth_challenges');
           // Read the table definition and counts only. Never select password/verifier values.
           const credentialTableDefinition = await d1Query(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='customs_admin_credentials' LIMIT 1",
@@ -299,6 +300,7 @@ jobs:
             customs_admin_credentials: [...credentialColumns].sort(),
             customs_admin_sessions: [...sessionColumns].sort(),
             customs_admin_login_attempts: [...attemptsColumns].sort(),
+            customs_os_auth_challenges: [...challengeColumns].sort(),
           };
           console.log('READ_ONLY_AUTH_SCHEMA_AUDIT ' + JSON.stringify(authSchemaAudit));
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
@@ -327,6 +329,9 @@ jobs:
           }
           for (const name of ['ip_hash','window_started_at','attempts']) {
             assert(attemptsColumns.has(name), 'Staging login-attempt table is missing required column: ' + name);
+          }
+          for (const name of ['challenge_id','user_id','email_normalized','purpose','challenge_hash','ip_hash','created_at','expires_at','consumed_at']) {
+            assert(challengeColumns.has(name), 'Staging D1 challenge table is missing required column: ' + name);
           }
 
           const migrationsBefore = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
@@ -559,8 +564,13 @@ jobs:
           const sessionResponse = await workerJson('/api/auth/session', {
             headers: { Accept: 'application/json' },
           });
+          const challengeMethodResponse = await workerJson('/api/auth/challenge', { method: 'GET' });
           assert(sessionResponse.response.status === 200 && sessionResponse.body?.authenticated === false,
             'Staging /api/auth/session did not answer unauthenticated without a cookie.');
+          assert(challengeMethodResponse.response.status === 405 &&
+            challengeMethodResponse.body?.error === 'METHOD_NOT_ALLOWED' &&
+            challengeMethodResponse.response.headers.get('allow') === 'POST',
+            'Staging /api/auth/challenge route is not wired with the expected method.');
           const loginMethodResponse = await workerJson('/api/auth/login', { method: 'GET' });
           assert(loginMethodResponse.response.status === 405 &&
             loginMethodResponse.body?.error === 'METHOD_NOT_ALLOWED',
@@ -588,6 +598,7 @@ jobs:
             d1DataWrites: false,
             d1CountsPreserved: true,
             authRoutes: {
+              challengeMethodGuardStatus: challengeMethodResponse.response.status,
               loginMethodGuardStatus: loginMethodResponse.response.status,
               sessionStatus: sessionResponse.response.status,
               logoutStatus: logoutResponse.response.status,
