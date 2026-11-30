@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { createCloudflareLoginProof } from '../src/lib/cloudflareLoginProof';
 import { readFileSync } from 'node:fs';
 import { cpuUsage } from 'node:process';
 import {
   AUTH_PASSWORD_PARAMETERS,
+  getPasswordChallengeParameters,
   hashPassword,
   verifyPassword,
+  verifyPasswordProof,
 } from './auth-password';
 
 describe('Worker PBKDF2 password verifier', () => {
@@ -80,6 +83,42 @@ describe('Worker PBKDF2 password verifier', () => {
           '$' + '00'.repeat(AUTH_PASSWORD_PARAMETERS.derivedKeyBytes),
       ),
     ).resolves.toBe(false);
+  });
+
+
+  it('verifies a browser-derived PBKDF2 HMAC proof with the stored verifier', async () => {
+    const password = 'synthetic-only-password-browser-proof';
+    const verifier = await hashPassword(password);
+    const parameters = getPasswordChallengeParameters(verifier);
+    const challenge = 'ab'.repeat(32);
+    const challengeId = crypto.randomUUID();
+    const proof = await createCloudflareLoginProof({
+      password,
+      challenge_id: challengeId,
+      challenge,
+      salt: parameters.salt,
+      iterations: parameters.iterations,
+    });
+    const digest = new Uint8Array(await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(challenge),
+    ));
+    const digestHex = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const message = 'customs-os:login:' + challengeId + ':' + digestHex;
+
+    expect(await verifyPasswordProof(proof, message, verifier)).toBe(true);
+    expect(await verifyPasswordProof('0'.repeat(64), message, verifier)).toBe(false);
+    expect(proof).not.toContain(verifier);
+  });
+
+  it('uses fresh dummy salts for unknown or malformed account challenges', () => {
+    const first = getPasswordChallengeParameters(null);
+    const second = getPasswordChallengeParameters('malformed-verifier');
+    expect(first.iterations).toBe(AUTH_PASSWORD_PARAMETERS.iterations);
+    expect(second.iterations).toBe(AUTH_PASSWORD_PARAMETERS.iterations);
+    expect(first.salt).toMatch(/^[0-9a-f]{32}$/i);
+    expect(second.salt).toMatch(/^[0-9a-f]{32}$/i);
+    expect(first.salt).not.toBe(second.salt);
   });
 
   it('records CPU and wall-clock cost for the configured PBKDF2 iteration count', async () => {
