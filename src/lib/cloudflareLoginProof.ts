@@ -98,7 +98,7 @@ export async function createCloudflareLoginProof(
     );
     verifierBytes.fill(0);
 
-    const challengeDigest = new Uint8Array(await crypto.subtle.digest('SHA-256', challengeBytes));
+    const challengeDigest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(challenge)));
     const message = `customs-os:login:${challengeId}:${toHex(challengeDigest)}`;
     const proof = new Uint8Array(await crypto.subtle.sign(
       'HMAC',
