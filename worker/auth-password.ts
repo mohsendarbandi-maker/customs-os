@@ -119,3 +119,54 @@ export async function verifyPassword(
   const actual = await derivePasswordBytes(password, parsed.salt, parsed.iterations);
   return constantTimeEqualBytes(actual, parsed.hash);
 }
+
+
+export interface PasswordChallengeParameters {
+  salt: string;
+  iterations: number;
+}
+
+/**
+ * Returns the public PBKDF2 inputs for a one-time browser proof.
+ * Unknown or malformed accounts receive fixed dummy parameters so the
+ * challenge response does not disclose whether an account exists.
+ */
+export function getPasswordChallengeParameters(
+  verifier: string | null | undefined,
+): PasswordChallengeParameters {
+  const parsed = parseVerifier(verifier);
+  return {
+    salt: toHex(parsed?.salt ?? DUMMY_SALT),
+    iterations: parsed?.iterations ?? AUTH_PASSWORD_PARAMETERS.iterations,
+  };
+}
+
+/**
+ * The browser derives the PBKDF2 verifier locally and uses it as an HMAC key.
+ * Only the HMAC proof crosses the network. A challenge nonce makes that proof
+ * single-use; malformed or unknown verifiers still perform a dummy HMAC.
+ */
+export async function verifyPasswordProof(
+  proof: string,
+  message: string,
+  verifier: string | null | undefined,
+): Promise<boolean> {
+  const parsed = parseVerifier(verifier);
+  const proofBytes = fromHex(proof, AUTH_PASSWORD_PARAMETERS.derivedKeyBytes);
+  const keyBytes = parsed?.hash ?? DUMMY_HASH;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const expected = new Uint8Array(await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(message),
+  ));
+  const supplied = proofBytes ?? new Uint8Array(AUTH_PASSWORD_PARAMETERS.derivedKeyBytes);
+  const matches = constantTimeEqualBytes(expected, supplied);
+  return Boolean(parsed && proofBytes && matches);
+}
