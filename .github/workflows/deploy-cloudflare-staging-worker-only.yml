@@ -1,4 +1,4 @@
-name: Customs OS Staging Worker-only Deploy (preserve D1 and existing site assets)
+name: Customs OS Staging Worker + SPA Deploy (preserve D1 and bindings)
 
 on:
   push:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: customs-os-staging-worker-only
+  group: customs-os-staging-worker-and-spa
   cancel-in-progress: false
 
 jobs:
@@ -95,9 +95,9 @@ jobs:
         run: npm run typecheck
       - name: ESLint
         run: npm run lint
-      - name: Build source tree (assets will not be uploaded)
+      - name: Build Staging Worker and browser SPA
         run: npm run build
-      - name: Bundle only the Staging Worker (dry-run; do not upload assets)
+      - name: Dry-run the Staging Worker bundle before upload
         shell: bash
         run: |
           set -euo pipefail
@@ -125,13 +125,14 @@ jobs:
           console.log(JSON.stringify(summary));
           writeFileSync(process.env.RUNNER_TEMP + '/customs-os-worker-only-bundle.json', JSON.stringify(summary));
           NODE
-      - name: Read-only preflight, map live domains, deploy Staging Worker, and verify without D1 writes
+      - name: Read-only preflight, deploy matching Worker + SPA to Staging, and verify without D1 writes
         shell: bash
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import { appendFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
-          import { basename, join } from 'node:path';
+          import { execFileSync } from 'node:child_process';
+          import { join } from 'node:path';
           import { createHash } from 'node:crypto';
 
           const config = JSON.parse(readFileSync('wrangler.migration-staging.jsonc', 'utf8'));
@@ -150,11 +151,11 @@ jobs:
           const report = {
             targetWorker: expected.worker,
             targetDatabase: expected.database,
-            staticAssetsUpload: false,
+            staticAssetsUpload: true,
             d1SchemaWrites: false,
             d1DataWrites: false,
             bindingsPreserved: false,
-            assetsPreserved: false,
+            assetsUploaded: false,
             workerDeployed: false,
             healthVerified: false,
             authRoutesRespond: false,
@@ -445,71 +446,44 @@ jobs:
             return { htmlHash: sha256(html), assetPath: match[1], assetHash: sha256(assetBytes), assetBytes: assetBytes.length };
           }
           const assetsBefore = await readLoginAssets();
-
-          const bundleInfo = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/customs-os-worker-only-bundle.json', 'utf8'));
-          const bundleRoot = process.env.RUNNER_TEMP + '/customs-os-worker-only-bundle';
-          const candidates = [];
-          const visit = (folder) => {
+          const builtIndex = readFileSync('dist/index.html', 'utf8');
+          const builtScriptMatch = builtIndex.match(/\bsrc=["'](\/assets\/[^"']+\.js(?:\?[^"']*)?)["']/i);
+          assert(builtScriptMatch, 'The newly built SPA index does not reference its JavaScript entry asset.');
+          const builtScriptPath = builtScriptMatch[1].split('?')[0];
+          const builtScriptFile = join('dist', builtScriptPath.replace(/^\/+/, ''));
+          const builtScriptHash = sha256(readFileSync(builtScriptFile));
+          const sourceAssets = [];
+          const visitDistAssets = (folder) => {
             for (const entry of readdirSync(folder, { withFileTypes: true })) {
               const full = join(folder, entry.name);
-              if (entry.isDirectory()) visit(full);
-              else if (/\.(?:mjs|js)$/i.test(entry.name)) candidates.push(full);
+              if (entry.isDirectory()) visitDistAssets(full);
+              else if (/\.js$/i.test(entry.name)) sourceAssets.push(readFileSync(full, 'utf8'));
             }
           };
-          visit(bundleRoot);
-          assert(candidates.length === 1, 'Worker bundle changed after dry-run verification.');
-          const moduleFile = candidates[0];
-          const moduleName = basename(moduleFile);
-          const moduleBytes = readFileSync(moduleFile);
-          assert(moduleName === bundleInfo.module && moduleBytes.length === bundleInfo.bytes,
-            'Compiled Worker bundle differs from its dry-run verification.');
+          visitDistAssets('dist/assets');
+          assert(sourceAssets.some((asset) => asset.includes('/api/auth/challenge')) &&
+            sourceAssets.some((asset) => asset.includes('/api/auth/login')),
+            'The built browser SPA does not contain the challenge-based authentication flow.');
 
-          const inheritedBindings = bindings.map((binding) => ({
-            type: 'inherit',
-            name: binding.name,
-            version_id: 'latest',
-          }));
-          const metadata = {
-            main_module: moduleName,
-            compatibility_date: config.compatibility_date,
-            keep_assets: true,
-            assets: {
-              config: {
-                html_handling: config.assets.html_handling,
-                not_found_handling: config.assets.not_found_handling,
-                run_worker_first: config.assets.run_worker_first,
-              },
-            },
-            bindings: inheritedBindings,
-            annotations: {
-              'workers/message': 'Staging-only D1 auth route update; preserve the current D1, binding set and static assets.',
-              'workers/commit_sha': process.env.GITHUB_SHA || '',
-            },
-          };
-          if (Array.isArray(settings.compatibility_flags) && settings.compatibility_flags.length) metadata.compatibility_flags = settings.compatibility_flags;
-          if (settings.usage_model) metadata.usage_model = settings.usage_model;
-          if (settings.logpush !== undefined) metadata.logpush = settings.logpush;
-          if (Array.isArray(settings.tail_consumers) && settings.tail_consumers.length) metadata.tail_consumers = settings.tail_consumers;
-          if (Array.isArray(settings.tags) && settings.tags.length) metadata.tags = settings.tags;
+          const bundleInfo = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/customs-os-worker-only-bundle.json', 'utf8'));
+          assert(bundleInfo.moduleCount === 1 && bundleInfo.bytes >= 1024,
+            'The Staging Worker dry-run bundle did not pass its pre-upload check.');
+          const d1Bindings = bindings.filter((binding) => binding.type === 'd1');
+          const assetBindings = bindings.filter((binding) => binding.type === 'assets');
+          assert(d1Bindings.length === 1 && d1Bindings[0].name === 'MIGRATION_DB' &&
+            assetBindings.length === 1 && assetBindings[0].name === 'ASSETS',
+            'Staging has unexpected D1 or asset bindings; refusing the combined deployment.');
 
-          const form = new FormData();
-          form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }), 'metadata.json');
-          form.append(moduleName, new Blob([moduleBytes], { type: 'application/javascript+module' }), moduleName);
-          const uploadResponse = await fetch(
-            apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' +
-              encodeURIComponent(expected.worker) + '?bindings_inherit=strict',
-            {
-              method: 'PUT',
-              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
-              body: form,
-              cache: 'no-store',
-              signal: AbortSignal.timeout(60000),
-            },
-          );
-          let uploadPayload = null;
-          try { uploadPayload = await uploadResponse.json(); } catch {}
-          if (!uploadResponse.ok || uploadPayload?.success !== true) throw safeError('Staging Worker upload', uploadResponse, uploadPayload);
+          // A single Wrangler deploy publishes the matching Worker and SPA assets.
+          // --keep-vars preserves existing dashboard variables; encrypted secrets
+          // are retained unless a secret deletion command is explicitly run.
+          execFileSync('npx', [
+            'wrangler@4', 'deploy',
+            '--config', 'wrangler.migration-staging.jsonc',
+            '--keep-vars',
+          ], { stdio: 'inherit' });
           report.workerDeployed = true;
+          report.staticAssetsUpload = true;
 
           const deployedHealthResponse = await workerJson('/health');
           assert(deployedHealthResponse.response.status === 200 &&
@@ -529,11 +503,10 @@ jobs:
           report.healthVerified = true;
 
           const assetsAfter = await readLoginAssets();
-          assert(assetsBefore.htmlHash === assetsAfter.htmlHash &&
-            assetsBefore.assetPath === assetsAfter.assetPath &&
-            assetsBefore.assetHash === assetsAfter.assetHash,
-            'Existing Staging SPA assets changed during Worker-only deployment.');
-          report.assetsPreserved = true;
+          assert(assetsAfter.assetPath.split('?')[0] === builtScriptPath &&
+            assetsAfter.assetHash === builtScriptHash,
+            'Staging does not serve the exact newly built SPA entry asset.');
+          report.assetsUploaded = true;
 
           const settingsAfter = (await cloudflare(
             apiBase + '/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + encodeURIComponent(expected.worker) + '/settings',
@@ -555,11 +528,11 @@ jobs:
             afterCounts[table] = Number(rows[0]?.count ?? -1);
           }
           assert(JSON.stringify(beforeCounts) === JSON.stringify(afterCounts),
-            'Staging D1 row counts changed during Worker-only deployment.');
+            'Staging D1 row counts changed during the combined Worker + SPA deployment.');
           const migrationRowsAfter = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
           const migrationNamesAfter = migrationRowsAfter.map((row) => String(row.name));
           assert(JSON.stringify(migrationNamesBefore) === JSON.stringify(migrationNamesAfter),
-            'Staging D1 migration ledger changed during Worker-only deployment.');
+            'Staging D1 migration ledger changed during the combined Worker + SPA deployment.');
 
           const sessionResponse = await workerJson('/api/auth/session', {
             headers: { Accept: 'application/json' },
@@ -607,7 +580,8 @@ jobs:
             stagingWorkerHasProductionRoute: routeAudit.stagingWorkerHasProductionRoute,
             stagingWorkerHasProductionDomain: routeAudit.stagingWorkerHasProductionDomain,
             preservedBindingNames: bindings.map((item) => item.name).sort(),
-            preservedAssetPath: assetsAfter.assetPath,
-            preservedAssetBytes: assetsAfter.assetBytes,
+            deployedAssetPath: assetsAfter.assetPath,
+            deployedAssetBytes: assetsAfter.assetBytes,
+            builtScriptHash,
           }, null, 2));
           NODE
