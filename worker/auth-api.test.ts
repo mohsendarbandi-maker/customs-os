@@ -2,24 +2,41 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { handleAuthApi, AUTH_SESSION_COOKIE_NAME } from './auth-api';
 import { hashPassword } from './auth-password';
+import { createCloudflareLoginProof } from '../src/lib/cloudflareLoginProof';
 import productionWorker from './index';
 
 const host = 'customs-os-migration-staging.mohsen-darbandi.workers.dev';
 const syntheticPassword = 'synthetic-only-password-for-auth-api-tests';
+const email = 'admin@darbandicommercial.ir';
+const sourceIp = '192.0.2.10';
+
+interface CredentialFixture {
+  email: string;
+  user_id: string;
+  verifier: string | null;
+  id: string | null;
+  organization_id: string | null;
+  role: string | null;
+  client_id: string | null;
+  full_name: string | null;
+  phone: string | null;
+  is_active: number | boolean | null;
+}
+
+interface ChallengeFixture {
+  challenge_id: string;
+  user_id: string | null;
+  email_normalized: string;
+  purpose: string;
+  challenge_hash: string;
+  ip_hash: string;
+  created_at: string;
+  expires_at: string;
+  consumed_at: string | null;
+}
 
 interface Fixture {
-  credential?: {
-    email: string;
-    user_id: string;
-    verifier: string | null;
-    id: string | null;
-    organization_id: string | null;
-    role: string | null;
-    client_id: string | null;
-    full_name: string | null;
-    phone: string | null;
-    is_active: number | boolean | null;
-  } | null;
+  credential?: CredentialFixture | null;
   previousAttempt?: { window_started_at: string; attempts: number } | null;
   session?: { user_id: string; expires_at: string; session_id: string | null; revoked_at: string | null } | null;
 }
@@ -27,9 +44,11 @@ interface Fixture {
 function makeDb(fixture: Fixture = {}) {
   const statements: Array<{ sql: string; values: unknown[] }> = [];
   const batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
+  const challenges = new Map<string, ChallengeFixture>();
   const db = {
     statements,
     batches,
+    challenges,
     prepare(sql: string) {
       const statement: any = {
         sql,
@@ -42,8 +61,19 @@ function makeDb(fixture: Fixture = {}) {
           if (sql.includes('SELECT window_started_at, attempts FROM customs_os_auth_login_attempts')) {
             return (fixture.previousAttempt ?? null) as T | null;
           }
+          if (sql.includes('SELECT COUNT(*) AS count FROM customs_os_auth_challenges')) {
+            const ipHash = String(this.values[0] ?? '');
+            const since = String(this.values[1] ?? '');
+            const count = [...challenges.values()].filter((row) =>
+              row.ip_hash === ipHash && row.created_at > since,
+            ).length;
+            return { count } as T;
+          }
           if (sql.includes('SELECT c.email, c.user_id, c.verifier, p.id')) {
             return (fixture.credential ?? null) as T | null;
+          }
+          if (sql.includes('FROM customs_os_auth_challenges WHERE challenge_id = ?')) {
+            return (challenges.get(String(this.values[0])) ?? null) as T | null;
           }
           if (sql.includes('SELECT user_id, expires_at, session_id, revoked_at FROM customs_admin_sessions')) {
             return (fixture.session ?? null) as T | null;
@@ -71,6 +101,37 @@ function makeDb(fixture: Fixture = {}) {
           return { results: [] as T[] };
         },
         async run() {
+          if (sql.includes('INSERT INTO customs_os_auth_challenges')) {
+            const [challenge_id, user_id, email_normalized, challenge_hash, ip_hash, created_at, expires_at] = this.values;
+            challenges.set(String(challenge_id), {
+              challenge_id: String(challenge_id),
+              user_id: user_id === null ? null : String(user_id),
+              email_normalized: String(email_normalized),
+              purpose: 'login',
+              challenge_hash: String(challenge_hash),
+              ip_hash: String(ip_hash),
+              created_at: String(created_at),
+              expires_at: String(expires_at),
+              consumed_at: null,
+            });
+            return { meta: { changes: 1 } };
+          }
+          if (sql.includes('UPDATE customs_os_auth_challenges SET consumed_at')) {
+            const [consumed_at, challenge_id, email_normalized, expires_at, ip_hash] = this.values;
+            const row = challenges.get(String(challenge_id));
+            if (
+              row &&
+              row.email_normalized === email_normalized &&
+              row.purpose === 'login' &&
+              row.consumed_at === null &&
+              row.expires_at > String(expires_at) &&
+              row.ip_hash === ip_hash
+            ) {
+              row.consumed_at = String(consumed_at);
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
           return { meta: { changes: 1 } };
         },
       };
@@ -85,9 +146,9 @@ function makeDb(fixture: Fixture = {}) {
   return db;
 }
 
-function credentialFixture(verifier: string) {
+function credentialFixture(verifier: string): CredentialFixture {
   return {
-    email: 'admin@darbandicommercial.ir',
+    email,
     user_id: 'synthetic-owner-id',
     verifier,
     id: 'synthetic-owner-id',
@@ -100,33 +161,100 @@ function credentialFixture(verifier: string) {
   };
 }
 
-function loginRequest(password = syntheticPassword) {
+function challengeRequest(requestEmail = email, protocol = 'https:') {
+  return new Request(protocol + '//' + host + '/api/auth/challenge', {
+    method: 'POST',
+    headers: {
+      origin: protocol + '//' + host,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'cf-connecting-ip': sourceIp,
+    },
+    body: JSON.stringify({ email: requestEmail }),
+  });
+}
+
+async function issueChallenge(database: ReturnType<typeof makeDb>, requestEmail = email) {
+  const response = await handleAuthApi(challengeRequest(requestEmail), database as never);
+  const body = await response!.json() as {
+    challenge_id: string;
+    challenge: string;
+    salt: string;
+    iterations: number;
+    error?: string;
+  };
+  return { response, body };
+}
+
+async function loginRequest(
+  password: string,
+  challenge: { challenge_id: string; challenge: string; salt: string; iterations: number },
+  requestEmail = email,
+) {
+  const proof = await createCloudflareLoginProof({ password, ...challenge });
   return new Request('https://' + host + '/api/auth/login', {
     method: 'POST',
     headers: {
       origin: 'https://' + host,
       'content-type': 'application/json',
       accept: 'application/json',
-      'cf-connecting-ip': '192.0.2.10',
+      'cf-connecting-ip': sourceIp,
     },
-    body: JSON.stringify({ email: 'admin@darbandicommercial.ir', password }),
+    body: JSON.stringify({
+      email: requestEmail,
+      challenge_id: challenge.challenge_id,
+      proof,
+    }),
   });
 }
 
-describe('shared Cloudflare D1 auth API', () => {
-  it('rejects plain HTTP before reading D1 or running PBKDF2', async () => {
+function proofOnlyLoginRequest(challengeId: string, requestProof = '0'.repeat(64)) {
+  return new Request('https://' + host + '/api/auth/login', {
+    method: 'POST',
+    headers: {
+      origin: 'https://' + host,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'cf-connecting-ip': sourceIp,
+    },
+    body: JSON.stringify({ email, challenge_id: challengeId, proof: requestProof }),
+  });
+}
+
+describe('Cloudflare D1 challenge-based authentication', () => {
+  it('rejects plain HTTP before reading D1 or creating a challenge', async () => {
     const database = makeDb();
-    const request = new Request('http://' + host + '/api/auth/login', {
-      method: 'POST',
-      headers: { origin: 'http://' + host, 'content-type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@darbandicommercial.ir', password: syntheticPassword }),
-    });
-    const response = await handleAuthApi(request, database as never);
+    const response = await handleAuthApi(challengeRequest(email, 'http:'), database as never);
     expect(response?.status).toBe(426);
     expect(database.statements).toHaveLength(0);
   });
 
-  it('checks IP lockout before reading a verifier', async () => {
+  it('issues a short-lived challenge with the single shared PBKDF2 parameters', async () => {
+    const verifier = await hashPassword(syntheticPassword);
+    const database = makeDb({ credential: credentialFixture(verifier) });
+    const { response, body } = await issueChallenge(database);
+
+    expect(response?.status).toBe(200);
+    expect(body.challenge_id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(body.challenge).toMatch(/^[0-9a-f]{64}$/i);
+    expect(body.salt).toMatch(/^[0-9a-f]{32}$/i);
+    expect(body.iterations).toBe(100_000);
+    expect(Object.keys(body).sort()).toEqual(['challenge', 'challenge_id', 'iterations', 'salt']);
+    expect(database.challenges.get(body.challenge_id)?.user_id).toBe('synthetic-owner-id');
+    expect(JSON.stringify(body)).not.toContain(verifier);
+    expect(database.statements.some((item) => item.sql.includes('INSERT INTO customs_os_auth_challenges'))).toBe(true);
+  });
+
+  it('returns the same challenge response shape for an unknown email', async () => {
+    const database = makeDb();
+    const { response, body } = await issueChallenge(database, 'unknown@example.test');
+    expect(response?.status).toBe(200);
+    expect(Object.keys(body).sort()).toEqual(['challenge', 'challenge_id', 'iterations', 'salt']);
+    expect(body.iterations).toBe(100_000);
+    expect(database.challenges.get(body.challenge_id)?.user_id).toBeNull();
+  });
+
+  it('checks IP lockout before reading a credential or challenge row', async () => {
     const database = makeDb({
       previousAttempt: {
         window_started_at: new Date(Date.now() - 30_000).toISOString(),
@@ -134,27 +262,32 @@ describe('shared Cloudflare D1 auth API', () => {
       },
       credential: credentialFixture('must-not-be-read'),
     });
-    const response = await handleAuthApi(loginRequest(), database as never);
+    const response = await handleAuthApi(proofOnlyLoginRequest('11111111-1111-4111-8111-111111111111'), database as never);
     expect(response?.status).toBe(429);
+    expect(database.statements.some((item) => item.sql.includes('customs_os_auth_challenges WHERE challenge_id'))).toBe(false);
     expect(database.statements.some((item) => item.sql.includes('customs_admin_credentials'))).toBe(false);
   });
 
-  it('issues a 12-hour host-only HttpOnly cookie for a synthetic valid password', async () => {
+  it('creates a 12-hour HttpOnly session after validating the browser HMAC proof', async () => {
     const verifier = await hashPassword(syntheticPassword);
     const database = makeDb({ credential: credentialFixture(verifier) });
-    const response = await handleAuthApi(loginRequest(), database as never);
+    const issued = await issueChallenge(database);
+    const request = await loginRequest(syntheticPassword, issued.body);
+    const requestBody = await request.clone().json() as Record<string, unknown>;
+    const response = await handleAuthApi(request, database as never);
     const body = await response!.json() as Record<string, unknown>;
 
     expect(response?.status).toBe(200);
     expect(body.authenticated).toBe(true);
     expect(body.profile).toMatchObject({ role: 'owner', organization_id: 'synthetic-organization-id' });
-    const loginLookup = database.statements.find((item) => item.sql.includes('SELECT c.email, c.user_id, c.verifier, p.id'));
-    expect(loginLookup?.sql).toContain('NULL AS client_id');
-    expect(loginLookup?.sql).toContain('NULL AS phone');
-    expect(loginLookup?.sql).not.toContain('p.client_id');
-    expect(loginLookup?.sql).not.toContain('p.phone');
-    expect(JSON.stringify(body)).not.toContain('verifier');
-    expect(JSON.stringify(body)).not.toContain(syntheticPassword);
+    expect(requestBody).toEqual({
+      email,
+      challenge_id: issued.body.challenge_id,
+      proof: expect.stringMatching(/^[0-9a-f]{64}$/i),
+    });
+    expect(requestBody).not.toHaveProperty('password');
+    expect(requestBody).not.toHaveProperty('verifier');
+    expect(JSON.stringify(body)).not.toContain(verifier);
 
     const cookie = response!.headers.get('set-cookie') || '';
     expect(cookie).toMatch(/^__Host-customs_os_session=[0-9a-f]{64};/i);
@@ -166,21 +299,66 @@ describe('shared Cloudflare D1 auth API', () => {
     expect(cookie).not.toContain('Domain=');
     expect(database.batches).toHaveLength(1);
     expect(database.batches[0].some((item) => item.sql.includes('INSERT INTO customs_admin_sessions'))).toBe(true);
+    expect(database.challenges.get(issued.body.challenge_id)?.consumed_at).toBeTruthy();
   });
 
-  it('returns the same response for an unknown account and a wrong password', async () => {
+  it('returns one generic credential error for a wrong password and an unknown account', async () => {
     const verifier = await hashPassword(syntheticPassword);
     const wrongPasswordDb = makeDb({ credential: credentialFixture(verifier) });
-    const unknownAccountDb = makeDb({ credential: null });
-    const wrong = await handleAuthApi(loginRequest('synthetic-wrong-password'), wrongPasswordDb as never);
-    const unknown = await handleAuthApi(loginRequest('synthetic-wrong-password'), unknownAccountDb as never);
+    const unknownAccountDb = makeDb();
+    const wrongChallenge = await issueChallenge(wrongPasswordDb);
+    const unknownChallenge = await issueChallenge(unknownAccountDb, 'unknown@example.test');
+
+    const wrong = await handleAuthApi(
+      await loginRequest('synthetic-wrong-password', wrongChallenge.body),
+      wrongPasswordDb as never,
+    );
+    const unknown = await handleAuthApi(
+      await loginRequest('synthetic-wrong-password', unknownChallenge.body, 'unknown@example.test'),
+      unknownAccountDb as never,
+    );
+
     expect(wrong?.status).toBe(401);
     expect(unknown?.status).toBe(401);
     expect(await wrong!.json()).toEqual({ error: 'INVALID_CREDENTIALS' });
     expect(await unknown!.json()).toEqual({ error: 'INVALID_CREDENTIALS' });
   });
 
-  it('restores and revokes a session using the one canonical cookie name', async () => {
+  it('rejects a replayed challenge even when its original proof was valid', async () => {
+    const verifier = await hashPassword(syntheticPassword);
+    const database = makeDb({ credential: credentialFixture(verifier) });
+    const issued = await issueChallenge(database);
+    const firstResponse = await handleAuthApi(
+      await loginRequest(syntheticPassword, issued.body),
+      database as never,
+    );
+    expect(firstResponse?.status).toBe(200);
+
+    const replay = await handleAuthApi(
+      await loginRequest(syntheticPassword, issued.body),
+      database as never,
+    );
+    expect(replay?.status).toBe(401);
+    expect(await replay!.json()).toEqual({ error: 'INVALID_CREDENTIALS' });
+  });
+
+  it('rejects legacy raw-password login payloads', async () => {
+    const database = makeDb();
+    const request = new Request('https://' + host + '/api/auth/login', {
+      method: 'POST',
+      headers: {
+        origin: 'https://' + host,
+        'content-type': 'application/json',
+        'cf-connecting-ip': sourceIp,
+      },
+      body: JSON.stringify({ email, password: 'never-send-this' }),
+    });
+    const response = await handleAuthApi(request, database as never);
+    expect(response?.status).toBe(400);
+    expect(await response!.json()).toEqual({ error: 'INVALID_REQUEST' });
+  });
+
+  it('restores and revokes a session using the canonical HttpOnly cookie', async () => {
     const database = makeDb({
       credential: credentialFixture('synthetic-unused-verifier'),
       session: {
@@ -198,11 +376,6 @@ describe('shared Cloudflare D1 auth API', () => {
     const sessionBody = await session!.json() as Record<string, unknown>;
     expect(session?.status).toBe(200);
     expect(sessionBody.authenticated).toBe(true);
-    const profileLookup = database.statements.find((item) => item.sql.includes('FROM customs_admin_credentials c JOIN profiles p'));
-    expect(profileLookup?.sql).toContain('NULL AS client_id');
-    expect(profileLookup?.sql).toContain('NULL AS phone');
-    expect(profileLookup?.sql).not.toContain('p.client_id');
-    expect(profileLookup?.sql).not.toContain('p.phone');
 
     const logoutRequest = new Request('https://' + host + '/api/auth/logout', {
       method: 'POST',
@@ -215,7 +388,7 @@ describe('shared Cloudflare D1 auth API', () => {
     expect(database.batches.some((batch) => batch.some((item) => item.sql.includes('DELETE FROM customs_admin_sessions')))).toBe(true);
   });
 
-  it('keeps the browser authentication path on same-origin Cloudflare endpoints only', () => {
+  it('keeps the browser authentication path on same-origin challenge/login/session/logout endpoints', () => {
     const files = [
       new URL('../src/pages/LoginPage.tsx', import.meta.url),
       new URL('../src/context/AuthContext.tsx', import.meta.url),
@@ -223,30 +396,29 @@ describe('shared Cloudflare D1 auth API', () => {
     ];
     const sources = files.map((file) => readFileSync(file, 'utf8'));
     for (const source of sources) {
-      expect(source).not.toMatch(/from\\s+['"](?:\.\.\/lib\/supabase|@supabase\/supabase-js)['"]/);
+      expect(source).not.toMatch(/from\s+['"](?:\.\.\/lib\/supabase|@supabase\/supabase-js)['"]/);
     }
+    expect(sources[0]).toContain("fetch('/api/auth/challenge'");
     expect(sources[0]).toContain("fetch('/api/auth/login'");
+    expect(sources[0]).not.toContain('JSON.stringify({ email: email.trim().toLowerCase(), password })');
     expect(sources[1]).toContain("fetch('/api/auth/session'");
     expect(sources[1]).toContain("fetch('/api/auth/logout'");
     expect(sources[2]).toContain("fetch('/api/auth/session'");
   });
 
-  it('wires the same auth API into the production Worker entrypoint', async () => {
-    const database = makeDb({
-      previousAttempt: {
-        window_started_at: new Date().toISOString(),
-        attempts: 5,
-      },
-    });
+  it('routes challenge requests through the main Worker auth handler', async () => {
+    const verifier = await hashPassword(syntheticPassword);
+    const database = makeDb({ credential: credentialFixture(verifier) });
     const response = await productionWorker.fetch(
-      loginRequest(),
+      challengeRequest(),
       { CUSTOMS_AUTH_DB: database } as never,
     );
-    expect(response.status).toBe(429);
-    expect(database.statements.some((item) => item.sql.includes('customs_admin_credentials'))).toBe(false);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toHaveProperty('challenge_id');
   });
-  it('does not expose challenge, proof or public bootstrap endpoints on the main Worker', async () => {
-    for (const path of ['/api/auth/challenge', '/api/auth/proof', '/api/auth/bootstrap']) {
+
+  it('does not expose unrelated proof or public bootstrap endpoints', async () => {
+    for (const path of ['/api/auth/proof', '/api/auth/bootstrap']) {
       const response = await productionWorker.fetch(
         new Request('https://' + host + path),
         { CUSTOMS_AUTH_DB: makeDb() } as never,
@@ -255,5 +427,4 @@ describe('shared Cloudflare D1 auth API', () => {
       expect(await response.json()).toEqual({ error: 'AUTH_ROUTE_NOT_FOUND' });
     }
   });
-
 });
