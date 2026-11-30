@@ -39,20 +39,27 @@ describe('Cloudflare D1 authentication policy', () => {
     expect(buildStagingSessionCookie('', 0)).toContain('Max-Age=0');
   });
 
-  it('routes Staging through the shared D1 auth API and never invokes challenge or pepper paths', () => {
+  it('routes Staging through the shared D1 challenge API and keeps PBKDF2 client-side', () => {
     const worker = readFileSync(new URL('./migration-staging.ts', import.meta.url), 'utf8');
     const authApi = readFileSync(new URL('./auth-api.ts', import.meta.url), 'utf8');
+    const passwordApi = readFileSync(new URL('./auth-password.ts', import.meta.url), 'utf8');
     expect(worker).toContain('handleAuthApi(request, env.MIGRATION_DB, url)');
+
     const reservationAt = authApi.indexOf('attemptReservation = await database.prepare(');
-    const kdfAt = authApi.indexOf('const passwordMatches = await verifyPassword(password, credential?.verifier ?? null)');
+    const proofAt = authApi.indexOf('proofMatches = await verifyPasswordProof(');
     expect(reservationAt).toBeGreaterThan(0);
-    expect(reservationAt).toBeLessThan(kdfAt);
-    expect(authApi).toContain('verifyPassword(password, credential?.verifier ?? null)');
+    expect(proofAt).toBeGreaterThan(reservationAt);
+    expect(authApi).toContain("if (url.pathname === '/api/auth/challenge') return handleChallenge(request, database, url);");
+    expect(authApi).toContain('customs_os_auth_challenges');
+    expect(authApi).toContain('consumed_at IS NULL');
+    expect(authApi).toContain('challenge.ip_hash === ipHash');
+    expect(authApi).toContain("Object.prototype.hasOwnProperty.call(body, 'password')");
+    expect(passwordApi).toContain('AUTH_PASSWORD_PARAMETERS.iterations');
+    expect(passwordApi).toContain('verifyPasswordProof');
+    expect(passwordApi).toContain("'HMAC'");
     expect(authApi).toContain('customs_os_auth_login_attempts');
-    expect(authApi).not.toContain('locked_until');
+    expect(authApi).not.toContain('verifyPassword(password');
     expect(authApi).not.toContain('AUTH_PEPPER');
-    expect(authApi).not.toContain('/api/auth/challenge');
-    expect(authApi).not.toContain('/api/auth/bootstrap');
   });
 
   it('keeps the existing additive admin-credential migration non-destructive', () => {
