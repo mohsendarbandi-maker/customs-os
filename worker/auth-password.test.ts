@@ -111,14 +111,14 @@ describe('Worker PBKDF2 password verifier', () => {
     expect(proof).not.toContain(verifier);
   });
 
-  it('uses fresh dummy salts for unknown or malformed account challenges', () => {
+  it('uses the same public dummy salt for unknown or malformed account challenges', () => {
     const first = getPasswordChallengeParameters(null);
     const second = getPasswordChallengeParameters('malformed-verifier');
     expect(first.iterations).toBe(AUTH_PASSWORD_PARAMETERS.iterations);
     expect(second.iterations).toBe(AUTH_PASSWORD_PARAMETERS.iterations);
     expect(first.salt).toMatch(/^[0-9a-f]{32}$/i);
     expect(second.salt).toMatch(/^[0-9a-f]{32}$/i);
-    expect(first.salt).not.toBe(second.salt);
+    expect(first.salt).toBe(second.salt);
   });
 
   it('records CPU and wall-clock cost for the configured PBKDF2 iteration count', async () => {
