@@ -135,8 +135,10 @@ export function getPasswordChallengeParameters(
   verifier: string | null | undefined,
 ): PasswordChallengeParameters {
   const parsed = parseVerifier(verifier);
+  const salt = parsed?.salt ?? new Uint8Array(AUTH_PASSWORD_PARAMETERS.saltBytes);
+  if (!parsed) crypto.getRandomValues(salt);
   return {
-    salt: toHex(parsed?.salt ?? DUMMY_SALT),
+    salt: toHex(salt),
     iterations: parsed?.iterations ?? AUTH_PASSWORD_PARAMETERS.iterations,
   };
 }
