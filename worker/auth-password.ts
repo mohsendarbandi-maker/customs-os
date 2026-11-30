@@ -135,10 +135,10 @@ export function getPasswordChallengeParameters(
   verifier: string | null | undefined,
 ): PasswordChallengeParameters {
   const parsed = parseVerifier(verifier);
-  const salt = parsed?.salt ?? new Uint8Array(AUTH_PASSWORD_PARAMETERS.saltBytes);
-  if (!parsed) crypto.getRandomValues(salt);
+  // A fixed dummy salt keeps repeated unknown-email challenges indistinguishable
+  // from a valid account's stable verifier salt without disclosing verifier data.
   return {
-    salt: toHex(salt),
+    salt: toHex(parsed?.salt ?? DUMMY_SALT),
     iterations: parsed?.iterations ?? AUTH_PASSWORD_PARAMETERS.iterations,
   };
 }
