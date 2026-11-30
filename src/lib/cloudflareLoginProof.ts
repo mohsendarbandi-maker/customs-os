@@ -56,8 +56,10 @@ export async function createCloudflareLoginProof(
   ) {
     throw new Error('شناسهٔ Challenge از سرور معتبر نیست. صفحه را تازه‌سازی کنید.');
   }
-  const challengeBytes = fromHex(challenge, 32, 'challenge');
+  fromHex(challenge, 32, 'challenge');
   const saltBytes = fromHex(salt, Number(parameters.saltBytes), 'salt');
+  const saltBuffer = new ArrayBuffer(saltBytes.byteLength);
+  new Uint8Array(saltBuffer).set(saltBytes);
   const iterationCount = Number(iterations);
   if (
     !Number.isSafeInteger(iterationCount) ||
@@ -82,7 +84,7 @@ export async function createCloudflareLoginProof(
       {
         name: 'PBKDF2',
         hash: 'SHA-256',
-        salt: saltBytes,
+        salt: saltBuffer,
         iterations: iterationCount,
       },
       passwordKey,
