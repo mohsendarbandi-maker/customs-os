@@ -1,6 +1,6 @@
 import React,{lazy,Suspense} from 'react';
 import { LoginPage } from './pages/LoginPage';
-import { isCloudflareMode, isCloudflareMigrationStagingHost } from './lib/recoveryHost';
+import { isCloudflareMode } from './lib/recoveryHost';
 import { StagingWorkspacePage } from './pages/StagingWorkspacePage';
 import { DesktopHomePage } from './pages/DesktopHomePage';
 import { BrowserRouter,Routes,Route,Navigate,useSearchParams,useLocation } from 'react-router-dom';
@@ -86,11 +86,9 @@ const CLOUDFLARE_D1_READY_PREFIXES = [
 ];
 
 function isCloudflareD1RouteReady(pathname: string): boolean {
-  // These API routes are currently deployed only on the isolated migration
-  // Worker. The production "customs" Worker has not yet been bound to D1 or
-  // given these routes, so never expose D1-backed pages there as if they worked.
-  if (!isCloudflareMigrationStagingHost()) return false;
-
+  // The primary customs Worker is now bound to the migrated D1 database and
+  // serves the same-origin /api/auth/* and migrated business APIs on the
+  // production domains as well as the isolated migration host.
   return CLOUDFLARE_D1_READY_ROUTES.has(pathname) ||
     CLOUDFLARE_D1_READY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
