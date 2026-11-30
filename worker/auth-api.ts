@@ -1,4 +1,4 @@
-import { verifyPassword } from './auth-password';
+import { getPasswordChallengeParameters, verifyPasswordProof } from './auth-password';
 import {
   AUTH_LOGIN_ATTEMPT_RESERVE_SQL,
   AUTH_LOGIN_LOCKOUT_MS,
@@ -173,18 +173,37 @@ async function getAuthenticatedAccount(
   };
 }
 
-async function handleLogin(
-  request: Request,
-  database: AuthD1Database,
-  url: URL,
-): Promise<Response> {
-  if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
-  if (url.protocol !== 'https:') return json({ error: 'HTTPS_REQUIRED' }, 426);
-  if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
+interface AuthChallengeRow {
+  challenge_id: string;
+  user_id: string | null;
+  email_normalized: string;
+  purpose: string;
+  challenge_hash: string;
+  ip_hash: string;
+  created_at: string;
+  expires_at: string;
+  consumed_at: string | null;
+}
 
-  // Rate limiting is checked before reading the credential row or running PBKDF2.
-  const ipHash = await sha256(request.headers.get('cf-connecting-ip') || 'unknown');
-  const now = Date.now();
+function normalizeEmail(value: unknown): string {
+  return typeof value === 'string' ? value.trim().toLowerCase().slice(0, 254) : '';
+}
+
+function isUsableAdminCredential(credential: ProfileCredentialRow | null): boolean {
+  return Boolean(
+    credential?.id &&
+    credential.organization_id &&
+    credential.role &&
+    ['owner', 'admin'].includes(credential.role) &&
+    (credential.is_active === true || credential.is_active === 1),
+  );
+}
+
+async function getLoginLockResponse(
+  database: AuthD1Database,
+  ipHash: string,
+  now: number,
+): Promise<Response | null> {
   let previousAttempt: { window_started_at: string; attempts: number } | null;
   try {
     previousAttempt = await database.prepare(
@@ -194,34 +213,54 @@ async function handleLogin(
     return json({ error: 'AUTH_RATE_LIMIT_UNAVAILABLE' }, 503);
   }
 
-  const previousRetry = previousAttempt
+  const retryAfter = previousAttempt
     ? getLoginLockRetrySeconds(Number(previousAttempt.attempts), previousAttempt.window_started_at, now)
     : 0;
-  if (previousRetry > 0) {
-    return json({ error: 'RATE_LIMITED', retry_after_seconds: previousRetry }, 429, {
-      'retry-after': String(previousRetry),
+  if (retryAfter > 0) {
+    return json({ error: 'RATE_LIMITED', retry_after_seconds: retryAfter }, 429, {
+      'retry-after': String(retryAfter),
     });
   }
+  return null;
+}
 
-  let body: { email?: unknown; password?: unknown };
+async function readRequestObject(
+  request: Request,
+  maxBytes = 8192,
+): Promise<Record<string, unknown> | Response> {
   try {
     const rawBody = await request.text();
-    if (new TextEncoder().encode(rawBody).byteLength > 8192) {
+    if (new TextEncoder().encode(rawBody).byteLength > maxBytes) {
       return json({ error: 'INVALID_REQUEST' }, 400);
     }
     const parsed: unknown = JSON.parse(rawBody);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return json({ error: 'INVALID_REQUEST' }, 400);
     }
-    body = parsed as { email?: unknown; password?: unknown };
+    return parsed as Record<string, unknown>;
   } catch {
     return json({ error: 'INVALID_REQUEST' }, 400);
   }
+}
 
-  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 254) : '';
-  const suppliedPassword = typeof body.password === 'string' ? body.password : '';
-  const passwordTooLong = suppliedPassword.length > 256;
-  const password = suppliedPassword.slice(0, 256);
+async function handleChallenge(
+  request: Request,
+  database: AuthD1Database,
+  url: URL,
+): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
+  if (url.protocol !== 'https:') return json({ error: 'HTTPS_REQUIRED' }, 426);
+  if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
+
+  const body = await readRequestObject(request, 4096);
+  if (body instanceof Response) return body;
+  const email = normalizeEmail(body.email);
+  if (email.length < 3 || !email.includes('@')) return json({ error: 'INVALID_REQUEST' }, 400);
+
+  const now = Date.now();
+  const ipHash = await sha256(request.headers.get('cf-connecting-ip') || 'unknown');
+  const lockResponse = await getLoginLockResponse(database, ipHash, now);
+  if (lockResponse) return lockResponse;
 
   let credential: ProfileCredentialRow | null;
   try {
@@ -235,8 +274,86 @@ async function handleLogin(
     return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
   }
 
-  // Atomically reserve the attempt before PBKDF2. This prevents simultaneous
-  // requests from all passing the pre-check and starting expensive KDF work.
+  const usableAccount = isUsableAdminCredential(credential);
+  const parameters = getPasswordChallengeParameters(
+    usableAccount ? credential?.verifier : null,
+  );
+  const challengeId = crypto.randomUUID();
+  const challenge = createToken();
+  const challengeHash = await sha256(challenge);
+  const createdAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + 2 * 60 * 1000).toISOString();
+
+  try {
+    // Keep short-lived, single-use challenge records bounded for each IP.
+    await database.prepare(
+      'DELETE FROM customs_os_auth_challenges WHERE expires_at <= ? OR consumed_at IS NOT NULL AND consumed_at <= ?',
+    ).bind(createdAt, new Date(now - 10 * 60 * 1000).toISOString()).run();
+    const recent = await database.prepare(
+      'SELECT COUNT(*) AS count FROM customs_os_auth_challenges WHERE ip_hash = ? AND created_at > ?',
+    ).bind(ipHash, new Date(now - 5 * 60 * 1000).toISOString()).first<{ count: number }>();
+    if (Number(recent?.count ?? 0) >= 20) {
+      return json({ error: 'RATE_LIMITED', retry_after_seconds: 60 }, 429, { 'retry-after': '60' });
+    }
+    await database.prepare(
+      'INSERT INTO customs_os_auth_challenges ' +
+      '(challenge_id, user_id, email_normalized, purpose, challenge_hash, ip_hash, created_at, expires_at, consumed_at) ' +
+      "VALUES (?, ?, ?, 'login', ?, ?, ?, ?, NULL)",
+    ).bind(
+      challengeId,
+      usableAccount ? credential!.user_id : null,
+      email,
+      challengeHash,
+      ipHash,
+      createdAt,
+      expiresAt,
+    ).run();
+  } catch {
+    return json({ error: 'AUTH_CHALLENGE_UNAVAILABLE' }, 503);
+  }
+
+  return json({
+    challenge_id: challengeId,
+    challenge,
+    salt: parameters.salt,
+    iterations: parameters.iterations,
+  });
+}
+
+async function handleLogin(
+  request: Request,
+  database: AuthD1Database,
+  url: URL,
+): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' });
+  if (url.protocol !== 'https:') return json({ error: 'HTTPS_REQUIRED' }, 426);
+  if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
+
+  const ipHash = await sha256(request.headers.get('cf-connecting-ip') || 'unknown');
+  const now = Date.now();
+  const lockResponse = await getLoginLockResponse(database, ipHash, now);
+  if (lockResponse) return lockResponse;
+
+  const body = await readRequestObject(request);
+  if (body instanceof Response) return body;
+  // Never accept a raw password on this endpoint. PBKDF2 runs only in the browser.
+  if (Object.prototype.hasOwnProperty.call(body, 'password')) {
+    return json({ error: 'INVALID_REQUEST' }, 400);
+  }
+
+  const email = normalizeEmail(body.email);
+  const challengeId = typeof body.challenge_id === 'string' ? body.challenge_id : '';
+  const proof = typeof body.proof === 'string' ? body.proof : '';
+  if (
+    email.length < 3 ||
+    !email.includes('@') ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(challengeId) ||
+    !/^[0-9a-f]{64}$/i.test(proof)
+  ) {
+    return json({ error: 'INVALID_REQUEST' }, 400);
+  }
+
+  // Atomically reserve the attempt before challenge verification and proof work.
   const attemptedAt = new Date(now).toISOString();
   let attemptReservation: { attempts: number; window_started_at: string } | null;
   try {
@@ -267,17 +384,80 @@ async function handleLogin(
     });
   }
 
-  // Unknown accounts and malformed verifiers still perform a fixed-cost dummy KDF.
-  const passwordMatches = await verifyPassword(password, credential?.verifier ?? null);
-  const profileIsUsable = Boolean(
-    credential?.id &&
-    credential.organization_id &&
-    credential.role &&
-    ['owner', 'admin'].includes(credential.role) &&
-    (credential.is_active === true || credential.is_active === 1),
+  let challenge: AuthChallengeRow | null = null;
+  let credential: ProfileCredentialRow | null = null;
+  let challengeConsumed = false;
+  try {
+    challenge = await database.prepare(
+      'SELECT challenge_id, user_id, email_normalized, purpose, challenge_hash, ip_hash, created_at, expires_at, consumed_at ' +
+      'FROM customs_os_auth_challenges WHERE challenge_id = ? LIMIT 1',
+    ).bind(challengeId).first<AuthChallengeRow>();
+
+    const challengeMatchesRequest = Boolean(
+      challenge &&
+      challenge.challenge_id === challengeId &&
+      challenge.email_normalized === email &&
+      challenge.purpose === 'login' &&
+      challenge.ip_hash === ipHash &&
+      !challenge.consumed_at &&
+      /^[0-9a-f]{64}$/i.test(challenge.challenge_hash) &&
+      Date.parse(challenge.expires_at) > now,
+    );
+
+    if (challengeMatchesRequest) {
+      const consumed = await database.prepare(
+        "UPDATE customs_os_auth_challenges SET consumed_at = ? " +
+        "WHERE challenge_id = ? AND email_normalized = ? AND purpose = 'login' " +
+        'AND consumed_at IS NULL AND expires_at > ? AND ip_hash = ?',
+      ).bind(
+        attemptedAt,
+        challengeId,
+        email,
+        attemptedAt,
+        ipHash,
+      ).run();
+      challengeConsumed = Number(consumed.meta?.changes ?? 0) === 1;
+    }
+
+    credential = await database.prepare(
+      'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
+      'NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
+      'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
+      'WHERE c.email = ? LIMIT 1',
+    ).bind(email).first<ProfileCredentialRow>();
+  } catch {
+    return json({ error: 'AUTH_CHALLENGE_UNAVAILABLE' }, 503);
+  }
+
+  const safeChallengeHash = challenge && /^[0-9a-f]{64}$/i.test(challenge.challenge_hash)
+    ? challenge.challenge_hash.toLowerCase()
+    : '0'.repeat(64);
+  const proofMessage = 'customs-os:login:' + challengeId + ':' + safeChallengeHash;
+  let proofMatches = false;
+  try {
+    proofMatches = await verifyPasswordProof(
+      proof,
+      proofMessage,
+      credential?.verifier ?? null,
+    );
+  } catch {
+    return json({ error: 'AUTH_CHALLENGE_UNAVAILABLE' }, 503);
+  }
+
+  const profileIsUsable = isUsableAdminCredential(credential);
+  const challengeIsValid = Boolean(
+    challenge &&
+    challengeConsumed &&
+    challenge.user_id &&
+    credential &&
+    challenge.user_id === credential.user_id &&
+    challenge.email_normalized === email &&
+    challenge.purpose === 'login' &&
+    challenge.ip_hash === ipHash &&
+    Date.parse(challenge.expires_at) > now,
   );
 
-  if (!passwordMatches || passwordTooLong || !profileIsUsable || !credential) {
+  if (!proofMatches || !profileIsUsable || !credential || !challengeIsValid) {
     if (reservedAttempts >= AUTH_LOGIN_MAX_ATTEMPTS) {
       const remaining = getLoginLockRetrySeconds(
         reservedAttempts,
@@ -288,7 +468,7 @@ async function handleLogin(
         'retry-after': String(remaining),
       });
     }
-    // Unknown email, wrong password and inactive profile intentionally share one response.
+    // Unknown account, invalid proof and invalid/expired/replayed challenge share one response.
     return json({ error: 'INVALID_CREDENTIALS' }, 401);
   }
 
@@ -411,6 +591,7 @@ export async function handleAuthApi(
   database: AuthD1Database,
   url: URL = new URL(request.url),
 ): Promise<Response | null> {
+  if (url.pathname === '/api/auth/challenge') return handleChallenge(request, database, url);
   if (url.pathname === '/api/auth/login') return handleLogin(request, database, url);
   if (url.pathname === '/api/auth/session') return handleSession(request, database, url);
   if (url.pathname === '/api/auth/logout') return handleLogout(request, database, url);
