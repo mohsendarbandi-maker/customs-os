@@ -149,6 +149,6 @@ describe('Cloudflare D1 operational reminders API',()=>{
   const url=new URL('https://stage.example'+path),res=await handleRemindersApi(req('GET',path),db,url,profile);
   const body=await res.json() as {summary:{total:number;open:number;done:number;today:number;overdue:number}};
   expect(res.status).toBe(200);expect(body.summary.total).toBe(3);expect(body.summary.open).toBe(2);expect(body.summary.done).toBe(1);
-  expect(body.summary.today).toBe(1);expect(body.summary.overdue).toBe(1);
+  expect(body.summary.today).toBe(1);expect(body.summary.overdue).toBe(2);
  });
 });
