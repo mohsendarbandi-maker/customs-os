@@ -120,7 +120,19 @@ const resolveFile=(file:FileRow|null,shipment:ShipmentRow):{path:string|null;nam
   const sameShipment=file.shipment_id===shipment.id;
   const sameOwner=!file.shipment_id&&Boolean(shipment.client_id)&&file.client_id===shipment.client_id;
   if(!sameShipment&&!sameOwner)return fail('DECLARATION_FILE_SCOPE_MISMATCH',409);
-  if(!file.file_asset_id&&!file.storage_path)return fail('DECLARATION_FILE_BINARY_MISSING',409);
+  let metadata:Record<string,unknown>={};
+  if(file.metadata&&typeof file.metadata==='object'&&!Array.isArray(file.metadata)){
+    metadata=file.metadata as Record<string,unknown>;
+  }else if(typeof file.metadata==='string'){
+    try{
+      const parsed:unknown=JSON.parse(file.metadata);
+      if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))metadata=parsed as Record<string,unknown>;
+    }catch{metadata={};}
+  }
+  const telegramFileId=typeof metadata.telegramFileId==='string'?metadata.telegramFileId.trim():'';
+  const telegramMessageId=typeof metadata.telegramMessageId==='string'?metadata.telegramMessageId.trim():'';
+  if(!file.file_asset_id||!file.external_message_id||!telegramFileId||!telegramMessageId)
+    return fail('DECLARATION_FILE_BINARY_NOT_CONFIRMED',409);
   const path=file.storage_path||('telegram://'+file.file_asset_id);
   return {path,name:file.original_name,uploadedAt:new Date().toISOString(),id:file.id};
 };
