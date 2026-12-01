@@ -72,6 +72,29 @@ async function snapshot(db: FileManagerD1Database) {
     binaryFiles: 'Stored in Telegram separately; this backup contains D1 schema and rows.',
   };
 }
+export interface EncryptedD1BackupArtifact {
+  bytes: Uint8Array;
+  createdAt: string;
+  rowCount: number;
+  sha256: string;
+}
+
+export async function createEncryptedD1Backup(
+  db: FileManagerD1Database,
+  secret: string,
+  organizationId: string,
+): Promise<EncryptedD1BackupArtifact> {
+  if (secret.trim().length < 32 || !organizationId) throw new Error('D1_BACKUP_NOT_CONFIGURED');
+  const data = await snapshot(db);
+  const bytes = await encrypt(data, secret, organizationId);
+  return {
+    bytes,
+    createdAt: String(data.createdAt),
+    rowCount: Number(data.rowCount),
+    sha256: await sha256(bytes),
+  };
+}
+
 async function encrypt(payload: unknown, secret: string, organizationId: string) {
   if (typeof CompressionStream === 'undefined') throw new Error('GZIP_UNAVAILABLE');
   const plain = new TextEncoder().encode(JSON.stringify(payload, replacer));
@@ -103,15 +126,14 @@ export async function handleFileManagerDatabaseBackup(
   try {
     const destination = await resolveFileManagerArchiveDestination(env.MIGRATION_DB, profile.organization_id);
     if (!destination) return fail('FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS', 409);
-    const data = await snapshot(env.MIGRATION_DB);
-    const encrypted = await encrypt(data, secret, profile.organization_id);
-    if (encrypted.byteLength > MAX_TELEGRAM_BYTES) return fail('D1_BACKUP_TOO_LARGE', 413);
-    const createdAt = new Date().toISOString();
+    const backup = await createEncryptedD1Backup(env.MIGRATION_DB, secret, profile.organization_id);
+    if (backup.bytes.byteLength > MAX_TELEGRAM_BYTES) return fail('D1_BACKUP_TOO_LARGE', 413);
+    const createdAt = backup.createdAt;
     const fileName = 'CustomsOS-D1-' + createdAt.replace(/[:.]/g, '-') + '.cosdb';
     const form = new FormData();
     form.set('chat_id', destination.chatId);
-    form.set('caption', 'Customs OS encrypted D1 backup | ' + createdAt + ' | rows: ' + data.rowCount);
-    form.set('document', new Blob([encrypted], { type: 'application/octet-stream' }), fileName);
+    form.set('caption', 'Customs OS encrypted D1 backup | ' + createdAt + ' | rows: ' + backup.rowCount);
+    form.set('document', new Blob([backup.bytes], { type: 'application/octet-stream' }), fileName);
     const response = await fetcher('https://api.telegram.org/bot' + token + '/sendDocument', { method: 'POST', body: form });
     const body = await response.json().catch(() => null) as {
       ok?: boolean; result?: { message_id?: number; document?: { file_id?: string } };
@@ -121,8 +143,8 @@ export async function handleFileManagerDatabaseBackup(
     return json({
       ok: true,
       backup: {
-        fileName, sizeBytes: encrypted.byteLength, sha256: await sha256(encrypted),
-        telegramMessageId: String(messageId), createdAt, rowCount: data.rowCount,
+        fileName, sizeBytes: backup.bytes.byteLength, sha256: backup.sha256,
+        telegramMessageId: String(messageId), createdAt, rowCount: backup.rowCount,
         encrypted: true, binaryStorage: 'telegram',
       },
     }, 201);
