@@ -8,6 +8,7 @@ describe('Cloudflare D1 File Manager module', () => {
   const uploadJobs = read('supabase/migrations/20261024130735_file_manager_upload_jobs.sql');
   const reconciliation = read('supabase/migrations/20261024170055_file_manager_upload_reconciliation_fields.sql');
   const uploadWorker = read('worker/file-manager-upload-api.ts');
+  const backupWorker = read('worker/file-manager-backup-api.ts');
   const apiWorker = read('worker/file-manager-api.ts');
   const apiTests = read('worker/file-manager-api.test.ts');
   const page = read('src/pages/FileManagerPage.tsx');
@@ -66,17 +67,33 @@ describe('Cloudflare D1 File Manager module', () => {
     expect(picker).toContain('دریافت اسناد مرتبط از فایل‌منیجر Cloudflare ناموفق بود.');
   });
 
-  it('clearly marks Windows sync, full ZIP, folder copy and physical Telegram deletion as migrating', () => {
-    expect(page).toContain('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است');
-    expect(page).toContain('خروجی ZIP کامل سازمان در حال انتقال به Cloudflare است');
-    expect(page).toContain('کپی کامل شاخه در حال انتقال به Cloudflare است');
-    expect(page).toContain('در حال انتقال به Cloudflare');
-    expect(page).toContain('فایل‌های محلی یا آرشیو ایجاد نشد');
+  it('enables folder sync only after a database backup has been posted to Telegram', () => {
+    const backupAt = page.indexOf('createCloudflareFileManagerDatabaseBackup()');
+    const uploadAt = page.indexOf('uploadCloudflareFileManagerFile(item.file');
+    expect(page).toContain('const runWindowsSync=async');
+    expect(backupAt).toBeGreaterThan(-1);
+    expect(uploadAt).toBeGreaterThan(backupAt);
+    expect(page).toContain('همگام‌سازی فایل با تلگرام');
+    expect(backupWorker).toContain('D1_BACKUP_ENCRYPTION_KEY');
+    expect(backupWorker).toContain('D1_BACKUP_TOO_LARGE');
+    expect(backupWorker).toContain('binaryStorage: \'telegram\'');
+    expect(adapter).toContain('/api/file-manager/uploads/db-backup');
   });
 
-  it('keeps the Cloudflare compatibility helper and disables the old portable sync service safely', () => {
+  it('imports ZIP files without deleting or overwriting existing Telegram archives', () => {
+    expect(page).toContain('unzipSync');
+    expect(page).toContain('await runWindowsSync(inputs)');
+    expect(page).toContain('هیچ فایل قبلی حذف یا بازنویسی نشد');
+    expect(page).toContain('نسخه اصلی تلگرام حذف نمی‌شود');
+    expect(page).toContain("if (!['owner', 'admin'].includes(role))");
+    expect(page).not.toContain('if (!true ||');
+  });
+
+  it('keeps full organization ZIP export and recursive folder copy explicitly unavailable', () => {
+    expect(page).toContain('خروجی ZIP مستقل فعلاً فعال نیست');
+    expect(page).toContain('کپی کامل شاخه در حال انتقال به Cloudflare است');
+    expect(portable).toContain('در حال انتقال به Cloudflare');
     expect(existsSync(resolve(process.cwd(), 'src/lib/fileManager.ts'))).toBe(true);
     expect(existsSync(resolve(process.cwd(), 'src/lib/fileManagerPortableSyncService.ts'))).toBe(true);
-    expect(portable).toContain('همگام‌سازی کامل سازمان و بسته ZIP در حال انتقال به Cloudflare است.');
   });
 });
