@@ -35,7 +35,12 @@ export const FileManagerFilePicker: React.FC<Props> = ({ open, organizationId, s
         const unique = new Map<string, FileManagerFileReference>();
         fileLists.forEach((list, index) => {
           for (const row of list.items) {
-            if ((row.file_asset_id || row.storage_path) && supported(row) && !row.is_archived && !unique.has(row.id)) {
+            const hasTelegramReceipt = Boolean(
+              row.file_asset_id && row.external_message_id &&
+              typeof row.metadata?.telegramFileId === 'string' && row.metadata.telegramFileId.trim() &&
+              typeof row.metadata?.telegramMessageId === 'string' && row.metadata.telegramMessageId.trim()
+            );
+            if (hasTelegramReceipt && supported(row) && !row.is_archived && !unique.has(row.id)) {
               unique.set(row.id, { ...row, folder_name: scopedFolders[index].display_name });
             }
           }
