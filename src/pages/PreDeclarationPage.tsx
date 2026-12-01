@@ -49,7 +49,7 @@ const fromResponse=(data:ShipmentCustomsResponse):FormState=>{
     packageCount:display(d?.package_count??data.shipment.cargo_count),
     warehouseReceiptNo:d?.warehouse_receipt_no||'',
     warehouseReceiptDateShamsi:d?.warehouse_receipt_date_shamsi||'',
-    proformaNo:d?.proforma_no||'',
+    proformaNo:d?.proforma_no||data.shipment.case_proforma_no||'',
     invoiceNo:d?.invoice_no||'',
     cargoDescription:d?.cargo_description||'',
     originCountry:d?.origin_country||'',transactionCountry:d?.transaction_country||'',
