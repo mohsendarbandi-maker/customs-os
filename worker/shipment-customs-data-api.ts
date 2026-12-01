@@ -268,7 +268,7 @@ export const handleShipmentCustomsDataApi = async (
         'cargo_description,origin_country,transaction_country,delivery_term,invoice_amount,invoice_currency,'+
         'bank_name,bank_branch,bank_branch_code,lc_number,duty_rate,tariff_code,net_weight_kg,gross_weight_kg,'+
         'bill_of_lading,insurance_irr,required_documents,sata_code,source_method,source_text,created_by,created_at,updated_at) '+
-        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) '+
+        'VALUES (' + Array(35).fill('?').join(',') + ') '+
         'ON CONFLICT(shipment_id) DO UPDATE SET organization_id=excluded.organization_id,'+
         'customs_office_id=excluded.customs_office_id,customs_regime=excluded.customs_regime,'+
         'vessel_type=excluded.vessel_type,registration_order_no=excluded.registration_order_no,'+
