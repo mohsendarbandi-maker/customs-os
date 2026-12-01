@@ -10,6 +10,7 @@ describe('Cloudflare cases module migration boundary', () => {
   const casesApi = read('src/lib/cloudflareCases.ts');
   const registry = read('src/pages/CaseRegistryPage.tsx');
   const history = read('src/pages/CaseHistoryPage.tsx');
+  const caseDetail = read('src/pages/CaseStagePage.tsx');
   const transfer = read('src/components/CloudflareTransferNotice.tsx');
 
   it('uses only the D1 case selector API and does not retain a Supabase fallback', () => {
@@ -32,10 +33,12 @@ describe('Cloudflare cases module migration boundary', () => {
     expect(casesApi).toContain("'/api/cases/' + encodeURIComponent(id) + '/history'");
   });
 
-  it('shows a clear migration notice for case features without a D1 equivalent', () => {
+  it('uses D1 for case detail and shows notices only for unported case operations', () => {
+    expect(caseDetail).not.toMatch(/supabase|@supabase/i);
+    expect(caseDetail).toContain('cloudflareCasesApi.list');
+    expect(caseDetail).toContain('cloudflareCasesApi.get');
     for (const path of [
       'src/pages/CaseOperationsPage.tsx',
-      'src/pages/CaseStagePage.tsx',
       'src/pages/CaseAlertsPage.tsx',
       'src/pages/ShipmentCaseLinkPage.tsx',
       'src/pages/CaseAlertPanel.tsx',
