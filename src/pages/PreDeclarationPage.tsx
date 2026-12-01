@@ -5,7 +5,7 @@ import{cloudflareShipmentCustomsDataApi,ShipmentCustomsDataApiError,type Shipmen
 
 type FormState={
   customsOfficeId:string;customsRegime:string;registrationOrderId:string;registrationOrderNo:string;
-  registrationOrderDateShamsi:string;vesselType:string;packageCount:string;warehouseReceiptNo:string;
+  registrationOrderDateShamsi:string;proformaDate:string;invoiceDate:string;vesselType:string;packageCount:string;warehouseReceiptNo:string;
   warehouseReceiptDateShamsi:string;proformaNo:string;invoiceNo:string;cargoDescription:string;
   originCountry:string;transactionCountry:string;deliveryTerm:string;invoiceAmount:string;invoiceCurrency:string;
   bankName:string;bankBranch:string;bankBranchCode:string;lcNumber:string;dutyRate:string;tariffCode:string;
@@ -14,7 +14,7 @@ type FormState={
 };
 const emptyForm=():FormState=>({
   customsOfficeId:'',customsRegime:'',registrationOrderId:'',registrationOrderNo:'',
-  registrationOrderDateShamsi:'',vesselType:'',packageCount:'',warehouseReceiptNo:'',
+  registrationOrderDateShamsi:'',proformaDate:'',invoiceDate:'',vesselType:'',packageCount:'',warehouseReceiptNo:'',
   warehouseReceiptDateShamsi:'',proformaNo:'',invoiceNo:'',cargoDescription:'',originCountry:'',
   transactionCountry:'',deliveryTerm:'',invoiceAmount:'',invoiceCurrency:'USD',bankName:'',
   bankBranch:'',bankBranchCode:'',lcNumber:'',dutyRate:'',tariffCode:'',netWeightKg:'',
@@ -44,6 +44,7 @@ const fromResponse=(data:ShipmentCustomsResponse):FormState=>{
     registrationOrderId:order?.id||data.shipment.registration_order_id||'',
     registrationOrderNo:d?.registration_order_no||order?.order_number||data.shipment.case_registration_order_no||'',
     registrationOrderDateShamsi:d?.registration_order_date_shamsi||'',
+    proformaDate:d?.proforma_date||'',invoiceDate:d?.invoice_date||'',
     vesselType:d?.vessel_type||'',
     packageCount:display(d?.package_count??data.shipment.cargo_count),
     warehouseReceiptNo:d?.warehouse_receipt_no||'',
@@ -70,6 +71,7 @@ const toInput=(form:FormState):ShipmentCustomsInput=>({
   customsOfficeId:form.customsOfficeId,customsRegime:form.customsRegime,
   registrationOrderId:form.registrationOrderId||null,registrationOrderNo:form.registrationOrderNo||null,
   registrationOrderDateShamsi:form.registrationOrderDateShamsi||null,
+  proformaDate:form.proformaDate||null,invoiceDate:form.invoiceDate||null,
   vesselType:form.vesselType||null,packageCount:numberValue(form.packageCount),
   warehouseReceiptNo:form.warehouseReceiptNo||null,warehouseReceiptDateShamsi:form.warehouseReceiptDateShamsi||null,
   proformaNo:form.proformaNo||null,invoiceNo:form.invoiceNo||null,cargoDescription:form.cargoDescription||null,
@@ -178,8 +180,8 @@ export const PreDeclarationPage:React.FC=()=>{
       'رویه: '+regimeName(form.customsRegime),
       'ثبت سفارش: '+form.registrationOrderNo,
       'تاریخ صدور ثبت سفارش (میلادی): '+(order?.order_date||''),
-      'شماره پروفرما: '+form.proformaNo,
-      'شماره اینویس: '+form.invoiceNo,
+      'شماره پروفرما: '+form.proformaNo+' | تاریخ میلادی: '+form.proformaDate,
+      'شماره اینویس: '+form.invoiceNo+' | تاریخ میلادی: '+form.invoiceDate,
       'شماره بارنامه: '+form.billOfLading,
       'قبض انبار: '+form.warehouseReceiptNo+' | '+form.warehouseReceiptDateShamsi,
       'شرح کالا: '+form.cargoDescription,
@@ -237,7 +239,9 @@ export const PreDeclarationPage:React.FC=()=>{
             <Field label="تاریخ صدور ثبت سفارش (شمسی)" value={form.registrationOrderDateShamsi} onChange={value=>setField('registrationOrderDateShamsi',value)} placeholder="۱۴۰۵/۰۱/۰۱"/>
             <Field label="نوع کشتی" value={form.vesselType} onChange={value=>setField('vesselType',value)} placeholder="ایرانی / خارجی"/>
             <Field label="شماره پروفرما" value={form.proformaNo} onChange={value=>setField('proformaNo',value)} dir="ltr"/>
+            <Field label="تاریخ پروفرما (میلادی)" value={form.proformaDate} onChange={value=>setField('proformaDate',value)} placeholder="2026-01-15" dir="ltr"/>
             <Field label="شماره اینویس" value={form.invoiceNo} onChange={value=>setField('invoiceNo',value)} dir="ltr"/>
+            <Field label="تاریخ اینویس (میلادی)" value={form.invoiceDate} onChange={value=>setField('invoiceDate',value)} placeholder="2026-01-15" dir="ltr"/>
             {data.registrationOrder&&<div className="rounded-xl border app-border bg-[var(--surface-2)] p-3 text-xs app-muted">
               <div className="font-bold text-[var(--text)]">مشخصات بانکی از دستور ثبت سفارش</div>
               <div className="mt-1">تاریخ صدور میلادی: {data.registrationOrder.order_date||'—'}</div>
