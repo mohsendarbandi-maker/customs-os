@@ -22,9 +22,7 @@ interface ShipmentRow extends Record<string, unknown> {
   case_id: string | null;
   client_id: string | null;
   registration_order_id: string | null;
-  registration_order_no: string | null;
   case_registration_order_no: string | null;
-  case_proforma_no: string | null;
   customs_office_id: string | null;
 }
 interface CustomsDataRow extends Record<string, unknown> {
@@ -117,7 +115,7 @@ const findOrder = (db:ShipmentCustomsD1Database,org:string,id:string|null,number
 };
 const readContext = async(db:ShipmentCustomsD1Database,shipment:ShipmentRow,org:string,data:CustomsDataRow|null) => {
   const orderId=shipment.registration_order_id;
-  const orderNumber=data?.registration_order_no||shipment.registration_order_no||shipment.case_registration_order_no||null;
+  const orderNumber=data?.registration_order_no||shipment.case_registration_order_no||null;
   let registrationOrder:RegistrationOrderRow|null=null;
   if(orderId)registrationOrder=await findOrder(db,org,orderId,null) as RegistrationOrderRow|null;
   if(!registrationOrder&&orderNumber){
