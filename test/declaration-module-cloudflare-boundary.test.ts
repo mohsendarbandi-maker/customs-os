@@ -7,6 +7,7 @@ const read=(relative:string)=>fs.readFileSync(path.join(root,relative),'utf8');
 
 describe('declaration and customs workflow Cloudflare migration boundary',()=>{
   const activePages=[
+    'src/pages/PreDeclarationPage.tsx',
     'src/pages/DeclarationOperationsChecklistPage.tsx',
     'src/pages/ExitPage.tsx',
   ];
@@ -27,8 +28,13 @@ describe('declaration and customs workflow Cloudflare migration boundary',()=>{
   });
 
   it('connects active operational screens to the authenticated D1 endpoints',()=>{
+    const pre=read('src/pages/PreDeclarationPage.tsx');
     const checklist=read('src/pages/DeclarationOperationsChecklistPage.tsx');
     const exit=read('src/pages/ExitPage.tsx');
+    expect(pre).toContain('cloudflareShipmentCustomsDataApi.get');
+    expect(pre).toContain('cloudflareShipmentCustomsDataApi.save');
+    expect(pre).toContain('proformaDate');
+    expect(pre).toContain('invoiceDate');
     expect(checklist).toContain('cloudflareDeclarationExitApi.get');
     expect(checklist).toContain('cloudflareDeclarationExitApi.updateChecklistItem');
     expect(checklist).toContain('CustomsDeclarationWorkflow');
