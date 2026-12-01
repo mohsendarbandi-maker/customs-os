@@ -38,10 +38,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
 
       - name: Validate auth verifier configuration without reading any password or verifier
         run: npm run auth:verifier:check
