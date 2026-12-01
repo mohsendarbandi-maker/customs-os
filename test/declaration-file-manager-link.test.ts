@@ -36,7 +36,7 @@ describe('declaration documents reuse canonical File Manager records', () => {
     expect(baseMigration).toContain('declaration_file_manager_file_id uuid');
     expect(baseMigration).toContain('references public.file_manager_files(id)');
     expect(registration).toContain('declaration_file_manager_file_id');
-    expect(registration).toContain('سند دوباره آپلود نمی‌شود');
+    expect(registration).toContain('فایل دوباره آپلود نمی‌شود');
     expect(picker).not.toContain('supabase.storage');
   });
 
