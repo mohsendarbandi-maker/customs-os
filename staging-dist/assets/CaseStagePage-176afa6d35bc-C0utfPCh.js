@@ -1,0 +1,1 @@
+import{j as e}from"./index-176afa6d35bc-DBmXR0BJ.js";import{C as o}from"./CloudflareTransferNotice-176afa6d35bc-Ceg_Y6LC.js";const s=()=>e.jsx(o,{title:"مراحل و گردش کار پرونده",description:"تغییر مرحله، اطلاعات گمرکی، اظهارنامه و چک‌لیست هنوز API کامل Cloudflare ندارند؛ هیچ مرحله‌ای از روی اطلاعات ناقص تأیید نمی‌شود."});export{s as CaseStagePage};

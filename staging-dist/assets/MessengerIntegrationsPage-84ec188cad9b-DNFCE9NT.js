@@ -1,1 +1,0 @@
-import{j as e}from"./index-84ec188cad9b-T3R9QKJl.js";import{C as r}from"./CloudflareTransferNotice-84ec188cad9b-CRXuOwyA.js";const s=()=>e.jsx(r,{title:"اتصال پیام‌رسان‌ها",description:"مدیریت اتصال بله، روبیکا، تلگرام و واتساپ تا انتقال امن توکن‌ها، وب‌هوک‌ها و عملیات پیام‌رسان به Cloudflare موقتاً غیرفعال است."});export{s as MessengerIntegrationsPage,s as default};

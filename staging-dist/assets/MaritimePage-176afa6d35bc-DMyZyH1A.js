@@ -1,0 +1,1 @@
+import{j as r}from"./index-176afa6d35bc-DBmXR0BJ.js";import{C as t}from"./CloudflareTransferNotice-176afa6d35bc-Ceg_Y6LC.js";const a=()=>r.jsx(t,{title:"مدیریت دریایی و کشتیرانی",description:"ثبت و ویرایش اطلاعات بارنامه، کشتی، کشتیرانی، تماس‌ها و رویدادهای رهگیری تا انتقال APIهای دریایی و کنترل روابط به Cloudflare D1 موقتاً غیرفعال است."});export{a as MaritimePage,a as default};
