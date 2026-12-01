@@ -19,6 +19,7 @@ import {
   getCloudflareFileManagerArchiveStatus,
   uploadCloudflareFileManagerFile,
   createCloudflareFileManagerDatabaseBackup,
+  createCloudflareFileManagerContentSha256,
 } from '../lib/cloudflareFileManager';
 import { getSavedSyncDirectoryHandle, saveSyncDirectoryHandle, clearSavedSyncDirectoryHandle, requestSyncDirectoryPermission } from '../lib/fileManagerSync';
 import { useAuth } from '../context/AuthContext';
@@ -509,15 +510,39 @@ export const FileManagerPage: React.FC = () => {
         if(!folder){failed++;setSyncProgress({percent:pct,phase:'مسیر پوشه در D1 تطبیق نداشت',currentItem:item.relativePath,foldersCreated:0,downloaded:0,uploaded,identical,metadataWritten:0,bytesSaved,failed,conflicts,oversized});continue;}
         const folderFiles=existingByFolder.get(folder.id)||[];
         const same=folderFiles.filter(existing=>normalize(existing.original_name)===normalize(item.file.name));
-        if(same.some(existing=>existing.size_bytes===item.file.size&&Boolean(existing.file_asset_id))){identical++;continue;}
-        if(same.length)conflicts++;
+        let identicalByContent=false;
         try{
+          const localSha256=await createCloudflareFileManagerContentSha256(item.file);
+          for(const existing of same){
+            if(existing.size_bytes!==item.file.size||!existing.file_asset_id||!existing.external_message_id)continue;
+            let archivedSha256=typeof existing.metadata?.contentSha256==='string'
+              ? existing.metadata.contentSha256.toLowerCase() : '';
+            if(!/^[a-f0-9]{64}$/.test(archivedSha256)){
+              try{
+                const archivedBlob=await downloadCloudflareFileManagerFile(existing.file_asset_id);
+                archivedSha256=await createCloudflareFileManagerContentSha256(archivedBlob);
+              }catch{
+                // Missing/unavailable legacy binaries are never treated as identical.
+                continue;
+              }
+            }
+            if(archivedSha256===localSha256){identicalByContent=true;break;}
+          }
+          if(identicalByContent){identical++;continue;}
+          if(same.length)conflicts++;
           const name=windowsName(item.file.name);
           const input={folderId:folder.id,...(folder.shipment_id?{shipmentId:folder.shipment_id}:{}),documentType:'OTHER',documentName:name,tags:['بازیابی از ویندوز'],operationSections:[] as string[]};
           const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(item.file,input);
-          await uploadCloudflareFileManagerFile(item.file,{...input,idempotencyKey});
+          const receipt=await uploadCloudflareFileManagerFile(item.file,{...input,idempotencyKey});
           uploaded++;bytesSaved+=item.file.size;
-          folderFiles.push({id:'sync-'+idempotencyKey,folder_id:folder.id,shipment_id:folder.shipment_id,client_id:folder.client_id,file_asset_id:'stored',original_name:name,mime_type:item.file.type||'application/octet-stream',size_bytes:item.file.size,external_message_id:null,document_type:'OTHER',tags:['بازیابی از ویندوز'],metadata:{telegramFileId:'stored'},shipment_document_id:null,customs_document_id:null,storage_path:'telegram://stored',operation_sections:[],is_archived:false,created_at:new Date().toISOString()});
+          folderFiles.push({
+            id:receipt.fileAssetId,folder_id:folder.id,shipment_id:folder.shipment_id,client_id:folder.client_id,
+            file_asset_id:receipt.fileAssetId,original_name:name,mime_type:item.file.type||'application/octet-stream',
+            size_bytes:item.file.size,external_message_id:receipt.externalMessageId,document_type:'OTHER',
+            tags:['بازیابی از ویندوز'],metadata:{source:'cloudflare_worker_telegram_archive',contentSha256:localSha256},
+            shipment_document_id:null,customs_document_id:null,storage_path:'telegram://'+receipt.fileAssetId,
+            operation_sections:[],is_archived:false,created_at:new Date().toISOString(),
+          });
           existingByFolder.set(folder.id,folderFiles);
         }catch{failed++;}
         setSyncProgress({percent:pct,phase:'همگام‌سازی فایل با تلگرام',currentItem:item.relativePath,foldersCreated:0,downloaded:0,uploaded,identical,metadataWritten:0,bytesSaved,failed,conflicts,oversized});
