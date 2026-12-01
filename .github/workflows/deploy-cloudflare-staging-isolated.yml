@@ -119,12 +119,15 @@ jobs:
           assert(d1?.database_name === 'customs-os-migration-staging' &&
             String(d1.database_id).toLowerCase() === databaseId, 'Isolated Worker D1 binding mismatch.');
 
-          const [subdomain, routes, domains, database] = await Promise.all([
+          const [subdomain, routes, domains, database, secrets] = await Promise.all([
             apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/subdomain'),
             apiGet('/zones/' + zoneId + '/workers/routes'),
             apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/domains'),
             apiGet('/accounts/' + encodeURIComponent(accountId) + '/d1/database/' + databaseId),
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/secrets'),
           ]);
+          assert(secrets.some((item) => item.name === 'D1_BACKUP_ENCRYPTION_KEY'),
+            'Encrypted D1 backup key secret is missing from the isolated Worker.');
           assert(subdomain?.subdomain === 'mohsen-darbandi', 'Unexpected workers.dev account subdomain.');
           assert(database?.name === 'customs-os-migration-staging' &&
             String(database?.uuid || database?.id || database?.database_id).toLowerCase() === databaseId,
@@ -310,7 +313,14 @@ jobs:
           const routeBindings = routes.filter((item) => item.script === worker);
           const domainBindings = domains.filter((item) => String(item.service || '').toLowerCase() === worker.toLowerCase());
           if (routeBindings.length || domainBindings.length) throw new Error('Isolated Worker unexpectedly received a production route or custom domain.');
+          const [settings, secrets] = await Promise.all([
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/settings'),
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/secrets'),
+          ]);
           const bindings = settings?.bindings || [];
+          if (!secrets.some((item) => item.name === 'D1_BACKUP_ENCRYPTION_KEY')) {
+            throw new Error('D1 backup encryption secret binding is missing on the isolated Worker.');
+          }
           const d1 = bindings.find((item) => item.name === 'MIGRATION_DB' && item.type === 'd1');
           const legacy = bindings.find((item) => item.name === 'LEGACY_STAGING' && item.type === 'service');
           if (!d1 || String(d1.database_id || '').toLowerCase() !== databaseId || !legacy || legacy.service !== 'customs-os-migration-staging') {
