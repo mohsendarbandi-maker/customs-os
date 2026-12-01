@@ -121,6 +121,11 @@ const withExtension = (name: string, mime: string) => {
   };
   return name + '.' + (extensions[mime] || 'bin');
 };
+const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+};
+
 const readBodyBounded = async (request: Request, declaredSize: number): Promise<Uint8Array> => {
   if (!request.body) throw new Error('EMPTY_FILE_BODY');
   const reader = request.body.getReader();
@@ -218,6 +223,7 @@ const completeUploadJob = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
   job: UploadJob,
+  contentSha256: string,
 ) => {
   if (
     job.status !== 'receipt_recorded' ||
@@ -244,6 +250,7 @@ const completeUploadJob = async (
     documentName: job.document_name,
     documentType: job.document_type,
     archiveJobId: job.id,
+    contentSha256,
   };
   const after = {
     id: job.file_manager_file_id,
@@ -403,7 +410,15 @@ export const handleFileManagerUpload = async (
           sizeBytes:job.size_bytes,folderId:job.folder_id,uploadJobId:job.id,alreadyStored:true,
         });
       }
-      if (job.status === 'receipt_recorded') return completeUploadJob(env.MIGRATION_DB,profile,job);
+      if (job.status === 'receipt_recorded') {
+        let retryBytes: Uint8Array;
+        try {
+          retryBytes = await readBodyBounded(request,declaredSize);
+        } catch {
+          return fail('FILE_SIZE_MISMATCH',400);
+        }
+        return completeUploadJob(env.MIGRATION_DB,profile,job,await sha256Hex(retryBytes));
+      }
       if (job.status === 'uploading' || job.status === 'reconcile_required') {
         return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
       }
@@ -455,6 +470,8 @@ export const handleFileManagerUpload = async (
       ).bind(new Date().toISOString(),job.id,profile.organization_id).run();
       return fail('FILE_SIZE_MISMATCH',400);
     }
+
+    const contentSha256 = await sha256Hex(bytes);
 
     const caption = [
       'Customs OS',
@@ -519,7 +536,7 @@ export const handleFileManagerUpload = async (
     const receipt = await env.MIGRATION_DB.prepare(uploadJobSelect)
       .bind(profile.organization_id,idempotencyKey).first<UploadJob>();
     if (!receipt) return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
-    return completeUploadJob(env.MIGRATION_DB,profile,receipt);
+    return completeUploadJob(env.MIGRATION_DB,profile,receipt,contentSha256);
   } catch (error) {
     const code = error instanceof Error ? error.message : String(error);
     return fail(code === 'FILE_UPLOAD_RECONCILIATION_REQUIRED' ? code : 'FILE_MANAGER_UPLOAD_NOT_READY',503);
