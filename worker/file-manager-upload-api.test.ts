@@ -38,6 +38,7 @@ type Job = {
   telegram_file_unique_id: string | null;
   external_message_id: string | null;
   error_code: string | null;
+  content_sha256: string | null;
   created_by: string;
 };
 
@@ -106,9 +107,17 @@ class FakeD1 implements FileManagerD1Database {
         client_id:clientId as string|null,original_name:String(originalName),document_name:String(documentName),
         mime_type:String(mimeType),size_bytes:Number(sizeBytes),document_type:String(documentType),
         tags:String(tags),operation_sections:String(operationSections),status:'uploading',telegram_chat_id:null,telegram_connection_id:null,
-        telegram_file_id:null,telegram_file_unique_id:null,external_message_id:null,error_code:null,
+        telegram_file_id:null,telegram_file_unique_id:null,external_message_id:null,error_code:null,content_sha256:null,
         created_by:String(createdBy),
       };
+      return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith('UPDATE file_manager_upload_jobs SET content_sha256=')) {
+      if (!this.job || this.job.status !== 'uploading') return { meta: { changes: 0 } };
+      const [contentSha256,_updatedAt,jobId,organizationId,expectedSha256] = values;
+      if (this.job.id !== jobId || this.job.organization_id !== organizationId ||
+          (this.job.content_sha256 && this.job.content_sha256 !== expectedSha256)) return { meta: { changes: 0 } };
+      this.job.content_sha256 = String(contentSha256);
       return { meta: { changes: 1 } };
     }
     if (sql.startsWith('UPDATE file_manager_upload_jobs SET status=\'receipt_recorded\'')) {
@@ -145,6 +154,7 @@ class FakeD1 implements FileManagerD1Database {
         external_message_id:insert.values[8],
         size_bytes:insert.values[7],
         operation_sections:insert.values[13],
+        metadata:JSON.parse(String(insert.values[11])),
       };
     }
     if (this.job) this.job.status='stored';
@@ -213,6 +223,8 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(db.job?.operation_sections).toBe(JSON.stringify(['evaluation','exit']));
     expect(db.storedFile?.file_asset_id).toBe(body.fileAssetId);
     expect(db.storedFile?.operation_sections).toBe(JSON.stringify(['evaluation','exit']));
+    expect(db.job?.content_sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect((db.storedFile?.metadata as Record<string,unknown>).contentSha256).toBe(db.job?.content_sha256);
     const uploadLedger = db.runs.find((item) => item.sql.startsWith('INSERT OR IGNORE INTO file_manager_upload_jobs'));
     expect(uploadLedger?.sql).toContain('tags,operation_sections,status');
     expect(uploadLedger?.values).toHaveLength(17);
