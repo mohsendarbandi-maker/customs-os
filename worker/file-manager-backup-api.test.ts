@@ -23,6 +23,7 @@ class FakeD1 implements FileManagerD1Database {
   destination = { eligible_records: 4, distinct_chat_ids: 1, distinct_connection_ids: 1, chat_id: '-1001234567890', connection_id: '11111111-1111-4111-8111-111111111111' };
   schema = [
     { type: 'table', name: 'clients', tbl_name: 'clients', sql: 'CREATE TABLE clients (id TEXT)' },
+    { type: 'table', name: 'd1_migrations', tbl_name: 'd1_migrations', sql: 'CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT)' },
     { type: 'index', name: 'idx_clients', tbl_name: 'clients', sql: 'CREATE INDEX idx_clients ON clients(id)' },
   ];
   prepare(sql: string) { return new FakeStatement(sql, this); }
