@@ -13,7 +13,7 @@ class FakeStatement implements FileManagerD1Statement {
   async all<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
     if (this.sql.includes('sqlite_master')) return { results: this.db.schema as T[] };
     if (this.sql.startsWith('SELECT * FROM "clients"')) {
-      return (Number(this.values[1] || 0) === 0 ? [{ id: 'c1', name: 'test' }] : []) as T[];
+      return { results: (Number(this.values[1] || 0) === 0 ? [{ id: 'c1', name: 'test' }] : []) as T[] };
     }
     throw new Error('Unexpected SQL ' + this.sql);
   }
