@@ -23,6 +23,7 @@ interface ShipmentRow extends Record<string, unknown> {
   client_id: string | null;
   registration_order_id: string | null;
   case_registration_order_no: string | null;
+  case_proforma_no: string | null;
   customs_office_id: string | null;
 }
 interface CustomsDataRow extends Record<string, unknown> {
