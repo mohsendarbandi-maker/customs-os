@@ -17,6 +17,7 @@ describe('Cloudflare mode host detection', () => {
     'chat.darbandicommercial.ir',
     'reminders.darbandicommercial.ir',
     'customs-os-migration-staging.mohsen-darbandi.workers.dev',
+    'customs-os-migration-staging-isolated.mohsen-darbandi.workers.dev',
     'customs-os-migration-staging.example.workers.dev',
   ])('enables Cloudflare mode on %s', (hostname) => {
     setHostname(hostname);
@@ -42,6 +43,9 @@ describe('Cloudflare mode host detection', () => {
 
   it('limits D1-ready route eligibility to the isolated migration Worker host', () => {
     setHostname('customs-os-migration-staging.account.workers.dev');
+    expect(isCloudflareMigrationStagingHost()).toBe(true);
+
+    setHostname('customs-os-migration-staging-isolated.mohsen-darbandi.workers.dev');
     expect(isCloudflareMigrationStagingHost()).toBe(true);
 
     setHostname('darbandicommercial.ir');
