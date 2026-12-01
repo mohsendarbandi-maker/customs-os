@@ -46,12 +46,16 @@ describe('chat architecture invariants',()=>{
     expect(api).toContain('SELECT id,case_id FROM shipments WHERE id=? AND organization_id=? LIMIT 1');
   });
 
-  it('keeps kotaj registration disabled until its D1 API and Jalali date validation are migrated',()=>{
+  it('registers kotaj through the authenticated D1 API and links File Manager documents',()=>{
     const page=read('src/pages/DeclarationRegistrationPage.tsx');
-    expect(page).not.toContain('supabase');
+    const api=read('src/lib/cloudflareCustomsDeclarations.ts');
+    expect(page).not.toMatch(/supabase|@supabase/i);
     expect(page).not.toContain('JalaliDateTimePicker');
-    expect(page).toContain('CloudflareTransferNotice');
-    expect(page).toContain('title="ثبت اظهارنامه"');
+    expect(page).toContain('cloudflareCustomsDeclarationsApi.create');
+    expect(page).toContain('cloudflareCustomsDeclarationsApi.update');
+    expect(page).toContain('FileManagerFilePicker');
+    expect(api).toContain('/api/declarations');
+    expect(api).toContain('KOTTAJ_NUMBER_ALREADY_EXISTS');
   });
 
   it('uses one shared conversation dataset for hierarchy rendering',()=>{
