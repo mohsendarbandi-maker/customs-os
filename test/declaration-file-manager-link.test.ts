@@ -12,6 +12,12 @@ describe('declaration documents reuse canonical File Manager records', () => {
   it('links existing File Manager records through the D1 declaration API without a second binary upload', () => {
     const api = read('worker/customs-declarations-api.ts');
     const adapter = read('src/lib/cloudflareCustomsDeclarations.ts');
+    expect(picker).toContain('row.external_message_id');
+    expect(picker).toContain('row.metadata?.telegramFileId');
+    expect(picker).toContain('row.metadata?.telegramMessageId');
+    expect(api).toContain('DECLARATION_FILE_BINARY_NOT_CONFIRMED');
+    expect(api).toContain('telegramMessageId');
+
     expect(registration).not.toMatch(/supabase|@supabase/i);
     expect(registration).toContain('FileManagerFilePicker');
     expect(registration).toContain('declarationFileManagerFileId');
