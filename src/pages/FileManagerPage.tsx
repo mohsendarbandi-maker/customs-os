@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { unzipSync } from 'fflate';
 import {
   ArrowRight, CheckCircle2, ChevronDown, ChevronLeft, Copy, ClipboardPaste,
   Download, Eye, FileText, Folder, FolderOpen, Loader2, MessageCircle,
@@ -17,7 +18,9 @@ import {
   downloadCloudflareFileManagerFile,
   getCloudflareFileManagerArchiveStatus,
   uploadCloudflareFileManagerFile,
+  createCloudflareFileManagerDatabaseBackup,
 } from '../lib/cloudflareFileManager';
+import { getSavedSyncDirectoryHandle, saveSyncDirectoryHandle, clearSavedSyncDirectoryHandle, requestSyncDirectoryPermission } from '../lib/fileManagerSync';
 import { useAuth } from '../context/AuthContext';
 import { getCachedPrivateFileBlob, FILE_ARCHIVE_MAX_BYTES } from '../lib/fileManager';
 import { folderToneClass, getFolderSubtreeCounts, isCopyableFolder } from '../lib/fileManagerExplorer';
@@ -35,6 +38,7 @@ type FolderRow = {
   customs_office_id: string | null;
   is_system: boolean;
   created_at: string;
+  relative_path?: string | null;
 };
 type FileRow = {
   id: string;
@@ -125,7 +129,7 @@ export const FileManagerPage: React.FC = () => {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [syncing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [syncDirectoryName, setSyncDirectoryName] = useState('');
   const [syncProgress, setSyncProgress] = useState<WindowsSyncProgress | null>(null);
   const [portableSyncOpen, setPortableSyncOpen] = useState(false);
@@ -474,32 +478,94 @@ export const FileManagerPage: React.FC = () => {
     setCopyingFolder(false);
     setError('چسباندن و کپی کامل شاخه در حال انتقال به Cloudflare است.');
   };
-  const exportPortableSyncArchive=async()=>{
-    setPortableSyncOpen(true);
-    setError('خروجی ZIP کامل سازمان در حال انتقال به Cloudflare است.');
+  const normalizeSyncPath=(value:string)=>value.replace(/\\\\/g,'/').split('/').filter(Boolean)
+    .filter(part=>!['darbandi commercial','customs os documents','صاحبان کالا'].includes(part.normalize('NFKC').toLocaleLowerCase('fa-IR')))
+    .map(part=>part.normalize('NFKC').replace(/[ي]/g,'ی').replace(/[ك]/g,'ک').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).trim().toLocaleLowerCase('fa-IR'));
+  const runWindowsSync=async(inputs:Array<{file:File;relativePath:string}>)=>{
+    const queue=inputs.filter(item=>item.file.size>0&&!item.relativePath.split('/').some(part=>part==='..'));
+    if(!queue.length){setError('هیچ فایل معتبری در پوشه انتخاب‌شده پیدا نشد.');return;}
+    if(!['owner','admin'].includes(role)){setError('پشتیبان‌گیری و همگام‌سازی کامل فقط برای مدیر سامانه مجاز است.');return;}
+    setSyncing(true);setSyncProgress(null);setError('');setMessage('');
+    let uploaded=0,identical=0,failed=0,conflicts=0,oversized=0,bytesSaved=0;
+    try{
+      const [status,folderResult]=await Promise.all([getCloudflareFileManagerArchiveStatus(),listCloudflareFileManagerFolders()]);
+      if(!status.configured)throw new Error('گروه آرشیو تلگرام یکتا و معتبر نیست؛ هیچ فایلی ارسال نشد.');
+      setSyncProgress({percent:3,phase:'تهیه پشتیبان رمزگذاری‌شده D1 در تلگرام',currentItem:'',foldersCreated:0,downloaded:0,uploaded:0,identical:0,metadataWritten:0,bytesSaved:0,failed:0,conflicts:0,oversized:0});
+      const backup=await createCloudflareFileManagerDatabaseBackup();
+      setMessage('پشتیبان D1 در تلگرام تأیید شد: '+backup.backup.fileName+' · پیام '+backup.backup.telegramMessageId);
+      const normalize=(value:string)=>normalizeSyncPath(value).join('/');
+      const folders=folderResult.folders;
+      const existingByFolder=new Map<string,typeof files>();
+      for(const folder of folders){
+        if(folder.folder_type==='knowledge-library')continue;
+        const page=await listCloudflareFileManagerFiles(folder.id,100,0,false).catch(()=>({items:[],total:0,limit:100,offset:0}));
+        existingByFolder.set(folder.id,page.items);
+      }
+      for(let i=0;i<queue.length;i++){
+        const item=queue[i],parts=normalizeSyncPath(item.relativePath),folderPath=parts.slice(0,-1).join('/');
+        const folder=folders.find(candidate=>normalize(candidate.relative_path||'')===folderPath);
+        const pct=5+Math.round((i+1)/queue.length*95);
+        if(item.file.size>20*1024*1024){oversized++;continue;}
+        if(!folder){failed++;setSyncProgress({percent:pct,phase:'مسیر پوشه در D1 تطبیق نداشت',currentItem:item.relativePath,foldersCreated:0,downloaded:0,uploaded,identical,metadataWritten:0,bytesSaved,failed,conflicts,oversized});continue;}
+        const folderFiles=existingByFolder.get(folder.id)||[];
+        const same=folderFiles.filter(existing=>normalize(existing.original_name)===normalize(item.file.name));
+        if(same.some(existing=>existing.size_bytes===item.file.size&&Boolean(existing.file_asset_id))){identical++;continue;}
+        if(same.length)conflicts++;
+        try{
+          const name=windowsName(item.file.name);
+          const input={folderId:folder.id,...(folder.shipment_id?{shipmentId:folder.shipment_id}:{}),documentType:'OTHER',documentName:name,tags:['بازیابی از ویندوز'],operationSections:[] as string[]};
+          const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(item.file,input);
+          await uploadCloudflareFileManagerFile(item.file,{...input,idempotencyKey});
+          uploaded++;bytesSaved+=item.file.size;
+          folderFiles.push({id:'sync-'+idempotencyKey,folder_id:folder.id,shipment_id:folder.shipment_id,client_id:folder.client_id,file_asset_id:'stored',original_name:name,mime_type:item.file.type||'application/octet-stream',size_bytes:item.file.size,external_message_id:null,document_type:'OTHER',tags:['بازیابی از ویندوز'],metadata:{telegramFileId:'stored'},shipment_document_id:null,customs_document_id:null,storage_path:'telegram://stored',operation_sections:[],is_archived:false,created_at:new Date().toISOString()});
+          existingByFolder.set(folder.id,folderFiles);
+        }catch{failed++;}
+        setSyncProgress({percent:pct,phase:'همگام‌سازی فایل با تلگرام',currentItem:item.relativePath,foldersCreated:0,downloaded:0,uploaded,identical,metadataWritten:0,bytesSaved,failed,conflicts,oversized});
+      }
+      await loadFolders();
+      if(selectedFolderId)await loadFiles(selectedFolderId);
+      setMessage('پشتیبان رمزگذاری‌شده D1 در تلگرام ثبت شد. فایل‌های ارسال‌شده: '+uploaded+'؛ تکراری: '+identical+'؛ تعارض نام: '+conflicts+'؛ بزرگ‌تر از ۲۰ مگابایت: '+oversized+'؛ خطا/مسیر نامنطبق: '+failed+'؛ حجم: '+byteLabel(bytesSaved));
+      if(failed||conflicts||oversized)setError('همگام‌سازی کامل نبود. موارد ناموفق، بزرگ یا دارای تعارض را بررسی کنید؛ هیچ فایل قبلی حذف یا بازنویسی نشد.');
+    }catch(reason){setError(reason instanceof Error?reason.message:'پشتیبان‌گیری یا همگام‌سازی انجام نشد. هیچ فایلی ارسال نشد.');}
+    finally{setSyncing(false);}
   };
-  const importPortableSyncEntries=async(_inputs:Array<{file:File;relativePath:string}>)=>{
-    setPortableSyncOpen(true);
-    setError('ورود پوشه یا ZIP کامل سازمان در حال انتقال به Cloudflare است.');
-  };
-  const importPortableZip=async(_file:File)=>{
-    setPortableSyncOpen(true);
-    setError('ورود ZIP کامل سازمان در حال انتقال به Cloudflare است.');
+  const exportPortableSyncArchive=async()=>{setError('خروجی ZIP مستقل فعلاً فعال نیست؛ آرشیو اصلی فایل‌ها در تلگرام نگهداری می‌شود.');};
+  const importPortableSyncEntries=async(inputs:Array<{file:File;relativePath:string}>)=>{setPortableSyncOpen(true);await runWindowsSync(inputs);};
+  const importPortableZip=async(file:File)=>{
+    try{
+      const archive=unzipSync(new Uint8Array(await file.arrayBuffer()));
+      const inputs=Object.entries(archive).filter(([name,bytes])=>!name.endsWith('/')&&bytes.byteLength>0)
+        .map(([relativePath,bytes])=>({file:new File([bytes],relativePath.split('/').pop()||'document.bin',{type:'application/octet-stream'}),relativePath}));
+      await runWindowsSync(inputs);
+    }catch(reason){setError(reason instanceof Error?reason.message:'خواندن ZIP ناموفق بود.');}
   };
   const chooseSyncDirectory=async()=>{
-    setPortableSyncOpen(true);
-    setError('همگام‌سازی پوشه ویندوز در حال انتقال به Cloudflare است.');
+    const picker=(window as Window&{showDirectoryPicker?:(options?:unknown)=>Promise<any>}).showDirectoryPicker;
+    if(typeof picker!=='function'){setPortableSyncOpen(true);portableDirectoryInput.current?.click();return;}
+    try{const handle=await picker({mode:'read'});await saveSyncDirectoryHandle(handle);setSyncDirectoryName(handle.name||'');setMessage('پوشه ویندوز متصل شد. برای همگام‌سازی دکمه را بزنید.');setError('');}
+    catch(reason){if(!(reason instanceof Error&&reason.name==='AbortError'))setError('انتخاب پوشه ویندوز ناموفق بود.');}
   };
-  const forgetSyncDirectory=async()=>{
-    setSyncDirectoryName('');
-    setError('اتصال پوشه محلی در حال انتقال به Cloudflare است.');
-  };
-  const copySmbAddress=async()=>{
-    setError('همگام‌سازی SMB در حال انتقال به Cloudflare است.');
-  };
+  const forgetSyncDirectory=async()=>{await clearSavedSyncDirectoryHandle().catch(()=>undefined);setSyncDirectoryName('');setMessage('اتصال پوشه محلی قطع شد.');};
+  const copySmbAddress=async()=>{setError('SMB از داخل مرورگر قابل همگام‌سازی خودکار نیست؛ از انتخاب پوشه Windows استفاده کنید.');};
   const syncWindowsFolder=async()=>{
-    setSyncProgress(null);
-    setError('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است؛ هیچ تغییری در فایل‌های محلی یا آرشیو ایجاد نشد.');
+    const handle=await getSavedSyncDirectoryHandle().catch(()=>null);
+    if(!handle){setPortableSyncOpen(true);portableDirectoryInput.current?.click();return;}
+    try{
+      const permission=await handle.queryPermission?.({mode:'read'});
+      if(permission!=='granted'&&await handle.requestPermission?.({mode:'read'})!=='granted'){setError('اجازه خواندن پوشه ویندوز تأیید نشد.');return;}
+      const inputs:Array<{file:File;relativePath:string}>=[];
+      const walk=async(directory:any,prefix:string):Promise<void>=>{
+        for await(const [name,entry] of directory.entries()){
+          const path=prefix?prefix+'/'+name:name;
+          if(entry.kind==='directory')await walk(entry,path);
+          else if(entry.kind==='file'&&!['desktop.ini','thumbs.db'].includes(name.toLowerCase())){
+            const file=await entry.getFile();if(file.size)inputs.push({file,relativePath:path});
+          }
+        }
+      };
+      await walk(handle,'');
+      await runWindowsSync(inputs);
+    }catch(reason){setError(reason instanceof Error?reason.message:'خواندن پوشه ویندوز ناموفق بود.');}
   };
 
   const openHit = (hit: SearchHit) => {
@@ -526,7 +592,7 @@ export const FileManagerPage: React.FC = () => {
     </div>;
   };
   const uploadEnabled = Boolean(currentFolder && (currentFolder.shipment_id || (currentFolder.client_id && ['client', 'custom'].includes(currentFolder.folder_type))));
-  const canUploadFiles = uploadEnabled && (!true || cloudflareArchiveStatus?.configured === true);
+  const canUploadFiles = uploadEnabled && cloudflareArchiveStatus?.configured === true;
   const directoryProps = { webkitdirectory: '', directory: '' } as any;
 
   return <main dir="rtl" className="mobile-app-page file-manager-page fm-fullscreen-page" style={{ color: 'var(--text)' }}>
@@ -557,22 +623,22 @@ export const FileManagerPage: React.FC = () => {
         {!true&&['owner','admin'].includes(role)&&<Link to="/settings/messengers" className="shrink-0 rounded-lg border app-border px-3 py-2 text-xs">تنظیم مقصد</Link>}
         {archiveDestinationStatus==='unavailable'&&<span className="text-xs text-amber-600">مقصد فعال پیدا نشد</span>}
       </section>
-      {true&&<div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 text-xs leading-6">
+      {<div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 text-xs leading-6">
         <b className="block">فایل‌منیجر محیط مهاجرت</b>
-        <span>فهرست، جست‌وجو، ثبت فایل و دانلود باینری‌های Telegram از Worker و D1 انجام می‌شود. همگام‌سازی کامل سازمان، کپی شاخه و حذف منابع دانشنامه تا انتقال APIهای مربوطه در این محیط فعال نیست.</span>
+        <span>فراداده در D1 و باینری فایل‌ها در تلگرام ذخیره می‌شود. پشتیبان D1 پیش از همگام‌سازی به‌صورت رمزگذاری‌شده در همان گروه تلگرام ثبت می‌شود.</span>
         {cloudflareArchiveStatus&&!cloudflareArchiveStatus.configured&&<span className="mt-1 block text-amber-700 dark:text-amber-300">مقصد Telegram از رکوردهای مهاجرت‌شده به‌صورت یکتا تأیید نشده است؛ ارسال فایل متوقف می‌ماند.</span>}
       </div>}
       <details hidden={true} className="file-manager-archive-help text-xs app-muted"><summary>دربارهٔ اسناد قدیمی</summary><p>اسناد قدیمی به‌صورت خودکار به تلگرام منتقل نمی‌شوند. فایل‌های جدیدی که از مسیر آرشیو آپلود شوند در گفت‌وگوی تلگرام ثبت می‌شوند.</p></details>
 
-<details hidden={true} className="file-manager-sync-dropdown group border-b app-border py-2"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden"><span className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600"><HardDrive size={20}/></span><span className="min-w-0"><span className="block text-sm font-black">همگام‌سازی و دریافت نسخهٔ پشتیبان</span><span className="mt-0.5 block text-xs app-muted">{syncDirectoryName ? `مسیر متصل: ${syncDirectoryName}` : "برای نمایش گزینه‌های همگام‌سازی انتخاب کنید"}</span></span></span><span className="flex shrink-0 items-center gap-2 text-xs font-bold text-[var(--primary)]"><span>نمایش گزینه‌ها</span><ChevronDown size={17} className="transition-transform group-open:rotate-180"/></span></summary><section className="grid gap-3 pt-3">
+<details className="file-manager-sync-dropdown group border-b app-border py-2"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-2 [&::-webkit-details-marker]:hidden"><span className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600"><HardDrive size={20}/></span><span className="min-w-0"><span className="block text-sm font-black">همگام‌سازی و دریافت نسخهٔ پشتیبان</span><span className="mt-0.5 block text-xs app-muted">{syncDirectoryName ? `مسیر متصل: ${syncDirectoryName}` : "برای نمایش گزینه‌های همگام‌سازی انتخاب کنید"}</span></span></span><span className="flex shrink-0 items-center gap-2 text-xs font-bold text-[var(--primary)]"><span>نمایش گزینه‌ها</span><ChevronDown size={17} className="transition-transform group-open:rotate-180"/></span></summary><section className="grid gap-3 pt-3">
         <div className="relative overflow-hidden rounded-2xl border border-sky-500/25 bg-gradient-to-br from-sky-500/10 via-[var(--surface)] to-cyan-500/5 p-4 shadow-sm sm:p-5">
           <div className="pointer-events-none absolute -left-8 -top-8 h-36 w-36 rounded-full bg-sky-500/10 blur-2xl"/>
           <div className="relative flex items-start gap-3">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-sky-500/20 bg-sky-500/10 text-sky-600"><HardDrive size={24}/></span>
             <div className="min-w-0 flex-1">
               <div className="text-xs font-bold tracking-wide text-sky-700 dark:text-sky-300">ONE-CLICK COMPANY SYNC</div>
-              <h2 className="mt-1 text-base font-black sm:text-lg">همگام‌سازی فایل‌منیجر (در حال انتقال)</h2>
-              <p className="mt-1 text-xs leading-6 app-muted">همگام‌سازی پوشه ویندوز و خروجی کامل ZIP در حال انتقال به Cloudflare است؛ این ابزار تا آماده‌شدن APIهای D1 غیرفعال است.</p>
+              <h2 className="mt-1 text-base font-black sm:text-lg">همگام‌سازی ویندوز و پشتیبان D1</h2>
+              <p className="mt-1 text-xs leading-6 app-muted">پیش از ارسال هر فایل، نسخه رمزگذاری‌شده D1 در گروه آرشیو تلگرام ذخیره و تأیید می‌شود. فایل‌های اصلی نیز مستقیم به تلگرام می‌روند؛ فضای فایل Cloudflare مصرف نمی‌شود.</p>
             </div>
           </div>
           <div className="relative mt-4 flex flex-wrap items-center gap-2 rounded-xl border app-border bg-[var(--surface)]/80 p-3">
@@ -587,14 +653,14 @@ export const FileManagerPage: React.FC = () => {
             <button type="button" onClick={()=>void syncWindowsFolder()} disabled={syncing||uploading||loading}
               className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white shadow-lg shadow-sky-900/10 transition hover:brightness-110 disabled:opacity-50">
               {syncing?<Loader2 size={17} className="animate-spin"/>:<RefreshCw size={17}/>}
-              {syncing?'در حال همگام‌سازی همه داده‌ها…':syncDirectoryName?'همگام‌سازی در حال انتقال به Cloudflare':(typeof window !== 'undefined' && typeof (window as any).showDirectoryPicker !== 'function')?'همگام‌سازی در حال انتقال به Cloudflare':'همگام‌سازی در حال انتقال به Cloudflare'}
+              {syncing?'در حال همگام‌سازی فایل‌ها…':syncDirectoryName?'همگام‌سازی پوشه ویندوز':'همگام‌سازی پوشه ویندوز'}
             </button>
             <button type="button" onClick={()=>void chooseSyncDirectory()} disabled={syncing}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
-              <FolderOpen size={15}/>{typeof window !== 'undefined' && typeof (window as any).showDirectoryPicker !== 'function'?'روش همگام‌سازی':'تغییر محل ذخیره'}
+              <FolderOpen size={15}/>تغییر محل پوشه
             </button>
           </div>
-          <p className="relative mt-2 text-[10px] leading-5 app-muted">قابلیت همگام‌سازی پوشه محلی و ZIP پس از انتقال APIهای مربوطه دوباره فعال می‌شود.</p>
+          <p className="relative mt-2 text-[10px] leading-5 app-muted">فایل‌های تکراری شناسایی می‌شوند؛ فایل موجود بازنویسی یا حذف نمی‌شود. فایل‌های بیش از ۲۰ مگابایت و مسیرهای نامنطبق در گزارش خطا می‌آیند.</p>
           {portableSyncOpen && <div className="relative mt-3 space-y-3 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3">
             <div>
               <div className="text-sm font-black">همگام‌سازی سازگار با Safari، Firefox و موبایل</div>
@@ -603,15 +669,15 @@ export const FileManagerPage: React.FC = () => {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button type="button" onClick={()=>portableDirectoryInput.current?.click()} disabled={syncing||uploading}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
-                <FolderOpen size={15}/>انتخاب پوشه (در حال انتقال)
+                <FolderOpen size={15}/>انتخاب پوشه ویندوز
               </button>
               <button type="button" onClick={()=>portableArchiveInput.current?.click()} disabled={syncing||uploading}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
-                <Upload size={15}/>ورود ZIP (در حال انتقال)
+                <Upload size={15}/>بازیابی از ZIP
               </button>
-              <button type="button" onClick={()=>void exportPortableSyncArchive()} disabled={syncing||uploading||loading}
+              <button type="button" onClick={()=>void exportPortableSyncArchive()} disabled={true}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-black text-white disabled:opacity-50 sm:col-span-2">
-                <Download size={15}/>ZIP کامل سازمان (در حال انتقال)
+                <Download size={15}/>خروجی ZIP مستقل (غیرفعال)
               </button>
             </div>
             <input ref={portableDirectoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={syncing||uploading}

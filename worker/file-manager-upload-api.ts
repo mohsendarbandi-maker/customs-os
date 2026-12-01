@@ -161,7 +161,7 @@ const archiveDestinationSql =
   'MIN(CASE WHEN json_valid(metadata) THEN NULLIF(json_extract(metadata, \'$.telegramConnectionId\'), \'\') END) AS connection_id ' +
   'FROM file_manager_files WHERE organization_id=?';
 
-const resolveDestination = async (db: FileManagerD1Database, organizationId: string) => {
+export const resolveFileManagerArchiveDestination = async (db: FileManagerD1Database, organizationId: string) => {
   const destination = await db.prepare(archiveDestinationSql)
     .bind(organizationId).first<ArchiveDestinationRow>();
   if (

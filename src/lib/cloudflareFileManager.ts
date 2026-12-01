@@ -46,6 +46,9 @@ const FILE_MANAGER_ERROR_MESSAGES: Record<string, string> = {
   FOLDER_NOT_EMPTY_OR_DELETE_BLOCKED: 'فقط پوشه خالی و بدون زیرپوشه قابل حذف است.',
   FILE_MANAGER_SCOPE_MISMATCH: 'انتقال فایل بین صاحب کالا یا محموله‌های متفاوت مجاز نیست.',
   FILE_ARCHIVE_FORBIDDEN: 'فقط مدیر سامانه می‌تواند فایل را بایگانی کند.',
+  D1_BACKUP_NOT_CONFIGURED: 'کلید رمزگذاری یا آرشیو تلگرام برای پشتیبان D1 آماده نیست.',
+  D1_BACKUP_TOO_LARGE: 'حجم نسخه پشتیبان از سقف مجاز تلگرام بیشتر است؛ همگام‌سازی متوقف شد.',
+  D1_BACKUP_TELEGRAM_UPLOAD_FAILED: 'ارسال پشتیبان D1 در تلگرام تأیید نشد؛ همگام‌سازی متوقف شد.',
   FILE_RESTORE_FORBIDDEN: 'فقط مدیر سامانه می‌تواند فایل را بازیابی کند.',
   FILE_MANAGER_API_NOT_READY: 'سرویس فایل‌منیجر Cloudflare موقتاً آماده نیست.',
 };
@@ -185,6 +188,14 @@ export type CloudflareFileManagerUpload = {
 
 export async function getCloudflareFileManagerArchiveStatus(): Promise<CloudflareFileManagerArchiveStatus> {
   return request('/api/file-manager/archive-status');
+}
+
+export type CloudflareFileManagerDatabaseBackup = {
+  fileName: string; sizeBytes: number; sha256: string; telegramMessageId: string;
+  createdAt: string; rowCount: number; encrypted: true; binaryStorage: 'telegram' | string;
+};
+export async function createCloudflareFileManagerDatabaseBackup(): Promise<{ backup: CloudflareFileManagerDatabaseBackup }> {
+  return request('/api/file-manager/uploads/db-backup', { method: 'POST' });
 }
 
 export async function createCloudflareFileManagerUploadIdempotencyKey(

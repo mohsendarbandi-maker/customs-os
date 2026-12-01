@@ -13,6 +13,7 @@ import { handleTelegramFileDownload } from './telegram-files-api';
 import { handleFileManagerApi } from './file-manager-api';
 import { handlePdfStudioApi } from './pdf-studio-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
+import { handleFileManagerDatabaseBackup } from './file-manager-backup-api';
 import { handleVesselMultiSourceLookup } from './vessel-multi-source-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
 import { handleLegacySyncVesselAis } from './sync-vessel-ais-legacy-api';
@@ -42,6 +43,7 @@ interface Env {
   PRODUCTION_DATA_IMPORTED?: string;
   GEMINI_API_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
+  D1_BACKUP_ENCRYPTION_KEY?: string;
   OPENWATERS_API_TOKEN?: string;
 }
 
@@ -1096,7 +1098,13 @@ export default {
       return getFileManagerArchiveStatus(env.MIGRATION_DB, account.profile);
     }
 
-    if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST') {
+    if (url.pathname === '/api/file-manager/uploads/db-backup') {
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
+      return handleFileManagerDatabaseBackup(request, env, url, account.profile);
+    }
+
+    if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST')
       const account = await getAuthenticatedAccount(request, env);
       if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
       return handleFileManagerUpload(request, env, url, account.profile);
