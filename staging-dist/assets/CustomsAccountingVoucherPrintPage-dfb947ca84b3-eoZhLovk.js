@@ -1,0 +1,1 @@
+import{j as o}from"./index-dfb947ca84b3-fRtw3RDe.js";import{C as t}from"./CloudflareTransferNotice-dfb947ca84b3-D53oIc3a.js";const s=()=>o.jsx(t,{title:"چاپ سند حسابداری",description:"چاپ سند حسابداری تا آماده‌شدن API امن خواندن سند و ردیف‌های آن از Cloudflare D1 موقتاً غیرفعال است."});export{s as CustomsAccountingVoucherPrintPage,s as default};

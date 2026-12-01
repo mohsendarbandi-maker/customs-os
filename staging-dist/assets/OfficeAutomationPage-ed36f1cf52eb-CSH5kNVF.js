@@ -1,1 +1,0 @@
-import{j as o}from"./index-ed36f1cf52eb-CNSQJP8x.js";import{C as t}from"./CloudflareTransferNotice-ed36f1cf52eb-I714Dl8G.js";const a=()=>o.jsx(t,{title:"اتوماسیون اداری",description:"ثبت و گردش نامه‌ها، امضا، مهر، پیوست‌ها و بایگانی اداری تا انتقال CRUD، فایل‌ها و گردش تأیید به Cloudflare D1 موقتاً غیرفعال است."});export{a as OfficeAutomationPage,a as default};
