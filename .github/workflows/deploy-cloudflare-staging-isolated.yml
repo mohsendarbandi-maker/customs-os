@@ -250,27 +250,56 @@ jobs:
                 payload.result.some((item) => item?.success !== true)) throw new Error('Post-deploy D1 read-only check failed.');
             return payload.result.flatMap((item) => Array.isArray(item.results) ? item.results : []);
           }
-          async function get(path) {
-            const response = await fetch(url + path, {
-              cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(25000),
-            });
-            let body = null;
-            try { body = await response.json(); } catch {}
-            return { response, body };
+          const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+          async function get(path, accept, attempts = 12) {
+            let last = { response: null, body: null, error: 'not-attempted' };
+            for (let attempt = 1; attempt <= attempts; attempt++) {
+              try {
+                const response = await fetch(url + path, {
+                  cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(25000),
+                });
+                let body = null;
+                try { body = await response.json(); } catch {}
+                last = { response, body, error: null };
+                if (accept(last)) return last;
+              } catch (error) {
+                last = { response: null, body: null, error: error instanceof Error ? error.name : 'fetch-error' };
+              }
+              if (attempt < attempts) await delay(Math.min(1000 + attempt * 500, 5000));
+            }
+            const status = last.response?.status ?? 'network-error';
+            const code = typeof last.body?.error === 'string' ? last.body.error : last.error;
+            throw new Error('Isolated endpoint did not become ready: ' + path + ' (status ' + status + ', code ' + String(code || 'none') + ').');
           }
-          const health = await get('/health');
-          if (!health.response.ok || health.body?.workerIsolation !== 'workers.dev-only') {
-            throw new Error('Isolated Worker health verification failed.');
+          const health = await get('/health', (result) =>
+            Boolean(result.response?.ok && result.body?.workerIsolation === 'workers.dev-only'));
+          const dbHealth = await get('/health/db', (result) =>
+            Boolean(result.response?.ok && result.body?.ok === true));
+          const auth = await get('/api/auth/session', (result) =>
+            Boolean(result.response?.ok && result.body?.authenticated === false));
+          const protectedApi = await get('/api/declarations?shipmentId=preflight-no-cookie', (result) =>
+            result.response?.status === 401);
+          let spa = null;
+          let html = '';
+          let spaError = null;
+          for (let attempt = 1; attempt <= 8; attempt++) {
+            try {
+              spa = await fetch(url + '/file-manager', {
+                cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(25000),
+              });
+              html = await spa.text();
+              if (spa.ok && /text\/html/i.test(spa.headers.get('content-type') || '') &&
+                  /id=["']root["']/.test(html)) break;
+              spaError = 'status-' + spa.status + '-' + (spa.headers.get('content-type') || 'no-content-type');
+            } catch (error) {
+              spaError = error instanceof Error ? error.name : 'fetch-error';
+            }
+            if (attempt < 8) await delay(1500);
           }
-          const dbHealth = await get('/health/db');
-          if (!dbHealth.response.ok || dbHealth.body?.ok !== true) throw new Error('Isolated Worker D1 health check failed.');
-          const auth = await get('/api/auth/session');
-          if (!auth.response.ok || auth.body?.authenticated !== false) throw new Error('Isolated Worker auth service binding did not answer an unauthenticated session safely.');
-          const protectedApi = await get('/api/declarations?shipmentId=preflight-no-cookie');
-          if (protectedApi.response.status !== 401) throw new Error('A new D1 API did not reject an unauthenticated request.');
-          const spa = await fetch(url + '/file-manager', { cache: 'no-store', redirect: 'manual' });
-          const html = await spa.text();
-          if (!spa.ok || !html.includes('<div id="root">')) throw new Error('Isolated SPA asset route did not serve the application shell.');
+          if (!spa?.ok || !/text\/html/i.test(spa.headers.get('content-type') || '') ||
+              !/id=["']root["']/.test(html)) {
+            throw new Error('Isolated SPA asset route did not serve the application shell (' + String(spaError || 'unknown') + ').');
+          }
 
           const [routes, domains, settings, counts] = await Promise.all([
             apiGet('/zones/' + zoneId + '/workers/routes'),
