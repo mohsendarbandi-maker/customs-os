@@ -5,27 +5,34 @@ import path from 'node:path';
 const root = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
-describe('one-click file manager synchronization migration boundary', () => {
+describe('one-click file manager synchronization', () => {
   const page = read('src/pages/FileManagerPage.tsx');
   const sync = read('src/lib/fileManagerSync.ts');
   const portable = read('src/lib/fileManagerPortableSyncService.ts');
 
-  it('shows that direct Windows folder synchronization is disabled until a D1 export API exists', () => {
-    expect(page).toContain('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است');
-    expect(page).toContain('هیچ تغییری در فایل‌های محلی یا آرشیو ایجاد نشد');
-    expect(page).not.toContain('for (const [relativeKey, local] of localFiles)');
+  it('backs up D1 to Telegram before uploading selected Windows folder files', () => {
+    const backupAt = page.indexOf('createCloudflareFileManagerDatabaseBackup()');
+    const uploadAt = page.indexOf('uploadCloudflareFileManagerFile(item.file');
+    expect(page).toContain('const runWindowsSync=async');
+    expect(page).toContain('getCloudflareFileManagerArchiveStatus()');
+    expect(backupAt).toBeGreaterThan(-1);
+    expect(uploadAt).toBeGreaterThan(backupAt);
+    expect(page).toContain('همگام‌سازی فایل با تلگرام');
+    expect(page).toContain('showDirectoryPicker');
+    expect(page).not.toContain('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است');
     expect(sync).toContain("const ROOT_HANDLE_KEY = 'organization-root-directory'");
   });
 
-  it('keeps portable ZIP import/export explicitly unavailable without a D1 organization snapshot API', () => {
-    expect(page).toContain('خروجی ZIP کامل سازمان در حال انتقال به Cloudflare است.');
-    expect(page).toContain('ورود ZIP کامل سازمان در حال انتقال به Cloudflare است.');
+  it('imports portable ZIP entries through the same guarded D1 and Telegram sync path', () => {
+    expect(page).toContain('unzipSync');
+    expect(page).toContain('const importPortableZip=async');
+    expect(page).toContain('await runWindowsSync(inputs)');
+    expect(page).toContain('خروجی ZIP مستقل فعلاً فعال نیست');
     expect(portable).toContain('در حال انتقال به Cloudflare');
     expect(portable).not.toContain('supabase');
   });
 
   it('keeps the SMB/iPhone LAN setup hidden while the Cloudflare migration is active', () => {
-    expect(page).toContain('<div className="hidden">');
     expect(page).toContain('<div className="hidden">');
     expect(page.indexOf('<div className="hidden">')).toBeLessThan(page.indexOf('setup-iphone-files-share.ps1'));
   });
