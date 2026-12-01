@@ -1,1 +1,0 @@
-import{j as e}from"./index-dfb947ca84b3-fRtw3RDe.js";import{C as r}from"./CloudflareTransferNotice-dfb947ca84b3-D53oIc3a.js";const t=()=>e.jsx(r,{title:"جست‌وجوی اطلاعات کشتی",description:"جست‌وجوی چندمنبعی مشخصات کشتی تا انتقال سرویس جست‌وجوی IMO و تطبیق منابع به Cloudflare موقتاً غیرفعال است."});export{t as VesselSearchPage,t as default};
