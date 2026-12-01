@@ -22,7 +22,7 @@ export interface ShipmentCustomsData {
 export interface ShipmentCustomsRecord {
   id:string;organization_id:string;case_id:string|null;client_id:string|null;registration_order_id:string|null;
   customs_office_id:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;cargo_count:number|null;
-  cargo_count_unit:string|null;bill_of_lading_no:string|null;case_registration_order_no:string|null;
+  cargo_count_unit:string|null;bill_of_lading_no:string|null;case_registration_order_no:string|null;case_proforma_no:string|null;
 }
 export interface ShipmentCustomsResponse {
   ok:true;shipment:ShipmentCustomsRecord;customsData:ShipmentCustomsData|null;
