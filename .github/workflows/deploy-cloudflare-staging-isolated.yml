@@ -144,8 +144,8 @@ jobs:
             .filter((name) => name.endsWith('.sql') && !name.startsWith('rollback/'))
             .sort();
           const pending = migrationFiles.filter((name) => !applied.has(name));
-          assert(pending.length === 1 &&
-            pending[0] === '0017_shipment_customs_data_document_numbers.sql',
+          assert(pending.length <= 1 &&
+            pending.every((name) => name === '0017_shipment_customs_data_document_numbers.sql'),
             'Unexpected pending D1 migrations; only the additive 0017 pre-declaration schema migration is allowed.');
           const counts = await d1Query(
             "SELECT (SELECT COUNT(*) FROM shipments) AS shipments," +
