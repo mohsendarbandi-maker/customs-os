@@ -233,6 +233,47 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(fileInsert?.values).toHaveLength(19);
   });
 
+  it('rejects different bytes when an already-stored idempotency key is reused', async () => {
+    const db = new FakeD1();
+    const original = new TextEncoder().encode('%PDF-one');
+    const uploadRequest = makeRequest(original);
+    const fetcher: typeof fetch = async () => new Response(JSON.stringify({
+      ok:true,
+      result:{
+        message_id:322,
+        chat:{id:-1001234567890},
+        document:{file_id:'telegram-file-b',file_unique_id:'telegram-unique-b'},
+      },
+    }),{status:200,headers:{'content-type':'application/json'}});
+    const first = await handleFileManagerUpload(
+      uploadRequest,
+      {MIGRATION_DB:db,TELEGRAM_BOT_TOKEN:'TEST_TOKEN'},
+      new URL(uploadRequest.url),
+      profile,
+      fetcher,
+    );
+    expect(first.status).toBe(201);
+    expect(db.job?.status).toBe('stored');
+
+    let telegramCalled = false;
+    const differentBytes = new TextEncoder().encode('%PDF-two');
+    const reusedKey = makeRequest(differentBytes);
+    const second = await handleFileManagerUpload(
+      reusedKey,
+      {MIGRATION_DB:db,TELEGRAM_BOT_TOKEN:'TEST_TOKEN'},
+      new URL(reusedKey.url),
+      profile,
+      async () => {
+        telegramCalled = true;
+        throw new Error('an idempotency retry must not send another Telegram document');
+      },
+    );
+    const body = await second.json() as {error:string};
+    expect(second.status).toBe(409);
+    expect(body.error).toBe('IDEMPOTENCY_KEY_REUSE_MISMATCH');
+    expect(telegramCalled).toBe(false);
+  });
+
   it('refuses an ambiguous legacy Telegram destination before sending any bytes', async () => {
     const db = new FakeD1();
     db.destination = {
