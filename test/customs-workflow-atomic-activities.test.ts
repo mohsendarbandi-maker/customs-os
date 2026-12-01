@@ -56,7 +56,9 @@ describe("atomic customs workflow activities on D1", () => {
     expect(exitApi).toContain("remainingItems(checklist.results)");
     expect(exitApi).toContain("finance_status");
     expect(exitApi).toContain("CUSTOMS_REGIME_EXIT_NOT_MIGRATED");
-    expect(exitApi).toContain("DECLARE"); // confirms the handler validates declaration state before write
+    expect(exitApi).toContain("getDeclaration");
+    expect(exitApi).toContain("profile.organization_id");
+    expect(exitApi).toContain("DECLARATION_NOT_FOUND");
     expect(checklistSchema).toContain("declaration_exit_checklist_items");
     expect(checklistSchema).toContain("warehouse_invoice_initial");
     expect(checklistSchema).toContain("warehouse_invoice_supplement");
