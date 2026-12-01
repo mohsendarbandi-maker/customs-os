@@ -2,6 +2,8 @@ import { readAuthSessionToken } from './auth-session-cookie';
 import { handleAuthApi } from './auth-api';
 import { evaluateMigrationTableCount, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
+import { handleCustomsDeclarationWorkflowApi } from './customs-declaration-workflow-api';
+import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleChatApi } from './chat-api';
 import { handleCasesApi } from './cases-api';
@@ -1250,6 +1252,21 @@ export default {
       const account = await getAuthenticatedAccount(request, env);
       if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
       return handleCaseSelectorApi(request, env.MIGRATION_DB, account.profile);
+    }
+
+    if (url.pathname === '/api/customs-declaration-workflows' ||
+        url.pathname.startsWith('/api/customs-declaration-workflows/')) {
+      if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleCustomsDeclarationWorkflowApi(request, env.MIGRATION_DB, url, account.profile);
+    }
+
+    if (url.pathname.startsWith('/api/declarations/') && url.pathname.includes('/exit')) {
+      if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleDeclarationExitApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/cases' || url.pathname.startsWith('/api/cases/')) {
