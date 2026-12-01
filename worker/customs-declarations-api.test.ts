@@ -21,7 +21,9 @@ const customsBase:Row={
 const fileBase:Row={
   id:'file-a',organization_id:org,shipment_id:'shipment-a',client_id:'client-a',
   original_name:'declaration.pdf',mime_type:'application/pdf',size_bytes:1234,
-  file_asset_id:'telegram-file-a',storage_path:'telegram://telegram-file-a',is_archived:0,
+  file_asset_id:'asset-a',external_message_id:'message-a',
+  metadata:{source:'cloudflare_worker_telegram_archive',telegramFileId:'telegram-file-a',telegramMessageId:'message-a'},
+  storage_path:'telegram://asset-a',is_archived:0,
 };
 class FakeStatement implements CustomsDeclarationsD1Statement{
   values:unknown[]=[];
@@ -156,6 +158,16 @@ describe('Cloudflare D1 customs declarations API',()=>{
     const body=await conflict.json() as {error:string};
     expect(conflict.status).toBe(409);
     expect(body.error).toBe('DECLARATION_FILE_SCOPE_MISMATCH');
+  });
+  it('refuses to link a File Manager row without a confirmed Telegram receipt',async()=>{
+    const db=new FakeD1();
+    db.file={...fileBase,external_message_id:null,metadata:{source:'legacy-metadata-only'}};
+    const path='/api/declarations';
+    const response=await handleCustomsDeclarationsApi(req('POST',path,valid),db,url(path),owner);
+    const body=await response.json() as {error:string};
+    expect(response.status).toBe(409);
+    expect(body.error).toBe('DECLARATION_FILE_BINARY_NOT_CONFIRMED');
+    expect(db.batches).toHaveLength(0);
   });
   it('updates declaration values without deleting or replacing the archived file when no new file is selected',async()=>{
     const db=new FakeD1();
