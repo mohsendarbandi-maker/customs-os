@@ -15,7 +15,6 @@ describe('declaration and customs workflow Cloudflare migration boundary',()=>{
   const unportedPages=[
     'src/pages/DeclarationChecklistPage.tsx',
     'src/pages/OperationsPage.tsx',
-    'src/pages/PreDeclarationPage.tsx',
     'src/pages/ValuationPage.tsx',
     'src/pages/DutiesCalculationPage.tsx',
     'src/pages/PermitRulesPage.tsx',
