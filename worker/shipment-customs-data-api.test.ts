@@ -18,7 +18,7 @@ const shipmentBase:Row={
 const customsBase:Row={
   shipment_id:'shipment-a',organization_id:org,customs_office_id:'office-a',customs_regime:'import_definitive',
   vessel_type:'ایرانی',registration_order_no:'ORD-1',registration_order_date_shamsi:'1405/01/01',
-  proforma_no:'PF-1',invoice_no:'INV-1',package_count:10,warehouse_receipt_no:'WR-1',warehouse_receipt_date_shamsi:'1405/01/02',
+  proforma_no:'PF-1',invoice_no:'INV-1',proforma_date:'2026-01-02',invoice_date:'2026-01-03',package_count:10,warehouse_receipt_no:'WR-1',warehouse_receipt_date_shamsi:'1405/01/02',
   cargo_description:'کالا',origin_country:'چین',transaction_country:'امارات',delivery_term:'CIF',
   invoice_amount:5000,invoice_currency:'USD',bank_name:'بانک الف',bank_branch:'شعبه اصلی',
   bank_branch_code:'001',lc_number:'LC-1',duty_rate:5,tariff_code:'1234567890',
@@ -90,7 +90,7 @@ class FakeD1 implements ShipmentCustomsD1Database {
     this.queries.push({sql,values});
     if(sql.startsWith('INSERT INTO shipment_customs_data')) {
       const keys=['shipment_id','organization_id','customs_office_id','customs_regime','vessel_type',
-        'registration_order_no','registration_order_date_shamsi','proforma_no','invoice_no','package_count','warehouse_receipt_no',
+        'registration_order_no','registration_order_date_shamsi','proforma_no','invoice_no','proforma_date','invoice_date','package_count','warehouse_receipt_no',
         'warehouse_receipt_date_shamsi','cargo_description','origin_country','transaction_country',
         'delivery_term','invoice_amount','invoice_currency','bank_name','bank_branch','bank_branch_code',
         'lc_number','duty_rate','tariff_code','net_weight_kg','gross_weight_kg','bill_of_lading',
@@ -153,6 +153,8 @@ describe('Cloudflare D1 shipment customs data API',()=>{
     expect(body.customsData.lc_number).toBe('LC-1');
     expect(body.customsData.proforma_no).toBe('PF-1');
     expect(body.customsData.invoice_no).toBe('INV-1');
+    expect(body.customsData.proforma_date).toBe('2026-01-02');
+    expect(body.customsData.invoice_date).toBe('2026-01-03');
     expect(db.shipment.customs_office_id).toBe('office-a');
   });
   it('rejects invalid customs office and non-matching registration orders before write',async()=>{
