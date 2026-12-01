@@ -304,19 +304,16 @@ jobs:
             throw new Error('Isolated SPA asset route did not serve the application shell (' + String(spaError || 'unknown') + ').');
           }
 
-          const [routes, domains, settings, counts] = await Promise.all([
+          const [routes, domains, settings, counts, secrets] = await Promise.all([
             apiGet('/zones/' + zoneId + '/workers/routes'),
             apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/domains'),
             apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/settings'),
             d1Query("SELECT (SELECT COUNT(*) FROM shipments) AS shipments,(SELECT COUNT(*) FROM cases) AS cases,(SELECT COUNT(*) FROM customs_declarations) AS declarations,(SELECT COUNT(*) FROM shipment_customs_data) AS customs_data,(SELECT COUNT(*) FROM file_manager_files) AS files"),
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/secrets'),
           ]);
           const routeBindings = routes.filter((item) => item.script === worker);
           const domainBindings = domains.filter((item) => String(item.service || '').toLowerCase() === worker.toLowerCase());
           if (routeBindings.length || domainBindings.length) throw new Error('Isolated Worker unexpectedly received a production route or custom domain.');
-          const [settings, secrets] = await Promise.all([
-            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/settings'),
-            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/secrets'),
-          ]);
           const bindings = settings?.bindings || [];
           if (!secrets.some((item) => item.name === 'D1_BACKUP_ENCRYPTION_KEY')) {
             throw new Error('D1 backup encryption secret binding is missing on the isolated Worker.');
