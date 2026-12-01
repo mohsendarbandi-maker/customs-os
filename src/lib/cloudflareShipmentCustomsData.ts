@@ -31,6 +31,7 @@ export interface ShipmentCustomsResponse {
 export interface ShipmentCustomsInput {
   customsOfficeId:string;customsRegime:string;registrationOrderId?:string|null;
   vesselType?:string|null;registrationOrderNo?:string|null;registrationOrderDateShamsi?:string|null;
+  proformaNo?:string|null;invoiceNo?:string|null;
   packageCount:number|null;warehouseReceiptNo?:string|null;warehouseReceiptDateShamsi?:string|null;
   cargoDescription?:string|null;originCountry?:string|null;transactionCountry?:string|null;deliveryTerm?:string|null;
   invoiceAmount:number|null;invoiceCurrency?:string|null;bankName?:string|null;bankBranch?:string|null;
