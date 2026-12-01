@@ -42,6 +42,7 @@ async function snapshot(db: FileManagerD1Database) {
     "AND name NOT LIKE '_cf_%' ORDER BY type,name",
   ).all<SchemaRow>();
   const schema = schemaResult.results.filter(row =>
+    row.name !== 'd1_migrations' &&
     !/^customs_os_file_manager_search_(config|content|data|docsize|idx)$/.test(row.name) &&
     !(row.type === 'table' && /^CREATE VIRTUAL TABLE/i.test(row.sql || '')),
   );
@@ -70,6 +71,7 @@ async function snapshot(db: FileManagerD1Database) {
     tables,
     rowCount,
     binaryFiles: 'Stored in Telegram separately; this backup contains D1 schema and rows.',
+    managedMetadataExcluded: ['d1_migrations'],
   };
 }
 export interface EncryptedD1BackupArtifact {
