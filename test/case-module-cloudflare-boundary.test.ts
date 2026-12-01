@@ -20,7 +20,7 @@ describe('Cloudflare cases module boundary', () => {
   });
   it('disables case operations without migrated APIs instead of making legacy requests', () => {
     const paths = [
-      '../src/pages/CaseOperationsPage.tsx', '../src/pages/CaseStagePage.tsx',
+      '../src/pages/CaseOperationsPage.tsx',
       '../src/pages/CaseAlertsPage.tsx', '../src/pages/CaseAlertPanel.tsx',
       '../src/pages/CaseDeletePage.tsx', '../src/pages/ShipmentCaseLinkPage.tsx',
       '../src/pages/CaseDocumentManagementPage.tsx',
@@ -30,5 +30,9 @@ describe('Cloudflare cases module boundary', () => {
       expect(source).not.toContain('supabase');
       expect(source).toContain('CloudflareTransferNotice');
     }
+    const detail = read('../src/pages/CaseStagePage.tsx');
+    expect(detail).not.toMatch(/supabase|@supabase/i);
+    expect(detail).toContain('cloudflareCasesApi.list');
+    expect(detail).toContain('cloudflareCasesApi.get');
   });
 });
