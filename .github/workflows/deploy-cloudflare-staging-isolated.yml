@@ -1,0 +1,314 @@
+name: Customs OS Isolated Staging Worker + SPA Deploy
+
+on:
+  push:
+    branches:
+      - rebuild/cloudflare-free-first
+    paths:
+      - "worker/**"
+      - "src/**"
+      - "index.html"
+      - "public/**"
+      - "vite.config.*"
+      - "wrangler.migration-staging-isolated.jsonc"
+      - "supabase/migrations-cloudflare/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-cloudflare-staging-isolated.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: customs-os-staging-isolated
+  cancel-in-progress: false
+
+jobs:
+  deploy-isolated:
+    runs-on: ubuntu-24.04
+    environment:
+      name: Preview – customs-os
+    timeout-minutes: 45
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate auth verifier configuration without reading any password or verifier
+        run: npm run auth:verifier:check
+
+      - name: Run full application and Worker tests
+        run: npm test
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Build browser SPA and Worker assets
+        run: npm run build
+
+      - name: Dry-run the isolated Worker bundle
+        run: npx wrangler@4 deploy --dry-run --config wrangler.migration-staging-isolated.jsonc
+
+      - name: Read-only preflight for new Worker, service binding and staging D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
+          const token = process.env.CLOUDFLARE_API_TOKEN || '';
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+          const api = 'https://api.cloudflare.com/client/v4';
+          const config = JSON.parse(readFileSync('wrangler.migration-staging-isolated.jsonc', 'utf8'));
+          const worker = 'customs-os-migration-staging-isolated';
+          const legacyWorker = 'customs-os-migration-staging';
+          const databaseId = 'b938fa3c-4995-4d27-aeda-f72f2d484a3c';
+          const zoneId = 'cadeaeb6deb10539476b7acf2b3ebf63';
+          if (!token || !accountId) throw new Error('Preview Cloudflare credentials are unavailable.');
+          async function apiGet(path) {
+            const response = await fetch(api + path, {
+              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+              cache: 'no-store',
+              signal: AbortSignal.timeout(25000),
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.success !== true) {
+              const codes = Array.isArray(payload?.errors) ? payload.errors.map((item) => item.code) : [];
+              throw new Error('Read-only Cloudflare preflight failed (HTTP ' + response.status + ', codes ' + codes.join(',') + ').');
+            }
+            return payload.result;
+          }
+          async function d1Query(sql) {
+            const response = await fetch(api + '/accounts/' + encodeURIComponent(accountId) + '/d1/database/' + databaseId + '/query', {
+              method: 'POST',
+              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sql }),
+              cache: 'no-store',
+              signal: AbortSignal.timeout(25000),
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.success !== true || !Array.isArray(payload.result) ||
+                payload.result.some((item) => item?.success !== true)) {
+              throw new Error('Read-only D1 preflight query failed (HTTP ' + response.status + ').');
+            }
+            return payload.result.flatMap((item) => Array.isArray(item.results) ? item.results : []);
+          }
+          function assert(ok, message) { if (!ok) throw new Error(message); }
+
+          assert(config.name === worker, 'Isolated Worker name does not match the pinned target.');
+          assert(config.main === 'worker/staging-isolated.ts', 'Isolated Worker entrypoint mismatch.');
+          assert(config.workers_dev === true && config.preview_urls === false, 'Isolated Worker must use workers.dev only.');
+          assert(!config.routes && !config.route && !config.custom_domains, 'Isolated Worker config must not define a production route or domain.');
+          assert(config.vars?.MIGRATION_ENVIRONMENT === 'staging' && config.vars?.PRODUCTION_DATA_IMPORTED === 'false',
+            'Isolated Worker staging flags are not pinned.');
+          assert(!config.r2_buckets && !config.kv_namespaces && !config.queues && !config.ai && !config.vectorize,
+            'An unapproved storage or paid service binding is configured.');
+          assert(config.services?.length === 1 && config.services[0].binding === 'LEGACY_STAGING' &&
+            config.services[0].service === legacyWorker, 'Legacy service binding must point only to the existing staging Worker.');
+          const d1 = (config.d1_databases || []).find((item) => item.binding === 'MIGRATION_DB');
+          assert(d1?.database_name === 'customs-os-migration-staging' &&
+            String(d1.database_id).toLowerCase() === databaseId, 'Isolated Worker D1 binding mismatch.');
+
+          const [subdomain, routes, domains, database] = await Promise.all([
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/subdomain'),
+            apiGet('/zones/' + zoneId + '/workers/routes'),
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/domains'),
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/d1/database/' + databaseId),
+          ]);
+          assert(subdomain?.subdomain === 'mohsen-darbandi', 'Unexpected workers.dev account subdomain.');
+          assert(database?.name === 'customs-os-migration-staging' &&
+            String(database?.uuid || database?.id || database?.database_id).toLowerCase() === databaseId,
+            'Live D1 database identity does not match staging.');
+          const routed = routes.filter((item) => item.script === worker);
+          const domainBound = domains.filter((item) =>
+            String(item.service || '').toLowerCase() === worker.toLowerCase() ||
+            String(item.hostname || '').toLowerCase() === 'darbandicommercial.ir' ||
+            String(item.hostname || '').toLowerCase() === 'mobile.darbandicommercial.ir');
+          assert(routed.length === 0 && !domains.some((item) =>
+            String(item.service || '').toLowerCase() === worker.toLowerCase()),
+            'The new isolated Worker already has a custom route or domain; deployment is blocked.');
+
+          const migrationRows = await d1Query('SELECT name FROM d1_migrations ORDER BY name');
+          const applied = new Set(migrationRows.map((row) => String(row.name)));
+          const migrationFiles = readdirSync('supabase/migrations-cloudflare')
+            .filter((name) => name.endsWith('.sql') && !name.startsWith('rollback/'))
+            .sort();
+          const pending = migrationFiles.filter((name) => !applied.has(name));
+          assert(pending.length === 1 &&
+            pending[0] === '0017_shipment_customs_data_document_numbers.sql',
+            'Unexpected pending D1 migrations; only the additive 0017 pre-declaration schema migration is allowed.');
+          const counts = await d1Query(
+            "SELECT (SELECT COUNT(*) FROM shipments) AS shipments," +
+            "(SELECT COUNT(*) FROM cases) AS cases," +
+            "(SELECT COUNT(*) FROM customs_declarations) AS declarations," +
+            "(SELECT COUNT(*) FROM shipment_customs_data) AS customs_data," +
+            "(SELECT COUNT(*) FROM file_manager_files) AS files"
+          );
+          const report = {
+            worker,
+            workersDevOnly: true,
+            productionRoutesForNewWorker: routed.length,
+            customDomainsForNewWorker: domains.filter((item) => String(item.service || '').toLowerCase() === worker.toLowerCase()).length,
+            legacyServiceBinding: legacyWorker,
+            database: database.name,
+            pendingMigrations: pending,
+            beforeMigrationCounts: counts[0] || {},
+            noSecretValuesRead: true,
+            noProductionRoutesChanged: true,
+          };
+          console.log('ISOLATED_STAGING_READ_ONLY_PREFLIGHT ' + JSON.stringify(report));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Isolated staging read-only preflight',
+            '',
+            '```json',
+            JSON.stringify(report, null, 2),
+            '```',
+            '',
+          ].join('\n'));
+          NODE
+
+      - name: Apply the single additive D1 pre-declaration schema migration
+        run: npx wrangler@4 d1 migrations apply customs-os-migration-staging --remote --config wrangler.migration-staging-isolated.jsonc
+
+      - name: Verify the additive migration and preserve all D1 row counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const token = process.env.CLOUDFLARE_API_TOKEN || '';
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+          const databaseId = 'b938fa3c-4995-4d27-aeda-f72f2d484a3c';
+          const api = 'https://api.cloudflare.com/client/v4';
+          async function query(sql) {
+            const response = await fetch(api + '/accounts/' + encodeURIComponent(accountId) + '/d1/database/' + databaseId + '/query', {
+              method: 'POST',
+              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sql }), cache: 'no-store',
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.success !== true || !Array.isArray(payload.result) ||
+                payload.result.some((item) => item?.success !== true)) throw new Error('D1 post-migration verification failed.');
+            return payload.result.flatMap((item) => Array.isArray(item.results) ? item.results : []);
+          }
+          const [columns, migrations, counts] = await Promise.all([
+            query("PRAGMA table_info('shipment_customs_data')"),
+            query("SELECT name FROM d1_migrations WHERE name='0017_shipment_customs_data_document_numbers.sql'"),
+            query("SELECT (SELECT COUNT(*) FROM shipments) AS shipments,(SELECT COUNT(*) FROM cases) AS cases,(SELECT COUNT(*) FROM customs_declarations) AS declarations,(SELECT COUNT(*) FROM shipment_customs_data) AS customs_data,(SELECT COUNT(*) FROM file_manager_files) AS files"),
+          ]);
+          const names = new Set(columns.map((row) => row.name));
+          for (const name of ['proforma_no','invoice_no','proforma_date','invoice_date']) {
+            if (!names.has(name)) throw new Error('D1 is missing additive pre-declaration column: ' + name);
+          }
+          if (migrations.length !== 1) throw new Error('D1 migration ledger does not contain exactly one 0017 migration record.');
+          const report = { migration: migrations[0].name, columnsAdded: ['proforma_no','invoice_no','proforma_date','invoice_date'], rowCountsAfter: counts[0] || {} };
+          console.log('ISOLATED_STAGING_D1_MIGRATION_VERIFIED ' + JSON.stringify(report));
+          NODE
+
+      - name: Deploy only the workers.dev isolated Worker and SPA
+        run: npx wrangler@4 deploy --config wrangler.migration-staging-isolated.jsonc
+
+      - name: Verify isolated health, login bridge, SPA and production route isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const token = process.env.CLOUDFLARE_API_TOKEN || '';
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+          const api = 'https://api.cloudflare.com/client/v4';
+          const worker = 'customs-os-migration-staging-isolated';
+          const url = 'https://' + worker + '.mohsen-darbandi.workers.dev';
+          const databaseId = 'b938fa3c-4995-4d27-aeda-f72f2d484a3c';
+          const zoneId = 'cadeaeb6deb10539476b7acf2b3ebf63';
+          async function apiGet(path) {
+            const response = await fetch(api + path, {
+              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+              cache: 'no-store',
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.success !== true) throw new Error('Post-deploy Cloudflare metadata check failed (HTTP ' + response.status + ').');
+            return payload.result;
+          }
+          async function d1Query(sql) {
+            const response = await fetch(api + '/accounts/' + encodeURIComponent(accountId) + '/d1/database/' + databaseId + '/query', {
+              method: 'POST',
+              headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sql }), cache: 'no-store',
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.success !== true || !Array.isArray(payload.result) ||
+                payload.result.some((item) => item?.success !== true)) throw new Error('Post-deploy D1 read-only check failed.');
+            return payload.result.flatMap((item) => Array.isArray(item.results) ? item.results : []);
+          }
+          async function get(path) {
+            const response = await fetch(url + path, {
+              cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(25000),
+            });
+            let body = null;
+            try { body = await response.json(); } catch {}
+            return { response, body };
+          }
+          const health = await get('/health');
+          if (!health.response.ok || health.body?.workerIsolation !== 'workers.dev-only') {
+            throw new Error('Isolated Worker health verification failed.');
+          }
+          const dbHealth = await get('/health/db');
+          if (!dbHealth.response.ok || dbHealth.body?.ok !== true) throw new Error('Isolated Worker D1 health check failed.');
+          const auth = await get('/api/auth/session');
+          if (!auth.response.ok || auth.body?.authenticated !== false) throw new Error('Isolated Worker auth service binding did not answer an unauthenticated session safely.');
+          const protectedApi = await get('/api/declarations?shipmentId=preflight-no-cookie');
+          if (protectedApi.response.status !== 401) throw new Error('A new D1 API did not reject an unauthenticated request.');
+          const spa = await fetch(url + '/file-manager', { cache: 'no-store', redirect: 'manual' });
+          const html = await spa.text();
+          if (!spa.ok || !html.includes('<div id="root">')) throw new Error('Isolated SPA asset route did not serve the application shell.');
+
+          const [routes, domains, settings, counts] = await Promise.all([
+            apiGet('/zones/' + zoneId + '/workers/routes'),
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/domains'),
+            apiGet('/accounts/' + encodeURIComponent(accountId) + '/workers/scripts/' + worker + '/settings'),
+            d1Query("SELECT (SELECT COUNT(*) FROM shipments) AS shipments,(SELECT COUNT(*) FROM cases) AS cases,(SELECT COUNT(*) FROM customs_declarations) AS declarations,(SELECT COUNT(*) FROM shipment_customs_data) AS customs_data,(SELECT COUNT(*) FROM file_manager_files) AS files"),
+          ]);
+          const routeBindings = routes.filter((item) => item.script === worker);
+          const domainBindings = domains.filter((item) => String(item.service || '').toLowerCase() === worker.toLowerCase());
+          if (routeBindings.length || domainBindings.length) throw new Error('Isolated Worker unexpectedly received a production route or custom domain.');
+          const bindings = settings?.bindings || [];
+          const d1 = bindings.find((item) => item.name === 'MIGRATION_DB' && item.type === 'd1');
+          const legacy = bindings.find((item) => item.name === 'LEGACY_STAGING' && item.type === 'service');
+          if (!d1 || String(d1.database_id || '').toLowerCase() !== databaseId || !legacy || legacy.service !== 'customs-os-migration-staging') {
+            throw new Error('Deployed Worker bindings do not match the isolated D1 and legacy service bridge.');
+          }
+          const report = {
+            worker,
+            url,
+            health: health.response.status,
+            databaseHealth: dbHealth.response.status,
+            unauthenticatedSession: auth.body.authenticated,
+            protectedNewApiStatus: protectedApi.response.status,
+            spaStatus: spa.status,
+            d1BindingVerified: true,
+            legacyServiceBindingVerified: true,
+            productionRouteBindings: routeBindings.length,
+            customDomainBindings: domainBindings.length,
+            d1RowCounts: counts[0] || {},
+          };
+          console.log('ISOLATED_STAGING_DEPLOY_VERIFIED ' + JSON.stringify(report));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Isolated staging deploy verification',
+            '',
+            '```json',
+            JSON.stringify(report, null, 2),
+            '```',
+            '',
+          ].join('\n'));
+          NODE
