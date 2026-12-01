@@ -209,6 +209,7 @@ export const PreDeclarationPage:React.FC=()=>{
             <div className="text-xs app-muted">مرحله ۲ · پیش‌اظهار</div>
             <h1 className="mt-1 text-2xl font-black">اطلاعات گمرکی و پیش‌اظهار محموله</h1>
             <p className="mt-1 text-xs app-muted">اطلاعات مستقیماً از D1 خوانده و در همان پایگاه ثبت می‌شود؛ دستور ثبت سفارش و مالکیت پرونده در سمت Worker کنترل می‌شوند.</p>
+            <p className="mt-1 text-xs text-amber-600">استخراج خودکار متن اسناد هنوز به سرویس D1 منتقل نشده است؛ فعلاً اطلاعات را با کنترل سند در فیلدهای زیر وارد کنید.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={()=>void load()} disabled={loading||saving} className="rounded-xl border app-border px-3 py-2 text-sm"><RefreshCw size={15} className="ml-1 inline"/> تازه‌سازی</button>
