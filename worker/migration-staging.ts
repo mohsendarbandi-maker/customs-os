@@ -1279,7 +1279,7 @@ export default {
     }
 
     if (url.pathname === '/api/declarations' ||
-        (url.pathname.startsWith('/api/declarations/') && !url.pathname.includes('/'))) {
+        ( /^\/api\/declarations\/[^/]+$/.test(url.pathname))) {
       if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
       const account = await getAuthenticatedAccount(request, env);
       if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
