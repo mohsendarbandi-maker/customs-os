@@ -2,6 +2,7 @@ import { handleCustomsDeclarationWorkflowApi } from './customs-declaration-workf
 import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleCustomsDeclarationsApi } from './customs-declarations-api';
 import { handleShipmentCustomsDataApi } from './shipment-customs-data-api';
+import { createEncryptedD1Backup } from './file-manager-backup-api';
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -34,6 +35,7 @@ interface Env {
   LEGACY_STAGING: ServiceBinding;
   MIGRATION_ENVIRONMENT?: string;
   PRODUCTION_DATA_IMPORTED?: string;
+  D1_BACKUP_ENCRYPTION_KEY?: string;
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -122,6 +124,94 @@ async function handleNewD1Routes(request: Request, env: Env, url: URL): Promise<
   return null;
 }
 
+const MAX_TELEGRAM_BACKUP_BYTES = 20 * 1024 * 1024;
+
+async function handleTelegramDatabaseBackup(
+  request: Request,
+  env: Env,
+  url: URL,
+  profile: AuthProfile,
+): Promise<Response> {
+  if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+  if (!sameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+  if (!['owner', 'admin'].includes(profile.role)) return json({ ok: false, error: 'D1_BACKUP_FORBIDDEN' }, 403);
+  const secret = env.D1_BACKUP_ENCRYPTION_KEY?.trim() || '';
+  if (secret.length < 32) return json({ ok: false, error: 'D1_BACKUP_NOT_CONFIGURED' }, 503);
+
+  try {
+    const roots = await env.MIGRATION_DB.prepare(
+      "SELECT id FROM file_manager_folders WHERE organization_id=? AND folder_type='root' " +
+      'AND parent_id IS NULL AND client_id IS NULL AND shipment_id IS NULL ORDER BY created_at,id LIMIT 2',
+    ).bind(profile.organization_id).all<{ id: string }>();
+    if (roots.results.length !== 1) {
+      return json({ ok: false, error: 'D1_BACKUP_DESTINATION_FOLDER_INVALID' }, 409);
+    }
+
+    const backup = await createEncryptedD1Backup(env.MIGRATION_DB, secret, profile.organization_id);
+    if (backup.bytes.byteLength > MAX_TELEGRAM_BACKUP_BYTES) {
+      return json({ ok: false, error: 'D1_BACKUP_TOO_LARGE' }, 413);
+    }
+
+    const fileName = 'CustomsOS-D1-' + backup.createdAt.replace(/[:.]/g, '-') + '.cosdb';
+    const target = new URL(request.url);
+    target.pathname = '/api/file-manager/uploads';
+    target.search = '';
+    target.searchParams.set('folder_id', roots.results[0].id);
+    target.searchParams.set('document_type', 'database_backup');
+    target.searchParams.set('document_name', fileName);
+    target.searchParams.set('tags', JSON.stringify(['database-backup', 'encrypted', 'd1']));
+    target.searchParams.set('operation_sections', '[]');
+
+    const headers = new Headers(request.headers);
+    headers.delete('content-length');
+    headers.set('content-type', 'application/octet-stream');
+    headers.set('x-file-name', encodeURIComponent(fileName));
+    headers.set('x-file-size', String(backup.bytes.byteLength));
+    headers.set(
+      'idempotency-key',
+      request.headers.get('idempotency-key')?.trim() || ('d1-backup-' + backup.sha256),
+    );
+
+    const upload = await env.LEGACY_STAGING.fetch(new Request(target, {
+      method: 'POST',
+      headers,
+      body: backup.bytes,
+    }));
+    const result = await upload.json().catch(() => null) as {
+      ok?: boolean;
+      error?: string;
+      fileAssetId?: string;
+      externalMessageId?: string;
+      sizeBytes?: number;
+      uploadJobId?: string;
+    } | null;
+    if (!upload.ok || result?.ok !== true || !result.fileAssetId || !result.externalMessageId) {
+      return json({
+        ok: false,
+        error: result?.error || 'D1_BACKUP_TELEGRAM_UPLOAD_FAILED',
+      }, upload.ok ? 502 : upload.status);
+    }
+
+    return json({
+      ok: true,
+      backup: {
+        fileName,
+        sizeBytes: backup.bytes.byteLength,
+        sha256: backup.sha256,
+        telegramMessageId: result.externalMessageId,
+        fileAssetId: result.fileAssetId,
+        uploadJobId: result.uploadJobId || null,
+        createdAt: backup.createdAt,
+        rowCount: backup.rowCount,
+        encrypted: true,
+        binaryStorage: 'telegram',
+      },
+    }, 201);
+  } catch {
+    return json({ ok: false, error: 'D1_BACKUP_CREATION_FAILED' }, 503);
+  }
+}
+
 export async function handleIsolatedStagingRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
 
@@ -145,6 +235,14 @@ export async function handleIsolatedStagingRequest(request: Request, env: Env): 
     } catch {
       return json({ ok: false, error: 'D1_UNAVAILABLE' }, 503);
     }
+  }
+
+
+  if (url.pathname === '/api/file-manager/uploads/db-backup') {
+    if (!sameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+    const profile = await authenticatedProfile(request, env);
+    if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+    return handleTelegramDatabaseBackup(request, env, url, profile);
   }
 
   // Existing auth, File Manager, Telegram, PDF Studio, reminders, chat and
