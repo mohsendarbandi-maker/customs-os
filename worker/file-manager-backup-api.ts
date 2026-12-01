@@ -51,13 +51,14 @@ async function snapshot(db: FileManagerD1Database) {
     if (row.type !== 'table') continue;
     const rows: unknown[] = [];
     let offset = 0;
-    while (true) {
+    let hasMore = true;
+    while (hasMore) {
       const result = await db.prepare('SELECT * FROM ' + quote(row.name) + ' LIMIT ? OFFSET ?')
         .bind(BATCH, offset).all<Record<string, unknown>>();
       rows.push(...result.results);
       rowCount += result.results.length;
-      if (result.results.length < BATCH) break;
-      offset += BATCH;
+      hasMore = result.results.length === BATCH;
+      if (hasMore) offset += BATCH;
     }
     tables[row.name] = rows;
   }
