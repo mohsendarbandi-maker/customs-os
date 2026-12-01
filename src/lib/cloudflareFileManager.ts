@@ -203,6 +203,14 @@ export async function createCloudflareFileManagerDatabaseBackup(): Promise<{ bac
   return request('/api/file-manager/uploads/db-backup', { method: 'POST' });
 }
 
+export async function createCloudflareFileManagerContentSha256(blob: Blob): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('مرورگر امکان محاسبه اثرانگشت امن فایل را ندارد؛ از مرورگر به‌روز روی HTTPS استفاده کنید.');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export async function createCloudflareFileManagerUploadIdempotencyKey(
   file: File,
   input: {
@@ -220,8 +228,7 @@ export async function createCloudflareFileManagerUploadIdempotencyKey(
   if (!globalThis.crypto?.subtle) {
     throw new Error('مرورگر امکان ساخت کلید امن آپلود را ندارد؛ از مرورگر به‌روز روی HTTPS استفاده کنید.');
   }
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const hash = await createCloudflareFileManagerContentSha256(file);
   const context = [
     'customs-os-d1-telegram-upload-v1',
     input.folderId,
