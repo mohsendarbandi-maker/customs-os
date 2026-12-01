@@ -68,7 +68,7 @@ const parseMoney=(value:unknown):number|null|Response=>{
   const raw=String(value).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g,'').trim();
   const number=Number(raw);
-  return Number.isFinite(number)&&number>=0?number:fail('INVALID_TOTAL_DUTIES',400);
+  return Number.isSafeInteger(number)&&number>=0?number:fail('INVALID_TOTAL_DUTIES',400);
 };
 const parseDeclarationId=(pathname:string):string|null|Response=>{
   if(pathname===BASE)return null;
@@ -230,10 +230,11 @@ export const handleCustomsDeclarationsApi=async(
   if(duplicate)return fail('KOTTAJ_NUMBER_ALREADY_EXISTS',409,{existingDeclarationId:duplicate.id});
 
   const fileRequested=Object.prototype.hasOwnProperty.call(body,'declarationFileManagerFileId');
-  let fileInfo:{path:string|null;name:string|null;uploadedAt:string|null;id:string|null}|Response|null=null;
+  let fileInfo:{path:string|null;name:string|null;uploadedAt:string|null;id:string|null}|null=null;
   if(fileRequested&&body.declarationFileManagerFileId){
-    fileInfo=await validateFile(db,shipment,profile.organization_id,body.declarationFileManagerFileId);
-    if(fileInfo instanceof Response)return fileInfo;
+    const resolved=await validateFile(db,shipment,profile.organization_id,body.declarationFileManagerFileId);
+    if(resolved instanceof Response)return resolved;
+    fileInfo=resolved;
   }
   const now=new Date().toISOString();
   const requestId=request.headers.get('cf-ray')||request.headers.get('x-request-id')||crypto.randomUUID();
