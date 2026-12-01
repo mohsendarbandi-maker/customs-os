@@ -30,6 +30,7 @@ export class CloudflareCustomsDeclarationsError extends Error {
       INVALID_TOTAL_DUTIES:'مبلغ حقوق ورودی باید عدد صحیح نامنفی باشد.',
       KOTTAJ_NUMBER_ALREADY_EXISTS:'این شماره کوتاژ در سازمان قبلاً ثبت شده است.',
       DECLARATION_ALREADY_EXISTS:'برای این محموله اظهارنامه‌ای ثبت شده است.',
+      KOTTAJ_NUMBER_ALREADY_EXISTS:'این شماره کوتاژ در سازمان قبلاً ثبت شده است.',
       DECLARATION_FILE_NOT_FOUND:'سند انتخاب‌شده در فایل‌منیجر پیدا نشد.',
       DECLARATION_FILE_ARCHIVED:'سند انتخاب‌شده بایگانی شده و قابل اتصال نیست.',
       DECLARATION_FILE_SCOPE_MISMATCH:'سند انتخابی متعلق به این محموله یا صاحب کالا نیست.',
