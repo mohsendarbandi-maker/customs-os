@@ -1,82 +1,116 @@
-import React,{useEffect,useState}from'react';
-import{ArrowRight,ExternalLink}from'lucide-react';
-import{Link,useSearchParams}from'react-router-dom';
-import{supabase}from'../lib/supabase';
-import{isCloudflareStagingHost}from'../lib/recoveryHost';
-import{cloudflareCasesApi}from'../lib/cloudflareCases';
-import{buildShipmentDisplayName}from'../lib/displayNames';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, RefreshCw } from 'lucide-react';
+import { cloudflareCasesApi, type CaseRecord, type CaseDetailResponse } from '../lib/cloudflareCases';
+import { buildShipmentDisplayName } from '../lib/displayNames';
 
-type CaseRow={id:string;case_number:string|null;status:string;client_id?:string|null;cargo_count?:number|null;cargo_count_unit?:string|null;shipment_cargo_count?:number|null;shipment_cargo_count_unit?:string|null;shipment_client_name?:string|null;shipment_vessel_name?:string|null;effective_display_name?:string|null};
-export const CaseStagePage:React.FC=()=>{
- const[p]=useSearchParams();const caseId=p.get('caseId')||'';const[cases,setCases]=useState<CaseRow[]>([]);const[selected,setSelected]=useState(caseId);const[shipmentId,setShipmentId]=useState('');const[customs,setCustoms]=useState<any|null>(null);const[declaration,setDeclaration]=useState<any|null>(null);const[error,setError]=useState('');
- const load=async(id:string)=>{
-  setError('');
-  try{
-   if(isCloudflareStagingHost()){
-    const first=await cloudflareCasesApi.list({limit:100,offset:0});
-    const all=[...first.items];
-    for(let offset=first.items.length;offset<first.total;offset+=100){
-     const page=await cloudflareCasesApi.list({limit:100,offset});
-     if(!page.items.length)break;
-     all.push(...page.items);
-    }
-    const rows=all.map(row=>({
-     ...row,status:row.status||'draft',
-     shipment_cargo_count:row.cargo_count,
-     shipment_cargo_count_unit:row.cargo_count_unit,
-     shipment_client_name:row.client_name,
-     shipment_vessel_name:row.vessel_name,
-     effective_display_name:row.display_name||row.shipment_display_name||null
-    })) as CaseRow[];
-    setCases(rows);
-    if(!id){setShipmentId('');setCustoms(null);setDeclaration(null);return}
-    const detail=await cloudflareCasesApi.get(id);
-    const shipment=detail.shipments?.[0] as Record<string,any>|undefined;
-    const sid=String(shipment?.id||'');
-    setShipmentId(sid);
-    setCustoms(shipment?{
-     vessel_type:shipment.vessel_type,
-     registration_order_no:shipment.registration_order_no,
-     registration_order_date_shamsi:shipment.registration_order_date_shamsi,
-     warehouse_receipt_no:shipment.warehouse_receipt_no,
-     warehouse_receipt_date_shamsi:shipment.warehouse_receipt_date_shamsi,
-     cargo_description:shipment.customs_cargo_description||shipment.cargo_description,
-     origin_country:shipment.origin_country,
-     transaction_country:shipment.transaction_country,
-     delivery_term:shipment.delivery_term,
-     tariff_code:shipment.tariff_code,
-     net_weight_kg:shipment.customs_net_weight_kg??shipment.net_weight_kg,
-     gross_weight_kg:shipment.customs_gross_weight_kg??shipment.gross_weight_kg,
-     bill_of_lading:shipment.customs_bill_of_lading||shipment.bill_of_lading_no,
-     invoice_amount:shipment.invoice_amount,
-     invoice_currency:shipment.invoice_currency,
-     insurance_irr:shipment.insurance_irr,
-    }:null);
-    setDeclaration(detail.declarations?.[0]||null);
-    return;
-   }
-   const{data,error:e}=await supabase.from('case_display_context').select('id,case_number,status,client_id,cargo_count,cargo_count_unit,shipment_cargo_count,shipment_cargo_count_unit,shipment_client_name,shipment_vessel_name,effective_display_name').order('created_at',{ascending:false});
-   if(e)throw e;setCases((data||[])as CaseRow[]);
-   if(!id){setShipmentId('');setCustoms(null);setDeclaration(null);return}
-   const{data:ship,error:se}=await supabase.from('shipments').select('id').eq('case_id',id).maybeSingle();if(se)throw se;
-   const sid=ship?.id||'';setShipmentId(sid);
-   if(!sid){setCustoms(null);setDeclaration(null);return}
-   const[{data:cd,error:ce},{data:decl,error:de}]=await Promise.all([
-    supabase.from('shipment_customs_data').select('*').eq('shipment_id',sid).maybeSingle(),
-    supabase.from('customs_declarations').select('id,kottaj_number,declaration_date,customs_path,payment_reference,total_duties_irr').eq('shipment_id',sid).order('created_at',{ascending:false}).limit(1).maybeSingle()
-   ]);
-   if(ce||de)throw ce||de;setCustoms(cd||null);setDeclaration(decl||null);
-  }catch(e:any){setError(e?.message||'دریافت اطلاعات پرونده انجام نشد')}
- };
- useEffect(()=>{void load(selected)},[selected]);
- const current=cases.find(c=>c.id===selected);
- const display=current?(current.effective_display_name||buildShipmentDisplayName({cargo_count:current.shipment_cargo_count??current.cargo_count,cargo_count_unit:current.shipment_cargo_count_unit??current.cargo_count_unit,client_name:current.shipment_client_name,vessel_name:current.shipment_vessel_name})) :'';
- return <main dir="rtl" className="shipment-detail-page min-h-screen bg-[var(--bg)] text-[var(--text)] p-4 md:p-8"><div className="max-w-5xl mx-auto space-y-5">
-  <header className="flex items-center justify-between gap-3"><div><div className="text-[10px] app-muted">مدیریت پرونده</div><h1 className="text-2xl md:text-3xl font-black mt-1">مدیریت پرونده</h1><p className="text-xs app-muted mt-1">اطلاعات گمرکی از Shipment خوانده می‌شود؛ این صفحه دیگر مسیر اجرای عملیات پنج‌مرحله‌ای نیست.</p></div><Link to="/" className="px-4 py-2 rounded-xl border app-border bg-[var(--surface)] text-xs font-bold"><ArrowRight className="inline ml-1" size={15}/>صفحه اصلی</Link></header>
-  {error&&<div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-500">{error}</div>}
-  <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><label className="text-xs app-muted">پرونده</label><select value={selected} onChange={e=>{setSelected(e.target.value);void load(e.target.value)}} className="mt-2 w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب پرونده</option>{cases.map(c=><option key={c.id} value={c.id}>{c.effective_display_name||buildShipmentDisplayName({cargo_count:c.shipment_cargo_count??c.cargo_count,cargo_count_unit:c.shipment_cargo_count_unit??c.cargo_count_unit,client_name:c.shipment_client_name,vessel_name:c.shipment_vessel_name})}</option>)}</select></section>
-  {selected&&<><section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-black text-lg">{display||'پرونده'}</h2><div className="text-xs app-muted mt-1">اطلاعات گمرکی و وضعیت اظهارنامه مرتبط با همین Shipment</div></div>{shipmentId&&<Link to={'/operations?shipmentId='+encodeURIComponent(shipmentId)} className="px-4 py-2 rounded-xl bg-[var(--primary)] text-white font-bold text-sm"><ExternalLink className="inline ml-1" size={15}/>بازگشت به شروع عملیات</Link>}</div></section>
-  <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><h2 className="font-black">اطلاعات گمرکی محموله</h2>{customs?<div className="grid md:grid-cols-3 gap-3 mt-4 text-sm">{[['شماره ثبت سفارش',customs.registration_order_no],['تاریخ ثبت سفارش',customs.registration_order_date_shamsi],['شماره قبض انبار',customs.warehouse_receipt_no],['تاریخ قبض انبار',customs.warehouse_receipt_date_shamsi],['شرح کالا',customs.cargo_description],['کشور مبدا',customs.origin_country],['کشور طرف معامله',customs.transaction_country],['شرایط تحویل',customs.delivery_term],['تعرفه',customs.tariff_code],['وزن خالص',customs.net_weight_kg],['وزن ناخالص',customs.gross_weight_kg],['B/L',customs.bill_of_lading],['مبلغ فاکتور',customs.invoice_amount],['ارز',customs.invoice_currency],['بیمه',customs.insurance_irr]].map(([l,v])=><div key={String(l)}><span className="app-muted text-xs">{l}</span><b className="block mt-1">{v??'—'}</b></div>)}</div>:<div className="text-sm app-muted mt-3">اطلاعات گمرکی برای این محموله هنوز ثبت نشده است.</div>}</section>
-  <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><h2 className="font-black">ثبت اظهار مرتبط</h2>{declaration?<div className="grid md:grid-cols-5 gap-3 mt-4 text-sm"><div><span className="app-muted text-xs">کوتاژ</span><b className="block mt-1">{declaration.kottaj_number}</b></div><div><span className="app-muted text-xs">تاریخ</span><b className="block mt-1">{new Date(declaration.declaration_date).toLocaleDateString('fa-IR')}</b></div><div><span className="app-muted text-xs">مسیر</span><b className="block mt-1">{declaration.customs_path||'—'}</b></div><div><span className="app-muted text-xs">شناسه پرداخت</span><b className="block mt-1">{declaration.payment_reference||'—'}</b></div><div><span className="app-muted text-xs">مبلغ گمرکی</span><b className="block mt-1">{declaration.total_duties_irr??'—'}</b></div></div>:<div className="text-sm app-muted mt-3">هنوز اظهارنامه‌ای برای این محموله ثبت نشده است.</div>}</section></>}
- </div></main>
+export const CaseStagePage: React.FC = () => {
+  const [params] = useSearchParams();
+  const requestedId = params.get('caseId') || '';
+  const [cases,setCases] = useState<CaseRecord[]>([]);
+  const [selected,setSelected] = useState(requestedId);
+  const [detail,setDetail] = useState<CaseDetailResponse|null>(null);
+  const [loading,setLoading] = useState(true);
+  const [error,setError] = useState('');
+
+  const load = useCallback(async (caseId:string) => {
+    setLoading(true);setError('');
+    try{
+      const first=await cloudflareCasesApi.list({limit:100,offset:0});
+      const all=[...first.items];
+      for(let offset=first.items.length;offset<first.total;offset+=100){
+        const page=await cloudflareCasesApi.list({limit:100,offset});
+        if(!page.items.length)break;
+        all.push(...page.items);
+      }
+      setCases(all);
+      if(!caseId){setDetail(null);return}
+      const result=await cloudflareCasesApi.get(caseId);
+      setDetail(result);
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:'خواندن پرونده از Cloudflare D1 انجام نشد.');
+      setDetail(null);
+    }finally{setLoading(false)}
+  },[]);
+
+  useEffect(()=>{void load(selected)},[selected,load]);
+
+  const selectedCase=cases.find(item=>item.id===selected)||detail?.case||null;
+  const shipment=detail?.shipments?.[0] as Record<string,unknown>|undefined;
+  const declaration=detail?.declarations?.[0] as Record<string,unknown>|undefined;
+  const title=String(selectedCase?.display_name||selectedCase?.shipment_display_name||buildShipmentDisplayName({
+    cargo_count: shipment?.cargo_count as number|null|undefined,
+    cargo_count_unit: shipment?.cargo_count_unit as string|null|undefined,
+    client_name: selectedCase?.client_name,
+    vessel_name: shipment?.vessel_name as string|null|undefined,
+  })||'پرونده گمرکی');
+
+  return (
+    <main dir="rtl" className="min-h-screen p-4 md:p-6 app-shell">
+      <div className="mx-auto max-w-5xl space-y-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs app-muted">سوابق و مرحله پرونده</div>
+            <h1 className="mt-1 text-2xl font-black">مدیریت وضعیت پرونده</h1>
+            <p className="mt-1 text-xs app-muted">اطلاعات از API فقط‌خواندنی Cloudflare و D1 دریافت می‌شود؛ تغییرات مرحله از مسیرهای تأییدشدهٔ عملیات انجام می‌شوند.</p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={()=>void load(selected)} disabled={loading} className="rounded-xl border app-border px-3 py-2 text-sm"><RefreshCw size={15} className="ml-1 inline"/> تازه‌سازی</button>
+            <Link to="/" className="rounded-xl border app-border px-3 py-2 text-sm"><ArrowRight size={15} className="ml-1 inline"/> خانه</Link>
+          </div>
+        </header>
+
+        {error&&<div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-600">{error}</div>}
+
+        <section className="rounded-2xl border app-border bg-[var(--surface)] p-4">
+          <label className="block text-xs app-muted">انتخاب پرونده</label>
+          <select value={selected} onChange={event=>setSelected(event.target.value)} className="mt-2 w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm">
+            <option value="">انتخاب پرونده</option>
+            {cases.map(item=><option key={item.id} value={item.id}>{item.display_name||item.shipment_display_name||item.case_number||item.id}</option>)}
+          </select>
+        </section>
+
+        {loading?<div className="rounded-2xl border app-border bg-[var(--surface)] p-8 text-center app-muted">در حال دریافت اطلاعات از D1…</div>
+        :selected&&detail?<>
+          <section className="rounded-2xl border app-border bg-[var(--surface)] p-5">
+            <h2 className="text-lg font-black">{title}</h2>
+            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+              <div><span className="text-xs app-muted">شماره پرونده</span><b className="mt-1 block">{detail.case.case_number||'—'}</b></div>
+              <div><span className="text-xs app-muted">وضعیت فعلی</span><b className="mt-1 block">{detail.case.status||'—'}</b></div>
+              <div><span className="text-xs app-muted">صاحب کالا</span><b className="mt-1 block">{detail.case.client_name||'—'}</b></div>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border app-border bg-[var(--surface)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-black">محموله مرتبط</h2>{shipment?.id&&<Link className="text-sm font-bold text-[var(--primary)]" to={'/operations?shipmentId='+encodeURIComponent(String(shipment.id))}>بازکردن عملیات محموله</Link>}</div>
+            {shipment?<div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+              <div><span className="text-xs app-muted">نام محموله</span><b className="mt-1 block">{String(shipment.display_name||'—')}</b></div>
+              <div><span className="text-xs app-muted">شماره بارنامه</span><b className="mt-1 block">{String(shipment.bill_of_lading_no||'—')}</b></div>
+              <div><span className="text-xs app-muted">کشتی</span><b className="mt-1 block">{String(shipment.vessel_name||'—')}</b></div>
+              <div><span className="text-xs app-muted">وزن خالص</span><b className="mt-1 block">{String(shipment.net_weight_kg??'—')}</b></div>
+              <div><span className="text-xs app-muted">وزن ناخالص</span><b className="mt-1 block">{String(shipment.gross_weight_kg??'—')}</b></div>
+              <div><span className="text-xs app-muted">وضعیت محموله</span><b className="mt-1 block">{String(shipment.current_status||'—')}</b></div>
+              <div className="sm:col-span-3 flex flex-wrap gap-3">
+                <Link className="font-bold text-[var(--primary)]" to={'/operations?tab=pre-declaration&shipmentId='+encodeURIComponent(String(shipment.id))}>پیش‌اظهار و اطلاعات گمرکی</Link>
+                <Link className="font-bold text-[var(--primary)]" to={'/file-manager?shipmentId='+encodeURIComponent(String(shipment.id))}>اسناد و فایل‌ها</Link>
+              </div>
+            </div>:<p className="mt-3 text-sm app-muted">محموله‌ای برای این پرونده ثبت نشده است.</p>}
+          </section>
+
+          <section className="rounded-2xl border app-border bg-[var(--surface)] p-5">
+            <h2 className="font-black">اظهارنامه مرتبط</h2>
+            {declaration?<div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+              <div><span className="text-xs app-muted">کوتاژ</span><b className="mt-1 block">{String(declaration.kottaj_number||'—')}</b></div>
+              <div><span className="text-xs app-muted">مسیر اظهار</span><b className="mt-1 block">{String(declaration.customs_path||'—')}</b></div>
+              <div><span className="text-xs app-muted">مرحله</span><b className="mt-1 block">{String(declaration.workflow_stage??'—')}</b></div>
+              <div className="sm:col-span-3 flex flex-wrap gap-3">
+                <Link className="font-bold text-[var(--primary)]" to={'/operations?tab=stage5&declarationId='+encodeURIComponent(String(declaration.id))}>چک‌لیست و گردش عملیات</Link>
+                <Link className="font-bold text-[var(--primary)]" to={'/operations?tab=exit&declarationId='+encodeURIComponent(String(declaration.id))}>درب خروج</Link>
+              </div>
+            </div>:<p className="mt-3 text-sm app-muted">برای این پرونده هنوز اظهارنامه‌ای ثبت نشده است.</p>}
+          </section>
+        </>:<div className="rounded-2xl border app-border bg-[var(--surface)] p-6 text-sm app-muted">{cases.length?'برای مشاهده جزئیات، پرونده را انتخاب کنید.':'پرونده‌ای در D1 پیدا نشد.'}</div>}
+      </div>
+    </main>
+  );
 };
