@@ -9,11 +9,17 @@ describe('declaration documents reuse canonical File Manager records', () => {
   const baseMigration = read('supabase/migrations/20261025213000_declaration_file_manager_file_link.sql');
   const scopeMigration = read('supabase/migrations/20261025224500_enforce_declaration_file_manager_scope.sql');
 
-  it('disables declaration-to-file linking until a D1 declaration API exists', () => {
-    expect(registration).not.toContain('supabase');
-    expect(registration).not.toContain('FileManagerFilePicker');
-    expect(registration).toContain('CloudflareTransferNotice');
-    expect(registration).toContain('title="ثبت اظهارنامه"');
+  it('links existing File Manager records through the D1 declaration API without a second binary upload', () => {
+    const api = read('worker/customs-declarations-api.ts');
+    const adapter = read('src/lib/cloudflareCustomsDeclarations.ts');
+    expect(registration).not.toMatch(/supabase|@supabase/i);
+    expect(registration).toContain('FileManagerFilePicker');
+    expect(registration).toContain('declarationFileManagerFileId');
+    expect(api).toContain('declaration_file_manager_file_id');
+    expect(api).toContain('DECLARATION_FILE_SCOPE_MISMATCH');
+    expect(api).toContain('DECLARATION_FILE_ARCHIVED');
+    expect(api).toContain('resolveFile');
+    expect(adapter).toContain('/api/declarations');
   });
 
   it('limits selection to the selected shipment and that shipment owner folder using D1 APIs', () => {
@@ -26,10 +32,11 @@ describe('declaration documents reuse canonical File Manager records', () => {
     expect(picker).not.toContain('supabase');
   });
 
-  it('preserves the canonical D1 File Manager reference schema while the declaration UI is disabled', () => {
+  it('preserves canonical D1 file metadata reference and keeps binaries in the existing archive', () => {
     expect(baseMigration).toContain('declaration_file_manager_file_id uuid');
     expect(baseMigration).toContain('references public.file_manager_files(id)');
-    expect(registration).not.toContain('declaration_file_manager_file_id');
+    expect(registration).toContain('declaration_file_manager_file_id');
+    expect(registration).toContain('سند دوباره آپلود نمی‌شود');
     expect(picker).not.toContain('supabase.storage');
   });
 
