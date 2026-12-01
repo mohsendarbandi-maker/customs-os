@@ -10,7 +10,7 @@ export interface ShipmentCustomsRegistrationOrder {
 export interface ShipmentCustomsData {
   shipment_id:string;organization_id:string;customs_office_id:string|null;customs_regime:string|null;
   vessel_type:string|null;registration_order_no:string|null;registration_order_date_shamsi:string|null;
-  proforma_no:string|null;invoice_no:string|null;
+  proforma_no:string|null;invoice_no:string|null;proforma_date:string|null;invoice_date:string|null;
   package_count:number|null;warehouse_receipt_no:string|null;warehouse_receipt_date_shamsi:string|null;
   cargo_description:string|null;origin_country:string|null;transaction_country:string|null;
   delivery_term:string|null;invoice_amount:number|null;invoice_currency:string|null;
@@ -32,7 +32,7 @@ export interface ShipmentCustomsResponse {
 export interface ShipmentCustomsInput {
   customsOfficeId:string;customsRegime:string;registrationOrderId?:string|null;
   vesselType?:string|null;registrationOrderNo?:string|null;registrationOrderDateShamsi?:string|null;
-  proformaNo?:string|null;invoiceNo?:string|null;
+  proformaNo?:string|null;invoiceNo?:string|null;proformaDate?:string|null;invoiceDate?:string|null;
   packageCount:number|null;warehouseReceiptNo?:string|null;warehouseReceiptDateShamsi?:string|null;
   cargoDescription?:string|null;originCountry?:string|null;transactionCountry?:string|null;deliveryTerm?:string|null;
   invoiceAmount:number|null;invoiceCurrency?:string|null;bankName?:string|null;bankBranch?:string|null;
