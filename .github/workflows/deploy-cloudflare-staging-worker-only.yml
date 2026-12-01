@@ -1,15 +1,6 @@
 name: Customs OS Staging Worker + SPA Deploy (preserve D1 and bindings)
 
 on:
-  push:
-    branches:
-      - rebuild/cloudflare-free-first
-    paths:
-      - "worker/**"
-      - "wrangler.migration-staging.jsonc"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/deploy-cloudflare-staging-worker-only.yml"
   workflow_dispatch:
 
 permissions:
