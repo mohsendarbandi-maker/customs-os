@@ -82,7 +82,7 @@ async function authenticatedProfile(request: Request, env: Env): Promise<AuthPro
       payload.authenticated !== true ||
       !profile?.id ||
       !profile.organization_id ||
-      !['owner', 'admin'].includes(profile.role || '') ||
+      !['owner', 'admin', 'broker', 'accountant', 'warehouse', 'client'].includes(profile.role || '') ||
       !(profile.is_active === true || profile.is_active === 1)
     ) return null;
     return {
