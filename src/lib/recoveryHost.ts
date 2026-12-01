@@ -7,7 +7,10 @@ const CLOUDFLARE_CUSTOM_DOMAINS = new Set([
 ]);
 
 const isMigrationStagingHostname = (hostname: string): boolean =>
-  hostname.startsWith('customs-os-migration-staging.') &&
+  (
+    hostname.startsWith('customs-os-migration-staging.') ||
+    hostname.startsWith('customs-os-migration-staging-isolated.')
+  ) &&
   hostname.endsWith('.workers.dev');
 
 /** True only when the isolated migration Worker host is active. */
