@@ -93,13 +93,17 @@ export const DeclarationRegistrationPage:React.FC=()=>{
       shipmentId,kottajNumber:kottaj,declarationDate:dateForApi(form.declarationDate),
       customsPath:form.customsPath,paymentReference:form.paymentReference.trim()||null,
       totalDutiesIrr:duties,
-      declarationFileManagerFileId:selectedFile?.id||declaration?.declaration_file_manager_file_id||null,
+      ...(selectedFile?.id?{declarationFileManagerFileId:selectedFile.id}:{}),
     };
     setSaving(true);setError('');setMessage('در حال ثبت و ایجاد گردش‌کار اظهارنامه در D1…');
     try{
       const result=declaration
-        ? await cloudflareCustomsDeclarationsApi.update(declaration.id,{...input,declarationFileManagerFileId:input.declarationFileManagerFileId})
-        : await cloudflareCustomsDeclarationsApi.create(input);
+        ? await cloudflareCustomsDeclarationsApi.update(declaration.id,{
+            kottajNumber:input.kottajNumber,declarationDate:input.declarationDate,customsPath:input.customsPath,
+            paymentReference:input.paymentReference,totalDutiesIrr:input.totalDutiesIrr,
+            ...(selectedFile?.id?{declarationFileManagerFileId:selectedFile.id}:{}),
+          })
+        : await cloudflareCustomsDeclarationsApi.create({...input,declarationFileManagerFileId:selectedFile?.id||null});
       setDeclaration(result.declaration);
       setForm(formFrom(result.declaration));
       setSelectedFile(result.declaration.declaration_file_manager_file_id
@@ -108,7 +112,7 @@ export const DeclarationRegistrationPage:React.FC=()=>{
       setMessage('اظهارنامه در D1 ثبت شد؛ گردش‌کار و تاریخچه ممیزی نیز ایجاد شدند.');
       await load();
     }catch(reason){
-      if(reason instanceof CloudflareCustomsDeclarationsError&&reason.code==='DECLARATION_ALREADY_EXISTS'&&reason.existingDeclarationId){
+      if(reason instanceof CloudflareCustomsDeclarationsError&&reason.code==='KOTTAJ_NUMBER_ALREADY_EXISTS'&&reason.existingDeclarationId){
         try{
           const detail=await cloudflareCustomsDeclarationsApi.get(reason.existingDeclarationId);
           setDeclaration(detail.declaration);setForm(formFrom(detail.declaration));
