@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import{AlertTriangle,Clock3,RefreshCw,Save,ShieldCheck}from'lucide-react';
-import{supabase}from'../lib/supabase';
-import{isCloudflareStagingHost}from'../lib/recoveryHost';
+
+
 import{CustomsStageDocumentAI}from'./CustomsStageDocumentAI';
 import{CUSTOMS_OPERATION_SECTION_KEYS,type CustomsOperationSection}from'../lib/customsDocumentAI';
 import{compareJalaliDates,getAbandonedGoodsWarnings,getWorkflowStageIssues,getInitialCustomsWorkflowStage,shouldShowAssessmentStage,parseJalaliDate,type CustomsWorkflowValidationState}from'../lib/customsDeclarationWorkflow';
@@ -36,16 +36,9 @@ const d1WorkflowRequest=async(declarationId:string,action:string='',method='GET'
  }
  return payload as Record<string,any>;
 };
-const saveWorkflowActivity=async(declarationId:string,workflowId:string,activity:string,patch:Record<string,unknown>,baseState:Record<string,unknown>,expectedCurrentStage:string):Promise<WorkflowRow>=>{
- if(isCloudflareStagingHost()){
-  const result=await d1WorkflowRequest(declarationId,'activity','PATCH',{activity,patch,baseState,expectedCurrentStage});
-  return result.workflow as WorkflowRow;
- }
- const{data,error}=await supabase.rpc('patch_customs_declaration_workflow_activity',{
-  p_workflow_id:workflowId,p_activity:activity,p_patch:patch,p_base_state:baseState,p_expected_current_stage:expectedCurrentStage
- });
- if(error)throw error;
- return data as WorkflowRow;
+const saveWorkflowActivity=async(declarationId:string,activity:string,patch:Record<string,unknown>,baseState:Record<string,unknown>,expectedCurrentStage:string):Promise<WorkflowRow>=>{
+ const result=await d1WorkflowRequest(declarationId,'activity','PATCH',{activity,patch,baseState,expectedCurrentStage});
+ return result.workflow as WorkflowRow;
 };
 const stages=[['evaluation','ارزیابی'],['expertise','کارشناسی و مجوزها'],['cashier','صندوق'],['loading_permit','مجوز بارگیری'],['exit','درب خروج'],['port_charges','عوارض بندری'],['abandoned','متروکه'],['completed','تکمیل']] as const;
 const emptyEvaluation={status:'not_required',evaluator_number:'',expert_requested:false,expert_request_note:''};
@@ -86,14 +79,14 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
  const refreshHistory=useCallback(async()=>{
   if(!declarationId||!organizationId){setHistory([]);return}
   setHistoryUnavailable(false);
-  if(isCloudflareStagingHost()){
-   try{const result=await d1WorkflowRequest(declarationId,'events');setHistory((result.events||[]) as WorkflowEvent[]);setHistoryUnavailable(false)}
-   catch{setHistory([]);setHistoryUnavailable(true)}
-   return;
+  try{
+   const result=await d1WorkflowRequest(declarationId,'events');
+   setHistory((result.events||[]) as WorkflowEvent[]);
+   setHistoryUnavailable(false);
+  }catch{
+   setHistory([]);
+   setHistoryUnavailable(true);
   }
-  const{data,error:historyError}=await supabase.from('customs_declaration_workflow_events').select('id,event_type,previous_stage,current_stage,changed_fields,actor_id,created_at,previous_snapshot').eq('declaration_id',declarationId).eq('organization_id',organizationId).order('created_at',{ascending:false}).limit(8);
-  if(historyError){setHistory([]);setHistoryUnavailable(true);return}
-  setHistory((data||[]) as WorkflowEvent[]);setHistoryUnavailable(false);
  },[declarationId,organizationId]);
 
  const defaults=useCallback((data:{vesselType:string;description:string;hsCode:string})=>{
@@ -114,21 +107,10 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
   setLoading(true);setError('');setMessage('');
   try{
    let declarationRef:any=null,customData:any=null,existing:any=null;
-   if(isCloudflareStagingHost()){
+   
     const result=await d1WorkflowRequest(declarationId);
     declarationRef={shipment_id:result.declaration?.shipment_id};customData=result.declaration||null;existing=result.workflow||null;
-   }else{
-    const{data:declarationData,error:declarationRefError}=await supabase.from('customs_declarations').select('shipment_id').eq('id',declarationId).single();
-    if(declarationRefError)throw declarationRefError;
-    declarationRef=declarationData;
-    if(!declarationRef?.shipment_id)throw new Error('اظهارنامه به محموله متصل نیست.');
-    const{data:customDataResult,error:customError}=await supabase.from('shipment_customs_data').select('vessel_type,cargo_description,tariff_code,sata_code').eq('shipment_id',declarationRef.shipment_id).maybeSingle();
-    if(customError)throw customError;
-    customData=customDataResult;
-    const{data:existingData,error:e}=await supabase.from('customs_declaration_workflow').select('*').eq('declaration_id',declarationId).maybeSingle();
-    if(e)throw e;
-    existing=existingData;
-   }
+   
    if(!declarationRef?.shipment_id)throw new Error('اظهارنامه به محموله متصل نیست.');
    setShipmentId(declarationRef.shipment_id);
    const info={vesselType:String(customData?.vessel_type||''),description:String(customData?.cargo_description||''),hsCode:String(customData?.tariff_code||'')};
@@ -153,19 +135,10 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
    }else if(editable){
     const initial=defaults(info);
     let created:any;
-    if(isCloudflareStagingHost()){
+    
      const result=await d1WorkflowRequest(declarationId,'','POST',{});
      created=result.workflow;
-    }else{
-     const{data:createdData,error:createError}=await supabase.from('customs_declaration_workflow').insert({
-      organization_id:organizationId,declaration_id:declarationId,current_stage:'evaluation',
-      evaluation_state:initial.evaluation,expertise_state:initial.expertise,cashier_state:initial.cashier,
-      loading_permit_state:initial.loadingPermit,exit_state:initial.exit,port_charges_state:initial.port,
-      created_by:userId||null,updated_by:userId||null
-     }).select('*').single();
-     if(createError)throw createError;
-     created=createdData;
-    }
+    
     const r=created as WorkflowRow;setRow(r);const ev={...emptyEvaluation,...r.evaluation_state};setEvaluation(ev);setStage(getInitialCustomsWorkflowStage(r.current_stage,customsPath,ev));
     setExpertise({...emptyExpertise,...r.expertise_state,standard:{...emptyExpertise.standard,...r.expertise_state?.standard}});
     setCashier({...emptyCashier,...r.cashier_state});setLoadingPermit({...emptyLoadingPermit,...r.loading_permit_state,sata_code:String(customData?.sata_code||r.loading_permit_state?.sata_code||'')});
@@ -197,8 +170,7 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
   if(!window.confirm('آخرین ذخیرهٔ ثبت‌شدهٔ این گردش‌کار به وضعیت قبل برگردد؟ تغییرات ذخیره‌نشدهٔ فرم نیز با وضعیت قبلی جایگزین می‌شوند. سابقهٔ این بازگردانی نگه داشته خواهد شد.'))return;
   setSaving(true);setError('');setMessage('');
   try{
-   if(isCloudflareStagingHost())await d1WorkflowRequest(declarationId,'rollback','POST',{});
-   else{const{error:e}=await supabase.rpc('rollback_customs_declaration_workflow',{p_workflow_id:row.id});if(e)throw e;}
+   await d1WorkflowRequest(declarationId,'rollback','POST',{});
    await load();
    setMessage('آخرین تغییر با موفقیت به وضعیت قبلی بازگردانده شد؛ سابقهٔ بازگردانی نیز ثبت شد.');
   }catch(e:any){
@@ -221,14 +193,7 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
    let savedRow:WorkflowRow;
    if(stage==='completed'){
     let complete:any;
-    if(isCloudflareStagingHost())complete=await d1WorkflowRequest(declarationId,'complete','POST',{notes:notes.trim()||null});
-    else{
-     const{data:completeData,error:completeError}=await supabase.rpc('complete_customs_declaration_workflow',{
-      p_workflow_id:row.id,p_notes:notes.trim()||null
-     });
-     if(completeError)throw completeError;
-     complete=completeData;
-    }
+    complete=await d1WorkflowRequest(declarationId,'complete','POST',{notes:notes.trim()||null});
     if(!complete?.ready){
      const issues=Array.isArray(complete?.issues)?complete.issues.map(String):['شرایط تکمیل نهایی هنوز برقرار نیست.'];
      setError(issues.join('\n• '));
@@ -245,44 +210,44 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
      patch=buildCustomsWorkflowJsonbPatch(workflowBaseline.current.evaluation,nextEvaluation);
      baseState=workflowBaseline.current.db.evaluation;
      if(Object.keys(patch).length===0){setMessage('تغییری برای ذخیره وجود ندارد.');return}
-     savedRow=await saveWorkflowActivity(declarationId,row.id,activity,patch,baseState,row.current_stage);
+     savedRow=await saveWorkflowActivity(declarationId,activity,patch,baseState,row.current_stage);
      setEvaluation(nextEvaluation);
      workflowBaseline.current.evaluation=cloneWorkflowState(nextEvaluation);workflowBaseline.current.db.evaluation=mergeCustomsWorkflowJsonbPatch(workflowBaseline.current.db.evaluation,patch);
     }else if(stage==='expertise'){
      patch=buildCustomsWorkflowJsonbPatch(workflowBaseline.current.expertise,expertise);
      baseState=workflowBaseline.current.db.expertise;
      if(Object.keys(patch).length===0){setMessage('تغییری برای ذخیره وجود ندارد.');return}
-     savedRow=await saveWorkflowActivity(declarationId,row.id,activity,patch,baseState,row.current_stage);
+     savedRow=await saveWorkflowActivity(declarationId,activity,patch,baseState,row.current_stage);
      workflowBaseline.current.expertise=cloneWorkflowState(expertise);workflowBaseline.current.db.expertise=mergeCustomsWorkflowJsonbPatch(workflowBaseline.current.db.expertise,patch);
     }else if(stage==='cashier'){
      patch=buildCustomsWorkflowJsonbPatch(workflowBaseline.current.cashier,cashier);
      baseState=workflowBaseline.current.db.cashier;
      if(Object.keys(patch).length===0){setMessage('تغییری برای ذخیره وجود ندارد.');return}
-     savedRow=await saveWorkflowActivity(declarationId,row.id,activity,patch,baseState,row.current_stage);
+     savedRow=await saveWorkflowActivity(declarationId,activity,patch,baseState,row.current_stage);
      workflowBaseline.current.cashier=cloneWorkflowState(cashier);workflowBaseline.current.db.cashier=mergeCustomsWorkflowJsonbPatch(workflowBaseline.current.db.cashier,patch);
     }else if(stage==='loading_permit'){
      patch=buildCustomsWorkflowJsonbPatch(workflowBaseline.current.loadingPermit,loadingPermit);
      baseState=workflowBaseline.current.db.loadingPermit;
      if(Object.keys(patch).length===0){setMessage('تغییری برای ذخیره وجود ندارد.');return}
-     savedRow=await saveWorkflowActivity(declarationId,row.id,activity,patch,baseState,row.current_stage);
+     savedRow=await saveWorkflowActivity(declarationId,activity,patch,baseState,row.current_stage);
      workflowBaseline.current.loadingPermit=cloneWorkflowState(loadingPermit);workflowBaseline.current.db.loadingPermit=mergeCustomsWorkflowJsonbPatch(workflowBaseline.current.db.loadingPermit,patch);
     }else if(stage==='exit'){
      patch=buildCustomsWorkflowJsonbPatch(workflowBaseline.current.exit,exitState);
      baseState=workflowBaseline.current.db.exit;
      if(Object.keys(patch).length===0){setMessage('تغییری برای ذخیره وجود ندارد.');return}
-     savedRow=await saveWorkflowActivity(declarationId,row.id,activity,patch,baseState,row.current_stage);
+     savedRow=await saveWorkflowActivity(declarationId,activity,patch,baseState,row.current_stage);
      workflowBaseline.current.exit=cloneWorkflowState(exitState);workflowBaseline.current.db.exit=mergeCustomsWorkflowJsonbPatch(workflowBaseline.current.db.exit,patch);
     }else if(stage==='port_charges'){
      patch=buildCustomsWorkflowJsonbPatch(workflowBaseline.current.port,port);
      baseState=workflowBaseline.current.db.port;
      if(Object.keys(patch).length===0){setMessage('تغییری برای ذخیره وجود ندارد.');return}
-     savedRow=await saveWorkflowActivity(declarationId,row.id,activity,patch,baseState,row.current_stage);
+     savedRow=await saveWorkflowActivity(declarationId,activity,patch,baseState,row.current_stage);
      workflowBaseline.current.port=cloneWorkflowState(port);workflowBaseline.current.db.port=mergeCustomsWorkflowJsonbPatch(workflowBaseline.current.db.port,patch);
     }else if(stage==='abandoned'){
      activity='abandoned';
      patch={notes:notes.trim()||null};
      baseState={notes:row.notes};
-     savedRow=await saveWorkflowActivity(declarationId,row.id,activity,patch,baseState,row.current_stage);
+     savedRow=await saveWorkflowActivity(declarationId,activity,patch,baseState,row.current_stage);
     }else{
      setError('این فعالیت برای ذخیره مستقل پشتیبانی نمی‌شود.');return;
     }
