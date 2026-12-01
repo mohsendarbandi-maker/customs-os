@@ -23,6 +23,7 @@ interface ShipmentRow extends Record<string, unknown> {
   client_id: string | null;
   registration_order_id: string | null;
   registration_order_no: string | null;
+  case_registration_order_no: string | null;
   customs_office_id: string | null;
 }
 interface CustomsDataRow extends Record<string, unknown> {
@@ -252,7 +253,7 @@ export const handleShipmentCustomsDataApi = async (
       origin_country:originCountry,transaction_country:transactionCountry,delivery_term:deliveryTerm,
       invoice_amount:invoiceAmount,invoice_currency:invoiceCurrency,bank_name:bankName,
       bank_branch:bankBranch,bank_branch_code:bankBranchCode,lc_number:lcNumber,
-      duty_rate,duty_rate_placeholder:undefined,tariff_code:tariffCode,net_weight_kg:netWeight,
+      duty_rate:dutyRate,tariff_code:tariffCode,net_weight_kg:netWeight,
       gross_weight_kg:grossWeight,bill_of_lading:billOfLading,insurance_irr:insurance,
       required_documents:requiredDocuments,sata_code:sataCode,source_method:sourceMethod,source_text:sourceText,
     };
