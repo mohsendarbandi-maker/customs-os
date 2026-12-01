@@ -2,30 +2,28 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const root = path.resolve(__dirname, '..');
-const component = fs.readFileSync(path.join(root, 'src/components/CustomsDeclarationWorkflow.tsx'), 'utf8');
-const auditMigration = fs.readFileSync(path.join(root, 'supabase/migrations/20261013145845_customs_workflow_audit_history.sql'), 'utf8');
-const snapshotMigration = fs.readFileSync(path.join(root, 'supabase/migrations/20261013150033_customs_workflow_history_previous_snapshot.sql'), 'utf8');
+const root=path.resolve(__dirname,'..');
+const component=fs.readFileSync(path.join(root,'src/components/CustomsDeclarationWorkflow.tsx'),'utf8');
+const worker=fs.readFileSync(path.join(root,'worker/customs-declaration-workflow-api.ts'),'utf8');
+const schema=fs.readFileSync(path.join(root,'supabase/migrations-cloudflare/0010_customs_declaration_workflow.sql'),'utf8');
 
-describe('customs declaration workflow audit history', () => {
-  it('logs creates, stage changes, and meaningful saves from the database trigger', () => {
-    expect(auditMigration).toContain('AFTER INSERT OR UPDATE ON public.customs_declaration_workflow');
-    expect(auditMigration).toContain("WHEN OLD.current_stage IS DISTINCT FROM NEW.current_stage THEN 'stage_changed'");
-    expect(auditMigration).toContain("ELSE 'saved'");
-    expect(auditMigration).toContain('changed_fields');
+describe('customs declaration workflow D1 audit history',()=>{
+  it('loads event history from the same-origin D1 API',()=>{
+    expect(component).not.toMatch(/supabase|@supabase/i);
+    expect(component).toContain("d1WorkflowRequest(declarationId,'events')");
+    expect(component).toContain('setHistory');
   });
-
-  it('records before-and-after snapshots and prevents direct client writes to the audit log', () => {
-    expect(snapshotMigration).toContain('previous_snapshot jsonb');
-    expect(snapshotMigration).toContain('v_previous_snapshot := jsonb_build_object');
-    expect(snapshotMigration).toContain('previous_snapshot, snapshot, actor_id');
-    expect(auditMigration).toContain('SECURITY DEFINER');
-    expect(auditMigration).toContain('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER');
+  it('returns organization-scoped workflow events from the Worker',()=>{
+    expect(worker).toContain('customs_declaration_workflow_events');
+    expect(worker).toContain('profile.organization_id');
+    expect(worker).toContain('READ_ROLES');
   });
-
-  it('keeps declaration workflow history disabled until its D1 audit API is available', () => {
-    expect(component).not.toContain('supabase');
-    expect(component).toContain('CloudflareTransferNotice');
-    expect(component).toContain('title="گردش‌کار اظهارنامه"');
+  it('stores create, stage-change, save and rollback snapshots in D1',()=>{
+    expect(schema).toContain("event_type IN ('created','stage_changed','saved','rollback')");
+    expect(schema).toContain('previous_snapshot');
+    expect(schema).toContain('snapshot');
+    expect(schema).toContain('customs_declaration_workflow_events_after_insert');
+    expect(schema).toContain('customs_declaration_workflow_events_after_update');
+    expect(schema).toContain('customs_declaration_workflow_events_no_update');
   });
 });
