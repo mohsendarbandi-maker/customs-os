@@ -432,7 +432,7 @@ export const FileManagerPage: React.FC = () => {
   };
 
   const archiveFileFromManager = async (file: FileRow) => {
-    if (!true || !['owner', 'admin'].includes(role)) {
+    if (!['owner', 'admin'].includes(role)) {
       setError('بایگانی فایل فقط برای مدیران محیط مهاجرت فعال است.');
       return;
     }
