@@ -27,3 +27,11 @@ export const isCloudflareMode = (): boolean => {
   const hostname = window.location.hostname.toLowerCase();
   return CLOUDFLARE_CUSTOM_DOMAINS.has(hostname) || isMigrationStagingHostname(hostname);
 };
+
+
+/**
+ * Compatibility predicate for modules with Cloudflare-native D1 adapters.
+ * Includes the isolated migration Worker host and the configured Cloudflare
+ * custom domains; never enables a legacy Supabase path on those hosts.
+ */
+export const isCloudflareStagingHost = (): boolean => isCloudflareMode();
