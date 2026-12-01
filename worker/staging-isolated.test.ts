@@ -197,7 +197,8 @@ describe('isolated Cloudflare staging gateway',()=>{
     expect(uploaded.cookie).toContain('__Host-cos-session=owner-session');
     expect(uploaded.backupSecretHeader).toBeNull();
     expect(new TextDecoder().decode(uploaded.bytes.slice(0,8))).toBe('COSD1BK1');
-    expect(env.__forwarded).toEqual(['/api/auth/session','/api/file-manager/uploads']);
+    expect(env.__forwarded).toEqual(['/api/file-manager/uploads']);
+    expect(env.__authCookies).toHaveLength(1);
   });
 
   it('does not send a database backup for unauthenticated or non-admin sessions',async()=>{
