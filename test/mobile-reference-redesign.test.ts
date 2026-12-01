@@ -45,8 +45,11 @@ describe('reference-led ocean mobile redesign', () => {
     expect(shipment).toContain('تأیید نهایی');
   });
 
-  it('marks the unmigrated case detail view with the Cloudflare transfer notice', () => {
-    expect(detail).toContain('CloudflareTransferNotice');
+  it('keeps the case detail view on the read-only Cloudflare D1 API', () => {
+    expect(detail).not.toMatch(/supabase|@supabase/i);
+    expect(detail).toContain('cloudflareCasesApi.list');
+    expect(detail).toContain('cloudflareCasesApi.get');
+    expect(detail).toContain('بازکردن عملیات محموله');
     expect(transfer).toContain('در حال انتقال به Cloudflare');
   });
 });
