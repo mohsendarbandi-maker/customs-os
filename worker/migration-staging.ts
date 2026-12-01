@@ -1104,7 +1104,7 @@ export default {
       return handleFileManagerDatabaseBackup(request, env, url, account.profile);
     }
 
-    if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST')
+    if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST') {
       const account = await getAuthenticatedAccount(request, env);
       if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
       return handleFileManagerUpload(request, env, url, account.profile);

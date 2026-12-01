@@ -125,7 +125,8 @@ export async function handleFileManagerDatabaseBackup(
         encrypted: true, binaryStorage: 'telegram',
       },
     }, 201);
-  } catch {
+  } catch (error) {
+    console.error('[CUSTOMS_OS_D1_BACKUP_FAILED]', error instanceof Error ? error.message : String(error));
     return fail('D1_BACKUP_CREATION_FAILED', 503);
   }
 }

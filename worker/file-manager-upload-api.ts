@@ -378,7 +378,7 @@ export const handleFileManagerUpload = async (
     if (requestedShipmentId && !UUID.test(requestedShipmentId)) return fail('INVALID_SHIPMENT_ID',400);
     const shipmentId = folder.shipment_id || null;
     const clientId = folder.client_id || null;
-    const destination = await resolveDestination(env.MIGRATION_DB,profile.organization_id);
+    const destination = await resolveFileManagerArchiveDestination(env.MIGRATION_DB,profile.organization_id);
     if (!destination) return fail('FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS',409);
 
     let job = await env.MIGRATION_DB.prepare(uploadJobSelect)

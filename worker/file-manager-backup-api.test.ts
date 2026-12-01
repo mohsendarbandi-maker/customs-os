@@ -7,7 +7,7 @@ class FakeStatement implements FileManagerD1Statement {
   constructor(private sql: string, private db: FakeD1) {}
   bind(...values: unknown[]) { this.values = values; return this; }
   async first<T = Record<string, unknown>>(): Promise<T | null> {
-    if (this.sql.includes('COUNT(DISTINCT')) return this.db.destination as T;
+    if (this.sql.includes('eligible_records')) return this.db.destination as T;
     return null;
   }
   async all<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
