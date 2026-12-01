@@ -19,6 +19,11 @@ describe('one-click file manager synchronization', () => {
     expect(uploadAt).toBeGreaterThan(backupAt);
     expect(page).toContain('همگام‌سازی فایل با تلگرام');
     expect(page).toContain('showDirectoryPicker');
+    expect(page).toContain('createCloudflareFileManagerContentSha256(item.file)');
+    expect(page).toContain('metadata?.contentSha256');
+    expect(page).toContain('downloadCloudflareFileManagerFile(existing.file_asset_id)');
+    expect(page).toContain('external_message_id');
+    expect(page).not.toContain('existing.size_bytes===item.file.size&&Boolean(existing.file_asset_id)');
     expect(page).not.toContain('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است');
     expect(sync).toContain("const ROOT_HANDLE_KEY = 'organization-root-directory'");
   });
