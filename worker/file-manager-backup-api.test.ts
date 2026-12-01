@@ -11,7 +11,7 @@ class FakeStatement implements FileManagerD1Statement {
     return null;
   }
   async all<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
-    if (this.sql.includes('sqlite_master')) return this.db.schema as T[];
+    if (this.sql.includes('sqlite_master')) return { results: this.db.schema as T[] };
     if (this.sql.startsWith('SELECT * FROM "clients"')) {
       return (Number(this.values[1] || 0) === 0 ? [{ id: 'c1', name: 'test' }] : []) as T[];
     }
