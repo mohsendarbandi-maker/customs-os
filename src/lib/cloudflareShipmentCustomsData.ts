@@ -10,6 +10,7 @@ export interface ShipmentCustomsRegistrationOrder {
 export interface ShipmentCustomsData {
   shipment_id:string;organization_id:string;customs_office_id:string|null;customs_regime:string|null;
   vessel_type:string|null;registration_order_no:string|null;registration_order_date_shamsi:string|null;
+  proforma_no:string|null;invoice_no:string|null;
   package_count:number|null;warehouse_receipt_no:string|null;warehouse_receipt_date_shamsi:string|null;
   cargo_description:string|null;origin_country:string|null;transaction_country:string|null;
   delivery_term:string|null;invoice_amount:number|null;invoice_currency:string|null;
