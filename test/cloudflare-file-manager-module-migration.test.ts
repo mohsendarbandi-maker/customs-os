@@ -22,15 +22,23 @@ describe('Cloudflare File Manager module migration', () => {
     expect(page).toContain('createAppFileTransfer');
   });
 
-  it('marks unavailable D1 operations as transferring instead of calling legacy APIs', () => {
-    expect(page).toContain('کپی کامل شاخه در حال انتقال به Cloudflare است');
-    expect(page).toContain('همگام‌سازی کامل پوشه ویندوز در حال انتقال به Cloudflare است');
-    expect(page).toContain('خروجی ZIP کامل سازمان در حال انتقال به Cloudflare است');
+  it('runs guarded Windows sync and portable ZIP import instead of claiming they are migrating', () => {
+    const backupAt = page.indexOf('createCloudflareFileManagerDatabaseBackup()');
+    const uploadAt = page.indexOf('uploadCloudflareFileManagerFile(item.file');
+    expect(page).toContain('const runWindowsSync=async');
+    expect(backupAt).toBeGreaterThan(-1);
+    expect(uploadAt).toBeGreaterThan(backupAt);
+    expect(page).toContain('unzipSync');
+    expect(page).toContain('await runWindowsSync(inputs)');
     expect(page).toContain('محتوای دانشنامه و فایل‌های استخراج‌شده در حال انتقال به Cloudflare است');
+    expect(page).toContain('کپی کامل شاخه در حال انتقال به Cloudflare است');
     expect(portable).toContain('در حال انتقال به Cloudflare');
   });
 
-  it('uses safe Persian messages for unknown Worker errors', () => {
+  it('allows archive only to owner/admin and keeps original Telegram binaries intact', () => {
+    expect(page).toContain("if (!['owner', 'admin'].includes(role))");
+    expect(page).not.toContain('if (!true ||');
+    expect(page).toContain('نسخه اصلی تلگرام حذف نمی‌شود');
     expect(api).toContain('عملیات فایل‌منیجر انجام نشد. لطفاً بعداً دوباره تلاش کنید.');
     expect(api).not.toContain('messages[code] || code');
   });
