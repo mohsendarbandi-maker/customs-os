@@ -11,7 +11,7 @@ const org='org-a';
 const owner:ShipmentCustomsProfile={id:'owner-a',organization_id:org,role:'owner',client_id:null,is_active:true};
 const shipmentBase:Row={
   id:'shipment-a',organization_id:org,case_id:'case-a',client_id:'client-a',
-  registration_order_id:'order-a',registration_order_no:'ORD-1',customs_office_id:null,
+  registration_order_id:'order-a',customs_office_id:null,
   net_weight_kg:900,gross_weight_kg:1000,cargo_count:10,cargo_count_unit:'رول',
   bill_of_lading_no:'BL-1',case_registration_order_no:'ORD-1',case_customs_regime:null,
 };
@@ -123,6 +123,15 @@ const validInput={
 };
 
 describe('Cloudflare D1 shipment customs data API',()=>{
+  it('does not expect a shipment registration_order_no column; the linked D1 order is resolved by id',async()=>{
+    const db=new FakeD1();const path='/api/shipments/shipment-a/customs-data';
+    const response=await handleShipmentCustomsDataApi(req('GET',path),db,url(path),owner);
+    expect(response.status).toBe(200);
+    const shipmentQuery=db.queries.find(query=>query.sql.startsWith('SELECT s.id,s.organization_id'));
+    expect(shipmentQuery?.sql).not.toContain('s.registration_order_no');
+    expect(shipmentQuery?.sql).toContain('s.registration_order_id');
+    expect(shipmentQuery?.sql).toContain('c.registration_order_no AS case_registration_order_no');
+  });
   it('reads pre-declaration data, linked order bank profile and active customs offices',async()=>{
     const db=new FakeD1();const response=await handleShipmentCustomsDataApi(req('GET','/api/shipments/shipment-a/customs-data'),db,url('/api/shipments/shipment-a/customs-data'),owner);
     const body=await response.json() as {ok:boolean;customsData:Row;registrationOrder:Row;customsOffices:Row[]};
