@@ -40,6 +40,7 @@ interface UploadJob {
   telegram_file_unique_id: string | null;
   external_message_id: string | null;
   error_code: string | null;
+  content_sha256: string | null;
   created_by: string;
 }
 
@@ -223,10 +224,11 @@ const completeUploadJob = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
   job: UploadJob,
-  contentSha256: string,
 ) => {
   if (
     job.status !== 'receipt_recorded' ||
+    !job.content_sha256 ||
+    !/^[a-f0-9]{64}$/.test(job.content_sha256) ||
     !job.telegram_file_id ||
     !job.telegram_chat_id ||
     !job.telegram_connection_id ||
@@ -250,7 +252,7 @@ const completeUploadJob = async (
     documentName: job.document_name,
     documentType: job.document_type,
     archiveJobId: job.id,
-    contentSha256,
+    contentSha256: job.content_sha256,
   };
   const after = {
     id: job.file_manager_file_id,
@@ -323,7 +325,7 @@ const completeUploadJob = async (
 const uploadJobSelect =
   'SELECT id,organization_id,idempotency_key,file_manager_file_id,folder_id,shipment_id,client_id,' +
   'original_name,document_name,mime_type,size_bytes,document_type,tags,operation_sections,status,telegram_chat_id,' +
-  'telegram_connection_id,telegram_file_id,telegram_file_unique_id,external_message_id,error_code,created_by ' +
+  'telegram_connection_id,telegram_file_id,telegram_file_unique_id,external_message_id,error_code,content_sha256,created_by ' +
   'FROM file_manager_upload_jobs WHERE organization_id=? AND idempotency_key=? LIMIT 1';
 
 export const handleFileManagerUpload = async (
@@ -417,7 +419,11 @@ export const handleFileManagerUpload = async (
         } catch {
           return fail('FILE_SIZE_MISMATCH',400);
         }
-        return completeUploadJob(env.MIGRATION_DB,profile,job,await sha256Hex(retryBytes));
+        const retrySha256 = await sha256Hex(retryBytes);
+        if (!job.content_sha256 || retrySha256 !== job.content_sha256) {
+          return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
+        }
+        return completeUploadJob(env.MIGRATION_DB,profile,job);
       }
       if (job.status === 'uploading' || job.status === 'reconcile_required') {
         return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
@@ -472,6 +478,14 @@ export const handleFileManagerUpload = async (
     }
 
     const contentSha256 = await sha256Hex(bytes);
+    if (job.content_sha256 && job.content_sha256 !== contentSha256) {
+      return fail('IDEMPOTENCY_KEY_REUSE_MISMATCH',409);
+    }
+    const digestStored = await env.MIGRATION_DB.prepare(
+      'UPDATE file_manager_upload_jobs SET content_sha256=?,updated_at=? ' +
+      'WHERE id=? AND organization_id=? AND status=\'uploading\' AND (content_sha256 IS NULL OR content_sha256=?)',
+    ).bind(contentSha256,new Date().toISOString(),job.id,profile.organization_id,contentSha256).run();
+    if (!digestStored.meta?.changes) return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
 
     const caption = [
       'Customs OS',
@@ -536,7 +550,7 @@ export const handleFileManagerUpload = async (
     const receipt = await env.MIGRATION_DB.prepare(uploadJobSelect)
       .bind(profile.organization_id,idempotencyKey).first<UploadJob>();
     if (!receipt) return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
-    return completeUploadJob(env.MIGRATION_DB,profile,receipt,contentSha256);
+    return completeUploadJob(env.MIGRATION_DB,profile,receipt);
   } catch (error) {
     const code = error instanceof Error ? error.message : String(error);
     return fail(code === 'FILE_UPLOAD_RECONCILIATION_REQUIRED' ? code : 'FILE_MANAGER_UPLOAD_NOT_READY',503);
