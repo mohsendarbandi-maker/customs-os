@@ -68,7 +68,7 @@ class FakeD1 implements ShipmentCustomsD1Database {
     if(sql.startsWith('SELECT id,organization_id,order_number,order_date,currency')) {
       return this.order&&this.order.organization_id===values[0]&&this.order.id===values[1]?{...this.order} as T:null;
     }
-    if(sql.startsWith('SELECT COALESCE(SUM(COALESCE(s.net_weight_kg'))){
+    if(sql.startsWith('SELECT COALESCE(SUM(COALESCE(s.net_weight_kg')){
       return {used_net:0,used_gross:0,used_value:0} as T;
     }
     throw new Error('Unexpected first: '+sql);
