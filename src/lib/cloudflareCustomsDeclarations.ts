@@ -34,6 +34,7 @@ export class CloudflareCustomsDeclarationsError extends Error {
       DECLARATION_FILE_ARCHIVED:'سند انتخاب‌شده بایگانی شده و قابل اتصال نیست.',
       DECLARATION_FILE_SCOPE_MISMATCH:'سند انتخابی متعلق به این محموله یا صاحب کالا نیست.',
       DECLARATION_FILE_BINARY_MISSING:'نسخه باینری سند در آرشیو پیدا نشد؛ اتصال متوقف شد.',
+      DECLARATION_FILE_BINARY_NOT_CONFIRMED:'رسید فایل تلگرام کامل و تأییدشده نیست؛ این سند به اظهارنامه متصل نشد.',
       DECLARATION_WRITE_NOT_CONFIRMED:'ثبت اظهارنامه توسط D1 تأیید نشد.',
       CUSTOMS_DECLARATION_CREATE_FAILED:'ثبت اظهارنامه در Cloudflare D1 انجام نشد.',
       CUSTOMS_DECLARATION_UPDATE_FAILED:'ویرایش اظهارنامه در Cloudflare D1 انجام نشد.',
