@@ -49,6 +49,10 @@ const FILE_MANAGER_ERROR_MESSAGES: Record<string, string> = {
   D1_BACKUP_NOT_CONFIGURED: 'کلید رمزگذاری یا آرشیو تلگرام برای پشتیبان D1 آماده نیست.',
   D1_BACKUP_TOO_LARGE: 'حجم نسخه پشتیبان از سقف مجاز تلگرام بیشتر است؛ همگام‌سازی متوقف شد.',
   D1_BACKUP_TELEGRAM_UPLOAD_FAILED: 'ارسال پشتیبان D1 در تلگرام تأیید نشد؛ همگام‌سازی متوقف شد.',
+  D1_BACKUP_DESTINATION_FOLDER_INVALID: 'پوشه ریشه سازمان برای نگهداری پشتیبان D1 یکتا یا معتبر نیست.',
+  D1_BACKUP_FORBIDDEN: 'پشتیبان‌گیری D1 فقط برای مالک یا مدیر سازمان مجاز است.',
+  D1_BACKUP_CREATION_FAILED: 'ساخت یا ارسال پشتیبان D1 انجام نشد؛ همگام‌سازی فایل‌ها متوقف شد.',
+  FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS: 'مقصد آرشیو تلگرام یکتا و معتبر نیست؛ همگام‌سازی متوقف شد.',
   FILE_RESTORE_FORBIDDEN: 'فقط مدیر سامانه می‌تواند فایل را بازیابی کند.',
   FILE_MANAGER_API_NOT_READY: 'سرویس فایل‌منیجر Cloudflare موقتاً آماده نیست.',
 };
@@ -192,6 +196,7 @@ export async function getCloudflareFileManagerArchiveStatus(): Promise<Cloudflar
 
 export type CloudflareFileManagerDatabaseBackup = {
   fileName: string; sizeBytes: number; sha256: string; telegramMessageId: string;
+  fileAssetId?: string; uploadJobId?: string | null;
   createdAt: string; rowCount: number; encrypted: true; binaryStorage: 'telegram' | string;
 };
 export async function createCloudflareFileManagerDatabaseBackup(): Promise<{ backup: CloudflareFileManagerDatabaseBackup }> {
