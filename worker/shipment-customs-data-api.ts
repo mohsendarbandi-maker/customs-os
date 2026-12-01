@@ -125,7 +125,7 @@ const readContext = async(db:ShipmentCustomsD1Database,shipment:ShipmentRow,org:
     registrationOrder=rows?.results?.[0]||null;
   }
   const [offices,orders]=await Promise.all([
-    db.prepare('SELECT id,code,name,city,is_active FROM customs_offices WHERE COALESCE(is_active,1)=1 ORDER BY name,id')
+    db.prepare('SELECT id,code,name,city,is_active FROM customs_offices WHERE COALESCE(is_active,1)=1 AND (organization_id=? OR organization_id IS NULL) ORDER BY name,id').bind(org)
       .all<Record<string,unknown>>(),
     db.prepare(orderSelect+' AND (client_id=? OR client_id IS NULL) ORDER BY created_at DESC,id DESC LIMIT 100')
       .bind(org,shipment.client_id).all<RegistrationOrderRow>(),
@@ -170,8 +170,8 @@ export const handleShipmentCustomsDataApi = async (
     const officeId=textValue(body.customsOfficeId,128);
     if(!officeId)return fail('CUSTOMS_OFFICE_REQUIRED',400);
     const office=await db.prepare(
-      'SELECT id FROM customs_offices WHERE id=? AND COALESCE(is_active,1)=1 LIMIT 1',
-    ).bind(officeId).first<{id:string}>();
+      'SELECT id FROM customs_offices WHERE id=? AND COALESCE(is_active,1)=1 AND (organization_id=? OR organization_id IS NULL) LIMIT 1',
+    ).bind(officeId,profile.organization_id).first<{id:string}>();
     if(!office)return fail('CUSTOMS_OFFICE_NOT_FOUND',404);
     const regime=textValue(body.customsRegime,50);
     if(!regime||!CUSTOMS_REGIMES.has(regime))return fail('CUSTOMS_REGIME_REQUIRED',400);
@@ -199,6 +199,8 @@ export const handleShipmentCustomsDataApi = async (
     const regDate=textValue(getValue('registrationOrderDateShamsi','registration_order_date_shamsi'),24);
     const proformaNo=textValue(getValue('proformaNo','proforma_no'),120);
     const invoiceNo=textValue(getValue('invoiceNo','invoice_no'),120);
+    const proformaDate=textValue(getValue('proformaDate','proforma_date'),32);
+    const invoiceDate=textValue(getValue('invoiceDate','invoice_date'),32);
     const packageCount=numericValue(getValue('packageCount','package_count'),'PACKAGE_COUNT');
     const warehouseReceiptNo=textValue(getValue('warehouseReceiptNo','warehouse_receipt_no'),120);
     const warehouseReceiptDate=textValue(getValue('warehouseReceiptDateShamsi','warehouse_receipt_date_shamsi'),24);
@@ -251,6 +253,7 @@ export const handleShipmentCustomsDataApi = async (
     const after={
       customs_office_id:officeId,customs_regime:regime,vessel_type:vesselType,
       registration_order_no:orderNo,registration_order_date_shamsi:regDate,proforma_no:proformaNo,invoice_no:invoiceNo,
+      proforma_date:proformaDate,invoice_date:invoiceDate,
       package_count:packageCount,warehouse_receipt_no:warehouseReceiptNo,
       warehouse_receipt_date_shamsi:warehouseReceiptDate,cargo_description:cargoDescription,
       origin_country:originCountry,transaction_country:transactionCountry,delivery_term:deliveryTerm,
@@ -264,16 +267,16 @@ export const handleShipmentCustomsDataApi = async (
       db.prepare(
         'INSERT INTO shipment_customs_data '+
         '(shipment_id,organization_id,customs_office_id,customs_regime,vessel_type,registration_order_no,'+
-        'registration_order_date_shamsi,proforma_no,invoice_no,package_count,warehouse_receipt_no,warehouse_receipt_date_shamsi,'+
+        'registration_order_date_shamsi,proforma_no,invoice_no,proforma_date,invoice_date,package_count,warehouse_receipt_no,warehouse_receipt_date_shamsi,'+
         'cargo_description,origin_country,transaction_country,delivery_term,invoice_amount,invoice_currency,'+
         'bank_name,bank_branch,bank_branch_code,lc_number,duty_rate,tariff_code,net_weight_kg,gross_weight_kg,'+
         'bill_of_lading,insurance_irr,required_documents,sata_code,source_method,source_text,created_by,created_at,updated_at) '+
-        'VALUES (' + Array(35).fill('?').join(',') + ') '+
+        'VALUES (' + Array(37).fill('?').join(',') + ') '+
         'ON CONFLICT(shipment_id) DO UPDATE SET organization_id=excluded.organization_id,'+
         'customs_office_id=excluded.customs_office_id,customs_regime=excluded.customs_regime,'+
         'vessel_type=excluded.vessel_type,registration_order_no=excluded.registration_order_no,'+
         'registration_order_date_shamsi=excluded.registration_order_date_shamsi,proforma_no=excluded.proforma_no,'+
-        'invoice_no=excluded.invoice_no,package_count=excluded.package_count,'+
+        'invoice_no=excluded.invoice_no,proforma_date=excluded.proforma_date,invoice_date=excluded.invoice_date,package_count=excluded.package_count,'+
         'warehouse_receipt_no=excluded.warehouse_receipt_no,warehouse_receipt_date_shamsi=excluded.warehouse_receipt_date_shamsi,'+
         'cargo_description=excluded.cargo_description,origin_country=excluded.origin_country,'+
         'transaction_country=excluded.transaction_country,delivery_term=excluded.delivery_term,'+
@@ -284,7 +287,7 @@ export const handleShipmentCustomsDataApi = async (
         'bill_of_lading=excluded.bill_of_lading,insurance_irr=excluded.insurance_irr,'+
         'required_documents=excluded.required_documents,sata_code=excluded.sata_code,'+
         'source_method=excluded.source_method,source_text=excluded.source_text,updated_at=excluded.updated_at',
-      ) .bind(shipmentId,profile.organization_id,officeId,regime,vesselType,orderNo,regDate,proformaNo,invoiceNo,packageCount,
+      ) .bind(shipmentId,profile.organization_id,officeId,regime,vesselType,orderNo,regDate,proformaNo,invoiceNo,proformaDate,invoiceDate,packageCount,
         warehouseReceiptNo,warehouseReceiptDate,cargoDescription,originCountry,transactionCountry,deliveryTerm,
         invoiceAmount,invoiceCurrency,bankName,bankBranch,bankBranchCode,lcNumber,dutyRate,tariffCode,netWeight,
         grossWeight,billOfLading,insurance,requiredDocuments,sataCode,sourceMethod,sourceText,profile.id,
