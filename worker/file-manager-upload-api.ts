@@ -407,6 +407,17 @@ export const handleFileManagerUpload = async (
         job.operation_sections !== JSON.stringify(operationSections)
       ) return fail('IDEMPOTENCY_KEY_REUSE_MISMATCH',409);
       if (job.status === 'stored') {
+        if (job.content_sha256) {
+          let repeatedBytes: Uint8Array;
+          try {
+            repeatedBytes = await readBodyBounded(request,declaredSize);
+          } catch {
+            return fail('FILE_SIZE_MISMATCH',400);
+          }
+          if (await sha256Hex(repeatedBytes) !== job.content_sha256) {
+            return fail('IDEMPOTENCY_KEY_REUSE_MISMATCH',409);
+          }
+        }
         return json({
           ok:true,fileAssetId:job.file_manager_file_id,externalMessageId:job.external_message_id,
           sizeBytes:job.size_bytes,folderId:job.folder_id,uploadJobId:job.id,alreadyStored:true,
