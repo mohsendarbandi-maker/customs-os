@@ -8,6 +8,7 @@ import { handleRemindersApi } from './reminders-api';
 import { handleChatApi } from './chat-api';
 import { handleCasesApi } from './cases-api';
 import { handleShipmentsApi } from './shipments-api';
+import { handleShipmentCustomsDataApi } from './shipment-customs-data-api';
 import { handleCaseSelectorApi } from './case-selector-api';
 import { handleDeviceSessionsApi } from './device-sessions-api';
 import { handleRegistrationOrdersApi } from './registration-orders-api';
@@ -1239,6 +1240,13 @@ export default {
       if (!account) return json({ error: 'UNAUTHORIZED' }, 401);
       if (!['owner', 'admin', 'broker'].includes(account.profile.role)) return json({ error: 'FORBIDDEN' }, 403);
       return handleClientsApi(request, env, url, account.profile);
+    }
+
+    if (url.pathname.startsWith('/api/shipments/') && url.pathname.endsWith('/customs-data')) {
+      if (!isSameOrigin(request, url)) return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      const account = await getAuthenticatedAccount(request, env);
+      if (!account) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+      return handleShipmentCustomsDataApi(request, env.MIGRATION_DB, url, account.profile);
     }
 
     if (url.pathname === '/api/shipments' || url.pathname.startsWith('/api/shipments/')) {
