@@ -63,37 +63,8 @@ CREATE INDEX IF NOT EXISTS idx_operational_reminders_org_due
 CREATE INDEX IF NOT EXISTS idx_operational_reminders_org_assignee
   ON operational_reminders(organization_id, assignee_id, deleted_at, due_at);
 
--- Reconcile the synthetic D1 staging principal with the real company owner UUID.
--- Password hashes, verifier values, email, and active session tokens are unchanged.
-UPDATE profiles
-SET id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948',
-    full_name = 'محسن دربندی',
-    updated_at = datetime('now')
-WHERE id = 'owner-cloudflare-staging'
-  AND organization_id = 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd'
-  AND NOT EXISTS (
-    SELECT 1 FROM profiles WHERE id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948'
-  );
-
-UPDATE customs_admin_credentials
-SET user_id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948'
-WHERE user_id = 'owner-cloudflare-staging';
-
-UPDATE customs_admin_sessions
-SET user_id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948'
-WHERE user_id = 'owner-cloudflare-staging';
-
-UPDATE customs_os_auth_principals
-SET user_id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948'
-WHERE user_id = 'owner-cloudflare-staging';
-
-UPDATE customs_os_auth_credentials
-SET user_id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948'
-WHERE user_id = 'owner-cloudflare-staging';
-
-UPDATE customs_os_auth_sessions
-SET user_id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948'
-WHERE user_id = 'owner-cloudflare-staging';
+-- Keep the existing D1 owner principal stable. It is referenced by active
+-- authentication foreign keys and session rows; source UUIDs are mapped during backfill.
 
 -- Restore the second existing company profile used by chat memberships and reminders.
 INSERT OR IGNORE INTO profiles
