@@ -151,6 +151,7 @@ jobs:
             pending.every((name) => [
               '0017_shipment_customs_data_document_numbers.sql',
               '0018_file_manager_upload_content_sha256.sql',
+              '0019_messenger_text_gateway.sql',
             ].includes(name)),
             'Unexpected pending D1 migrations; only additive 0017 and 0018 schema migrations are allowed.');
           const counts = await d1Query(
