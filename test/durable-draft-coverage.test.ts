@@ -34,8 +34,9 @@ describe('durable unfinished-work protection', () => {
     expect(reminders).toContain("sessionStorage.getItem('customs-os-reminder-composer-v1:");
   });
 
-  it('does not expose chat drafts while the legacy chat workspace remains gated', () => {
-    expect(chat).toContain('CloudflareTransferNotice');
+  it('does not persist transient text-chat drafts to the form draft store', () => {
+    expect(chat).toContain('sendChatTextMessage');
+    expect(chat).toContain('chat-composer');
     expect(chat).not.toContain('readDraftValue');
     expect(chat).not.toContain('writeDraftValue');
     expect(chat).not.toContain('customs-os:chat-composer');
@@ -44,7 +45,7 @@ describe('durable unfinished-work protection', () => {
   it('keeps legacy RPC outbox read-only while reminder drafts and writes use Cloudflare', () => {
     expect(queue).toContain('subscribeOfflineQueue');
     expect(queue).toContain('rpcWithOfflineQueue');
-    expect(chat).toContain('CloudflareTransferNotice');
+    expect(chat).toContain('sendChatTextMessage');
     expect(reminders).toContain('cloudflareRemindersApi.create');
     expect(reminders).not.toContain('rpcWithOfflineQueue');
   });
