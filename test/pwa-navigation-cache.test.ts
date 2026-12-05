@@ -10,7 +10,8 @@ describe('PWA navigation cache', () => {
   });
   it('automatically activates only when every open window is on a login screen', () => {
     expect(sw).toContain("new Set(['/login', '/reminders/login'])");
-    expect(sw).toContain('if (windows.every(isAuthEntryWindow))');
+    expect(sw).toContain('if (!self.registration.active || windows.every(isAuthEntryWindow))');
+    expect(sw).toContain('!self.registration.active');
     expect(sw).toContain('await self.skipWaiting()');
     expect(sw).toContain('await client.navigate(client.url)');
     expect(sw).toContain("type: 'window'");
