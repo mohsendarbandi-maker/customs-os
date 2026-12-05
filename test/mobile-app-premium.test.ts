@@ -20,9 +20,11 @@ describe('premium native mobile workspace', () => {
     expect(premiumImport).toBeGreaterThan(referenceImport);
   });
 
-  it('keeps unsupported chat composer actions gated while preserving the shared mobile shell', () => {
-    expect(chat).toContain('<CloudflareTransferNotice title="چت سازمانی"');
-    expect(chat).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
+  it('keeps text chat usable while unsupported attachments remain out of scope', () => {
+    expect(chat).toContain('sendChatTextMessage');
+    expect(chat).toContain('chat-composer');
+    expect(chat).not.toContain('CloudflareTransferNotice');
+    expect(chat).not.toContain('type="file"');
     expect(chat).not.toContain('data-chat-selected');
     expect(css).not.toContain('.app-mobile-dock');
     expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
