@@ -103,8 +103,8 @@ const writeMaritime = async (
   if (!body) return writeJson({ ok: false, error: 'INVALID_JSON_BODY' }, 400);
   const now = new Date().toISOString();
   const path = url.pathname;
-  const lineMatch = path.match(/^\\/api\\/maritime\\/shipping-lines\\/([^/]+)$/);
-  const contactMatch = path.match(/^\\/api\\/maritime\\/contacts\\/([^/]+)$/);
+  const lineMatch = path.match(/^\/api\/maritime\/shipping-lines\/([^/]+)$/);
+  const contactMatch = path.match(/^\/api\/maritime\/contacts\/([^/]+)$/);
   try {
     if (path === '/api/maritime/shipping-lines' && request.method === 'POST') {
       const name = cleanText(body.name);
