@@ -18,13 +18,15 @@ describe('cross-workspace file handoff', () => {
     expect(transfer).toContain('export async function consumeAppFileTransfer(');
   });
 
-  it('keeps PDF Studio and File Manager handoff active while Chat remains explicitly gated', () => {
+  it('keeps PDF Studio and File Manager handoff active while Chat supports text-only D1 messaging', () => {
     const chat = read('src/features/chat/ChatPage.tsx');
     const studio = read('src/pages/PdfStudioPage.tsx');
     const manager = read('src/pages/FileManagerPage.tsx');
 
-    expect(chat).toContain('<CloudflareTransferNotice title="چت سازمانی"');
-    expect(chat).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
+    expect(chat).toContain('sendChatTextMessage');
+    expect(chat).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(chat).not.toContain('CloudflareTransferNotice');
+    expect(chat).not.toContain('type="file"');
     expect(studio).toContain("consumeAppFileTransfer(incomingTransferId, 'pdf-studio')");
     expect(studio).toContain("transferReadyOutput(output, 'file-manager')");
     expect(manager).toContain("consumeAppFileTransfer(incomingTransferId, 'file-manager')");
@@ -32,11 +34,12 @@ describe('cross-workspace file handoff', () => {
     expect(manager).toContain('uploadCloudflareFileManagerFile');
   });
 
-  it('does not expose a false chat-forward action while the Cloudflare chat API is pending', () => {
+  it('does not expose a false chat-forward action in the text-only Cloudflare chat', () => {
     const chat = read('src/features/chat/ChatPage.tsx');
     const api = read('src/features/chat/api.ts');
-    expect(chat).toContain('CloudflareTransferNotice');
-    expect(api).toContain('former direct database/realtime chat adapter has been retired');
+    expect(chat).toContain('sendChatTextMessage');
+    expect(chat).not.toContain('forwardChatMessage');
+    expect(api).toContain('/api/chat/conversations');
     expect(api).not.toContain('supabase');
     expect(api).not.toContain('forwardChatMessage');
   });
