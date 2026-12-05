@@ -207,10 +207,11 @@ jobs:
                 payload.result.some((item) => item?.success !== true)) throw new Error('D1 post-migration verification failed.');
             return payload.result.flatMap((item) => Array.isArray(item.results) ? item.results : []);
           }
-          const [customsColumns, uploadColumns, migrations, counts] = await Promise.all([
+          const [customsColumns, uploadColumns, migrations, messengerTables, counts] = await Promise.all([
             query("PRAGMA table_info('shipment_customs_data')"),
             query("PRAGMA table_info('file_manager_upload_jobs')"),
-            query("SELECT name FROM d1_migrations WHERE name IN ('0017_shipment_customs_data_document_numbers.sql','0018_file_manager_upload_content_sha256.sql') ORDER BY name"),
+            query("SELECT name FROM d1_migrations WHERE name IN ('0017_shipment_customs_data_document_numbers.sql','0018_file_manager_upload_content_sha256.sql','0019_messenger_text_gateway.sql') ORDER BY name"),
+            query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('messenger_connections','messenger_chats','message_logs','webhook_events') ORDER BY name"),
             query("SELECT (SELECT COUNT(*) FROM shipments) AS shipments,(SELECT COUNT(*) FROM cases) AS cases,(SELECT COUNT(*) FROM customs_declarations) AS declarations,(SELECT COUNT(*) FROM shipment_customs_data) AS customs_data,(SELECT COUNT(*) FROM file_manager_files) AS files,(SELECT COUNT(*) FROM file_manager_upload_jobs) AS upload_jobs"),
           ]);
           const customsNames = new Set(customsColumns.map((row) => row.name));
@@ -223,11 +224,18 @@ jobs:
           for (const name of [
             '0017_shipment_customs_data_document_numbers.sql',
             '0018_file_manager_upload_content_sha256.sql',
+            '0019_messenger_text_gateway.sql',
           ]) {
             if (!applied.has(name)) throw new Error('D1 migration ledger is missing ' + name);
           }
+          const expectedMessengerTables = ['messenger_connections','messenger_chats','message_logs','webhook_events'];
+          const actualMessengerTables = new Set(messengerTables.map((row) => row.name));
+          for (const name of expectedMessengerTables) {
+            if (!actualMessengerTables.has(name)) throw new Error('D1 is missing messenger table: ' + name);
+          }
           const report = {
             migrations: [...applied].sort(),
+            messengerTables: expectedMessengerTables,
             preDeclarationColumns: ['proforma_no','invoice_no','proforma_date','invoice_date'],
             uploadIntegrityColumn: 'content_sha256',
             rowCountsAfter: counts[0] || {},
