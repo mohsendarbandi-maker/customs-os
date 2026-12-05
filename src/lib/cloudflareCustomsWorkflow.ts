@@ -1,4 +1,4 @@
-import { isCloudflareStagingHost } from './recoveryHost';
+import { isCloudflareD1AuthHost } from './recoveryHost';
 import { buildCustomsWorkflowJsonbPatch } from './customsWorkflowPatch';
 
 export interface D1ProcedureWorkflow {
@@ -47,7 +47,7 @@ const request = async (
   return result as Record<string, any>;
 };
 
-export const isD1CustomsWorkflowEnabled = () => isCloudflareStagingHost();
+export const isD1CustomsWorkflowEnabled = () => isCloudflareD1AuthHost();
 
 export const readD1CustomsProcedureWorkflow = async (declarationId: string) => {
   const result = await request(declarationId);
