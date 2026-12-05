@@ -74,3 +74,38 @@ VALUES
    'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
    NULL, 'جعفر دربندی', 'broker', 1, datetime('now'), datetime('now'),
    '09113812434', NULL);
+
+
+-- Maritime directory and shipment history remain first-class D1 records.
+CREATE TABLE IF NOT EXISTS shipping_line_contacts (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  shipping_line_id TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  role_title TEXT,
+  phone TEXT NOT NULL,
+  whatsapp TEXT,
+  email TEXT,
+  notes TEXT,
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shipping_line_contacts_org_line
+  ON shipping_line_contacts(organization_id, shipping_line_id, is_primary);
+
+CREATE TABLE IF NOT EXISTS shipment_tracking_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  organization_id TEXT NOT NULL,
+  shipment_id TEXT NOT NULL,
+  event_code TEXT NOT NULL,
+  time_type TEXT NOT NULL,
+  event_time TEXT NOT NULL,
+  location TEXT,
+  notes TEXT,
+  source TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shipment_tracking_events_org_shipment_time
+  ON shipment_tracking_events(organization_id, shipment_id, event_time DESC);
