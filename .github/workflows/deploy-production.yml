@@ -497,7 +497,7 @@ jobs:
             '
 
             echo "Checking internal chat and messenger APIs enforce D1 authentication"
-            chat_api_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/chat-api.json -w '%{http_code}' "$base/api/chat/users")"
+            chat_api_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/chat-api.json -w '%{http_code}' "$base/api/chat/v2/users")"
             messenger_api_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/messenger-api.json -w '%{http_code}' "$base/api/messenger/connections")"
             test "$chat_api_status" = "401"
             test "$messenger_api_status" = "401"
