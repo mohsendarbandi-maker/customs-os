@@ -221,11 +221,13 @@ class FakeD1 implements ShipmentsD1Database {
       const [id, organization_id, case_id, registration_order_id, client_id, vessel_id, transport_mode,
         shipping_line, bill_of_lading_no, bill_of_lading_year, voyage_no, origin_port, destination_port,
         cargo_count, cargo_count_unit, net_weight_kg, gross_weight_kg, current_status, current_location,
-        display_name, transport_documents_status, release_invoice_payment_status, ship_passed, created_at, updated_at] = values;
+        display_name, tally_no, release_invoice_no, release_invoice_date, release_status, electronic_release_no,
+        transport_documents_status, release_invoice_payment_status, ship_passed, created_at, updated_at] = values;
       this.shipments.push({ id, organization_id, case_id, registration_order_id, client_id, vessel_id,
         transport_mode, shipping_line, bill_of_lading_no, bill_of_lading_year, voyage_no, origin_port,
         destination_port, cargo_count, cargo_count_unit, net_weight_kg, gross_weight_kg, current_status,
-        current_location, display_name, transport_documents_status, release_invoice_payment_status,
+        current_location, display_name, tally_no, release_invoice_no, release_invoice_date, release_status,
+        electronic_release_no, transport_documents_status, release_invoice_payment_status,
         ship_passed, created_at, updated_at });
       return 1;
     }
