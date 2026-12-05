@@ -658,10 +658,16 @@ export const FileManagerPage: React.FC = () => {
     const copyAliasAssetId = typeof file.metadata?.copyAliasFileAssetId === 'string' ? file.metadata.copyAliasFileAssetId : '';
     if (isCloudflareD1AuthHost()) {
       const assetId = copyAliasAssetId || file.file_asset_id;
-      if (!assetId || !String(file.storage_path || '').startsWith('telegram://')) {
-        throw new Error('باینری این فایل در D1/تلگرام قابل بازیابی نیست؛ Metadata به‌تنهایی نسخه واقعی فایل محسوب نمی‌شود.');
+      if (assetId && String(file.storage_path || '').startsWith('telegram://')) {
+        return downloadCloudflareFileManagerFile(assetId);
       }
-      return downloadCloudflareFileManagerFile(assetId);
+      if (file.storage_path) {
+        const storageBucket = file.metadata?.storageBucket === 'customs-knowledge' ? 'customs-knowledge' : 'customs_documents';
+        const { data, error: storageError } = await supabase.storage.from(storageBucket).download(file.storage_path);
+        if (!storageError && data) return data;
+        throw new Error('نسخه تلگرامی برای این فایل ثبت نشده و بازیابی نسخه قدیمی از Supabase Storage نیز ناموفق بود.');
+      }
+      throw new Error('مسیر باینری این فایل ثبت نشده است؛ Metadata به‌تنهایی نسخه واقعی فایل محسوب نمی‌شود.');
     }
     const downloadStorageCopy = async (): Promise<Blob> => {
       if (!file.storage_path) throw new Error('نسخه پشتیبان فایل در Supabase Storage ثبت نشده است.');
