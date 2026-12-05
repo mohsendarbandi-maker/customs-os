@@ -6,7 +6,7 @@ const read = (relative: string) => fs.readFileSync(path.join(root, relative), 'u
 const disabledServiceMarker = ['sup', 'abase'].join('');
 const gatedPages = [
   'src/pages/DashboardPage.tsx','src/pages/MainMenuPage.tsx','src/pages/ControlCenterPage.tsx',
-  'src/pages/AdvancedSettingsPage.tsx','src/pages/MessengerIntegrationsPage.tsx','src/pages/KnowledgeCenterPage.tsx',
+  'src/pages/AdvancedSettingsPage.tsx','src/pages/KnowledgeCenterPage.tsx',
   'src/pages/KnowledgeCenterV2Page.tsx','src/pages/OfficeAutomationPage.tsx','src/pages/CustomsOfficesPage.tsx',
   'src/pages/CaspianMaritimePage.tsx','src/pages/MaritimePage.tsx','src/pages/ShippingManagementPage.tsx',
   'src/pages/VesselSearchPage.tsx','src/pages/VesselMultiSourcePage.tsx','src/pages/VesselTrackingPage.tsx',
@@ -28,7 +28,25 @@ describe('remaining modules Cloudflare migration boundary',()=>{
   for(const page of gatedPages){const source=read(page);expect(source,page).toContain('CloudflareTransferNotice');expect(source,page).not.toContain(disabledServiceMarker);}
  });
 
-  it('routes the regular AI workspace through the authenticated Cloudflare Gemini Worker',()=>{
+  it('routes Telegram and Bale text messaging through the authenticated Cloudflare D1 gateway',()=>{
+  const page=read('src/pages/MessengerIntegrationsPage.tsx');
+  const worker=read('worker/messenger-api.ts');
+  const entry=read('worker/staging-isolated.ts');
+  expect(page).toContain('/api/messenger/connections');
+  expect(page).toContain('/api/messenger/chats');
+  expect(page).toContain('/api/messenger/messages');
+  expect(page).toContain("'telegram'");
+  expect(page).toContain("'bale'");
+  expect(page).not.toContain(disabledServiceMarker);
+  expect(worker).toContain('D1_BACKUP_ENCRYPTION_KEY');
+  expect(worker).toContain('AES-GCM');
+  expect(worker).toContain('HKDF');
+  expect(worker).toContain('x-telegram-bot-api-secret-token');
+  expect(worker).toContain('/webhooks/messenger/bale/');
+  expect(entry).toContain('handleMessengerApi');
+  expect(entry).toContain('handleMessengerWebhook');
+ });
+ it('routes the regular AI workspace through the authenticated Cloudflare Gemini Worker',()=>{
     const page=read('src/components/AIWorkspace.tsx');
     const client=read('src/lib/cloudflareAi.ts');
     const worker=read('worker/migration-staging.ts');
