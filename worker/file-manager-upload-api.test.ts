@@ -219,8 +219,40 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     const fileInsert = db.batches[0].find((item) => item.sql.includes('INSERT OR IGNORE INTO file_manager_files'));
     expect(fileInsert?.sql).toContain('storage_path,operation_sections,is_archived');
     expect(fileInsert?.values).toHaveLength(21);
-    expect(db.batches[0].some((statement) => statement.sql.includes('INSERT OR IGNORE INTO customs_documents'))).toBe(true);
     expect(db.batches[0].some((statement) => statement.sql.includes('INSERT OR IGNORE INTO shipment_documents'))).toBe(true);
+  });
+
+  it('creates a D1 customs document record for an owner-level upload', async () => {
+    const db = new FakeD1();
+    db.folder = { ...db.folder, shipment_id: null, folder_type: 'client', display_name: 'صاحب کالا' };
+    const url = new URL('https://staging.example/api/file-manager/uploads?folder_id=22222222-2222-4222-8222-222222222222&document_type=TECHNICAL_SPEC_CATALOG&tags=%5B%5D&operation_sections=%5B%5D');
+    const request = new Request(url, {
+      method: 'POST',
+      headers: {
+        origin: url.origin,
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/pdf',
+        'x-file-name': encodeURIComponent('catalog.pdf'),
+        'x-file-size': '9',
+        'idempotency-key': 'customs-os-upload-v1:' + 'b'.repeat(64),
+      },
+      body: new TextEncoder().encode('%PDF-test'),
+    });
+    const response = await handleFileManagerUpload(
+      request,
+      { MIGRATION_DB: db, TELEGRAM_BOT_TOKEN: 'TEST_TOKEN' },
+      new URL(request.url),
+      profile,
+      async () => new Response(JSON.stringify({
+        ok: true,
+        result: { message_id: 322, chat: { id: -1001234567890 }, document: { file_id: 'telegram-file-owner' } },
+      }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    expect(response.status).toBe(201);
+    const fileInsert = db.batches[0].find((item) => item.sql.includes('INSERT OR IGNORE INTO file_manager_files'));
+    expect(fileInsert?.values[13]).toBe(db.storedFile?.id);
+    expect(db.batches[0].some((statement) => statement.sql.includes('INSERT OR IGNORE INTO customs_documents'))).toBe(true);
+    expect(db.batches[0].some((statement) => statement.sql.includes('INSERT OR IGNORE INTO shipment_documents'))).toBe(false);
   });
 
   it('refuses an ambiguous legacy Telegram destination before sending any bytes', async () => {
