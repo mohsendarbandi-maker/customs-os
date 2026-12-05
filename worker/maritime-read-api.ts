@@ -207,6 +207,7 @@ export const handleMaritimeReadApi = async (
   url: URL,
   profile: MaritimeReadProfile,
 ): Promise<Response> => {
+  if (!profile.organization_id) return json({ ok: false, error: 'ORGANIZATION_REQUIRED' }, 403);
   if (request.method !== 'GET') {
     const writablePath = url.pathname === '/api/maritime/tracking-events' ||
       url.pathname === '/api/maritime/shipping-lines' ||
@@ -221,9 +222,6 @@ export const handleMaritimeReadApi = async (
       return writeMaritime(request, db, url, profile);
     }
     return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-  }
-  if (!profile.organization_id) {
-    return json({ ok: false, error: 'ORGANIZATION_REQUIRED' }, 403);
   }
   const origin = request.headers.get('origin');
   if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
