@@ -112,6 +112,7 @@ const writeMaritime = async (
   const path = url.pathname;
   const lineMatch = path.match(/^\/api\/maritime\/shipping-lines\/([^/]+)$/);
   const contactMatch = path.match(/^\/api\/maritime\/contacts\/([^/]+)$/);
+  const vesselMatch = path.match(/^\/api\/maritime\/vessels\/([^/]+)$/);
   try {
     if (path === '/api/maritime/shipping-lines' && request.method === 'POST') {
       const name = cleanText(body.name);
@@ -133,6 +134,74 @@ const writeMaritime = async (
       ).bind(name, nameFa, now, id, profile.organization_id));
       if (!result.meta?.changes) return writeJson({ ok: false, error: 'SHIPPING_LINE_NOT_FOUND' }, 404);
       return writeJson({ ok: true, line: { id, name, name_fa: nameFa } });
+    }
+    if (path === '/api/maritime/vessels' && request.method === 'POST') {
+      const name = cleanText(body.name);
+      const imo = cleanText(body.imo_number, 7);
+      const flagCode = cleanText(body.flag_code, 2)?.toUpperCase() || null;
+      const shippingLineId = cleanText(body.shipping_line_id, 128);
+      if (!name) return writeJson({ ok: false, error: 'VESSEL_NAME_REQUIRED' }, 422);
+      if (imo && !/^\\d{7}$/.test(imo)) return writeJson({ ok: false, error: 'INVALID_IMO' }, 422);
+      if (shippingLineId) {
+        const line = await db.prepare('SELECT id FROM shipping_lines WHERE id=? AND organization_id=? LIMIT 1')
+          .bind(shippingLineId, profile.organization_id).all<{ id: string }>();
+        if (!line.results.length) return writeJson({ ok: false, error: 'SHIPPING_LINE_NOT_FOUND' }, 404);
+      }
+      const id = crypto.randomUUID();
+      await runStatement(db.prepare(
+        'INSERT INTO vessels (id,organization_id,name,imo_number,flag_code,shipping_line_id,created_at) VALUES (?,?,?,?,?,?,?)',
+      ).bind(id, profile.organization_id, name, imo, flagCode, shippingLineId, now));
+      return writeJson({ ok: true, vessel: { id, name, imo_number: imo, flag_code: flagCode, shipping_line_id: shippingLineId } }, 201);
+    }
+    if (vesselMatch && request.method === 'PATCH') {
+      const id = decodeURIComponent(vesselMatch[1]);
+      const name = cleanText(body.name);
+      const imo = cleanText(body.imo_number, 7);
+      const flagCode = cleanText(body.flag_code, 2)?.toUpperCase() || null;
+      const shippingLineId = cleanText(body.shipping_line_id, 128);
+      if (!name) return writeJson({ ok: false, error: 'VESSEL_NAME_REQUIRED' }, 422);
+      if (imo && !/^\\d{7}$/.test(imo)) return writeJson({ ok: false, error: 'INVALID_IMO' }, 422);
+      if (shippingLineId) {
+        const line = await db.prepare('SELECT id FROM shipping_lines WHERE id=? AND organization_id=? LIMIT 1')
+          .bind(shippingLineId, profile.organization_id).all<{ id: string }>();
+        if (!line.results.length) return writeJson({ ok: false, error: 'SHIPPING_LINE_NOT_FOUND' }, 404);
+      }
+      const result = await runStatement(db.prepare(
+        'UPDATE vessels SET name=?,imo_number=?,flag_code=?,shipping_line_id=? WHERE id=? AND organization_id=?',
+      ).bind(name, imo, flagCode, shippingLineId, id, profile.organization_id));
+      if (!result.meta?.changes) return writeJson({ ok: false, error: 'VESSEL_NOT_FOUND' }, 404);
+      return writeJson({ ok: true, vessel: { id, name, imo_number: imo, flag_code: flagCode, shipping_line_id: shippingLineId } });
+    }
+    if (vesselMatch && request.method === 'DELETE') {
+      const id = decodeURIComponent(vesselMatch[1]);
+      const used = await db.prepare(
+        'SELECT id FROM shipments WHERE vessel_id=? AND organization_id=? LIMIT 1',
+      ).bind(id, profile.organization_id).all<{ id: string }>();
+      if (used.results.length) return writeJson({ ok: false, error: 'VESSEL_IN_USE' }, 409);
+      const result = await runStatement(db.prepare(
+        'DELETE FROM vessels WHERE id=? AND organization_id=?',
+      ).bind(id, profile.organization_id));
+      if (!result.meta?.changes) return writeJson({ ok: false, error: 'VESSEL_NOT_FOUND' }, 404);
+      return writeJson({ ok: true, deleted: true, id });
+    }
+    if (lineMatch && request.method === 'DELETE') {
+      const id = decodeURIComponent(lineMatch[1]);
+      const statements = [
+        db.prepare('UPDATE vessels SET shipping_line_id=NULL WHERE shipping_line_id=? AND organization_id=?')
+          .bind(id, profile.organization_id),
+        db.prepare('DELETE FROM shipping_lines WHERE id=? AND organization_id=?')
+          .bind(id, profile.organization_id),
+      ];
+      await runBatch(db, statements);
+      return writeJson({ ok: true, deleted: true, id });
+    }
+    if (contactMatch && request.method === 'DELETE') {
+      const id = decodeURIComponent(contactMatch[1]);
+      const result = await runStatement(db.prepare(
+        'DELETE FROM shipping_line_contacts WHERE id=? AND organization_id=?',
+      ).bind(id, profile.organization_id));
+      if (!result.meta?.changes) return writeJson({ ok: false, error: 'SHIPPING_CONTACT_NOT_FOUND' }, 404);
+      return writeJson({ ok: true, deleted: true, id });
     }
     if (path === '/api/maritime/contacts' && request.method === 'POST') {
       const shippingLineId = cleanText(body.shipping_line_id, 128);
@@ -215,11 +284,12 @@ export const handleMaritimeReadApi = async (
   if (!profile.organization_id) return json({ ok: false, error: 'ORGANIZATION_REQUIRED' }, 403);
   if (request.method !== 'GET') {
     const writablePath = url.pathname === '/api/maritime/tracking-events' ||
+      url.pathname === '/api/maritime/vessels' || url.pathname.startsWith('/api/maritime/vessels/') ||
       url.pathname === '/api/maritime/shipping-lines' ||
       url.pathname.startsWith('/api/maritime/shipping-lines/') ||
       url.pathname === '/api/maritime/contacts' ||
       url.pathname.startsWith('/api/maritime/contacts/');
-    if (writablePath && ['POST', 'PATCH'].includes(request.method)) {
+    if (writablePath && ['POST', 'PATCH', 'DELETE'].includes(request.method)) {
       const origin = request.headers.get('origin');
       if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
         return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
