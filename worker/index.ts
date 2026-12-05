@@ -1,7 +1,8 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
-import { resolveCloudflareAuthProfile } from './cloudflare-auth-profile';
-import { handleAuthApi } from './auth-api';
+import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
+import { handleShipmentsApi } from './shipments-api';
+import { handleRemindersApi } from './reminders-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -14,7 +15,7 @@ export interface Env {
   TURN_KEY_ID_V2?: string;
 }
 
-const BUILD_SIGNATURE = '20261107-ocean-adaptive-mobile-v5';
+const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
 
 const EDGE_FUNCTIONS = new Set([
   'ai-assistant', 'ai-core', 'ai-operator', 'ai-voice', 'knowledge-ai',
@@ -304,13 +305,40 @@ export default {
       }
     }
 
-    // Native D1 chat API. This is additive: legacy application APIs continue
-    // using their existing routes until each module is migrated and verified.
+    // Operational modules use the same HttpOnly D1 session as login.
+    // They never forward the synthetic browser token to Supabase Auth/PostgREST.
+    if (url.pathname === '/api/shipments' || url.pathname.startsWith('/api/shipments/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'SHIPMENTS_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleShipmentsApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Shipments D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/reminders' || url.pathname.startsWith('/api/reminders/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'REMINDERS_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleRemindersApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Reminders D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'REMINDERS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Native D1 chat API. It authenticates through the D1 HttpOnly session cookie.
     if (url.pathname === '/api/chat/v2' || url.pathname.startsWith('/api/chat/v2/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CHAT_D1_NOT_CONFIGURED' }, 503);
       try {
-        const profile = await resolveCloudflareAuthProfile(request, env.SUPABASE_URL, env.SUPABASE_ANON_KEY);
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
         return await handleChatV2Api(request, env.CUSTOMS_AUTH_DB, url, profile);
       } catch (error) {
