@@ -333,7 +333,7 @@ export const handleShipmentsApi = async (
       return fail('SHIPMENT_LABELS_NOT_READY', 503);
     }
   }
-  const documentRoute = url.pathname.match(/^\\/api\\/shipments\\/([^/]+)\\/documents$/);
+  const documentRoute = url.pathname.match(/^\/api\/shipments\/([^/]+)\/documents$/);
   if (request.method === 'GET' && documentRoute) {
     let shipmentId: string;
     try { shipmentId = decodeURIComponent(documentRoute[1]); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
