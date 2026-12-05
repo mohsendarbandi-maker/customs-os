@@ -16,6 +16,7 @@ import {ShipmentStageCosts} from '../features/finance/ShipmentStageCosts';
 import {AddReminderButton} from '../features/reminders/AddReminderButton';
 import { downloadTelegramArchivedFile, FILE_ARCHIVE_MAX_BYTES, getDefaultShipmentUploadFolder } from '../lib/fileManager';
 import { safeStorageFilename } from '../lib/safeStorageFilename';
+import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 
 type Vessel={id:string;name:string;imo_number?:string|null;flag_code?:string|null;shipping_line_id?:string|null};type ShippingLine={id:string;name:string;name_fa?:string|null};type RegistrationOrderOption={id:string;order_number:string;client_id:string|null;is_closed:boolean;currency:string|null;value_amount:number|null;net_weight_kg:number|null;case_id:string|null};type ShipmentCaseRef={id:string;registration_order_no:string|null};
 type Office={id:string;code:string;name:string;city:string;is_active:boolean};type Row={id:string;registration_order_id:string|null;client_id:string|null;vessel_id:string|null;customs_office_id:string|null;shipping_line:string|null;bill_of_lading_no:string|null;bill_of_lading_year:number|null;voyage_no:string|null;origin_port:string|null;destination_port:string|null;cargo_count:number|null;cargo_count_unit:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;current_status:string;current_location:string|null;display_name:string|null;case_id:string|null;transport_documents_status:'not_ready'|'ready';release_invoice_payment_status:'unpaid'|'paid';ship_passed:boolean;ship_passed_at:string|null;ship_passed_by:string|null};
@@ -153,6 +154,11 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    if(!profile?.organization_id||!profile.id)throw new Error('اطلاعات کاربر برای ذخیره فایل آماده نیست؛ دوباره وارد شوید.');
    if(document.sizeBytes<=0||document.sizeBytes>FILE_ARCHIVE_MAX_BYTES)
     throw new Error('برای اینکه فایل بعداً در تلگرام قابل بازیابی باشد، حجم هر سند باید حداکثر ۲۰ مگابایت باشد.');
+   if(isCloudflareD1AuthHost()){
+    setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{...item,storagePath:undefined,uploadStatus:'ready',uploadError:undefined,uploadedBy:profile.id}:item));
+    setMessage('فایل در مرورگر آماده شد؛ پس از ثبت محموله مستقیماً به آرشیو تلگرام و فایل‌منیجر D1 منتقل می‌شود: '+document.name);
+    return;
+   }
    const previousStoragePath=document.storagePath;
    const storagePath=`${profile.organization_id}/staging/${crypto.randomUUID()}-${safeStorageFilename(document.name)}`;
    const {error}=await supabase.storage.from(BUCKET).upload(storagePath,document.file,{contentType:document.mimeType,cacheControl:'3600',upsert:false});
@@ -323,7 +329,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
   if(!profile?.organization_id)return setMessage('سازمان کاربر مشخص نیست.');
   if(!form.ownerId)return setMessage('صاحب کالا را انتخاب کنید.');
   if(!clients.some(c=>c.id===form.ownerId))return setMessage('صاحب کالا برای این سازمان معتبر نیست.');
-    if(pendingDocuments.some(document=>document.uploadStatus!=='ready'||!document.storagePath))return setMessage('ذخیره امن بعضی فایل‌ها هنوز تکمیل نشده است؛ تا نمایش وضعیت آماده صبر کن یا تلاش دوباره را بزن.');
+    if(pendingDocuments.some(document=>document.uploadStatus!=='ready'||(!isCloudflareD1AuthHost()&&!document.storagePath)))return setMessage('ذخیره امن بعضی فایل‌ها هنوز تکمیل نشده است؛ تا نمایش وضعیت آماده صبر کن یا تلاش دوباره را بزن.');
   if(!form.vessel.trim())return setMessage('نام کشتی را وارد یا انتخاب کنید.');
   if(!form.count.trim()||!form.net.trim()||!form.gross.trim())return setMessage('تعداد، وزن خالص و وزن ناخالص را تکمیل کنید.');
    const existingDuplicate=rows.find(row=>sameShipmentUniqueKey(row,form,selected));
@@ -331,6 +337,68 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setDuplicateShipment(null);
   setBusy(true);setMessage('در حال ذخیره شروع عملیات...');
   try{
+   if(isCloudflareD1AuthHost()){
+    const chosenOrder=registrationOrders.find(order=>order.id===form.registrationOrderId);
+    if(form.registrationOrderId&&!chosenOrder)throw new Error('ثبت سفارش انتخاب‌شده در فهرست سازمان پیدا نشد؛ صفحه را بروزرسانی کنید.');
+    if(chosenOrder?.is_closed)throw new Error('ثبت سفارش انتخاب‌شده نهایی شده و امکان افزودن محموله جدید ندارد.');
+    if(chosenOrder&&chosenOrder.client_id!==form.ownerId)throw new Error('صاحب کالای محموله باید با صاحب کالای ثبت سفارش یکسان باشد.');
+    const payload={
+     clientId:form.ownerId,registrationOrderId:form.registrationOrderId||null,
+     shippingLine:form.shippingLine||null,billOfLading:form.billOfLading.trim()||null,
+     billOfLadingYear:form.billOfLading.trim()?num(form.year):null,voyageNo:form.voyage||null,
+     vesselName:form.vessel.trim(),vesselImo:digits(form.imo).replace(/\\D/g,'')||null,
+     vesselFlag:form.flag.toUpperCase()||null,originPort:form.originPort||null,destinationPort:form.destinationPort||null,
+     cargoCount:num(form.count),cargoCountUnit:form.unit||'رول',netWeightKg:num(form.net),grossWeightKg:num(form.gross),
+     currentStatus:form.status||'draft',currentLocation:form.location||null,
+     transportDocumentsStatus:form.transportDocumentsStatus,releaseInvoicePaymentStatus:form.releaseInvoicePaymentStatus,
+     registrationOrderNo:chosenOrder?.order_number||null,
+    };
+    const response=await fetch(selected?'/api/shipments/'+encodeURIComponent(selected):'/api/shipments',{
+     method:selected?'PATCH':'POST',credentials:'same-origin',cache:'no-store',
+     headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+    });
+    const result=await response.json() as {ok?:boolean;error?:string;shipment?:Row};
+    if(!response.ok||!result.ok||!result.shipment?.id)throw new Error(result.error||'ذخیره محموله در D1 تأیید نشد.');
+    const shipmentId=result.shipment.id;
+    setSelected(shipmentId);
+    let linked=0;const failed:string[]=[];
+    if(pendingDocuments.length){
+     const folderResult=await listCloudflareFileManagerFolders();
+     const shipmentFolder=folderResult.folders.find(folder=>folder.shipment_id===shipmentId&&folder.folder_type==='shipment');
+     const uploadFolder=shipmentFolder?folderResult.folders.find(folder=>folder.parent_id===shipmentFolder.id&&folder.folder_type==='other'):null;
+     if(!uploadFolder)failed.push('پوشه «سایر اسناد» محموله در فایل‌منیجر ساخته نشد.');
+     else for(const staged of pendingDocuments){
+      try{
+       const documentName=staged.displayName.trim()||staged.name;
+       const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(staged.file,{
+        folderId:uploadFolder.id,shipmentId,documentType:staged.documentType,documentName,
+        tags:staged.tags,operationSections:staged.operationSections,
+       });
+       await uploadCloudflareFileManagerFile(staged.file,{
+        folderId:uploadFolder.id,shipmentId,documentType:staged.documentType,documentName,
+        tags:staged.tags,operationSections:staged.operationSections,idempotencyKey,
+       });
+       linked++;
+      }catch(uploadError:any){failed.push(staged.name+': '+(uploadError?.message||'آرشیو فایل ناموفق بود.'));}
+     }
+    }
+    if(linked){
+     const done=pendingDocuments.slice(0,0);
+     const completedNames=new Set<string>();
+     // The upload helper is idempotent; keep failed browser drafts for safe retry.
+     for(const staged of pendingDocuments){
+      if(!failed.some(message=>message.startsWith(staged.name+': ')))completedNames.add(staged.id);
+     }
+     setPendingDocuments(previous=>previous.filter(item=>!completedNames.has(item.id)));
+     pendingDocuments.filter(item=>completedNames.has(item.id)).forEach(item=>URL.revokeObjectURL(item.previewUrl));
+     if(pendingDocuments.some(item=>completedNames.has(item.id)&&item.id===selectedBillOfLadingId)){
+      setSelectedBillOfLadingId('');setPreviewBillOfLadingId('');setPreviewBillOfLadingUrl('');
+     }
+    }
+    setMessage('محموله در D1 ذخیره شد؛ '+linked+' سند به فایل‌منیجر و آرشیو تلگرام متصل شد.'+(failed.length?' موارد نیازمند تلاش مجدد: '+failed.join(' · '):''));
+    await load();await loadDocs(shipmentId);
+    return;
+   }
    await ensureFreshSession();
    const vessel=await ensureVessel();const owner=clients.find(c=>c.id===form.ownerId);
    const display=buildShipmentDisplayName({cargo_count:num(form.count),cargo_count_unit:form.unit||'رول',client_name:owner?.name,vessel_name:vessel.name});
