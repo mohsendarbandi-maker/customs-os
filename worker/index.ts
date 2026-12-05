@@ -10,6 +10,8 @@ import { handleClientDocumentsApi } from './client-documents-api';
 import { handleCaseSelectorApi } from './case-selector-api';
 import { handleCasesApi } from './cases-api';
 import { handleRegistrationOrdersApi } from './registration-orders-api';
+import { handleCustomsDeclarationWorkflowApi } from './customs-declaration-workflow-api';
+import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleFileManagerApi } from './file-manager-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
@@ -329,6 +331,32 @@ export default {
       } catch (error) {
         console.error('[Shipments D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname.startsWith('/api/customs-declaration-workflows/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CUSTOMS_WORKFLOW_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleCustomsDeclarationWorkflowApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Customs declaration workflow D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'CUSTOMS_WORKFLOW_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname.startsWith('/api/declarations/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'DECLARATION_EXIT_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleDeclarationExitApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Declaration exit D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'DECLARATION_EXIT_API_UNAVAILABLE' }, 503);
       }
     }
 
