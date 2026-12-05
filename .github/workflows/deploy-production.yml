@@ -467,11 +467,21 @@ jobs:
             done
             test "$asset_success" = 1
 
-            echo "Checking retired Supabase-compatible routes are closed"
-            for legacy_path in "/auth/v1/health" "/rest/v1/" "/storage/v1/version" "/realtime/v1/websocket"; do
-              legacy_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/legacy-route.json -w '%{http_code}' "$base$legacy_path")"
-              test "$legacy_status" = "410"
-            done
+            echo "Checking the still-required Supabase Auth proxy and protected REST boundary"
+            auth_health_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/auth-health.json -w '%{http_code}' "$base/auth/v1/health")"
+            test "$auth_health_status" = "200"
+            node -e '
+              const fs = require("node:fs");
+              const body = JSON.parse(fs.readFileSync("/tmp/auth-health.json", "utf8"));
+              if (body.name !== "GoTrue" || typeof body.version !== "string") {
+                console.error("Same-origin Auth proxy did not return the expected GoTrue health payload.");
+                process.exit(1);
+              }
+              console.log("Same-origin Supabase Auth proxy is reachable.");
+            '
+            rest_unauth_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/rest-unauth.json -w '%{http_code}' "$base/rest/v1/")"
+            test "$rest_unauth_status" = "401"
+            echo "Protected legacy REST access remains denied without a user token; migration is still module-by-module."
 
             echo "Checking Cloudflare D1 session endpoint"
             session_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/d1-session.json -w '%{http_code}' "$base/api/auth/session")"
