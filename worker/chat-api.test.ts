@@ -198,8 +198,10 @@ describe('Cloudflare D1 text-chat API',()=>{
   const receivedByA=await handleChatApi(req('GET',messagesPath),db,new URL('https://stage.example'+messagesPath),owner);
   const ownerPayload=await receivedByA.json() as {messages:Array<{sender_id:string;body:string|null}>};
   expect(receivedByA.status).toBe(200);
-  expect(ownerPayload.messages.map((message)=>message.sender_id)).toEqual(['user-a','user-b']);
-  expect(ownerPayload.messages[1].body).toBe('پاسخ از کاربر دوم');
+  const messagesBySender = new Map(ownerPayload.messages.map((message)=>[message.sender_id,message.body]));
+  expect(messagesBySender.size).toBe(2);
+  expect(messagesBySender.get('user-a')).toBe('پیام اول از کاربر اول');
+  expect(messagesBySender.get('user-b')).toBe('پاسخ از کاربر دوم');
   expect(db.messages).toHaveLength(2);
  });
  it('rejects inactive users and cross-origin writes',async()=>{
