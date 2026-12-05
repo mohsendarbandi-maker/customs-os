@@ -141,7 +141,7 @@ const writeMaritime = async (
       const flagCode = cleanText(body.flag_code, 2)?.toUpperCase() || null;
       const shippingLineId = cleanText(body.shipping_line_id, 128);
       if (!name) return writeJson({ ok: false, error: 'VESSEL_NAME_REQUIRED' }, 422);
-      if (imo && !/^\\d{7}$/.test(imo)) return writeJson({ ok: false, error: 'INVALID_IMO' }, 422);
+      if (imo && !/^\d{7}$/.test(imo)) return writeJson({ ok: false, error: 'INVALID_IMO' }, 422);
       if (shippingLineId) {
         const line = await db.prepare('SELECT id FROM shipping_lines WHERE id=? AND organization_id=? LIMIT 1')
           .bind(shippingLineId, profile.organization_id).all<{ id: string }>();
@@ -160,7 +160,7 @@ const writeMaritime = async (
       const flagCode = cleanText(body.flag_code, 2)?.toUpperCase() || null;
       const shippingLineId = cleanText(body.shipping_line_id, 128);
       if (!name) return writeJson({ ok: false, error: 'VESSEL_NAME_REQUIRED' }, 422);
-      if (imo && !/^\\d{7}$/.test(imo)) return writeJson({ ok: false, error: 'INVALID_IMO' }, 422);
+      if (imo && !/^\d{7}$/.test(imo)) return writeJson({ ok: false, error: 'INVALID_IMO' }, 422);
       if (shippingLineId) {
         const line = await db.prepare('SELECT id FROM shipping_lines WHERE id=? AND organization_id=? LIMIT 1')
           .bind(shippingLineId, profile.organization_id).all<{ id: string }>();
