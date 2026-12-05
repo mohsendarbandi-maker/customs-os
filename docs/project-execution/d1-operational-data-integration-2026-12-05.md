@@ -42,3 +42,14 @@ The shipment creation page still contains Supabase-only operations outside its i
 - Data/schema mutation: NONE.
 
 This record intentionally does not label the integration complete. A draft PR must not be merged until the acceptance tests above pass.
+
+## Code change now committed on this branch
+
+- Updated `src/lib/recoveryHost.ts` to recognize the exact production Worker origin `customs.mohsen-darbandi.workers.dev` as a D1-authenticated app host. The Worker code itself uses this exact origin as its canonical production Worker URL, but the frontend D1-host allowlist previously omitted it.
+- This omission caused pages with host-conditional data loading (notably the shipment showcase and shipment creation bootstrap) to select their legacy Supabase/PostgREST path when opened on the production `workers.dev` origin. The observed Postgres permission-denied logs are consistent with that fallback.
+- Client Registry already calls the D1 API unconditionally; on a host without the D1 auth flow this can also fail because the required HttpOnly D1 session is not established.
+- This is a concrete routing fix, but it does not yet prove the user's current browser is on that origin or that the installed PWA has fetched the new bundle. The custom production domains were already in the allowlist. Therefore runtime verification on the exact address used by the user remains required.
+
+## Build
+
+- GitHub Actions build for commit `5cb734728257a2a5c84ddd5e70136f6aef018e5e` was started; result must be checked before release.
