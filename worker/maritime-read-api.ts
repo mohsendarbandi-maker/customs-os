@@ -1,14 +1,19 @@
 export interface MaritimeReadStatement {
   bind(...values: unknown[]): MaritimeReadStatement;
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run?(): Promise<{ meta?: { changes?: number } }>;
 }
 
 export interface MaritimeReadDatabase {
   prepare(sql: string): MaritimeReadStatement;
+  batch?(statements: MaritimeReadStatement[]): Promise<unknown[]>;
 }
 
 export interface MaritimeReadProfile {
+  id?: string;
   organization_id: string;
+  role?: string;
+  is_active?: boolean;
 }
 
 const json = (body: unknown, status = 200): Response => Response.json(body, {
@@ -65,6 +70,135 @@ const TRACKING_EVENTS_SQL =
   'SELECT id, shipment_id, event_code, time_type, event_time, location, notes, source, created_by, created_at ' +
   'FROM shipment_tracking_events WHERE organization_id = ? ORDER BY event_time DESC LIMIT 500';
 
+const writeJson = (body: unknown, status = 200) => json(body, status);
+const readBody = async (request: Request): Promise<Record<string, unknown> | null> => {
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 16 * 1024) return null;
+    const value = JSON.parse(raw) as unknown;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch { return null; }
+};
+const cleanText = (value: unknown, max = 200) =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null;
+const runStatement = async (statement: MaritimeReadStatement) => {
+  if (!statement.run) throw new Error('D1_WRITE_UNAVAILABLE');
+  return statement.run();
+};
+const runBatch = async (db: MaritimeReadDatabase, statements: MaritimeReadStatement[]) => {
+  if (db.batch) return db.batch(statements);
+  for (const statement of statements) await runStatement(statement);
+  return [];
+};
+const canWriteMaritime = (profile: MaritimeReadProfile) =>
+  profile.is_active !== false && ['owner', 'admin', 'broker'].includes(profile.role || '');
+const writeMaritime = async (
+  request: Request,
+  db: MaritimeReadDatabase,
+  url: URL,
+  profile: MaritimeReadProfile,
+): Promise<Response> => {
+  if (!canWriteMaritime(profile)) return writeJson({ ok: false, error: 'FORBIDDEN' }, 403);
+  const body = await readBody(request);
+  if (!body) return writeJson({ ok: false, error: 'INVALID_JSON_BODY' }, 400);
+  const now = new Date().toISOString();
+  const path = url.pathname;
+  const lineMatch = path.match(/^\\/api\\/maritime\\/shipping-lines\\/([^/]+)$/);
+  const contactMatch = path.match(/^\\/api\\/maritime\\/contacts\\/([^/]+)$/);
+  try {
+    if (path === '/api/maritime/shipping-lines' && request.method === 'POST') {
+      const name = cleanText(body.name);
+      const nameFa = cleanText(body.name_fa);
+      if (!name) return writeJson({ ok: false, error: 'SHIPPING_LINE_NAME_REQUIRED' }, 422);
+      const id = crypto.randomUUID();
+      await runStatement(db.prepare(
+        'INSERT INTO shipping_lines (id,organization_id,name,name_fa,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+      ).bind(id, profile.organization_id, name, nameFa, now, now));
+      return writeJson({ ok: true, line: { id, name, name_fa: nameFa } }, 201);
+    }
+    if (lineMatch && request.method === 'PATCH') {
+      const id = decodeURIComponent(lineMatch[1]);
+      const name = cleanText(body.name);
+      const nameFa = cleanText(body.name_fa);
+      if (!name) return writeJson({ ok: false, error: 'SHIPPING_LINE_NAME_REQUIRED' }, 422);
+      const result = await runStatement(db.prepare(
+        'UPDATE shipping_lines SET name=?,name_fa=?,updated_at=? WHERE id=? AND organization_id=?',
+      ).bind(name, nameFa, now, id, profile.organization_id));
+      if (!result.meta?.changes) return writeJson({ ok: false, error: 'SHIPPING_LINE_NOT_FOUND' }, 404);
+      return writeJson({ ok: true, line: { id, name, name_fa: nameFa } });
+    }
+    if (path === '/api/maritime/contacts' && request.method === 'POST') {
+      const shippingLineId = cleanText(body.shipping_line_id, 128);
+      const fullName = cleanText(body.full_name);
+      const phone = cleanText(body.phone, 80);
+      if (!shippingLineId || !fullName || !phone) return writeJson({ ok: false, error: 'CONTACT_REQUIRED_FIELDS_MISSING' }, 422);
+      const line = await db.prepare(
+        'SELECT id FROM shipping_lines WHERE id=? AND organization_id=? LIMIT 1',
+      ).bind(shippingLineId, profile.organization_id).all<{ id: string }>();
+      if (!line.results.length) return writeJson({ ok: false, error: 'SHIPPING_LINE_NOT_FOUND' }, 404);
+      const id = crypto.randomUUID();
+      const roleTitle = cleanText(body.role_title, 120);
+      const whatsapp = cleanText(body.whatsapp, 80);
+      const email = cleanText(body.email, 200);
+      const notes = cleanText(body.notes, 2000);
+      const isPrimary = body.is_primary === true || body.is_primary === 1 ? 1 : 0;
+      await runStatement(db.prepare(
+        'INSERT INTO shipping_line_contacts (id,organization_id,shipping_line_id,full_name,role_title,phone,whatsapp,email,notes,is_primary) ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?)',
+      ).bind(id, profile.organization_id, shippingLineId, fullName, roleTitle, phone, whatsapp, email, notes, isPrimary));
+      return writeJson({ ok: true, contact: { id, shipping_line_id: shippingLineId, full_name: fullName, role_title: roleTitle, phone, whatsapp, email, notes, is_primary: Boolean(isPrimary) } }, 201);
+    }
+    if (contactMatch && request.method === 'PATCH') {
+      const id = decodeURIComponent(contactMatch[1]);
+      const fullName = cleanText(body.full_name);
+      const phone = cleanText(body.phone, 80);
+      if (!fullName || !phone) return writeJson({ ok: false, error: 'CONTACT_REQUIRED_FIELDS_MISSING' }, 422);
+      const roleTitle = cleanText(body.role_title, 120);
+      const whatsapp = cleanText(body.whatsapp, 80);
+      const email = cleanText(body.email, 200);
+      const notes = cleanText(body.notes, 2000);
+      const isPrimary = body.is_primary === true || body.is_primary === 1 ? 1 : 0;
+      const result = await runStatement(db.prepare(
+        'UPDATE shipping_line_contacts SET full_name=?,role_title=?,phone=?,whatsapp=?,email=?,notes=?,is_primary=? ' +
+        'WHERE id=? AND organization_id=?',
+      ).bind(fullName, roleTitle, phone, whatsapp, email, notes, isPrimary, id, profile.organization_id));
+      if (!result.meta?.changes) return writeJson({ ok: false, error: 'SHIPPING_CONTACT_NOT_FOUND' }, 404);
+      return writeJson({ ok: true, contact: { id, full_name: fullName, role_title: roleTitle, phone, whatsapp, email, notes, is_primary: Boolean(isPrimary) } });
+    }
+    if (path === '/api/maritime/tracking-events' && request.method === 'POST') {
+      const shipmentId = cleanText(body.shipment_id, 128);
+      const eventCode = cleanText(body.status, 40);
+      const eventTime = cleanText(body.event_time, 40) || now;
+      const timeType = cleanText(body.time_type, 20) || 'actual';
+      if (!shipmentId || !eventCode || !Number.isFinite(Date.parse(eventTime)) || !['actual', 'estimated'].includes(timeType)) {
+        return writeJson({ ok: false, error: 'INVALID_TRACKING_EVENT' }, 422);
+      }
+      const shipment = await db.prepare(
+        'SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1',
+      ).bind(shipmentId, profile.organization_id).all<{ id: string }>();
+      if (!shipment.results.length) return writeJson({ ok: false, error: 'SHIPMENT_NOT_FOUND' }, 404);
+      const id = crypto.randomUUID();
+      const location = cleanText(body.location, 160);
+      const notes = cleanText(body.notes, 2000);
+      const source = cleanText(body.source, 100) || 'Customs OS';
+      const statements = [
+        db.prepare(
+          'INSERT INTO shipment_tracking_events (id,organization_id,shipment_id,event_code,time_type,event_time,location,notes,source,created_by,created_at) ' +
+          'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        ).bind(id, profile.organization_id, shipmentId, eventCode, timeType, new Date(eventTime).toISOString(), location, notes, source, profile.id || '', now),
+        db.prepare(
+          'UPDATE shipments SET current_status=?,current_location=?,updated_at=? WHERE id=? AND organization_id=?',
+        ).bind(eventCode, location, now, shipmentId, profile.organization_id),
+      ];
+      await runBatch(db, statements);
+      return writeJson({ ok: true, event: { id, shipment_id: shipmentId, event_code: eventCode, time_type: timeType, event_time: new Date(eventTime).toISOString(), location, notes, source } }, 201);
+    }
+    return writeJson({ ok: false, error: 'NOT_FOUND' }, 404);
+  } catch {
+    return writeJson({ ok: false, error: 'MARITIME_WRITE_UNAVAILABLE' }, 503);
+  }
+};
+
 export const handleMaritimeReadApi = async (
   request: Request,
   db: MaritimeReadDatabase,
@@ -72,6 +206,7 @@ export const handleMaritimeReadApi = async (
   profile: MaritimeReadProfile,
 ): Promise<Response> => {
   if (request.method !== 'GET') {
+    if (['POST', 'PATCH'].includes(request.method)) return writeMaritime(request, db, url, profile);
     return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
   }
   if (!profile.organization_id) {
