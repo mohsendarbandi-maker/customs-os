@@ -253,6 +253,16 @@ export const handleClientsApi = async (
           input.name + ' ' + input.nationalId, profile.organization_id, input.nationalId,
         ),
         audit(db, request, profile, 'create', clientId, null, record, now),
+        db.prepare(
+          'INSERT OR IGNORE INTO file_manager_folders ' +
+          '(id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at,organization_id,relative_path) ' +
+          'SELECT ?,root.id,?,\'client\',?,?,NULL,NULL,1,?,?,? FROM file_manager_folders root ' +
+          'WHERE root.organization_id=? AND root.parent_id IS NULL AND root.folder_key=\'owners-root\' ' +
+          'AND EXISTS (SELECT 1 FROM clients WHERE id=? AND organization_id=?) LIMIT 1',
+        ).bind(
+          crypto.randomUUID(),'client:' + clientId,input.name,clientId,now,profile.organization_id,input.name,
+          profile.organization_id,clientId,profile.organization_id,
+        ),
       ]);
       const saved = await getClient(db, clientId, profile.organization_id);
       if (saved) return json({ ok: true, client: saved }, 201);
