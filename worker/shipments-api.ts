@@ -258,6 +258,62 @@ const resolveVessel = async (
 const displayName = (input: ShipmentInput, clientName: string) =>
   [input.cargoCount.toLocaleString('en-US'), input.cargoCountUnit || 'کالا', clientName, input.vesselName]
     .filter(Boolean).join(' · ').slice(0, 240);
+const shipmentFolderStatements = (
+  db: ShipmentsD1Database,
+  organizationId: string,
+  clientId: string,
+  clientName: string,
+  shipmentId: string,
+  shipmentName: string,
+  now: string,
+): ShipmentsD1Statement[] => {
+  const clientFolderId = crypto.randomUUID();
+  const shipmentFolderId = crypto.randomUUID();
+  const clientPath = clientName;
+  const shipmentPath = clientName + '/' + shipmentName;
+  const statements: ShipmentsD1Statement[] = [
+    db.prepare(
+      'INSERT OR IGNORE INTO file_manager_folders ' +
+      '(id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at,organization_id,relative_path) ' +
+      'SELECT ?,root.id,?,\'client\',?,?,NULL,NULL,1,?,?,? FROM file_manager_folders root ' +
+      'WHERE root.organization_id=? AND root.parent_id IS NULL AND root.folder_key=\'owners-root\' LIMIT 1',
+    ).bind(
+      clientFolderId,'client:' + clientId,clientName,clientId,now,organizationId,clientPath,organizationId,
+    ),
+    db.prepare(
+      'INSERT OR IGNORE INTO file_manager_folders ' +
+      '(id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at,organization_id,relative_path) ' +
+      'SELECT ?,cf.id,?,\'shipment\',?,?,?,NULL,1,?,?,? FROM file_manager_folders cf ' +
+      'WHERE cf.organization_id=? AND cf.folder_key=? AND cf.client_id=? LIMIT 1',
+    ).bind(
+      shipmentFolderId,'shipment:' + shipmentId,shipmentName,clientId,shipmentId,now,organizationId,shipmentPath,
+      organizationId,'client:' + clientId,clientId,
+    ),
+  ];
+  const children = [
+    ['declaration','declaration','اسناد اظهارنامه و کوتاژ'],
+    ['shipping-docs','shipping_docs','اسناد حمل'],
+    ['exit','exit','ترخیص و درب خروج'],
+    ['accounting-finance','accounting_finance','حسابداری مالی'],
+    ['other','other','سایر اسناد'],
+    ['warehouse-receipt','warehouse_receipt','قبض انبار'],
+    ['permits-inspection','permits','مجوزها و بازرسی'],
+    ['purchase-docs','purchase_docs','پیش‌فاکتور و ثبت سفارش'],
+  ] as const;
+  for (const [key, type, label] of children) {
+    statements.push(db.prepare(
+      'INSERT OR IGNORE INTO file_manager_folders ' +
+      '(id,parent_id,folder_key,folder_type,display_name,client_id,shipment_id,customs_office_id,is_system,created_at,organization_id,relative_path) ' +
+      'SELECT ?,?, ?,?,?,?, ?,NULL,1,?,?,? WHERE EXISTS ' +
+      '(SELECT 1 FROM file_manager_folders WHERE id=? AND organization_id=?)',
+    ).bind(
+      crypto.randomUUID(),shipmentFolderId,key,type,label,clientId,shipmentId,now,organizationId,
+      shipmentPath + '/' + label,shipmentFolderId,organizationId,
+    ));
+  }
+  return statements;
+};
+
 const customsDataUpsert = (
   db: ShipmentsD1Database,
   shipmentId: string,
@@ -466,6 +522,9 @@ export const handleShipmentsApi = async (
         0, now, now,
       ));
       statements.push(customsDataUpsert(db, shipmentId, profile.organization_id, input, profile.id, now));
+      statements.push(...shipmentFolderStatements(
+        db, profile.organization_id, input.clientId, client.name, shipmentId, name, now,
+      ));
       await db.batch(statements);
       const saved = await getShipment(db, shipmentId, profile.organization_id);
       return saved ? json({ ok: true, shipment: saved }, 201) : fail('SHIPMENT_WRITE_NOT_CONFIRMED', 500);
