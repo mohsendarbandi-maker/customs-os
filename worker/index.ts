@@ -310,7 +310,7 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CHAT_D1_NOT_CONFIGURED' }, 503);
       try {
-        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB, env.SUPABASE_URL, env.SUPABASE_ANON_KEY);
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
         return await handleChatV2Api(request, env.CUSTOMS_AUTH_DB, url, profile);
       } catch (error) {
