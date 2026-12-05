@@ -66,6 +66,7 @@ function Settings(){const{profile}=useAuth();const l=useLocation();const s=l.pat
 const CLOUDFLARE_D1_READY_ROUTES = new Set([
   '/',
   '/login',
+  '/chat',
   '/reminders/login',
   '/clients',
   '/cases',
