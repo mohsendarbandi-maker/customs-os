@@ -88,8 +88,23 @@ describe('Cloudflare Telegram file recovery', () => {
     expect(response.headers.get('x-file-source')).toBe('telegram');
     expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual([1, 2, 3, 4]);
     expect(db.queries).toHaveLength(1);
-    expect(db.queries[0].sql).toContain('organization_id = ?');
-    expect(db.queries[0].values).toEqual(['file-a', 'org-a']);
+    expect(db.queries[0].sql).toContain('LEFT JOIN file_locations');
+    expect(db.queries[0].sql).toContain('fl.external_file_id');
+    expect(db.queries[0].values).toEqual(['org-a', 'file-a', 'file-a', 'file-a', 'file-a']);
+  });
+
+  it('resolves a legacy asset identifier through the tenant-scoped Telegram location table', async () => {
+    const db = new FakeD1();
+    db.row = { ...stored, id: 'file-row-a', telegram_file_id: 'legacy-telegram-file-id' };
+    const response = await handleTelegramFileDownload(
+      request('/api/files/asset-a/download'),
+      { MIGRATION_DB: db, TELEGRAM_BOT_TOKEN: 'test-token' },
+      new URL('https://staging.example/api/files/asset-a/download'), profile,
+      telegramFetcher(),
+    );
+    expect(response.status).toBe(200);
+    expect(db.queries[0].sql).toContain('fl.file_asset_id');
+    expect(db.queries[0].values).toEqual(['org-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a']);
   });
 
   it('does not query D1 for cross-origin download requests', async () => {
@@ -112,7 +127,7 @@ describe('Cloudflare Telegram file recovery', () => {
       telegramFetcher(),
     );
     expect(response.status).toBe(404);
-    expect(db.queries[0].values).toEqual(['file-a', 'org-a']);
+    expect(db.queries[0].values).toEqual(['org-a', 'file-a', 'file-a', 'file-a', 'file-a']);
   });
 
   it('refuses to guess a Telegram file ID when Metadata does not contain it', async () => {
