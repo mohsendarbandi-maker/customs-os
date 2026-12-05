@@ -130,6 +130,7 @@ class FakeD1 implements ClientD1Database {
       this.clients.splice(index, 1);
       return 1;
     }
+    if (sql.startsWith('INSERT OR IGNORE INTO file_manager_folders')) return 1;
     if (sql.startsWith('INSERT INTO customs_os_audit_events')) {
       if (!sql.includes('WHERE changes() > 0') || previousChanges > 0) {
         const [id, org, actor, action, type, entity, before, after, requestId, createdAt] = values;
