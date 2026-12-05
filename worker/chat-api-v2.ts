@@ -14,7 +14,6 @@ export interface ChatV2Profile {
   role: string;
   is_active: boolean;
   client_id: string | null;
-  source_user_id?: string;
   full_name?: string;
   phone?: string | null;
   directory?: Array<{ id: string; full_name: string | null; phone: string | null; role: string; client_id: string | null }>;
@@ -80,7 +79,8 @@ async function enrich(db:ChatV2Database,rows:MessageRow[],p:ChatV2Profile):Promi
   const am=group(a.results,'message_id'),rm=group(r.results,'message_id'),rec=group(receipts.results,'message_id');
   const pinSet=new Set(pins.results.map(x=>x.message_id));
   const starSet=new Set(s.results.filter(x=>x.starred_at&&!x.deleted_at).map(x=>x.message_id));
-  return rows.map(x=>({...x,sender_name:x.external_sender_name??x.sender_name??(x.sender_id===p.id?p.full_name:null),
+  const directory=new Map((p.directory||[]).map((user)=>[user.id,user.full_name]));
+  return rows.map(x=>({...x,sender_name:x.external_sender_name??x.sender_name??directory.get(x.sender_id||'')??(x.sender_id===p.id?p.full_name:null),
     attachments:am.get(x.id)||[],reactions:rm.get(x.id)||[],receipts:rec.get(x.id)||[],
     pinned:pinSet.has(x.id),starred:starSet.has(x.id)}));
 }
@@ -91,7 +91,7 @@ async function conversationRow(db:ChatV2Database,cid:string,p:ChatV2Profile){
 async function listUsers(_db:ChatV2Database,u:URL,p:ChatV2Profile){
   const q=(u.searchParams.get('search')||u.searchParams.get('q')||'').trim().toLocaleLowerCase().slice(0,80);
   const n=getLimit(u.searchParams.get('limit'),30,100);
-  const ownIds=new Set([p.id,p.source_user_id].filter((value):value is string=>Boolean(value)));
+  const ownIds=new Set([p.id]);
   const users=(p.directory||[])
     .filter((user)=>!ownIds.has(user.id))
     .filter((user)=>!q||[user.full_name,user.phone,user.role].some((value)=>String(value||'').toLocaleLowerCase().includes(q)))
@@ -113,7 +113,16 @@ async function listConversations(db:ChatV2Database,p:ChatV2Profile){
       'FROM chat_v2_conversations c JOIN chat_v2_members m ON m.conversation_id=c.id AND m.organization_id=c.organization_id '+
       'WHERE c.organization_id=? AND c.deleted_at IS NULL AND c.hierarchy_kind=\'regular\' AND m.user_id=? AND m.left_at IS NULL AND m.deleted_at IS NULL ORDER BY COALESCE(last_message_created_at,c.updated_at) DESC,c.id DESC LIMIT 100',
     ).bind(p.id,p.id,p.id,p.id,p.id,p.id,p.id,p.organization_id,p.id).all<Obj>();
-    return json({ok:true,conversations:rows.results});
+    const directory=new Map((p.directory||[]).map((user)=>[user.id,user]));
+    const conversations=rows.results.map((row)=>{
+      const person=directory.get(String(row.display_user_id||''));
+      return {
+        ...row,
+        display_name: person?.full_name ?? row.display_name ?? null,
+        display_phone: person?.phone ?? row.display_phone ?? null,
+      };
+    });
+    return json({ok:true,conversations});
   }catch{return fail('CHAT_CONVERSATIONS_UNAVAILABLE',503);}
 }
 async function syncHierarchy(db:ChatV2Database,p:ChatV2Profile){
@@ -261,7 +270,7 @@ async function addMember(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profile)
   if(!await manage(db,cid,p))return fail('CHAT_MEMBER_ADD_FORBIDDEN',403);
   const uid=clean(b.p_user_id??b.userId,128),role=clean(b.p_role??b.role??'member',16)||'member';
   if(!uid||uid===p.id||!MEMBER_ROLES.has(role))return fail('INVALID_MEMBER',422);
-  if(!await db.prepare('SELECT id FROM profiles WHERE id=? AND organization_id=? AND is_active=1 LIMIT 1').bind(uid,p.organization_id).first<{id:string}>())return fail('CHAT_MEMBER_NOT_FOUND',404);
+  if(!(p.directory||[]).some((user)=>user.id===uid))return fail('CHAT_MEMBER_NOT_FOUND',404);
   const at=now();
   try{
     await db.prepare('INSERT INTO chat_v2_members(id,organization_id,conversation_id,user_id,role,joined_at,left_at,deleted_at) VALUES(?,?,?,?,?,?,NULL,NULL) ON CONFLICT(conversation_id,user_id) DO UPDATE SET role=excluded.role,joined_at=excluded.joined_at,left_at=NULL,deleted_at=NULL').bind(newId(),p.organization_id,cid,uid,role,at).run();
