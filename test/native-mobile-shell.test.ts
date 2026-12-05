@@ -57,13 +57,17 @@ describe('Customs OS native unified mobile shell', () => {
     expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
   });
 
-  it('does not advertise unsupported quick-create actions in the chat and reminder transfer pages', () => {
+  it('keeps global quick-create disabled while the chat page supports text messages', () => {
     expect(shell).toContain("go('/operations?tab=pre-declaration')");
     expect(shell).toContain("go('/reminders')");
     expect(shell).toContain("go('/chat')");
     expect(shell).toContain("disabled={location.pathname.startsWith('/reminders') || location.pathname.startsWith('/chat')}");
     expect(read('src/features/reminders/RemindersPage.tsx')).toContain('cloudflareRemindersApi.create');
-    expect(read('src/features/chat/ChatPage.tsx')).toContain('CloudflareTransferNotice');
+    const chat = read('src/features/chat/ChatPage.tsx');
+    expect(chat).toContain('chat-composer');
+    expect(chat).toContain('sendChatTextMessage');
+    expect(chat).not.toContain('CloudflareTransferNotice');
+    expect(chat).not.toContain('type="file"');
   });
 
   it('restores and remembers scroll in the mobile content viewport rather than the document', () => {
