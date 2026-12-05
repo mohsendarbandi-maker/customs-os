@@ -116,6 +116,7 @@ export async function createCloudflareFileManagerFolder(input: {
 
 export type CloudflareFileManagerArchiveStatus = {
   configured: boolean;
+  telegramTokenConfigured?: boolean;
   sourceRecords: number;
   distinctChatIds: number;
   distinctConnections: number;
