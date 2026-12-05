@@ -39,6 +39,11 @@ interface ShipmentInput {
   customsRegime?: string | null;
   sataCode?: string | null;
   cargoDescription?: string | null;
+  tallyNo?: string | null;
+  releaseInvoiceNo?: string | null;
+  releaseInvoiceDate?: string | null;
+  releaseStatus?: string | null;
+  electronicReleaseNo?: string | null;
 }
 interface ShipmentRow extends Record<string, unknown> {
   id: string;
@@ -84,7 +89,8 @@ const SELECT_SQL =
   's.vessel_id,v.name AS vessel_name,s.shipping_line,s.bill_of_lading_no,' +
   's.bill_of_lading_year,s.voyage_no,s.origin_port,s.destination_port,' +
   's.cargo_count,s.cargo_count_unit,s.net_weight_kg,s.gross_weight_kg,' +
-  's.current_status,s.current_location,s.display_name,s.customs_office_id,s.ship_passed,' +
+  's.current_status,s.current_location,s.display_name,s.tally_no,s.release_invoice_no,s.release_invoice_date,' +
+  's.release_status,s.electronic_release_no,s.customs_office_id,s.ship_passed,' +
   's.ship_passed_at,s.ship_passed_by,s.transport_documents_status,' +
   's.release_invoice_payment_status,s.created_at,sc.registration_order_no,' +
   'sc.customs_regime,sc.sata_code,sc.cargo_description ' +
@@ -183,6 +189,11 @@ const parseInput = async (request: Request): Promise<ShipmentInput | Response> =
     customsRegime: clean(raw.customsRegime, 50),
     sataCode: clean(raw.sataCode, 100),
     cargoDescription: clean(raw.cargoDescription, 1000),
+    tallyNo: clean(raw.tallyNo, 100),
+    releaseInvoiceNo: clean(raw.releaseInvoiceNo, 100),
+    releaseInvoiceDate: clean(raw.releaseInvoiceDate, 40),
+    releaseStatus: clean(raw.releaseStatus, 40),
+    electronicReleaseNo: clean(raw.electronicReleaseNo, 100),
   };
 };
 const routeId = (pathname: string): string | null | Response => {
@@ -511,15 +522,17 @@ export const handleShipmentsApi = async (
         'INSERT INTO shipments (id,organization_id,case_id,registration_order_id,client_id,vessel_id,transport_mode,' +
         'shipping_line,bill_of_lading_no,bill_of_lading_year,voyage_no,origin_port,destination_port,cargo_count,' +
         'cargo_count_unit,net_weight_kg,gross_weight_kg,current_status,current_location,display_name,' +
+        'tally_no,release_invoice_no,release_invoice_date,release_status,electronic_release_no,' +
         'transport_documents_status,release_invoice_payment_status,ship_passed,created_at,updated_at) ' +
-        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       ).bind(
         shipmentId, profile.organization_id, caseId, input.registrationOrderId, input.clientId,
         vessel.id, 'sea', input.shippingLine, input.billOfLading, input.billOfLadingYear,
         input.voyageNo, input.originPort, input.destinationPort, input.cargoCount,
         input.cargoCountUnit, input.netWeightKg, input.grossWeightKg, input.currentStatus,
-        input.currentLocation, name, input.transportDocumentsStatus, input.releaseInvoicePaymentStatus,
-        0, now, now,
+        input.currentLocation, name, input.tallyNo, input.releaseInvoiceNo, input.releaseInvoiceDate,
+        input.releaseStatus, input.electronicReleaseNo, input.transportDocumentsStatus,
+        input.releaseInvoicePaymentStatus, 0, now, now,
       ));
       statements.push(customsDataUpsert(db, shipmentId, profile.organization_id, input, profile.id, now));
       statements.push(...shipmentFolderStatements(
@@ -546,14 +559,16 @@ export const handleShipmentsApi = async (
       'UPDATE shipments SET registration_order_id=?,client_id=?,vessel_id=?,shipping_line=?,bill_of_lading_no=?,' +
       'bill_of_lading_year=?,voyage_no=?,origin_port=?,destination_port=?,cargo_count=?,cargo_count_unit=?,' +
       'net_weight_kg=?,gross_weight_kg=?,current_status=?,current_location=?,display_name=?,' +
+      'tally_no=?,release_invoice_no=?,release_invoice_date=?,release_status=?,electronic_release_no=?,' +
       'transport_documents_status=?,release_invoice_payment_status=?,updated_at=? ' +
       'WHERE id=? AND organization_id=?',
     ).bind(
       input.registrationOrderId, input.clientId, vessel.id, input.shippingLine, input.billOfLading,
       input.billOfLadingYear, input.voyageNo, input.originPort, input.destinationPort,
       input.cargoCount, input.cargoCountUnit, input.netWeightKg, input.grossWeightKg,
-      input.currentStatus, input.currentLocation, name, input.transportDocumentsStatus,
-      input.releaseInvoicePaymentStatus, now, id, profile.organization_id,
+      input.currentStatus, input.currentLocation, name, input.tallyNo, input.releaseInvoiceNo,
+      input.releaseInvoiceDate, input.releaseStatus, input.electronicReleaseNo,
+      input.transportDocumentsStatus, input.releaseInvoicePaymentStatus, now, id, profile.organization_id,
     ));
     statements.push(customsDataUpsert(db, id!, profile.organization_id, input, profile.id, now));
     await db.batch(statements);
