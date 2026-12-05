@@ -112,15 +112,15 @@ const set=(k:keyof Form,v:string)=>{setForm(p=>({...p,[k]:v,...(k==='ownerId'?{r
   try{
    if(isCloudflareD1AuthHost()){
     const response=await fetch('/api/shipments/bootstrap',{credentials:'same-origin',cache:'no-store'});
-    const payload=await response.json() as {ok?:boolean;error?:string;clients?:unknown[];shipments?:Row[];vessels?:Vessel[];shippingLines?:ShippingLine[];registrationOrders?:RegistrationOrderOption[];cases?:ShipmentCaseRef[];customsOffices?:Office[]};
+    const payload=await response.json() as {ok?:boolean;error?:string;clients?:unknown[];shipments?:unknown[];vessels?:unknown[];shippingLines?:unknown[];registrationOrders?:unknown[];cases?:unknown[];customsOffices?:unknown[]};
     if(!response.ok||!payload.ok)throw new Error(payload.error||'دریافت اطلاعات محموله‌ها از D1 ناموفق بود.');
     setClients(payload.clients||[]);
-    setRows((payload.shipments||[]) as Row[]);
-    setVessels((payload.vessels||[]) as Vessel[]);
-    setLines((payload.shippingLines||[]) as ShippingLine[]);
-    setRegistrationOrders((payload.registrationOrders||[]) as RegistrationOrderOption[]);
-    setShipmentCases((payload.cases||[]) as ShipmentCaseRef[]);
-    setCustomsOffices((payload.customsOffices||[]) as Office[]);
+    setRows((payload.shipments||[]) as never[]);
+    setVessels((payload.vessels||[]) as never[]);
+    setLines((payload.shippingLines||[]) as never[]);
+    setRegistrationOrders((payload.registrationOrders||[]) as never[]);
+    setShipmentCases((payload.cases||[]) as never[]);
+    setCustomsOffices((payload.customsOffices||[]) as never[]);
     return;
    }
    const[{data:c,error:ce},{data:s,error:se},{data:v,error:ve},{data:l,error:le}]=await Promise.all([
