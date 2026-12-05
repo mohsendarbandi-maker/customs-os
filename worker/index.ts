@@ -611,7 +611,7 @@ export default {
       return serveMaritimeConditions(request);
     }
 
-    if (url.pathname === '/api/maritime/bootstrap' || url.pathname === '/api/maritime/vessels' || url.pathname === '/api/maritime/shipments' || url.pathname === '/api/maritime/tracking-events' || url.pathname === '/api/maritime/shipping-lines' || url.pathname.startsWith('/api/maritime/shipping-lines/') || url.pathname === '/api/maritime/contacts' || url.pathname.startsWith('/api/maritime/contacts/')) {
+    if (url.pathname === '/api/maritime/bootstrap' || url.pathname === '/api/maritime/vessels' || url.pathname.startsWith('/api/maritime/vessels/') || url.pathname === '/api/maritime/shipments' || url.pathname === '/api/maritime/tracking-events' || url.pathname === '/api/maritime/shipping-lines' || url.pathname.startsWith('/api/maritime/shipping-lines/') || url.pathname === '/api/maritime/contacts' || url.pathname.startsWith('/api/maritime/contacts/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MARITIME_D1_NOT_CONFIGURED' }, 503);
       try {
