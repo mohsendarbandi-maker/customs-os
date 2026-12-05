@@ -272,6 +272,7 @@ export async function handleIsolatedStagingRequest(request: Request, env: Env): 
   if (url.pathname.startsWith('/api/auth/')) return env.LEGACY_STAGING.fetch(request);
 
   const isNewD1Route =
+    url.pathname.startsWith('/api/messenger/') ||
     isChatApiRoute(url.pathname) ||
     url.pathname === '/api/customs-declaration-workflows' ||
     url.pathname.startsWith('/api/customs-declaration-workflows/') ||
