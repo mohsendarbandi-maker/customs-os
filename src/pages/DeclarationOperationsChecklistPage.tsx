@@ -33,7 +33,7 @@ const normalizeHs=(v:string)=>digits(v).replace(/\D/g,'');
 
 export const DeclarationOperationsChecklistPage:React.FC=()=>{
  const{profile}=useAuth();
- const useCloudflare=isCloudflareStagingHost();
+ const useCloudflare=isCloudflareD1AuthHost();
  const[params]=useSearchParams();
  const declarationId=params.get('declarationId')||'';
  const[decl,setDecl]=useState<Decl|null>(null);const[officeSummary,setOfficeSummary]=useState('');
