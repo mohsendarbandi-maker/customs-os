@@ -532,6 +532,9 @@ export const FileManagerPage: React.FC = () => {
       const archiveStatus = cloudflareStaging ? await getCloudflareFileManagerArchiveStatus() : null;
       const destination = cloudflareStaging ? null : await getFileArchiveDestination();
       if (cloudflareStaging && !archiveStatus?.configured) {
+        if (archiveStatus?.telegramTokenConfigured === false) {
+          throw new Error('توکن محرمانه ربات تلگرام روی Worker تنظیم نشده است؛ برای حفظ امنیت، آن را در تنظیمات Secrets مربوط به Worker با نام TELEGRAM_BOT_TOKEN ثبت کنید. توکن را در چت ارسال نکنید.');
+        }
         throw new Error('مقصد یکتای آرشیو تلگرام از Metadata اسناد قدیمی قابل تأیید نیست؛ برای جلوگیری از ارسال به گروه اشتباه، آپلود متوقف شد.');
       }
       const queue = [...pendingFiles];
