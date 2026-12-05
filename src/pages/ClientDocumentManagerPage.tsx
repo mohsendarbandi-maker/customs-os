@@ -55,9 +55,9 @@ export const ClientDocumentManagerPage:React.FC=()=>{const[clients,setClients]=u
   finally{setBusy(false)}
 };
  const download=async(d:Doc)=>{
-  if(isCloudflareD1AuthHost()){
+  if(isCloudflareD1AuthHost()&&d.storage_backend==='telegram'&&d.file_asset_id){
    try{
-    const blob=await downloadCloudflareFileManagerFile(d.file_asset_id||d.id);
+    const blob=await downloadCloudflareFileManagerFile(d.file_asset_id);
     const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=d.original_name||'document';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(u),2000);
    }catch(e:any){setError(e?.message||'دریافت فایل از آرشیو ناموفق بود')}
    return;
