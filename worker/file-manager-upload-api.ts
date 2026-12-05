@@ -270,7 +270,7 @@ const completeUploadJob = async (
         '(id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
         'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
         'storage_path,operation_sections,is_archived,created_at,organization_id,relative_path) ' +
-        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,0,?,?,? ' +
+        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,0,?,?,? ' +
         'WHERE EXISTS (SELECT 1 FROM file_manager_folders WHERE id=? AND organization_id=?)',
       ).bind(
         job.file_manager_file_id,job.folder_id,job.shipment_id,job.client_id,job.file_manager_file_id,
