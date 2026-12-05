@@ -36,7 +36,6 @@ CREATE INDEX IF NOT EXISTS idx_file_locations_external_id
 -- Recover the historical asset reference stored in file metadata.
 UPDATE file_manager_files
 SET file_asset_id = json_extract(metadata, '$.legacyArchiveFileAssetId')
-WHERE organization_id = 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd'
-  AND file_asset_id IS NULL
+WHERE file_asset_id IS NULL
   AND json_valid(metadata) = 1
   AND json_extract(metadata, '$.legacyArchiveFileAssetId') IS NOT NULL;
