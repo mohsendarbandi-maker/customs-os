@@ -13,12 +13,12 @@ const reminders = read('src/features/reminders/RemindersPage.tsx');
 const auth = read('src/context/AuthContext.tsx');
 
 describe('offline and background-update safety', () => {
-  it('uses fast network-first navigation fallback with a precached offline shell', () => {
+  it('uses versioned network-first navigation fallback with a precached offline shell', () => {
     const navigationRoute = serviceWorker.indexOf("registerRoute(({request,url})=>request.method==='GET'&&request.mode==='navigate'");
     const precacheRoute = serviceWorker.indexOf('precacheAndRoute(self.__WB_MANIFEST)');
     expect(navigationRoute).toBeGreaterThan(-1);
-    expect(serviceWorker).toContain("cacheName:'customs-os-navigation-v6'");
-    expect(serviceWorker).toContain('networkTimeoutSeconds:1');
+    expect(serviceWorker).toContain("cacheName:'customs-os-navigation-v7'");
+    expect(serviceWorker).toContain('networkTimeoutSeconds:5');
     expect(serviceWorker).not.toContain("new NetworkOnly()");
     expect(precacheRoute).toBeGreaterThan(navigationRoute);
     expect(serviceWorker).toContain("matchPrecache('/index.html')");
