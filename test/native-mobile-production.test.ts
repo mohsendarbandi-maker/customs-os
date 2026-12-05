@@ -39,9 +39,11 @@ describe('Customs OS production native mobile shell', () => {
     expect(css).toContain('.app-shell:has(.reminders-app-standalone) .reminders-page.reminders-app-standalone');
   });
 
-  it('keeps the shared header and five tabs visible when a chat conversation is open', () => {
-    expect(chat).toContain('CloudflareTransferNotice');
-    expect(chat).not.toContain('chat-composer');
+  it('keeps text chat and the shared header and five tabs visible on mobile', () => {
+    expect(chat).toContain('sendChatTextMessage');
+    expect(chat).toContain('chat-composer');
+    expect(chat).not.toContain('CloudflareTransferNotice');
+    expect(chat).not.toContain('type="file"');
     expect(shell).toContain('app-mobilebar native-app-header');
     expect(css).toContain('.app-shell.is-chat-route .app-mobilebar.native-app-header');
     expect(css).not.toContain('.app-mobile-dock');
