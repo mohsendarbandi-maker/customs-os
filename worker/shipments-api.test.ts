@@ -229,6 +229,7 @@ class FakeD1 implements ShipmentsD1Database {
         ship_passed, created_at, updated_at });
       return 1;
     }
+    if (sql.startsWith('INSERT OR IGNORE INTO file_manager_folders')) return 1;
     if (sql.startsWith('INSERT INTO shipment_customs_data')) {
       const [shipment_id, organization_id, registration_order_no, package_count, cargo_description,
         net_weight_kg, gross_weight_kg, sata_code, customs_regime, created_by, created_at, updated_at] = values;
