@@ -217,6 +217,17 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
   queryFn:async()=>{
    if(!profile?.organization_id)return{rows:[],count:0};
    try{
+    if(usesD1OperationalModules()){
+     const params=new URLSearchParams({filter:isHome?'open':filter,limit:String(isHome?1000:PAGE_SIZE),offset:String(isHome?0:page*PAGE_SIZE),now:new Date().toISOString()});
+     if(kind)params.set('kind',kind);
+     if(search.trim())params.set('search',search.trim());
+     if(filter==='today'){const[r1,r2]=todayRange();params.set('dayStart',r1.toISOString());params.set('dayEnd',r2.toISOString());}
+     if(filter==='day'){const selectedDay=parseReminderDayKey(dayKey);if(!selectedDay)return{rows:[],count:0};params.set('dayStart',selectedDay.toISOString());params.set('dayEnd',addJalaliDays(selectedDay,1).toISOString());}
+     const payload=await d1OperationalRequest<{rows?:Reminder[];count?:number}>('/api/reminders?'+params.toString());
+     const result:QueryResult={rows:payload.rows??[],count:payload.count??0,offlineCached:false};
+     await saveOfflineQueryCache(reminderCacheScope,user?.id,profile.organization_id,result).catch(()=>false);
+     return result;
+    }
     let q=supabase.from('operational_reminders').select('*',{count:'exact'}).order('due_at',{ascending:true,nullsFirst:false});
     q=q.eq('organization_id',profile.organization_id);q=q.is('deleted_at',null);
     if(isHome){q=q.eq('status','open').limit(1000);}
@@ -254,6 +265,18 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
    if(!profile?.organization_id)return empty;
    try{
     const [start,end]=todayRange(),now=new Date().toISOString();
+    if(usesD1OperationalModules()){
+     const params=new URLSearchParams({dayStart:start.toISOString(),dayEnd:end.toISOString(),now});
+     const payload=await d1OperationalRequest<{overview?:Record<string,number|null>}>('/api/reminders/overview?'+params.toString());
+     const counts=payload.overview??{};
+     const result:ReminderOverview={
+      total:Number(counts.total??0),today:Number(counts.today_count??0),overdue:Number(counts.overdue_count??0),
+      scheduled:Number(counts.scheduled_count??0),done:Number(counts.done_count??0),
+      undated:Number(counts.undated_count??0),open:Number(counts.open_count??0),offlineCached:false
+     };
+     await saveOfflineQueryCache(statsCacheScope,user?.id,profile.organization_id,result).catch(()=>false);
+     return result;
+    }
     const base=()=>supabase.from('operational_reminders').select('id',{count:'exact',head:true}).eq('organization_id',profile.organization_id).is('deleted_at',null);
     const results=await Promise.all([base(),base().eq('status','open').gte('due_at',start.toISOString()).lt('due_at',end.toISOString()),base().eq('status','open').lt('due_at',now),base().eq('status','open').gte('due_at',now),base().eq('status','done'),base().eq('status','open').is('due_at',null),base().eq('status','open')]);
     const failed=results.find(result=>result.error);if(failed?.error)throw failed.error;
@@ -266,13 +289,13 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
    }
   }
  });
- const notificationReminderQuery=useQuery<Reminder|null>({queryKey:['reminder-deep-link',profile?.organization_id,deepLinkId],enabled:Boolean(profile?.organization_id&&deepLinkId),staleTime:0,queryFn:async()=>{if(!profile?.organization_id||!deepLinkId)return null;const {data,error}=await supabase.from('operational_reminders').select('*').eq('id',deepLinkId).eq('organization_id',profile.organization_id).is('deleted_at',null).maybeSingle();if(error)throw error;return(data??null) as Reminder|null;}});
+ const notificationReminderQuery=useQuery<Reminder|null>({queryKey:['reminder-deep-link',profile?.organization_id,deepLinkId],enabled:Boolean(profile?.organization_id&&deepLinkId),staleTime:0,queryFn:async()=>{if(!profile?.organization_id||!deepLinkId)return null;if(usesD1OperationalModules()){const payload=await d1OperationalRequest<{reminder?:Reminder|null}>('/api/reminders/'+encodeURIComponent(deepLinkId));return(payload.reminder??null) as Reminder|null;}const {data,error}=await supabase.from('operational_reminders').select('*').eq('id',deepLinkId).eq('organization_id',profile.organization_id).is('deleted_at',null).maybeSingle();if(error)throw error;return(data??null) as Reminder|null;}});
   useEffect(()=>{if(!deepLinkId||notificationReminderQuery.isPending)return;const clearParams=()=>setParams(current=>{current.delete('reminder');current.delete('rid');return current;},{replace:true});if(notificationReminderQuery.isError){setToast({text:errorFa(notificationReminderQuery.error)});clearParams();return;}const linked=notificationReminderQuery.data;if(!linked){setToast({text:'یادآور پیدا نشد یا دسترسی نمایش آن وجود ندارد.'});clearParams();return;}const [todayStart,tomorrowStart]=todayRange();let target:ReminderSection='all';if(linked.status==='done')target='done';else if(linked.status==='open'){if(!linked.due_at)target='open';else{const due=new Date(linked.due_at),dueMs=due.getTime();target=linked.all_day&&due>=todayStart&&due<tomorrowStart?'today':dueMs<Date.now()?'overdue':due>=todayStart&&due<tomorrowStart?'today':'scheduled';}}const targetPath='/reminders/'+target;setDeepLinkedReminder(linked);setDeepLinkTargetPath(targetPath);setExpandedReminderId(linked.id);if(location.pathname!==targetPath)navigate(targetPath,{replace:true});clearParams();},[deepLinkId,notificationReminderQuery.data,notificationReminderQuery.error,notificationReminderQuery.isError,notificationReminderQuery.isPending,location.pathname,navigate,setParams]);
   const queuedDrafts=useMemo(()=>queuedReminderDrafts(offlineQueue,user?.id??null,profile?.organization_id??null),[offlineQueue,user?.id,profile?.organization_id]);
  const queuedClientUuids=useMemo(()=>new Set(queuedDrafts.map(x=>x.reminder.client_uuid).filter((x):x is string=>Boolean(x))),[queuedDrafts]);
  const reminders=useMemo(()=>{const rows=(query.data?.rows??[]).filter(r=>!(r.id.startsWith('local-')&&r.client_uuid&&queuedClientUuids.has(r.client_uuid)));if(deepLinkedReminder&&location.pathname===deepLinkTargetPath&&!rows.some(r=>r.id===deepLinkedReminder.id))rows.push(deepLinkedReminder);return rows;},[query.data?.rows,queuedClientUuids,deepLinkedReminder,location.pathname,deepLinkTargetPath]);
  const linkedShipmentIds=useMemo(()=>Array.from(new Set(reminders.map(reminderShipmentId).filter((id):id is string=>Boolean(id)))),[reminders]);
- const shipmentLabelsQuery=useQuery<Record<string,LinkedShipmentSummary>>({queryKey:['reminder-shipment-labels',profile?.organization_id,linkedShipmentIds.join(',')],enabled:Boolean(profile?.organization_id&&linkedShipmentIds.length),staleTime:60_000,queryFn:async()=>{if(!profile?.organization_id||!linkedShipmentIds.length)return{};const chunks=Array.from({length:Math.ceil(linkedShipmentIds.length/100)},(_,index)=>linkedShipmentIds.slice(index*100,(index+1)*100));const results=await Promise.all(chunks.map(ids=>supabase.from('shipments').select('id,display_name,bill_of_lading_no').eq('organization_id',profile.organization_id).in('id',ids)));const failed=results.find(result=>result.error);if(failed?.error)throw failed.error;return results.flatMap(result=>result.data??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{const item=row as {id:string;display_name:string|null;bill_of_lading_no:string|null};acc[item.id]={display_name:item.display_name,bill_of_lading_no:item.bill_of_lading_no};return acc;},{});}});
+ const shipmentLabelsQuery=useQuery<Record<string,LinkedShipmentSummary>>({queryKey:['reminder-shipment-labels',profile?.organization_id,linkedShipmentIds.join(',')],enabled:Boolean(profile?.organization_id&&linkedShipmentIds.length),staleTime:60_000,queryFn:async()=>{if(!profile?.organization_id||!linkedShipmentIds.length)return{};if(usesD1OperationalModules()){const params=new URLSearchParams({ids:linkedShipmentIds.slice(0,100).join(',')});const payload=await d1OperationalRequest<{items?:Array<{id:string;display_name:string|null;bill_of_lading_no:string|null}>}>('/api/shipments/labels?'+params.toString());return(payload.items??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{acc[row.id]={display_name:row.display_name,bill_of_lading_no:row.bill_of_lading_no};return acc;},{});}const chunks=Array.from({length:Math.ceil(linkedShipmentIds.length/100)},(_,index)=>linkedShipmentIds.slice(index*100,(index+1)*100));const results=await Promise.all(chunks.map(ids=>supabase.from('shipments').select('id,display_name,bill_of_lading_no').eq('organization_id',profile.organization_id).in('id',ids)));const failed=results.find(result=>result.error);if(failed?.error)throw failed.error;return results.flatMap(result=>result.data??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{const item=row as {id:string;display_name:string|null;bill_of_lading_no:string|null};acc[item.id]={display_name:item.display_name,bill_of_lading_no:item.bill_of_lading_no};return acc;},{});}});
  const shipmentLabels=shipmentLabelsQuery.data??{};
  const shipmentDisplayName=(id:string)=>shipmentLabels[id]?.display_name?.trim()||shipmentLabels[id]?.bill_of_lading_no?.trim()||'محموله پیوندشده';
   const [homeTodayStart,homeTomorrowStart]=todayRange();const homeNowMs=Date.now();
