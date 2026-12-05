@@ -5,6 +5,7 @@ import {Bell,CalendarDays,CalendarClock,Check,CheckCircle2,Circle,ChevronDown,Ch
 import {buildJalaliMonthGrid,jalaliMonthKey,parseReminderDayKey,readJalaliMonth,shiftJalaliMonth,type CalendarReminderDate} from './calendarModel';
 import {getIranCalendarDayInfo,hasVerifiedIranHolidayData,IRAN_CALENDAR_SOURCE_URL,IRAN_CALENDAR_SOURCE_NAME} from './iranCalendar';
 import {supabase} from '../../lib/supabase';
+import {usesD1OperationalModules,d1OperationalRequest,d1JsonBody} from './d1Api';
 import {readOfflineQueryCache,removeQueuedRpc,rpcWithOfflineQueue,saveOfflineQueryCache,subscribeOfflineQueue,type QueuedRpc} from '../../lib/offlineQueue';
 import {readDraftValue,removeDraftValue,writeDraftValue} from '../../lib/draftStorage';
 import {useAuth} from '../../context/AuthContext';
@@ -217,6 +218,17 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
   queryFn:async()=>{
    if(!profile?.organization_id)return{rows:[],count:0};
    try{
+    if(usesD1OperationalModules()){
+     const params=new URLSearchParams({filter:isHome?'open':filter,limit:String(isHome?1000:PAGE_SIZE),offset:String(isHome?0:page*PAGE_SIZE),now:new Date().toISOString()});
+     if(kind)params.set('kind',kind);
+     if(search.trim())params.set('search',search.trim());
+     if(filter==='today'){const[r1,r2]=todayRange();params.set('dayStart',r1.toISOString());params.set('dayEnd',r2.toISOString());}
+     if(filter==='day'){const selectedDay=parseReminderDayKey(dayKey);if(!selectedDay)return{rows:[],count:0};params.set('dayStart',selectedDay.toISOString());params.set('dayEnd',addJalaliDays(selectedDay,1).toISOString());}
+     const payload=await d1OperationalRequest<{rows?:Reminder[];count?:number}>('/api/reminders?'+params.toString());
+     const result:QueryResult={rows:payload.rows??[],count:payload.count??0,offlineCached:false};
+     await saveOfflineQueryCache(reminderCacheScope,user?.id,profile.organization_id,result).catch(()=>false);
+     return result;
+    }
     let q=supabase.from('operational_reminders').select('*',{count:'exact'}).order('due_at',{ascending:true,nullsFirst:false});
     q=q.eq('organization_id',profile.organization_id);q=q.is('deleted_at',null);
     if(isHome){q=q.eq('status','open').limit(1000);}
@@ -254,6 +266,18 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
    if(!profile?.organization_id)return empty;
    try{
     const [start,end]=todayRange(),now=new Date().toISOString();
+    if(usesD1OperationalModules()){
+     const params=new URLSearchParams({dayStart:start.toISOString(),dayEnd:end.toISOString(),now});
+     const payload=await d1OperationalRequest<{overview?:Record<string,number|null>}>('/api/reminders/overview?'+params.toString());
+     const counts=payload.overview??{};
+     const result:ReminderOverview={
+      total:Number(counts.total??0),today:Number(counts.today_count??0),overdue:Number(counts.overdue_count??0),
+      scheduled:Number(counts.scheduled_count??0),done:Number(counts.done_count??0),
+      undated:Number(counts.undated_count??0),open:Number(counts.open_count??0),offlineCached:false
+     };
+     await saveOfflineQueryCache(statsCacheScope,user?.id,profile.organization_id,result).catch(()=>false);
+     return result;
+    }
     const base=()=>supabase.from('operational_reminders').select('id',{count:'exact',head:true}).eq('organization_id',profile.organization_id).is('deleted_at',null);
     const results=await Promise.all([base(),base().eq('status','open').gte('due_at',start.toISOString()).lt('due_at',end.toISOString()),base().eq('status','open').lt('due_at',now),base().eq('status','open').gte('due_at',now),base().eq('status','done'),base().eq('status','open').is('due_at',null),base().eq('status','open')]);
     const failed=results.find(result=>result.error);if(failed?.error)throw failed.error;
@@ -266,13 +290,13 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
    }
   }
  });
- const notificationReminderQuery=useQuery<Reminder|null>({queryKey:['reminder-deep-link',profile?.organization_id,deepLinkId],enabled:Boolean(profile?.organization_id&&deepLinkId),staleTime:0,queryFn:async()=>{if(!profile?.organization_id||!deepLinkId)return null;const {data,error}=await supabase.from('operational_reminders').select('*').eq('id',deepLinkId).eq('organization_id',profile.organization_id).is('deleted_at',null).maybeSingle();if(error)throw error;return(data??null) as Reminder|null;}});
+ const notificationReminderQuery=useQuery<Reminder|null>({queryKey:['reminder-deep-link',profile?.organization_id,deepLinkId],enabled:Boolean(profile?.organization_id&&deepLinkId),staleTime:0,queryFn:async()=>{if(!profile?.organization_id||!deepLinkId)return null;if(usesD1OperationalModules()){const payload=await d1OperationalRequest<{reminder?:Reminder|null}>('/api/reminders/'+encodeURIComponent(deepLinkId));return(payload.reminder??null) as Reminder|null;}const {data,error}=await supabase.from('operational_reminders').select('*').eq('id',deepLinkId).eq('organization_id',profile.organization_id).is('deleted_at',null).maybeSingle();if(error)throw error;return(data??null) as Reminder|null;}});
   useEffect(()=>{if(!deepLinkId||notificationReminderQuery.isPending)return;const clearParams=()=>setParams(current=>{current.delete('reminder');current.delete('rid');return current;},{replace:true});if(notificationReminderQuery.isError){setToast({text:errorFa(notificationReminderQuery.error)});clearParams();return;}const linked=notificationReminderQuery.data;if(!linked){setToast({text:'یادآور پیدا نشد یا دسترسی نمایش آن وجود ندارد.'});clearParams();return;}const [todayStart,tomorrowStart]=todayRange();let target:ReminderSection='all';if(linked.status==='done')target='done';else if(linked.status==='open'){if(!linked.due_at)target='open';else{const due=new Date(linked.due_at),dueMs=due.getTime();target=linked.all_day&&due>=todayStart&&due<tomorrowStart?'today':dueMs<Date.now()?'overdue':due>=todayStart&&due<tomorrowStart?'today':'scheduled';}}const targetPath='/reminders/'+target;setDeepLinkedReminder(linked);setDeepLinkTargetPath(targetPath);setExpandedReminderId(linked.id);if(location.pathname!==targetPath)navigate(targetPath,{replace:true});clearParams();},[deepLinkId,notificationReminderQuery.data,notificationReminderQuery.error,notificationReminderQuery.isError,notificationReminderQuery.isPending,location.pathname,navigate,setParams]);
   const queuedDrafts=useMemo(()=>queuedReminderDrafts(offlineQueue,user?.id??null,profile?.organization_id??null),[offlineQueue,user?.id,profile?.organization_id]);
  const queuedClientUuids=useMemo(()=>new Set(queuedDrafts.map(x=>x.reminder.client_uuid).filter((x):x is string=>Boolean(x))),[queuedDrafts]);
  const reminders=useMemo(()=>{const rows=(query.data?.rows??[]).filter(r=>!(r.id.startsWith('local-')&&r.client_uuid&&queuedClientUuids.has(r.client_uuid)));if(deepLinkedReminder&&location.pathname===deepLinkTargetPath&&!rows.some(r=>r.id===deepLinkedReminder.id))rows.push(deepLinkedReminder);return rows;},[query.data?.rows,queuedClientUuids,deepLinkedReminder,location.pathname,deepLinkTargetPath]);
  const linkedShipmentIds=useMemo(()=>Array.from(new Set(reminders.map(reminderShipmentId).filter((id):id is string=>Boolean(id)))),[reminders]);
- const shipmentLabelsQuery=useQuery<Record<string,LinkedShipmentSummary>>({queryKey:['reminder-shipment-labels',profile?.organization_id,linkedShipmentIds.join(',')],enabled:Boolean(profile?.organization_id&&linkedShipmentIds.length),staleTime:60_000,queryFn:async()=>{if(!profile?.organization_id||!linkedShipmentIds.length)return{};const chunks=Array.from({length:Math.ceil(linkedShipmentIds.length/100)},(_,index)=>linkedShipmentIds.slice(index*100,(index+1)*100));const results=await Promise.all(chunks.map(ids=>supabase.from('shipments').select('id,display_name,bill_of_lading_no').eq('organization_id',profile.organization_id).in('id',ids)));const failed=results.find(result=>result.error);if(failed?.error)throw failed.error;return results.flatMap(result=>result.data??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{const item=row as {id:string;display_name:string|null;bill_of_lading_no:string|null};acc[item.id]={display_name:item.display_name,bill_of_lading_no:item.bill_of_lading_no};return acc;},{});}});
+ const shipmentLabelsQuery=useQuery<Record<string,LinkedShipmentSummary>>({queryKey:['reminder-shipment-labels',profile?.organization_id,linkedShipmentIds.join(',')],enabled:Boolean(profile?.organization_id&&linkedShipmentIds.length),staleTime:60_000,queryFn:async()=>{if(!profile?.organization_id||!linkedShipmentIds.length)return{};if(usesD1OperationalModules()){const params=new URLSearchParams({ids:linkedShipmentIds.slice(0,100).join(',')});const payload=await d1OperationalRequest<{items?:Array<{id:string;display_name:string|null;bill_of_lading_no:string|null}>}>('/api/shipments/labels?'+params.toString());return(payload.items??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{acc[row.id]={display_name:row.display_name,bill_of_lading_no:row.bill_of_lading_no};return acc;},{});}const chunks=Array.from({length:Math.ceil(linkedShipmentIds.length/100)},(_,index)=>linkedShipmentIds.slice(index*100,(index+1)*100));const results=await Promise.all(chunks.map(ids=>supabase.from('shipments').select('id,display_name,bill_of_lading_no').eq('organization_id',profile.organization_id).in('id',ids)));const failed=results.find(result=>result.error);if(failed?.error)throw failed.error;return results.flatMap(result=>result.data??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{const item=row as {id:string;display_name:string|null;bill_of_lading_no:string|null};acc[item.id]={display_name:item.display_name,bill_of_lading_no:item.bill_of_lading_no};return acc;},{});}});
  const shipmentLabels=shipmentLabelsQuery.data??{};
  const shipmentDisplayName=(id:string)=>shipmentLabels[id]?.display_name?.trim()||shipmentLabels[id]?.bill_of_lading_no?.trim()||'محموله پیوندشده';
   const [homeTodayStart,homeTomorrowStart]=todayRange();const homeNowMs=Date.now();
@@ -290,6 +314,26 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
  const create=useMutation({
   mutationFn:async({parsed,clientUuid,allDay,shipment}:{parsed:ReturnType<typeof parseReminder>;clientUuid:string;allDay:boolean;shipment:QuickShipment|null})=>{
    const payload={title:parsed.title,due_at:parsed.dueAt?.toISOString()??null,priority:parsed.priority,kind:parsed.kind,recurrence_rule:parsed.recurrenceRule,alarm_offsets_min:parsed.alarmOffsets,visibility:'private',all_day:parsed.dueAt?allDay:false,timezone:'Asia/Tehran',client_uuid:clientUuid,shipment_id:shipment?.id??null,case_id:shipment?.caseId??null,entity_type:shipment?'shipments':null,entity_id:shipment?.id??null};
+   if(usesD1OperationalModules()){
+    if(!navigator.onLine)throw new Error('برای ثبت یادآور در حالت آفلاین، صف محلی D1 هنوز فعال نشده است. اتصال را برقرار کنید و دوباره تلاش کنید.');
+    let link:Record<string,unknown>={};
+    if(parsed.linkQuery){
+     const lookup=await d1OperationalRequest<{items?:Array<{type:string;id:string;caseId:string|null;shipmentId:string|null}>}>('/api/reminders/search-entities?q='+encodeURIComponent(parsed.linkQuery));
+     const candidates=lookup.items??[];
+     const chosen=candidates.find(item=>parsed.kind==='shipment'?item.type==='shipments':parsed.kind==='finance'?item.type==='finance_invoices':item.type==='cases'||item.type.includes('documents'))??candidates[0];
+     if(!chosen)throw new Error('مورد مرتبط با یادآور پیدا نشد.');
+     link={entity_type:chosen.type,entity_id:chosen.id,case_id:chosen.caseId,shipment_id:chosen.shipmentId};
+    }
+    let assigneeId:string|null=null;
+    if(parsed.assigneeName){
+     const people=await d1OperationalRequest<{people?:Array<{id:string;full_name:string|null}>}>('/api/reminders/assignees?q='+encodeURIComponent(parsed.assigneeName));
+     const person=(people.people??[]).find(item=>item.full_name?.trim()===parsed.assigneeName.trim())??(people.people??[])[0];
+     if(!person)throw new Error('مسئول انتخاب‌شده در فهرست کاربران فعال نیست.');
+     assigneeId=person.id;
+    }
+    const saved=await d1OperationalRequest<{reminder:Reminder}>('/api/reminders',{method:'POST',body:d1JsonBody({...payload,...link,assignee_id:assigneeId})});
+    return {data:saved.reminder,error:null,queued:false};
+   }
    if(!navigator.onLine){const blocker=offlineReminderQueueBlocker(true,parsed.linkQuery,parsed.assigneeName);if(blocker)throw new Error(blocker);}
    const result=await rpcWithOfflineQueue('create_operational_reminder',{p_payload:payload}) as {data:Reminder|null;error:{message:string}|null;queued?:boolean;queueId?:string};
    if(result.error)throw new Error(result.error.message);
@@ -302,7 +346,7 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
   onSettled:()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});}
  });
  const update=useMutation({
-  mutationFn:async(v:{id:string;patch:Partial<Reminder>})=>{const {data,error}=await supabase.from('operational_reminders').update(v.patch).eq('id',v.id).select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('یادآور تغییر نکرد؛ ممکن است دسترسی لازم وجود نداشته باشد.');},
+  mutationFn:async(v:{id:string;patch:Partial<Reminder>})=>{if(usesD1OperationalModules()){await d1OperationalRequest('/api/reminders/'+encodeURIComponent(v.id),{method:'PATCH',body:d1JsonBody(v.patch)});return;}const {data,error}=await supabase.from('operational_reminders').update(v.patch).eq('id',v.id).select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('یادآور تغییر نکرد؛ ممکن است دسترسی لازم وجود نداشته باشد.');},
   onMutate:async(v)=>{await qc.cancelQueries({queryKey:['reminders']});const old=reminders.find(x=>x.id===v.id);upsertVisible(rows=>rows.map(x=>x.id===v.id?{...x,...v.patch,updated_at:new Date().toISOString()}:x));return{old};},
   onError:(e,v,ctx)=>{if(ctx?.old)upsertVisible(rows=>rows.map(x=>x.id===v.id?ctx.old!:x));setToast({text:errorFa(e)});},
   onSettled:()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});}
@@ -310,8 +354,9 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
  const completeReminder=useMutation({
   mutationFn:async(reminder:Reminder)=>{
    const nextDue=nextRecurrenceDue(reminder.due_at,reminder.recurrence_rule,reminder.recurrence_until);
-   const {data,error}=await supabase.rpc('complete_operational_reminder',{p_reminder_id:reminder.id,p_next_due_at:nextDue?.toISOString()??null});
-   if(error)throw error;
+   const data=usesD1OperationalModules()
+    ? await d1OperationalRequest<{completed?:boolean;next_id?:string|null;next_due_at?:string|null;next_exists?:boolean}>('/api/reminders/'+encodeURIComponent(reminder.id)+'/complete',{method:'POST',body:d1JsonBody({nextDueAt:nextDue?.toISOString()??null})})
+    : await supabase.rpc('complete_operational_reminder',{p_reminder_id:reminder.id,p_next_due_at:nextDue?.toISOString()??null}).then(({data,error})=>{if(error)throw error;return data as {completed?:boolean;next_id?:string|null;next_due_at?:string|null;next_exists?:boolean}|null;});
    const result=data as {completed?:boolean;next_id?:string|null;next_due_at?:string|null;next_exists?:boolean}|null;
    if(!result?.completed)throw new Error('تکمیل یادآور تأیید نشد');
    return {reminder,nextDueAt:result.next_due_at??null,nextId:result.next_id??null};
@@ -341,7 +386,7 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
  });
  const createQuick=async(text:string,dueDateOverride?:Date|null):Promise<boolean>=>{const parsed=parseReminder(text);if(dueDateOverride!==undefined)parsed.dueAt=dueDateOverride;const allDay=Boolean(parsed.dueAt&&dueDateOverride!==undefined&&quickAllDay);const clientUuid=crypto.randomUUID();try{await create.mutateAsync({parsed,clientUuid,allDay,shipment:quickShipment});setComposer('');setQuickDueAt(null);setQuickAllDay(true);setQuickDateSource(null);setQuickShipment(null);setQuickShipmentSearch('');setQuickShipmentResults([]);setQuickShipmentError('');setComposerOpen(false);return true;}catch{setComposerOpen(true);return false;}};
  const changeComposer=(value:string)=>{setComposer(value);if(quickDateSource==='manual')return;const inferred=value.trim()?parseReminder(value).dueAt:null;setQuickDueAt(inferred);setQuickDateSource(inferred?'inferred':null);};
-  const searchQuickShipments=async(raw:string)=>{setQuickShipmentSearch(raw);setQuickShipmentError('');const q=raw.trim().replace(/[,()%_*]/g,' ').replace(/\s+/g,' ').trim();if(q.length<2){quickShipmentSearchSeq.current++;setQuickShipmentResults([]);setQuickShipmentBusy(false);return;}if(!profile?.organization_id){setQuickShipmentResults([]);setQuickShipmentError('سازمان فعال برای جستجوی محموله پیدا نشد.');return;}const sequence=++quickShipmentSearchSeq.current;setQuickShipmentBusy(true);try{const variants=shipmentSearchVariants(q);const filters=variants.flatMap(value=>['display_name','bill_of_lading_no'].map(field=>field+'.ilike.%'+value+'%')).join(',');const {data,error}=await supabase.from('shipments').select('id,display_name,bill_of_lading_no,case_id').eq('organization_id',profile.organization_id).or(filters).limit(8);if(sequence!==quickShipmentSearchSeq.current)return;if(error)throw error;setQuickShipmentResults(((data??[]) as Array<{id:string;display_name:string|null;bill_of_lading_no:string|null;case_id:string|null}>).map(x=>({id:x.id,label:x.display_name?.trim()||x.bill_of_lading_no?.trim()||'محموله بدون عنوان',caseId:x.case_id,billOfLadingNo:x.bill_of_lading_no})));}catch(error){if(sequence===quickShipmentSearchSeq.current){setQuickShipmentResults([]);setQuickShipmentError(errorFa(error));}}finally{if(sequence===quickShipmentSearchSeq.current)setQuickShipmentBusy(false);}};
+  const searchQuickShipments=async(raw:string)=>{setQuickShipmentSearch(raw);setQuickShipmentError('');const q=raw.trim().replace(/[,()%_*]/g,' ').replace(/\s+/g,' ').trim();if(q.length<2){quickShipmentSearchSeq.current++;setQuickShipmentResults([]);setQuickShipmentBusy(false);return;}if(!profile?.organization_id){setQuickShipmentResults([]);setQuickShipmentError('سازمان فعال برای جستجوی محموله پیدا نشد.');return;}const sequence=++quickShipmentSearchSeq.current;setQuickShipmentBusy(true);try{if(usesD1OperationalModules()){const found=await d1OperationalRequest<{items?:Array<{type:string;id:string;label:string;caseId:string|null;shipmentId:string|null;billOfLadingNo:string|null}>}>('/api/reminders/search-entities?q='+encodeURIComponent(q));if(sequence!==quickShipmentSearchSeq.current)return;setQuickShipmentResults((found.items??[]).filter(x=>x.type==='shipments').slice(0,8).map(x=>({id:x.shipmentId||x.id,label:x.label,caseId:x.caseId,billOfLadingNo:x.billOfLadingNo})));return;}const variants=shipmentSearchVariants(q);const filters=variants.flatMap(value=>['display_name','bill_of_lading_no'].map(field=>field+'.ilike.%'+value+'%')).join(',');const {data,error}=await supabase.from('shipments').select('id,display_name,bill_of_lading_no,case_id').eq('organization_id',profile.organization_id).or(filters).limit(8);if(sequence!==quickShipmentSearchSeq.current)return;if(error)throw error;setQuickShipmentResults(((data??[]) as Array<{id:string;display_name:string|null;bill_of_lading_no:string|null;case_id:string|null}>).map(x=>({id:x.id,label:x.display_name?.trim()||x.bill_of_lading_no?.trim()||'محموله بدون عنوان',caseId:x.case_id,billOfLadingNo:x.bill_of_lading_no})));}catch(error){if(sequence===quickShipmentSearchSeq.current){setQuickShipmentResults([]);setQuickShipmentError(errorFa(error));}}finally{if(sequence===quickShipmentSearchSeq.current)setQuickShipmentBusy(false);}};
  const openCardMenu=(id:string,event:React.MouseEvent<HTMLButtonElement>)=>{const rect=event.currentTarget.getBoundingClientRect();const width=Math.min(248,window.innerWidth-24);const height=276;let top=rect.bottom+8;if(top+height>window.innerHeight-12)top=Math.max(12,rect.top-height-8);const left=Math.max(12,Math.min(rect.right-width,window.innerWidth-width-12));setMenuId(id);setMenuPosition({top,left,width});};
  const closeCardMenu=()=>{setMenuId(null);setMenuPosition(null);};
  const openComposer=()=>{if(composerOpen){setComposerOpen(false);return;}setComposerOpen(true);window.setTimeout(()=>document.getElementById('reminder-quick-input')?.focus(),80);};
@@ -399,8 +444,8 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
  const openPush=async()=>{setPushOpen(true);if(pushAllowed){try{setPushDevices(await listPushDevices())}catch{setPushDevices([])}}};
  useEffect(()=>{if(!toast)return;const t=window.setTimeout(()=>setToast(null),5000);return()=>window.clearTimeout(t);},[toast]);
  useEffect(()=>{const onOnline=()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});};window.addEventListener('online',onOnline);return()=>window.removeEventListener('online',onOnline);},[qc]);
- useEffect(()=>{const nav=navigator as Navigator & {setAppBadge?:(contents?:number)=>Promise<void>;clearAppBadge?:()=>Promise<void>};const badger=async()=>{try{if(!profile?.organization_id){await nav.clearAppBadge?.();return;}const {count,error}=await supabase.from('operational_reminders').select('id',{count:'exact',head:true}).eq('organization_id',profile.organization_id).is('deleted_at',null).eq('status','open').lt('due_at',new Date().toISOString());if(error)return;if(nav.setAppBadge)await nav.setAppBadge(count??0);}catch{}};void badger();},[reminders.length,profile?.organization_id]);
- useEffect(()=>{const channel=supabase.channel('reminders-live').on('postgres_changes',{event:'*',schema:'public',table:'operational_reminders'},()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});}).subscribe();return()=>{void supabase.removeChannel(channel);};},[qc]);
+ useEffect(()=>{const nav=navigator as Navigator & {setAppBadge?:(contents?:number)=>Promise<void>;clearAppBadge?:()=>Promise<void>};const badger=async()=>{try{if(!profile?.organization_id){await nav.clearAppBadge?.();return;}if(usesD1OperationalModules()){const[start,end]=todayRange();const params=new URLSearchParams({dayStart:start.toISOString(),dayEnd:end.toISOString(),now:new Date().toISOString()});const payload=await d1OperationalRequest<{overview?:{overdue_count?:number}}>('/api/reminders/overview?'+params.toString());if(nav.setAppBadge)await nav.setAppBadge(Number(payload.overview?.overdue_count??0));return;}const {count,error}=await supabase.from('operational_reminders').select('id',{count:'exact',head:true}).eq('organization_id',profile.organization_id).is('deleted_at',null).eq('status','open').lt('due_at',new Date().toISOString());if(error)return;if(nav.setAppBadge)await nav.setAppBadge(count??0);}catch{}};void badger();},[reminders.length,profile?.organization_id]);
+ useEffect(()=>{if(usesD1OperationalModules()){const timer=window.setInterval(()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});},20000);return()=>window.clearInterval(timer);}const channel=supabase.channel('reminders-live').on('postgres_changes',{event:'*',schema:'public',table:'operational_reminders'},()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});}).subscribe();return()=>{void supabase.removeChannel(channel);};},[qc]);
 
  const groups=useMemo(()=>{if(isHome){const buckets=[{key:'overdue',label:t('معوق')},{key:'today',label:t('امروز')},{key:'future',label:t('آینده')},{key:'undated',label:t('بدون سررسید')}];return buckets.map(bucket=>({label:bucket.label,rows:homeOpenReminders.filter(r=>{const dueMs=r.due_at?new Date(r.due_at).getTime():NaN;const key=!Number.isFinite(dueMs)?'undated':(r.all_day?dueMs<homeTodayStart.getTime():dueMs<homeNowMs)?'overdue':dueMs<homeTomorrowStart.getTime()?'today':'future';return key===bucket.key;})})).filter(group=>group.rows.length>0);}const out:Array<{label:string;rows:Reminder[]}>=[];const [start,end]=todayRange(),tomorrowStart=addJalaliDays(start,1),tomorrowEnd=addJalaliDays(end,1);for(const r of reminders){let label=t('بدون سررسید');if(r.due_at){const d=new Date(r.due_at);label=d>=start&&d<end?t('امروز'):d>=tomorrowStart&&d<tomorrowEnd?t('فردا'):formatReminderDate(d,language);}const existing=out.find(x=>x.label===label);if(existing)existing.rows.push(r);else out.push({label,rows:[r]});}return out;},[reminders,homeOpenReminders,isHome,language]);
   useEffect(()=>{if(!deepLinkedReminder||!deepLinkTargetPath||location.pathname!==deepLinkTargetPath)return;const frame=window.requestAnimationFrame(()=>{const target=document.querySelector('[data-reminder-id="'+deepLinkedReminder.id+'"]');target?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});});return()=>window.cancelAnimationFrame(frame);},[deepLinkedReminder?.id,deepLinkTargetPath,location.pathname]);

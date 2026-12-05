@@ -8,6 +8,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc=workerUrl;
 import{useAuth}from'../context/AuthContext';
+import{isCloudflareD1AuthHost}from'../lib/recoveryHost';
 import { useAutosavedDraft, formDraftKey } from '../hooks/useAutosavedDraft';
 import { FormDraftIndicator } from '../components/FormDraftIndicator';
 import{buildShipmentDisplayName}from'../lib/displayNames';
@@ -93,6 +94,15 @@ const set=(k:keyof Form,v:string)=>{setForm(p=>({...p,[k]:v,...(k==='ownerId'?{r
  };
  const loadDocs=async(id:string)=>{
   if(!id){setDocs([]);return}
+  if(isCloudflareD1AuthHost()){
+   try{
+    const response=await fetch('/api/shipments/'+encodeURIComponent(id)+'/documents',{credentials:'same-origin',cache:'no-store'});
+    const payload=await response.json() as {ok?:boolean;items?:Doc[];error?:string};
+    if(!response.ok||!payload.ok)throw new Error(payload.error||'دریافت اسناد محموله ناموفق بود.');
+    setDocs((payload.items||[]) as Doc[]);
+   }catch(error:any){setMessage(error?.message||'دریافت اسناد محموله ناموفق بود.');}
+   return;
+  }
   const{data,error}=await supabase.from('shipment_documents').select('id,document_name,original_file_name,storage_path,mime_type,file_size_bytes,storage_backend,file_asset_id,folder_id,telegram_archive_requested,created_at').eq('shipment_id',id).order('created_at',{ascending:false});
   if(error){setMessage(error.message);return} setDocs((data||[]) as Doc[]);
  };
@@ -100,6 +110,19 @@ const set=(k:keyof Form,v:string)=>{setForm(p=>({...p,[k]:v,...(k==='ownerId'?{r
   if(!profile?.organization_id)return;
   setBusy(true);setMessage('');
   try{
+   if(isCloudflareD1AuthHost()){
+    const response=await fetch('/api/shipments/bootstrap',{credentials:'same-origin',cache:'no-store'});
+    const payload=await response.json() as {ok?:boolean;error?:string;clients?:unknown[];shipments?:unknown[];vessels?:unknown[];shippingLines?:unknown[];registrationOrders?:unknown[];cases?:unknown[];customsOffices?:unknown[]};
+    if(!response.ok||!payload.ok)throw new Error(payload.error||'دریافت اطلاعات محموله‌ها از D1 ناموفق بود.');
+    setClients(payload.clients||[]);
+    setRows((payload.shipments||[]) as never[]);
+    setVessels((payload.vessels||[]) as never[]);
+    setLines((payload.shippingLines||[]) as never[]);
+    setRegistrationOrders((payload.registrationOrders||[]) as never[]);
+    setShipmentCases((payload.cases||[]) as never[]);
+    setCustomsOffices((payload.customsOffices||[]) as never[]);
+    return;
+   }
    const[{data:c,error:ce},{data:s,error:se},{data:v,error:ve},{data:l,error:le}]=await Promise.all([
     supabase.from('clients').select('id,name,national_id').eq('organization_id',profile.organization_id).order('name'),
      supabase.from('shipments').select(SHIPMENT_ROW_SELECT).eq('organization_id',profile.organization_id).order('created_at',{ascending:false}),

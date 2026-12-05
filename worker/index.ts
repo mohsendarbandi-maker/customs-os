@@ -1,7 +1,10 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
-import { resolveCloudflareAuthProfile } from './cloudflare-auth-profile';
-import { handleAuthApi } from './auth-api';
+import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
+import { handleShipmentsApi } from './shipments-api';
+import { handleRemindersApi } from './reminders-api';
+import { handleMaritimeReadApi } from './maritime-read-api';
+import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -12,9 +15,10 @@ export interface Env {
   SUPABASE_SECRET_KEY?: string;
   TURN_API_TOKEN_V2?: string;
   TURN_KEY_ID_V2?: string;
+  OPEN_WATERS_API_TOKEN?: string;
 }
 
-const BUILD_SIGNATURE = '20261107-ocean-adaptive-mobile-v5';
+const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
 
 const EDGE_FUNCTIONS = new Set([
   'ai-assistant', 'ai-core', 'ai-operator', 'ai-voice', 'knowledge-ai',
@@ -304,13 +308,40 @@ export default {
       }
     }
 
-    // Native D1 chat API. This is additive: legacy application APIs continue
-    // using their existing routes until each module is migrated and verified.
+    // Operational modules use the same HttpOnly D1 session as login.
+    // They never forward the synthetic browser token to Supabase Auth/PostgREST.
+    if (url.pathname === '/api/shipments' || url.pathname.startsWith('/api/shipments/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'SHIPMENTS_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleShipmentsApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Shipments D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/reminders' || url.pathname.startsWith('/api/reminders/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'REMINDERS_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleRemindersApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Reminders D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'REMINDERS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Native D1 chat API. It authenticates through the D1 HttpOnly session cookie.
     if (url.pathname === '/api/chat/v2' || url.pathname.startsWith('/api/chat/v2/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CHAT_D1_NOT_CONFIGURED' }, 503);
       try {
-        const profile = await resolveCloudflareAuthProfile(request, env.SUPABASE_URL, env.SUPABASE_ANON_KEY);
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
         return await handleChatV2Api(request, env.CUSTOMS_AUTH_DB, url, profile);
       } catch (error) {
@@ -487,6 +518,38 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (request.method !== 'GET') return maritimeJson({ error: 'Method not allowed' }, 405);
       return serveMaritimeConditions(request);
+    }
+
+    if (url.pathname === '/api/maritime/bootstrap' || url.pathname === '/api/maritime/vessels' || url.pathname === '/api/maritime/shipments' || url.pathname === '/api/maritime/tracking-events') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MARITIME_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleMaritimeReadApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Maritime D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'MARITIME_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/maritime/ais/sync') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+      const origin = request.headers.get('origin');
+      if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+        return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      }
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MARITIME_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        if (!['owner', 'admin', 'broker'].includes(profile.role)) return json({ ok: false, error: 'FORBIDDEN' }, 403);
+        return await handleSyncVesselAisV2(request, env.CUSTOMS_AUTH_DB, env.OPEN_WATERS_API_TOKEN, fetch, profile.organization_id);
+      } catch (error) {
+        console.error('[Maritime AIS D1 API] sync failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'MARITIME_AIS_UNAVAILABLE' }, 503);
+      }
     }
     // Route every browser-facing Supabase API through this Worker. Do not cache
     // authenticated API responses: each request may contain tenant-specific data.

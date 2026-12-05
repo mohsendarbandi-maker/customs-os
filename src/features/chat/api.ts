@@ -3,12 +3,35 @@ import { makeClientId } from '../../lib/clientId';
 import { sendChatRpc } from '../../lib/offlineQueue';
 import type { ChatConversation, ChatMessage, ChatMessageReceipt } from './types';
 import { mergeChatConversationSources } from './conversationModel';
+import { isCloudflareD1AuthHost } from '../../lib/recoveryHost';
 
 const unwrap = <T>(result: { data: T | null; error: { message: string } | null }): T => {
   if (result.error) throw new Error(result.error.message);
   if (result.data === null) throw new Error('پاسخ سامانه خالی است.');
   return result.data;
 };
+
+type D1ChatPayload = Record<string, any>;
+const useD1Chat = () => isCloudflareD1AuthHost();
+async function d1ChatRequest<T extends D1ChatPayload = D1ChatPayload>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  const payload = await response.json().catch(() => ({} as D1ChatPayload)) as T;
+  if (!response.ok || payload.ok === false) {
+    throw new Error(String(payload.error || 'CHAT_D1_REQUEST_FAILED') + ' (' + response.status + ')');
+  }
+  return payload;
+}
+const d1ChatJson = (body: unknown): string => JSON.stringify(body);
 
 type SignedAttachmentUrl = { url: string; expiresAt: number };
 const signedAttachmentUrlCache = new Map<string, SignedAttachmentUrl>();
@@ -58,6 +81,13 @@ async function getSignedAttachmentUrl(storagePath: string, userId: string): Prom
 }
 
 export async function listConversations(): Promise<ChatConversation[]> {
+  if (useD1Chat()) {
+    const [regular, hierarchy] = await Promise.all([
+      d1ChatRequest<{ conversations: ChatConversation[] }>('/api/chat/v2/conversations'),
+      d1ChatRequest<{ conversations: ChatHierarchyItem[] }>('/api/chat/v2/hierarchy'),
+    ]);
+    return mergeChatConversationSources(regular.conversations || [], (hierarchy.conversations || []) as unknown as ChatConversation[]);
+  }
   const result = await supabase.rpc('chat_conversation_list', { p_limit: 100 });
   const conversations = unwrap(result) as ChatConversation[];
 
@@ -234,6 +264,14 @@ export async function listMessages(
   conversationId: string,
   cursor?: { createdAt: string; id: string },
 ): Promise<ChatMessage[]> {
+  if (useD1Chat()) {
+    const params = new URLSearchParams({ limit: '50' });
+    if (cursor) { params.set('beforeCreatedAt', cursor.createdAt); params.set('beforeId', cursor.id); }
+    const result = await d1ChatRequest<{ messages: ChatMessage[] }>(
+      '/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/messages?' + params.toString(),
+    );
+    return result.messages || [];
+  }
   const result = await supabase.rpc('chat_list_messages', {
     p_conversation_id: conversationId,
     p_before_created_at: cursor?.createdAt ?? null,
@@ -247,6 +285,17 @@ export async function listMessagesAfter(
   conversationId: string,
   cursor: { createdAt: string; id: string },
 ): Promise<ChatMessage[]> {
+  if (useD1Chat()) {
+    const params = new URLSearchParams({
+      afterCreatedAt: cursor.createdAt,
+      afterId: cursor.id,
+      limit: '100',
+    });
+    const result = await d1ChatRequest<{ messages: ChatMessage[] }>(
+      '/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/messages?' + params.toString(),
+    );
+    return result.messages || [];
+  }
   const result = await supabase
     .from('chat_messages')
     .select('*')
@@ -265,6 +314,11 @@ export async function listMessagesAfter(
 
 export async function listMessageReceipts(messageIds: string[]): Promise<ChatMessageReceipt[]> {
   if (!messageIds.length) return [];
+  if (useD1Chat()) {
+    const params = new URLSearchParams({ ids: messageIds.slice(0, 100).join(',') });
+    const result = await d1ChatRequest<{ receipts: ChatMessageReceipt[] }>('/api/chat/v2/receipts?' + params.toString());
+    return result.receipts || [];
+  }
   const result = await supabase
     .from('chat_message_receipts')
     .select('message_id,user_id,status,delivered_at,read_at,played_at')
@@ -274,6 +328,10 @@ export async function listMessageReceipts(messageIds: string[]): Promise<ChatMes
 }
 
 export async function getMessageById(messageId: string): Promise<ChatMessage | null> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ message: ChatMessage }>('/api/chat/v2/messages/' + encodeURIComponent(messageId));
+    return result.message || null;
+  }
   const result = await supabase.from('chat_messages').select('*').eq('id', messageId).maybeSingle();
   if (result.error) throw new Error(result.error.message);
   if (!result.data) return null;
@@ -287,6 +345,16 @@ export async function sendMessage(
   body: string,
   replyToMessageId?: string | null,
 ): Promise<ChatMessage | { queued: true; queueId: string }> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ message: ChatMessage }>(
+      '/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/messages',
+      { method: 'POST', body: d1ChatJson({
+        clientUuid, messageType: 'text', body,
+        replyToMessageId: replyToMessageId ?? null,
+      }) },
+    );
+    return result.message;
+  }
   const result = await sendChatRpc({
     p_conversation_id: conversationId,
     p_client_uuid: clientUuid,
@@ -302,6 +370,13 @@ export async function sendMessage(
 }
 
 export async function setMessageMentions(messageId: string, userIds: string[]): Promise<number> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ count?: number; mentions?: number }>(
+      '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/mentions',
+      { method: 'POST', body: d1ChatJson({ userIds }) },
+    );
+    return Number(result.count ?? result.mentions ?? 0);
+  }
   const result = await supabase.rpc('chat_set_message_mentions', {
     p_message_id: messageId,
     p_user_ids: userIds,
@@ -310,6 +385,12 @@ export async function setMessageMentions(messageId: string, userIds: string[]): 
 }
 
 export async function markRead(conversationId: string, messageId: string): Promise<void> {
+  if (useD1Chat()) {
+    await d1ChatRequest('/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/read', {
+      method: 'POST', body: d1ChatJson({ messageId }),
+    });
+    return;
+  }
   const result = await supabase.rpc('chat_mark_read', {
     p_conversation_id: conversationId,
     p_message_id: messageId,
@@ -318,26 +399,48 @@ export async function markRead(conversationId: string, messageId: string): Promi
 }
 
 export async function markDelivered(messageId: string): Promise<void> {
+  if (useD1Chat()) {
+    await d1ChatRequest('/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/delivered', { method: 'POST' });
+    return;
+  }
   const result = await supabase.rpc('chat_mark_delivered', { p_message_id: messageId });
   if (result.error) throw new Error(result.error.message);
 }
 
 export async function markPlayed(messageId: string): Promise<void> {
+  if (useD1Chat()) {
+    await d1ChatRequest('/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/played', { method: 'POST' });
+    return;
+  }
   const result = await supabase.rpc('chat_mark_played', { p_message_id: messageId });
   if (result.error) throw new Error(result.error.message);
 }
 
 export async function markChatFocus(conversationId: string): Promise<void> {
+  if (useD1Chat()) {
+    await d1ChatRequest('/api/chat/v2/focus', { method: 'POST', body: d1ChatJson({ conversationId }) });
+    return;
+  }
   const result = await supabase.rpc('chat_mark_focus', { p_conversation_id: conversationId });
   if (result.error) throw new Error(result.error.message);
 }
 
 export async function clearChatFocus(): Promise<void> {
+  if (useD1Chat()) {
+    await d1ChatRequest('/api/chat/v2/focus', { method: 'DELETE' });
+    return;
+  }
   const result = await supabase.rpc('chat_clear_focus');
   if (result.error) throw new Error(result.error.message);
 }
 
 export async function createDirectConversation(userId: string): Promise<ChatConversation & { id: string }> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ conversation: ChatConversation & { id: string } }>(
+      '/api/chat/v2/conversations', { method: 'POST', body: d1ChatJson({ type: 'direct', directUserId: userId }) },
+    );
+    return result.conversation;
+  }
   const result = await supabase.rpc('chat_create_conversation', {
     p_type: 'direct',
     p_title: null,
@@ -351,16 +454,32 @@ export async function createDirectConversation(userId: string): Promise<ChatConv
 }
 
 export async function deleteForMe(messageId: string): Promise<void> {
+  if (useD1Chat()) {
+    await d1ChatRequest('/api/chat/v2/messages/' + encodeURIComponent(messageId), { method: 'DELETE' });
+    return;
+  }
   const result = await supabase.rpc('chat_delete_message_for_me', { p_message_id: messageId });
   if (result.error) throw new Error(result.error.message);
 }
 
 export async function deleteForAll(messageId: string): Promise<void> {
+  if (useD1Chat()) {
+    await d1ChatRequest('/api/chat/v2/messages/delete-for-all', { method: 'POST', body: d1ChatJson({ messageId }) });
+    return;
+  }
   const result = await supabase.rpc('chat_delete_message_for_all', { p_message_id: messageId });
   if (result.error) throw new Error(result.error.message);
 }
 
 export async function searchChat(query: string, conversationId?: string) {
+  if (useD1Chat()) {
+    const params = new URLSearchParams({ q: query });
+    if (conversationId) params.set('conversationId', conversationId);
+    const result = await d1ChatRequest<{ results: Array<{ kind: string; id: string; conversation_id: string; title: string; snippet: string; created_at: string }> }>(
+      '/api/chat/v2/search?' + params.toString(),
+    );
+    return result.results || [];
+  }
   const result = await supabase.rpc('chat_search', {
     p_query: query,
     p_conversation_id: conversationId ?? null,
@@ -391,11 +510,21 @@ export type OrgConnection = {
 };
 
 export async function listOrgConnections(): Promise<OrgConnection[]> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ connections: OrgConnection[] }>('/api/chat/v2/org-connections');
+    return result.connections || [];
+  }
   const result = await supabase.rpc('chat_list_org_connections');
   return unwrap(result) as OrgConnection[];
 }
 
 export async function createOrgConnection(targetOrganizationId: string, relationshipType = 'business_partner') {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ connection: OrgConnection }>('/api/chat/v2/org-connections', {
+      method: 'POST', body: d1ChatJson({ targetOrganizationId, relationshipType }),
+    });
+    return result.connection;
+  }
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error('ابتدا وارد سیستم شوید.');
   const { data: profile, error: profileError } = await supabase
@@ -420,6 +549,12 @@ export async function createOrgConnection(targetOrganizationId: string, relation
 }
 
 export async function acceptOrgConnection(connectionId: string) {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ connection: OrgConnection }>(
+      '/api/chat/v2/org-connections/' + encodeURIComponent(connectionId) + '/accept', { method: 'POST' },
+    );
+    return result.connection;
+  }
   const result = await supabase
     .from('org_connections')
     .update({
@@ -435,6 +570,12 @@ export async function acceptOrgConnection(connectionId: string) {
 }
 
 export async function cancelOrgConnection(connectionId: string) {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ connection: OrgConnection }>(
+      '/api/chat/v2/org-connections/' + encodeURIComponent(connectionId) + '/cancel', { method: 'POST' },
+    );
+    return result.connection;
+  }
   const result = await supabase
     .from('org_connections')
     .update({ status: 'cancelled' })
@@ -446,6 +587,12 @@ export async function cancelOrgConnection(connectionId: string) {
 }
 
 export async function addConversationMember(conversationId: string, userId: string, role = 'member') {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest('/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/members', {
+      method: 'POST', body: d1ChatJson({ userId, role }),
+    });
+    return result;
+  }
   const result = await supabase.rpc('chat_add_member', {
     p_conversation_id: conversationId,
     p_user_id: userId,
@@ -462,6 +609,17 @@ export async function createConversation(input: {
   sharedWithOrganizationId?: string | null;
   orgConnectionId?: string | null;
 }) {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ conversation: ChatConversation }>('/api/chat/v2/conversations', {
+      method: 'POST',
+      body: d1ChatJson({
+        type: input.type, title: input.title, relatedType: input.relatedType ?? null,
+        relatedId: input.relatedId ?? null, sharedWithOrganizationId: input.sharedWithOrganizationId ?? null,
+        orgConnectionId: input.orgConnectionId ?? null,
+      }),
+    });
+    return result.conversation;
+  }
   const result = await supabase.rpc('chat_create_conversation', {
     p_type: input.type,
     p_title: input.title,
@@ -665,6 +823,9 @@ export async function sendFileMessage(
   onProgress?: (percentage: number) => void,
   caption?: string,
 ): Promise<ChatMessage> {
+  if (useD1Chat()) {
+    throw new Error('ارسال فایل و پیام صوتی تا اتصال آرشیو فایل به D1 غیرفعال است؛ پیام‌های قبلی قابل مشاهده هستند.');
+  }
   const clientUuid = makeClientId();
   const result = await sendChatRpc({
     p_conversation_id: conversationId,
@@ -730,11 +891,21 @@ export type ChatHierarchyItem = {
 };
 
 export async function listChatHierarchy(): Promise<ChatHierarchyItem[]> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ conversations: ChatHierarchyItem[] }>('/api/chat/v2/hierarchy');
+    return result.conversations || [];
+  }
   const result = await supabase.rpc('chat_hierarchy_list', { p_limit: 200 });
   return unwrap(result) as ChatHierarchyItem[];
 }
 
 export async function editChatMessage(messageId: string, body: string): Promise<ChatMessage> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ message: ChatMessage }>(
+      '/api/chat/v2/messages/' + encodeURIComponent(messageId), { method: 'PATCH', body: d1ChatJson({ body }) },
+    );
+    return result.message;
+  }
   const result = await supabase.rpc('chat_edit_message', {
     p_message_id: messageId,
     p_body: body,
@@ -810,6 +981,13 @@ export async function forwardChatMessage(
   targetConversationId: string,
   operationId = makeClientId(),
 ): Promise<ChatMessage> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ message: ChatMessage }>(
+      '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/forward',
+      { method: 'POST', body: d1ChatJson({ targetConversationId, clientUuid: operationId }) },
+    );
+    return result.message;
+  }
   const sourceMessageResult = await supabase
     .from('chat_messages')
     .select('message_type')
@@ -940,6 +1118,14 @@ export async function shareShipmentUpdate(
   status: string,
   note?: string,
 ): Promise<ChatMessage> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ message: ChatMessage }>(
+      '/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/shipments/' +
+      encodeURIComponent(shipmentId) + '/share-update',
+      { method: 'POST', body: d1ChatJson({ status, note: note ?? null }) },
+    );
+    return result.message;
+  }
   const result = await supabase.rpc('chat_share_shipment_update', {
     p_conversation_id: conversationId,
     p_shipment_id: shipmentId,
@@ -950,6 +1136,13 @@ export async function shareShipmentUpdate(
 }
 
 export async function toggleChatReaction(messageId: string, emoji: string): Promise<boolean> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ active: boolean }>(
+      '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/reactions',
+      { method: 'POST', body: d1ChatJson({ emoji }) },
+    );
+    return Boolean(result.active);
+  }
   const result = await supabase.rpc('chat_toggle_reaction', {
     p_message_id: messageId,
     p_emoji: emoji,
@@ -958,6 +1151,12 @@ export async function toggleChatReaction(messageId: string, emoji: string): Prom
 }
 
 export async function toggleChatPin(messageId: string): Promise<boolean> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ active: boolean }>(
+      '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/pin', { method: 'POST' },
+    );
+    return Boolean(result.active);
+  }
   const result = await supabase.rpc('chat_toggle_pin', {
     p_message_id: messageId,
   });
@@ -965,6 +1164,12 @@ export async function toggleChatPin(messageId: string): Promise<boolean> {
 }
 
 export async function toggleChatStar(messageId: string): Promise<boolean> {
+  if (useD1Chat()) {
+    const result = await d1ChatRequest<{ active: boolean }>(
+      '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/star', { method: 'POST' },
+    );
+    return Boolean(result.active);
+  }
   const result = await supabase.rpc('chat_toggle_star', {
     p_message_id: messageId,
   });

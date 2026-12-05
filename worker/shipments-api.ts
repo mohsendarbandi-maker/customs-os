@@ -84,7 +84,8 @@ const SELECT_SQL =
   's.vessel_id,v.name AS vessel_name,s.shipping_line,s.bill_of_lading_no,' +
   's.bill_of_lading_year,s.voyage_no,s.origin_port,s.destination_port,' +
   's.cargo_count,s.cargo_count_unit,s.net_weight_kg,s.gross_weight_kg,' +
-  's.current_status,s.current_location,s.display_name,s.transport_documents_status,' +
+  's.current_status,s.current_location,s.display_name,s.customs_office_id,s.ship_passed,' +
+  's.ship_passed_at,s.ship_passed_by,s.transport_documents_status,' +
   's.release_invoice_payment_status,s.created_at,sc.registration_order_no,' +
   'sc.customs_regime,sc.sata_code,sc.cargo_description ' +
   'FROM shipments s ' +
@@ -287,6 +288,69 @@ export const handleShipmentsApi = async (
   if (!profile.is_active || !ALLOWED_ROLES.has(profile.role)) return fail('FORBIDDEN', 403);
   if (!profile.id || !profile.organization_id) return fail('INVALID_SESSION_PROFILE', 401);
   if (!sameOrigin(request, url)) return fail('ORIGIN_FORBIDDEN', 403);
+  if (request.method === 'GET' && url.pathname === COLLECTION + '/bootstrap') {
+    try {
+      const [clients, shipments, vessels, lines, orders, cases, offices] = await Promise.all([
+        db.prepare('SELECT id,name,national_id FROM clients WHERE organization_id=? ORDER BY name')
+          .bind(profile.organization_id).all<Record<string, unknown>>(),
+        db.prepare(SELECT_SQL + ' WHERE s.organization_id=? ORDER BY s.created_at DESC,s.id DESC LIMIT 200')
+          .bind(profile.organization_id).all<ShipmentRow>(),
+        db.prepare('SELECT id,name,imo_number,flag_code,shipping_line_id FROM vessels WHERE organization_id=? ORDER BY name')
+          .bind(profile.organization_id).all<Record<string, unknown>>(),
+        db.prepare('SELECT id,name,name_fa FROM shipping_lines WHERE organization_id=? ORDER BY name')
+          .bind(profile.organization_id).all<Record<string, unknown>>(),
+        db.prepare('SELECT id,client_id,order_number,is_closed,currency,value_amount,net_weight_kg,case_id FROM registration_orders WHERE organization_id=? ORDER BY created_at DESC')
+          .bind(profile.organization_id).all<Record<string, unknown>>(),
+        db.prepare('SELECT id,registration_order_no FROM cases WHERE organization_id=? ORDER BY created_at DESC')
+          .bind(profile.organization_id).all<Record<string, unknown>>(),
+        db.prepare('SELECT id,code,name,city,is_active FROM customs_offices ORDER BY name')
+          .all<Record<string, unknown>>(),
+      ]);
+      return json({
+        ok: true,
+        clients: clients.results,
+        shipments: shipments.results.map(row => ({ ...row, ship_passed: Boolean((row as unknown as Record<string, unknown>).ship_passed) })),
+        vessels: vessels.results,
+        shippingLines: lines.results,
+        registrationOrders: orders.results.map(row => ({ ...row, is_closed: Boolean(row.is_closed) })),
+        cases: cases.results,
+        customsOffices: offices.results.map(row => ({ ...row, is_active: Boolean(row.is_active) })),
+      });
+    } catch {
+      return fail('SHIPMENT_BOOTSTRAP_NOT_READY', 503);
+    }
+  }
+  if (request.method === 'GET' && url.pathname === COLLECTION + '/labels') {
+    const ids = (url.searchParams.get('ids') || '').split(',').map(value => value.trim()).filter(Boolean).slice(0, 100);
+    if (!ids.length) return json({ ok: true, items: [] });
+    const placeholders = Array.from({ length: ids.length }, () => '?').join(',');
+    try {
+      const rows = await db.prepare(
+        'SELECT id,display_name,bill_of_lading_no,case_id FROM shipments WHERE organization_id=? AND id IN (' + placeholders + ')',
+      ).bind(profile.organization_id, ...ids).all<Record<string, unknown>>();
+      return json({ ok: true, items: rows.results });
+    } catch {
+      return fail('SHIPMENT_LABELS_NOT_READY', 503);
+    }
+  }
+  const documentRoute = url.pathname.match(/^\/api\/shipments\/([^/]+)\/documents$/);
+  if (request.method === 'GET' && documentRoute) {
+    let shipmentId: string;
+    try { shipmentId = decodeURIComponent(documentRoute[1]); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
+    try {
+      const shipmentExists = await db.prepare('SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1')
+        .bind(shipmentId, profile.organization_id).first<{ id: string }>();
+      if (!shipmentExists) return fail('SHIPMENT_NOT_FOUND', 404);
+      const documents = await db.prepare(
+        'SELECT id,shipment_id,document_name,original_file_name,storage_path,mime_type,file_size_bytes,' +
+        'storage_backend,file_asset_id,folder_id,telegram_archive_requested,created_at ' +
+        'FROM shipment_documents WHERE shipment_id=? ORDER BY created_at DESC',
+      ).bind(shipmentId).all<Record<string, unknown>>();
+      return json({ ok: true, items: documents.results });
+    } catch {
+      return fail('SHIPMENT_DOCUMENTS_NOT_READY', 503);
+    }
+  }
   if (request.method === 'GET' && url.pathname === COLLECTION + '/registration-orders') {
     const limit = boundedInteger(url.searchParams.get('limit'), 100, 1, 100);
     const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 1000000);
@@ -295,7 +359,7 @@ export const handleShipmentsApi = async (
         'SELECT COUNT(*) AS total FROM registration_orders WHERE organization_id=?',
       ).bind(profile.organization_id).first<{ total: number }>();
       const rows = await db.prepare(
-        'SELECT id,client_id,order_number,case_id,is_closed,bank_name,bank_branch,bank_branch_code,payment_instrument_code ' +
+        'SELECT id,client_id,order_number,case_id,is_closed,bank_name,bank_branch,bank_branch_code,payment_instrument_code,currency,value_amount,net_weight_kg ' +
         'FROM registration_orders WHERE organization_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
       ).bind(profile.organization_id, limit, offset).all<{
         id: string; client_id: string | null; order_number: string; case_id: string | null;
