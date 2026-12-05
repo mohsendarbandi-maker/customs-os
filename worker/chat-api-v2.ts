@@ -115,7 +115,7 @@ async function syncHierarchy(db:ChatV2Database,p:ChatV2Profile){
   if(p.role==='client'&&!p.client_id)return;
   const clients=await db.prepare('SELECT id,name FROM clients WHERE organization_id=? ORDER BY name COLLATE NOCASE').bind(p.organization_id).all<{id:string;name:string|null}>();
   const visible=p.role==='client'?clients.results.filter(x=>x.id===p.client_id):clients.results;
-  const users=await db.prepare('SELECT id FROM profiles WHERE organization_id=? AND is_active=1').bind(p.organization_id).all<{id:string}>();
+  const users=await db.prepare("SELECT id FROM profiles WHERE organization_id=? AND is_active=1 AND (role IN ('owner','admin','broker','accountant','warehouse') OR id=?)").bind(p.organization_id,p.id).all<{id:string}>();
   const at=now();
   for(const client of visible){
     await db.prepare(
