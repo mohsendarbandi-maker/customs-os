@@ -313,6 +313,26 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
  const create=useMutation({
   mutationFn:async({parsed,clientUuid,allDay,shipment}:{parsed:ReturnType<typeof parseReminder>;clientUuid:string;allDay:boolean;shipment:QuickShipment|null})=>{
    const payload={title:parsed.title,due_at:parsed.dueAt?.toISOString()??null,priority:parsed.priority,kind:parsed.kind,recurrence_rule:parsed.recurrenceRule,alarm_offsets_min:parsed.alarmOffsets,visibility:'private',all_day:parsed.dueAt?allDay:false,timezone:'Asia/Tehran',client_uuid:clientUuid,shipment_id:shipment?.id??null,case_id:shipment?.caseId??null,entity_type:shipment?'shipments':null,entity_id:shipment?.id??null};
+   if(usesD1OperationalModules()){
+    if(!navigator.onLine)throw new Error('برای ثبت یادآور در حالت آفلاین، صف محلی D1 هنوز فعال نشده است. اتصال را برقرار کنید و دوباره تلاش کنید.');
+    let link:Record<string,unknown>={};
+    if(parsed.linkQuery){
+     const lookup=await d1OperationalRequest<{items?:Array<{type:string;id:string;caseId:string|null;shipmentId:string|null}>}>('/api/reminders/search-entities?q='+encodeURIComponent(parsed.linkQuery));
+     const candidates=lookup.items??[];
+     const chosen=candidates.find(item=>parsed.kind==='shipment'?item.type==='shipments':parsed.kind==='finance'?item.type==='finance_invoices':item.type==='cases'||item.type.includes('documents'))??candidates[0];
+     if(!chosen)throw new Error('مورد مرتبط با یادآور پیدا نشد.');
+     link={entity_type:chosen.type,entity_id:chosen.id,case_id:chosen.caseId,shipment_id:chosen.shipmentId};
+    }
+    let assigneeId:string|null=null;
+    if(parsed.assigneeName){
+     const people=await d1OperationalRequest<{people?:Array<{id:string;full_name:string|null}>}>('/api/reminders/assignees?q='+encodeURIComponent(parsed.assigneeName));
+     const person=(people.people??[]).find(item=>item.full_name?.trim()===parsed.assigneeName.trim())??(people.people??[])[0];
+     if(!person)throw new Error('مسئول انتخاب‌شده در فهرست کاربران فعال نیست.');
+     assigneeId=person.id;
+    }
+    const saved=await d1OperationalRequest<{reminder:Reminder}>('/api/reminders',{method:'POST',body:d1JsonBody({...payload,...link,assignee_id:assigneeId})});
+    return {data:saved.reminder,error:null,queued:false};
+   }
    if(!navigator.onLine){const blocker=offlineReminderQueueBlocker(true,parsed.linkQuery,parsed.assigneeName);if(blocker)throw new Error(blocker);}
    const result=await rpcWithOfflineQueue('create_operational_reminder',{p_payload:payload}) as {data:Reminder|null;error:{message:string}|null;queued?:boolean;queueId?:string};
    if(result.error)throw new Error(result.error.message);
@@ -325,7 +345,7 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
   onSettled:()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});}
  });
  const update=useMutation({
-  mutationFn:async(v:{id:string;patch:Partial<Reminder>})=>{const {data,error}=await supabase.from('operational_reminders').update(v.patch).eq('id',v.id).select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('یادآور تغییر نکرد؛ ممکن است دسترسی لازم وجود نداشته باشد.');},
+  mutationFn:async(v:{id:string;patch:Partial<Reminder>})=>{if(usesD1OperationalModules()){await d1OperationalRequest('/api/reminders/'+encodeURIComponent(v.id),{method:'PATCH',body:d1JsonBody(v.patch)});return;}const {data,error}=await supabase.from('operational_reminders').update(v.patch).eq('id',v.id).select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('یادآور تغییر نکرد؛ ممکن است دسترسی لازم وجود نداشته باشد.');},
   onMutate:async(v)=>{await qc.cancelQueries({queryKey:['reminders']});const old=reminders.find(x=>x.id===v.id);upsertVisible(rows=>rows.map(x=>x.id===v.id?{...x,...v.patch,updated_at:new Date().toISOString()}:x));return{old};},
   onError:(e,v,ctx)=>{if(ctx?.old)upsertVisible(rows=>rows.map(x=>x.id===v.id?ctx.old!:x));setToast({text:errorFa(e)});},
   onSettled:()=>{void qc.invalidateQueries({queryKey:['reminders']});void qc.invalidateQueries({queryKey:['reminder-overview']});void qc.invalidateQueries({queryKey:['reminder-calendar']});}
@@ -333,8 +353,9 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
  const completeReminder=useMutation({
   mutationFn:async(reminder:Reminder)=>{
    const nextDue=nextRecurrenceDue(reminder.due_at,reminder.recurrence_rule,reminder.recurrence_until);
-   const {data,error}=await supabase.rpc('complete_operational_reminder',{p_reminder_id:reminder.id,p_next_due_at:nextDue?.toISOString()??null});
-   if(error)throw error;
+   const data=usesD1OperationalModules()
+    ? await d1OperationalRequest<{completed?:boolean;next_id?:string|null;next_due_at?:string|null;next_exists?:boolean}>('/api/reminders/'+encodeURIComponent(reminder.id)+'/complete',{method:'POST',body:d1JsonBody({nextDueAt:nextDue?.toISOString()??null})})
+    : await supabase.rpc('complete_operational_reminder',{p_reminder_id:reminder.id,p_next_due_at:nextDue?.toISOString()??null}).then(({data,error})=>{if(error)throw error;return data as {completed?:boolean;next_id?:string|null;next_due_at?:string|null;next_exists?:boolean}|null;});
    const result=data as {completed?:boolean;next_id?:string|null;next_due_at?:string|null;next_exists?:boolean}|null;
    if(!result?.completed)throw new Error('تکمیل یادآور تأیید نشد');
    return {reminder,nextDueAt:result.next_due_at??null,nextId:result.next_id??null};
