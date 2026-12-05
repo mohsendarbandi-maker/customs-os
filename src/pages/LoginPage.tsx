@@ -6,6 +6,14 @@ import { useAuth } from '../context/AuthContext';
 import { CustomsLogo } from '../components/CustomsLogo';
 import { readReminderLanguage, type ReminderLanguage } from '../features/reminders/reminderI18n';
 
+const D1_ADMIN_EMAIL = 'admin@darbandicommercial.ir';
+// Login alias retained for the existing Supabase owner identity. It does not
+// create a second account or change the owner's password.
+const LEGACY_OWNER_EMAIL = 'mrcrypto181@gmail.com';
+
+const isVercelPreview = (): boolean =>
+  typeof window !== 'undefined' && window.location.hostname.toLowerCase().endsWith('.vercel.app');
+
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -34,14 +42,25 @@ export const LoginPage: React.FC = () => {
     setError(null);
     setLoading(true);
 
+    const normalizedEmail = email.trim().toLowerCase();
+    const isAdminAlias = normalizedEmail === D1_ADMIN_EMAIL;
+
     try {
+      // Preview hosts do not carry the production Worker route. Keep the
+      // production admin alias on the canonical domain.
+      if (isAdminAlias && isVercelPreview()) {
+        window.location.assign('https://darbandicommercial.ir/login');
+        return;
+      }
+
       if (isCloudflareRecoveryHost()) {
+        // The isolated staging Worker has its own temporary migration login.
         const response = await fetch('/api/auth/login', {
           method: 'POST',
           credentials: 'same-origin',
           cache: 'no-store',
           headers: { 'content-type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+          body: JSON.stringify({ email: normalizedEmail, password }),
         });
         const result = await response.json().catch(() => ({})) as { error?: string };
         if (!response.ok) {
@@ -54,8 +73,11 @@ export const LoginPage: React.FC = () => {
         }
         await refreshProfile();
       } else {
+        // admin@darbandicommercial.ir is an application login alias only. The
+        // actual, verified owner identity remains the existing Auth user.
+        const authEmail = isAdminAlias ? LEGACY_OWNER_EMAIL : normalizedEmail;
         const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
+          email: authEmail,
           password,
         });
         if (signInError) throw signInError;

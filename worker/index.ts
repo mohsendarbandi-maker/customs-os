@@ -1,6 +1,7 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { resolveCloudflareAuthProfile } from './cloudflare-auth-profile';
+import { handleAuthApi } from './auth-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -290,13 +291,26 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    // D1 challenge-based admin authentication. This route runs alongside the
+    // existing Supabase Auth proxy so legacy modules keep their current sessions.
+    if (['/api/auth/challenge', '/api/auth/login', '/api/auth/session', '/api/auth/logout'].includes(url.pathname)) {
+      if (!env.CUSTOMS_AUTH_DB) return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
+      try {
+        const authResponse = await handleAuthApi(request, env.CUSTOMS_AUTH_DB, url);
+        if (authResponse) return authResponse;
+      } catch (error) {
+        console.error('[Cloudflare Auth] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ error: 'AUTH_UNAVAILABLE' }, 503);
+      }
+    }
+
     // Native D1 chat API. This is additive: legacy application APIs continue
     // using their existing routes until each module is migrated and verified.
     if (url.pathname === '/api/chat/v2' || url.pathname.startsWith('/api/chat/v2/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CHAT_D1_NOT_CONFIGURED' }, 503);
       try {
-        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        const profile = await resolveCloudflareAuthProfile(request, env.SUPABASE_URL, env.SUPABASE_ANON_KEY);
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
         return await handleChatV2Api(request, env.CUSTOMS_AUTH_DB, url, profile);
       } catch (error) {
