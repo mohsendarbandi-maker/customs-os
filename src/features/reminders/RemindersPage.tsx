@@ -5,6 +5,7 @@ import {Bell,CalendarDays,CalendarClock,Check,CheckCircle2,Circle,ChevronDown,Ch
 import {buildJalaliMonthGrid,jalaliMonthKey,parseReminderDayKey,readJalaliMonth,shiftJalaliMonth,type CalendarReminderDate} from './calendarModel';
 import {getIranCalendarDayInfo,hasVerifiedIranHolidayData,IRAN_CALENDAR_SOURCE_URL,IRAN_CALENDAR_SOURCE_NAME} from './iranCalendar';
 import {supabase} from '../../lib/supabase';
+import {usesD1OperationalModules,d1OperationalRequest,d1JsonBody} from './d1Api';
 import {readOfflineQueryCache,removeQueuedRpc,rpcWithOfflineQueue,saveOfflineQueryCache,subscribeOfflineQueue,type QueuedRpc} from '../../lib/offlineQueue';
 import {readDraftValue,removeDraftValue,writeDraftValue} from '../../lib/draftStorage';
 import {useAuth} from '../../context/AuthContext';
