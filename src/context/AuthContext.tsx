@@ -8,7 +8,7 @@ import React, {
   useMemo,
 } from 'react';
 import { User, Session } from '@supabase/supabase-js';
-import { isCloudflareRecoveryHost } from '../lib/recoveryHost';
+import { isCloudflareD1SessionHost, isCloudflareRecoveryHost } from '../lib/recoveryHost';
 import { supabase, SUPABASE_AUTH_STORAGE_KEY } from '../lib/supabase';
 import { authSessionStorage } from '../lib/authStorage';
 import { readOfflineQueryCache, saveOfflineQueryCache } from '../lib/offlineQueue';
@@ -632,6 +632,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch (err) {
       console.error('[Auth] signOut exception:', err);
     } finally {
+      // Revoke the parallel host-only D1 chat session as well as the Supabase
+      // session; otherwise the native chat API could remain usable after logout.
+      if (isCloudflareD1SessionHost()) {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        }).catch((err) => {
+          console.warn('[Auth] D1 session logout failed:', err);
+        });
+      }
       // Logout is explicit: clear this browser's saved session even when the
       // network is unavailable and the server-side request cannot complete.
       clearLocalAuthStorage();
