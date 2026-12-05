@@ -6,7 +6,7 @@ interface MessengerStatement {
 }
 interface MessengerDB { prepare(sql: string): MessengerStatement; }
 interface MessengerProfile { id: string; organization_id: string; role: string; is_active: boolean; }
-interface MessengerEnv { MESSENGER_CREDENTIALS_ENCRYPTION_KEY?: string; }
+interface MessengerEnv { D1_BACKUP_ENCRYPTION_KEY?: string; }
 type Platform = 'telegram' | 'bale';
 type Connection = { id:string; organization_id:string; platform:Platform; display_name:string; encrypted_access_token:string; encrypted_webhook_secret:string; external_account_id:string|null; bot_username:string|null; enabled:number; };
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store, private','x-content-type-options':'nosniff'}});
@@ -16,10 +16,13 @@ const uuid=()=>crypto.randomUUID();
 const b64=(b:Uint8Array)=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64=(s:string)=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 async function cryptoKey(env:MessengerEnv){
- const secret=env.MESSENGER_CREDENTIALS_ENCRYPTION_KEY||'';
- if(secret.length<32)throw new Error('MESSENGER_ENCRYPTION_NOT_CONFIGURED');
- const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret));
- return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']);
+ const master=env.D1_BACKUP_ENCRYPTION_KEY||'';
+ if(master.length<32)throw new Error('MESSENGER_ENCRYPTION_NOT_CONFIGURED');
+ const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(master),'HKDF',false,['deriveKey']);
+ return crypto.subtle.deriveKey(
+  {name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('customs-os-staging-d1-v1'),info:new TextEncoder().encode('messenger-credentials-aes-gcm-v1')},
+  material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']
+ );
 }
 async function seal(env:MessengerEnv,value:string){
  const key=await cryptoKey(env),iv=crypto.getRandomValues(new Uint8Array(12));
@@ -50,7 +53,7 @@ async function owned(db:MessengerDB,id:string,p:MessengerProfile,env:MessengerEn
 export async function handleMessengerApi(request:Request,db:MessengerDB,url:URL,p:MessengerProfile,env:MessengerEnv):Promise<Response|null>{
  if(!url.pathname.startsWith('/api/messenger/'))return null;
  if(!manager(p))return fail('FORBIDDEN',403);
- if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return fail('ORIGIN_FORBIDDEN',403);
+ if((request.headers.get('origin')&&request.headers.get('origin')!==url.origin)||request.headers.get('sec-fetch-site')==='cross-site')return fail('ORIGIN_FORBIDDEN',403);
  const path=url.pathname;
  try{
   if(path==='/api/messenger/connections'&&request.method==='GET'){
