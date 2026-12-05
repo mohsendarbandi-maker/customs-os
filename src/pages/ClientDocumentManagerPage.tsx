@@ -3,19 +3,41 @@ import {ArrowRight,Download,FileText,Loader2,Trash2,Upload} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {supabase} from '../lib/supabase';
 import {createTelegramArchiveIdempotencyKey,downloadTelegramArchivedFile,FILE_ARCHIVE_MAX_BYTES,getDefaultClientUploadFolder,getFileArchiveDestination,uploadTelegramArchivedFile} from '../lib/fileManager';
+import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
+import { cloudflareClientsApi } from '../lib/cloudflareClients';
+import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile, downloadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 
 type Client={id:string;name:string;national_id:string|null};type Doc={id:string;original_name:string;display_name:string|null;storage_path:string;mime_type:string|null;size_bytes:number|null;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;is_archived?:boolean;created_at:string};
 const BUCKET='customs_documents';
 export const ClientDocumentManagerPage:React.FC=()=>{const[clients,setClients]=useState<Client[]>([]);const[selected,setSelected]=useState('');const[docs,setDocs]=useState<Doc[]>([]);const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');const[error,setError]=useState('');const[input]=useState(()=>React.createRef<HTMLInputElement>());const[pendingFiles,setPendingFiles]=useState<File[]>([]);const[documentName,setDocumentName]=useState('');const[tagInput,setTagInput]=useState('');const uploadTags=[...new Set(tagInput.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20);
  const profile=async()=>{const{data:{user}}=await supabase.auth.getUser();if(!user)throw new Error('کاربر وارد نشده است.');const{data,error}=await supabase.from('profiles').select('organization_id').eq('id',user.id).single();if(error||!data?.organization_id)throw error||new Error('سازمان کاربر مشخص نیست.');return{user,org:data.organization_id};};
- const loadClients=async()=>{const{org}=await profile();const{data,error}=await supabase.from('clients').select('id,name,national_id').eq('organization_id',org).order('name');if(error)throw error;setClients((data||[]) as Client[]);const saved=localStorage.getItem('customs_last_client');const sid=JSON.parse(saved||'null')?.id;setSelected(sid&&data?.some((x:any)=>x.id===sid)?sid:data?.[0]?.id||'')};
- const loadDocs=async(id:string)=>{if(!id)return setDocs([]);const{data,error}=await supabase.from('customs_documents').select('id,original_name,display_name,storage_path,mime_type,size_bytes,storage_backend,file_asset_id,folder_id,is_archived,created_at').eq('client_id',id).is('shipment_id',null).eq('is_archived',false).order('created_at',{ascending:false});if(error)throw error;setDocs((data||[]) as Doc[])};
+ const loadClients=async()=>{if(isCloudflareD1AuthHost()){const result=await cloudflareClientsApi.list({limit:100});setClients(result.items as Client[]);const saved=localStorage.getItem('customs_last_client');const sid=JSON.parse(saved||'null')?.id;setSelected(sid&&result.items.some((x:any)=>x.id===sid)?sid:result.items[0]?.id||'');return;}const{org}=await profile();const{data,error}=await supabase.from('clients').select('id,name,national_id').eq('organization_id',org).order('name');if(error)throw error;setClients((data||[]) as Client[]);const saved=localStorage.getItem('customs_last_client');const sid=JSON.parse(saved||'null')?.id;setSelected(sid&&data?.some((x:any)=>x.id===sid)?sid:data?.[0]?.id||'')};
+ const loadDocs=async(id:string)=>{if(!id)return setDocs([]);if(isCloudflareD1AuthHost()){const response=await fetch('/api/clients/'+encodeURIComponent(id)+'/documents',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});const payload=await response.json();if(!response.ok||!payload?.ok)throw new Error(payload?.error||'دریافت مدارک صاحب کالا از D1 ناموفق بود.');setDocs((payload.items||[]) as Doc[]);return;}const{data,error}=await supabase.from('customs_documents').select('id,original_name,display_name,storage_path,mime_type,size_bytes,storage_backend,file_asset_id,folder_id,is_archived,created_at').eq('client_id',id).is('shipment_id',null).eq('is_archived',false).order('created_at',{ascending:false});if(error)throw error;setDocs((data||[]) as Doc[])};
  useEffect(()=>{void loadClients().catch(e=>setError(e.message))},[]);useEffect(()=>{void loadDocs(selected).catch(e=>setError(e.message))},[selected]);
  const upload=async(files:File[],customName='')=>{
   if(!files.length||!selected)return;
   setBusy(true);setError('');setMessage('');
   let completed=0;
   try{
+   if(isCloudflareD1AuthHost()){
+    const folders=await listCloudflareFileManagerFolders();
+    const folder=folders.folders.find(item=>item.client_id===selected&&item.folder_type==='client');
+    if(!folder)throw new Error('پوشه اصلی صاحب کالا در فایل‌منیجر پیدا نشد.');
+    for(const file of files){
+     if(!/\.(pdf|jpe?g|png)$/i.test(file.name))throw new Error('فقط PDF/JPG/PNG قابل آپلود است.');
+     if(file.size<=0||file.size>FILE_ARCHIVE_MAX_BYTES)throw new Error('حجم هر فایل برای آرشیو تلگرام باید بین ۱ بایت تا ۲۰ مگابایت باشد.');
+     const documentType='TECHNICAL_SPEC_CATALOG';
+     const documentNameToSave=files.length===1&&customName?customName:file.name;
+     const input={folderId:folder.id,documentType,documentName:documentNameToSave,tags:uploadTags,operationSections:[] as string[]};
+     const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(file,input);
+     await uploadCloudflareFileManagerFile(file,{...input,idempotencyKey});
+     completed++;
+     setPendingFiles(previous=>previous.filter(candidate=>candidate!==file));
+    }
+    await loadDocs(selected);setPendingFiles([]);setDocumentName('');setTagInput('');
+    setMessage(completed+' مدرک شرکت در D1 ثبت و به فایل‌منیجر متصل شد.');
+    return;
+   }
    const folder=await getDefaultClientUploadFolder(selected);
    const destination=await getFileArchiveDestination();
    for(const f of files){
@@ -23,33 +45,25 @@ export const ClientDocumentManagerPage:React.FC=()=>{const[clients,setClients]=u
     if(f.size<=0||f.size>FILE_ARCHIVE_MAX_BYTES)throw new Error('حجم هر فایل برای آرشیو قابل بازیابی تلگرام باید بین ۱ بایت تا ۲۰ مگابایت باشد.');
     const documentType='TECHNICAL_SPEC_CATALOG';
     const documentNameToSave=files.length===1&&customName?customName:f.name;
-    const idempotencyKey=await createTelegramArchiveIdempotencyKey(f,{
-     folderId:folder.id,documentType,documentName:documentNameToSave,destination
-    });
-    await uploadTelegramArchivedFile(f,{
-     folderId:folder.id,documentType,
-     documentName:documentNameToSave,
-     tags:uploadTags,destination,idempotencyKey
-    });
-    completed++;
-    setPendingFiles(previous=>previous.filter(candidate=>candidate!==f));
+    const idempotencyKey=await createTelegramArchiveIdempotencyKey(f,{folderId:folder.id,documentType,documentName:documentNameToSave,destination});
+    await uploadTelegramArchivedFile(f,{folderId:folder.id,documentType,documentName:documentNameToSave,tags:uploadTags,destination,idempotencyKey});
+    completed++;setPendingFiles(previous=>previous.filter(candidate=>candidate!==f));
    }
-   await loadDocs(selected);
-   setPendingFiles([]);setDocumentName('');setTagInput('');
+   await loadDocs(selected);setPendingFiles([]);setDocumentName('');setTagInput('');
    setMessage(`${completed} مدرک شرکت مستقیماً در آرشیو تلگرام ذخیره شد و در پوشه صاحب کالا ثبت شد.`);
-  }catch(e:any){
-   await loadDocs(selected);
-   setError(e?.message||'آپلود در آرشیو تلگرام ناموفق بود');
-   if(completed)setMessage(`${completed} مدرک ذخیره شد؛ فایل‌های باقی‌مانده در صف هستند.`);
-  }finally{setBusy(false)}
+  }catch(e:any){await loadDocs(selected);setError(e?.message||'آپلود در آرشیو تلگرام ناموفق بود');if(completed)setMessage(`${completed} مدرک ذخیره شد؛ فایل‌های باقی‌مانده در صف هستند.`)}
+  finally{setBusy(false)}
 };
  const download=async(d:Doc)=>{
-  if(d.storage_backend==='telegram'&&d.file_asset_id){
+  if(isCloudflareD1AuthHost()){
    try{
-    const blob=await downloadTelegramArchivedFile(d.file_asset_id);
-    const u=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=u;a.download=d.original_name;a.click();window.setTimeout(()=>URL.revokeObjectURL(u),2000);
-   }catch(e:any){setError(e?.message||'دریافت فایل تلگرام ناموفق بود')}
+    const blob=await downloadCloudflareFileManagerFile(d.file_asset_id||d.id);
+    const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=d.original_name||'document';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(u),2000);
+   }catch(e:any){setError(e?.message||'دریافت فایل از آرشیو ناموفق بود')}
+   return;
+  }
+  if(d.storage_backend==='telegram'&&d.file_asset_id){
+   try{const blob=await downloadTelegramArchivedFile(d.file_asset_id);const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=d.original_name;a.click();window.setTimeout(()=>URL.revokeObjectURL(u),2000)}catch(e:any){setError(e?.message||'دریافت فایل تلگرام ناموفق بود')}
    return;
   }
   const{data,error}=await supabase.storage.from(BUCKET).download(d.storage_path);
@@ -58,24 +72,20 @@ export const ClientDocumentManagerPage:React.FC=()=>{const[clients,setClients]=u
  };
  const remove=async(d:Doc)=>{
   const telegram=d.storage_backend==='telegram'&&Boolean(d.file_asset_id);
-  const prompt=telegram
-   ? `مدرک «${d.original_name}» از فهرست فعال بایگانی شود؟ نسخه اصلی در آرشیو تلگرام حذف نخواهد شد.`
-   : `مدرک «${d.original_name}» حذف شود؟`;
+  const prompt=telegram?`مدرک «${d.original_name}» از فهرست فعال بایگانی شود؟ نسخه اصلی در آرشیو تلگرام حذف نخواهد شد.`:`مدرک «${d.original_name}» حذف شود؟`;
   if(!window.confirm(prompt))return;
   setBusy(true);setError('');setMessage('');
   try{
-   if(telegram){
-    const {data:{user},error:userError}=await supabase.auth.getUser();
-    if(userError||!user)throw userError||new Error('کاربر وارد نشده است.');
-    const {error}=await supabase.from('customs_documents').update({
-     is_archived:true,archived_at:new Date().toISOString(),archived_by:user.id,archive_reason:'Archived from client document manager'
-    }).eq('id',d.id).eq('client_id',selected);
-    if(error)throw error;
+   if(isCloudflareD1AuthHost()){
+    const response=await fetch('/api/clients/'+encodeURIComponent(selected)+'/documents/'+encodeURIComponent(d.id)+'/archive',{method:'POST',credentials:'same-origin',cache:'no-store'});
+    const payload=await response.json();if(!response.ok||!payload?.ok)throw new Error(payload?.error||'بایگانی مدرک در D1 ناموفق بود.');
+    setMessage('مدرک از فهرست فعال بایگانی شد؛ نسخه آرشیوی حفظ شد.');
+   }else if(telegram){
+    const{data:{user},error:userError}=await supabase.auth.getUser();if(userError||!user)throw userError||new Error('کاربر وارد نشده است.');
+    const{error}=await supabase.from('customs_documents').update({is_archived:true,archived_at:new Date().toISOString(),archived_by:user.id,archive_reason:'Archived from client document manager'}).eq('id',d.id).eq('client_id',selected);if(error)throw error;
     setMessage('مدرک از فهرست فعال بایگانی شد؛ نسخه اصلی در آرشیو تلگرام باقی مانده است.');
    }else{
-    await supabase.storage.from(BUCKET).remove([d.storage_path]);
-    const {error}=await supabase.from('customs_documents').delete().eq('id',d.id);
-    if(error)throw error;
+    await supabase.storage.from(BUCKET).remove([d.storage_path]);const{error}=await supabase.from('customs_documents').delete().eq('id',d.id);if(error)throw error;
    }
    await loadDocs(selected);
   }catch(e:any){setError(e.message||'عملیات روی مدرک ناموفق بود')}finally{setBusy(false)}
