@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Check, Loader2, Upload } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { isCloudflareStagingHost } from '../lib/recoveryHost';
+import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
 import { cloudflareDeclarationExitApi, type DeclarationChecklistItem } from '../lib/cloudflareDeclarationExit';
 import {
   createCloudflareFileManagerFolder,
