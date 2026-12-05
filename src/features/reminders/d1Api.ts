@@ -2,7 +2,7 @@ import { isCloudflareD1AuthHost } from '../../lib/recoveryHost';
 
 export const usesD1OperationalModules = (): boolean => isCloudflareD1AuthHost();
 
-export async function d1OperationalRequest<T extends { ok?: boolean; error?: string } = { ok?: boolean; error?: string }>(
+export async function d1OperationalRequest<T = Record<string, unknown>>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
@@ -15,8 +15,9 @@ export async function d1OperationalRequest<T extends { ok?: boolean; error?: str
     cache: 'no-store',
   });
   const payload = await response.json().catch(() => ({} as T)) as T;
-  if (!response.ok || payload.ok === false) {
-    throw new Error(payload.error || 'OPERATIONAL_D1_REQUEST_FAILED');
+  const envelope = payload as { ok?: boolean; error?: string };
+  if (!response.ok || envelope.ok === false) {
+    throw new Error(envelope.error || 'OPERATIONAL_D1_REQUEST_FAILED');
   }
   return payload;
 }
