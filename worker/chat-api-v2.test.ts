@@ -7,7 +7,6 @@ import {
 } from './chat-api-v2';
 
 class FakeStatement implements ChatV2Statement {
-  private values: unknown[] = [];
   constructor(readonly sql: string, private readonly db: FakeDatabase) {}
   values: unknown[] = [];
   bind(...values: unknown[]): ChatV2Statement { this.values = values; return this; }
