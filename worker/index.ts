@@ -1,7 +1,10 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
+import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
+import { resolveCloudflareAuthProfile } from './cloudflare-auth-profile';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
+  CUSTOMS_AUTH_DB?: ChatV2Database;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY?: string;
   /** Secret API key used only on /auth/v1/token so Supabase can rate-limit by the real client IP. */
@@ -286,6 +289,21 @@ async function serveMaritimeConditions(request: Request): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    // Native D1 chat API. This is additive: legacy application APIs continue
+    // using their existing routes until each module is migrated and verified.
+    if (url.pathname === '/api/chat/v2' || url.pathname.startsWith('/api/chat/v2/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CHAT_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleChatV2Api(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Chat D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'CHAT_API_UNAVAILABLE' }, 503);
+      }
+    }
 
     // The mobile-host auth bridge is a tiny static document, not the SPA shell.
     // It uses strict postMessage origin checks and never places session data in URLs.
