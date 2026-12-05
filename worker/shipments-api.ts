@@ -297,8 +297,8 @@ export const handleShipmentsApi = async (
           .bind(profile.organization_id).all<ShipmentRow>(),
         db.prepare('SELECT id,name,imo_number,flag_code,shipping_line_id FROM vessels WHERE organization_id=? ORDER BY name')
           .bind(profile.organization_id).all<Record<string, unknown>>(),
-        db.prepare('SELECT id,name,name_fa FROM shipping_lines ORDER BY name')
-          .all<Record<string, unknown>>(),
+        db.prepare('SELECT id,name,name_fa FROM shipping_lines WHERE organization_id=? ORDER BY name')
+          .bind(profile.organization_id).all<Record<string, unknown>>(),
         db.prepare('SELECT id,client_id,order_number,is_closed,currency,value_amount,net_weight_kg,case_id FROM registration_orders WHERE organization_id=? ORDER BY created_at DESC')
           .bind(profile.organization_id).all<Record<string, unknown>>(),
         db.prepare('SELECT id,registration_order_no FROM cases WHERE organization_id=? ORDER BY created_at DESC')
