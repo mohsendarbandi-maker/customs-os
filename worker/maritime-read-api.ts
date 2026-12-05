@@ -92,6 +92,11 @@ const runBatch = async (db: MaritimeReadDatabase, statements: MaritimeReadStatem
   for (const statement of statements) await runStatement(statement);
   return [];
 };
+const MARITIME_STATUSES = new Set([
+  'draft','booking_confirmed','loading','loaded','departed','in_transit',
+  'approaching_destination','anchorage','berthing','discharging','discharged',
+  'completed','delayed','cancelled',
+]);
 const canWriteMaritime = (profile: MaritimeReadProfile) =>
   profile.is_active !== false && ['owner', 'admin', 'broker'].includes(profile.role || '');
 const writeMaritime = async (
@@ -145,9 +150,9 @@ const writeMaritime = async (
       const notes = cleanText(body.notes, 2000);
       const isPrimary = body.is_primary === true || body.is_primary === 1 ? 1 : 0;
       await runStatement(db.prepare(
-        'INSERT INTO shipping_line_contacts (id,organization_id,shipping_line_id,full_name,role_title,phone,whatsapp,email,notes,is_primary) ' +
-        'VALUES (?,?,?,?,?,?,?,?,?,?)',
-      ).bind(id, profile.organization_id, shippingLineId, fullName, roleTitle, phone, whatsapp, email, notes, isPrimary));
+        'INSERT INTO shipping_line_contacts (id,organization_id,shipping_line_id,full_name,role_title,phone,whatsapp,email,notes,is_primary,created_at,updated_at) ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      ).bind(id, profile.organization_id, shippingLineId, fullName, roleTitle, phone, whatsapp, email, notes, isPrimary, now, now));
       return writeJson({ ok: true, contact: { id, shipping_line_id: shippingLineId, full_name: fullName, role_title: roleTitle, phone, whatsapp, email, notes, is_primary: Boolean(isPrimary) } }, 201);
     }
     if (contactMatch && request.method === 'PATCH') {
@@ -161,9 +166,9 @@ const writeMaritime = async (
       const notes = cleanText(body.notes, 2000);
       const isPrimary = body.is_primary === true || body.is_primary === 1 ? 1 : 0;
       const result = await runStatement(db.prepare(
-        'UPDATE shipping_line_contacts SET full_name=?,role_title=?,phone=?,whatsapp=?,email=?,notes=?,is_primary=? ' +
+        'UPDATE shipping_line_contacts SET full_name=?,role_title=?,phone=?,whatsapp=?,email=?,notes=?,is_primary=?,updated_at=? ' +
         'WHERE id=? AND organization_id=?',
-      ).bind(fullName, roleTitle, phone, whatsapp, email, notes, isPrimary, id, profile.organization_id));
+      ).bind(fullName, roleTitle, phone, whatsapp, email, notes, isPrimary, now, id, profile.organization_id));
       if (!result.meta?.changes) return writeJson({ ok: false, error: 'SHIPPING_CONTACT_NOT_FOUND' }, 404);
       return writeJson({ ok: true, contact: { id, full_name: fullName, role_title: roleTitle, phone, whatsapp, email, notes, is_primary: Boolean(isPrimary) } });
     }
@@ -172,7 +177,7 @@ const writeMaritime = async (
       const eventCode = cleanText(body.status, 40);
       const eventTime = cleanText(body.event_time, 40) || now;
       const timeType = cleanText(body.time_type, 20) || 'actual';
-      if (!shipmentId || !eventCode || !Number.isFinite(Date.parse(eventTime)) || !['actual', 'estimated'].includes(timeType)) {
+      if (!shipmentId || !eventCode || !MARITIME_STATUSES.has(eventCode) || !Number.isFinite(Date.parse(eventTime)) || !['actual', 'estimated'].includes(timeType)) {
         return writeJson({ ok: false, error: 'INVALID_TRACKING_EVENT' }, 422);
       }
       const shipment = await db.prepare(
