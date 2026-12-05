@@ -173,6 +173,36 @@ async function getAuthenticatedAccount(
   };
 }
 
+export async function resolveD1AuthProfile(
+  request: Request,
+  database: AuthD1Database,
+): Promise<{
+  id: string;
+  organization_id: string;
+  role: string;
+  is_active: boolean;
+  client_id: string | null;
+  full_name: string;
+  phone: string | null;
+  directory: Array<{ id: string; full_name: string | null; phone: string | null; role: string; client_id: string | null }>;
+} | null> {
+  const account = await getAuthenticatedAccount(request, database);
+  if (!account) return null;
+
+  const directoryRows = await database.prepare(
+    'SELECT id,full_name,phone,role,client_id FROM profiles ' +
+    'WHERE organization_id=? AND is_active=1 ORDER BY full_name COLLATE NOCASE LIMIT 250',
+  ).bind(account.profile.organization_id).all<{
+    id: string;
+    full_name: string | null;
+    phone: string | null;
+    role: string;
+    client_id: string | null;
+  }>();
+
+  return { ...account.profile, directory: directoryRows.results };
+}
+
 interface AuthChallengeRow {
   challenge_id: string;
   user_id: string | null;
