@@ -144,7 +144,7 @@ class FakeD1 implements FileManagerD1Database {
         file_asset_id:insert.values[4],
         external_message_id:insert.values[8],
         size_bytes:insert.values[7],
-        operation_sections:insert.values[15],
+        operation_sections:insert.values[14],
       };
     }
     if (this.job) this.job.status='stored';
