@@ -8,7 +8,8 @@ import {
 
 class FakeStatement implements ChatV2Statement {
   private values: unknown[] = [];
-  constructor(private readonly sql: string, private readonly db: FakeDatabase) {}
+  constructor(readonly sql: string, private readonly db: FakeDatabase) {}
+  values: unknown[] = [];
   bind(...values: unknown[]): ChatV2Statement { this.values = values; return this; }
   async first<T = Record<string, unknown>>(): Promise<T | null> {
     return this.db.first<T>(this.sql, this.values);
@@ -24,7 +25,7 @@ class FakeStatement implements ChatV2Statement {
 class FakeDatabase implements ChatV2Database {
   prepare(sql: string): ChatV2Statement { return new FakeStatement(sql, this); }
   async batch(statements: ChatV2Statement[]): Promise<unknown[]> {
-    for (const statement of statements as FakeStatement[]) this.run((statement as any).sql, []);
+    for (const statement of statements as FakeStatement[]) this.run(statement.sql, statement.values);
     return [];
   }
   first<T>(sql: string): T | null {
@@ -32,7 +33,7 @@ class FakeDatabase implements ChatV2Database {
     throw new Error('Unexpected first query: ' + sql);
   }
   all<T>(): { results: T[] } { return { results: [] }; }
-  run(): number { return 1; }
+  run(_sql?: string, _values: unknown[] = []): number { return 1; }
 }
 
 const profile: ChatV2Profile = {
