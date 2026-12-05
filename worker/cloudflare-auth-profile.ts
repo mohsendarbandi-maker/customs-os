@@ -21,6 +21,7 @@ export interface CloudflareAuthProfile {
   client_id: string | null;
   full_name: string;
   phone: string | null;
+  directory: Array<{ id: string; full_name: string | null; phone: string | null; role: string; client_id: string | null }>;
 }
 
 interface D1ProfileCredential {
@@ -120,6 +121,50 @@ async function resolveSupabaseProfile(
   }
 }
 
+async function resolveSupabaseDirectory(
+  request: Request,
+  supabaseUrl: string,
+  publishableKey: string,
+  organizationId: string,
+): Promise<Array<{ id: string; full_name: string | null; phone: string | null; role: string; client_id: string | null }>> {
+  const token = readBearerToken(request);
+  if (!token || !publishableKey) return [];
+  const directoryUrl = new URL('/rest/v1/profiles', supabaseUrl);
+  directoryUrl.searchParams.set('organization_id', 'eq.' + organizationId);
+  directoryUrl.searchParams.set('is_active', 'eq.true');
+  directoryUrl.searchParams.set('select', 'id,full_name,phone,role,client_id');
+  directoryUrl.searchParams.set('order', 'full_name.asc');
+  directoryUrl.searchParams.set('limit', '250');
+  try {
+    const response = await fetch(directoryUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        apikey: publishableKey,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!response.ok) return [];
+    const rows = await response.json() as Array<{
+      id: string;
+      full_name: string | null;
+      phone: string | null;
+      role: string;
+      client_id: string | null;
+    }>;
+    return Array.isArray(rows)
+      ? rows.filter((row) =>
+          Boolean(row.id) &&
+          Boolean(row.role) &&
+          ['owner', 'admin', 'broker', 'accountant', 'warehouse', 'client'].includes(row.role))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function resolveCloudflareAuthProfile(
   request: Request,
   database: CloudflareAppDatabase,
@@ -149,6 +194,15 @@ export async function resolveCloudflareAuthProfile(
     legacyProfile.role !== d1.role
   ) return null;
 
+  const directory = await resolveSupabaseDirectory(
+    request,
+    supabaseUrl,
+    publishableKey || '',
+    legacyProfile.organization_id,
+  );
+  const currentUser = directory.find((user) => user.id === legacyProfile.id);
+  if (!currentUser) return null;
+
   return {
     id: legacyProfile.id,
     source_user_id: session.user_id,
@@ -158,5 +212,6 @@ export async function resolveCloudflareAuthProfile(
     client_id: legacyProfile.client_id || null,
     full_name: legacyProfile.full_name || '',
     phone: legacyProfile.phone || null,
+    directory,
   };
 }
