@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { useAppearance } from '../context/AppearanceContext';
 const visualThemes = [
   {value:'ocean',title:'اقیانوس',color:'#168BD2'},
@@ -39,6 +40,11 @@ export const SettingsEnterprisePage: React.FC = () => {
           <button type="button" className="rounded-xl border app-border px-4 py-2 text-sm" aria-pressed={appearance.theme==='light'} onClick={() => appearance.setTheme('light')}>حالت روشن</button>
           <button type="button" className="rounded-xl border app-border px-4 py-2 text-sm" aria-pressed={appearance.density==='compact'} onClick={() => appearance.setDensity((appearance.density==='compact'?'comfortable':'compact') as Parameters<typeof appearance.setDensity>[0])}>تغییر تراکم نمایش</button>
         </div>
+      </section>
+      <section className="rounded-2xl border app-border bg-[var(--surface)] p-5">
+        <h2 className="font-bold">اتصال پیام‌رسان‌ها</h2>
+        <p className="mt-2 text-sm app-muted leading-7">مدیریت ربات‌های تلگرام و بله، ثبت مقصد گفتگوها و مشاهده و ارسال پیام متنی.</p>
+        <Link to="/settings/messengers" className="mt-4 inline-flex rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white">مدیریت اتصال تلگرام و بله</Link>
       </section>
       <section className="rounded-2xl border app-border bg-[var(--surface)] p-5" role="status"><h2 className="font-bold">تنظیمات سازمان و مدیریت کاربران</h2><p className="text-sm app-muted mt-2 leading-7">ذخیرهٔ تنظیمات مشترک سازمان و مدیریت کاربران تا آماده‌شدن APIهای سازمانی Cloudflare D1 در حال انتقال است و موقتاً غیرفعال می‌ماند.</p></section>
     </main>
