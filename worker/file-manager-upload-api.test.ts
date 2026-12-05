@@ -289,6 +289,15 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(text).not.toContain('11111111-1111-4111-8111-111111111111');
   });
 
+  it('reports archive as unavailable when the Worker Telegram secret is absent', async () => {
+    const db = new FakeD1();
+    const response = await getFileManagerArchiveStatus(db, profile, false);
+    const body = await response.json() as { configured: boolean; telegramTokenConfigured: boolean };
+    expect(response.status).toBe(200);
+    expect(body.configured).toBe(false);
+    expect(body.telegramTokenConfigured).toBe(false);
+  });
+
   it('does not query D1 or Telegram for cross-origin uploads', async () => {
     const db = new FakeD1();
     let called = false;
