@@ -3,6 +3,7 @@ import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleRemindersApi } from './reminders-api';
+import { handleMaritimeReadApi } from './maritime-read-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -515,6 +516,19 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (request.method !== 'GET') return maritimeJson({ error: 'Method not allowed' }, 405);
       return serveMaritimeConditions(request);
+    }
+
+    if (url.pathname === '/api/maritime/bootstrap' || url.pathname === '/api/maritime/vessels' || url.pathname === '/api/maritime/shipments' || url.pathname === '/api/maritime/tracking-events') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MARITIME_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleMaritimeReadApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Maritime D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'MARITIME_API_UNAVAILABLE' }, 503);
+      }
     }
     // Route every browser-facing Supabase API through this Worker. Do not cache
     // authenticated API responses: each request may contain tenant-specific data.
