@@ -123,11 +123,16 @@ export const handleTelegramFileDownload = async (
   let stored: StoredTelegramFile | null;
   try {
     stored = await env.MIGRATION_DB.prepare(
-      'SELECT id, original_name, mime_type, size_bytes, ' +
-      "json_extract(metadata, '$.telegramFileId') AS telegram_file_id, storage_path " +
-      'FROM file_manager_files WHERE id = ? AND organization_id = ? ' +
-      'AND json_valid(metadata) = 1 LIMIT 1'
-    ).bind(id, profile.organization_id).first<StoredTelegramFile>();
+      'SELECT f.id, f.original_name, f.mime_type, f.size_bytes, ' +
+      "COALESCE(json_extract(f.metadata, '$.telegramFileId'), fl.external_file_id) AS telegram_file_id, " +
+      'f.storage_path FROM file_manager_files f ' +
+      'LEFT JOIN file_locations fl ON fl.organization_id = f.organization_id ' +
+      "AND fl.file_asset_id = COALESCE(f.file_asset_id, json_extract(f.metadata, '$.legacyArchiveFileAssetId')) " +
+      "AND fl.availability_status = 'available' " +
+      'WHERE f.organization_id = ? AND (f.id = ? OR f.file_asset_id = ? ' +
+      "OR json_extract(f.metadata, '$.legacyArchiveFileAssetId') = ?) " +
+      'ORDER BY CASE WHEN f.id = ? THEN 0 ELSE 1 END, fl.created_at DESC LIMIT 1'
+    ).bind(profile.organization_id, id, id, id, id).first<StoredTelegramFile>();
   } catch {
     return fail('FILE_METADATA_UNAVAILABLE', 503);
   }
