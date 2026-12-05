@@ -359,7 +359,7 @@ export const handleShipmentsApi = async (
         'SELECT COUNT(*) AS total FROM registration_orders WHERE organization_id=?',
       ).bind(profile.organization_id).first<{ total: number }>();
       const rows = await db.prepare(
-        'SELECT id,client_id,order_number,case_id,is_closed,currency,value_amount,net_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code ' +
+        'SELECT id,client_id,order_number,case_id,is_closed,bank_name,bank_branch,bank_branch_code,payment_instrument_code,currency,value_amount,net_weight_kg ' +
         'FROM registration_orders WHERE organization_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?',
       ).bind(profile.organization_id, limit, offset).all<{
         id: string; client_id: string | null; order_number: string; case_id: string | null;
