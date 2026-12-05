@@ -36,7 +36,7 @@ export async function resolveCloudflareAuthProfile(
   if (!session) return null;
 
   const profile = await database.prepare(
-    'SELECT id, organization_id, role, is_active, NULL AS client_id FROM profiles WHERE id = ? LIMIT 1',
+    'SELECT id, organization_id, role, is_active, client_id FROM profiles WHERE id = ? LIMIT 1',
   ).bind(session.user_id).first<ProfileRow>();
 
   if (!profile || !profile.id || !profile.organization_id || !profile.role) return null;
