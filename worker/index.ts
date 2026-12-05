@@ -4,6 +4,7 @@ import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleMaritimeReadApi } from './maritime-read-api';
+import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -14,6 +15,7 @@ export interface Env {
   SUPABASE_SECRET_KEY?: string;
   TURN_API_TOKEN_V2?: string;
   TURN_KEY_ID_V2?: string;
+  OPEN_WATERS_API_TOKEN?: string;
 }
 
 const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
@@ -528,6 +530,25 @@ export default {
       } catch (error) {
         console.error('[Maritime D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'MARITIME_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/maritime/ais/sync') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+      const origin = request.headers.get('origin');
+      if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+        return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      }
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MARITIME_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        if (!['owner', 'admin', 'broker'].includes(profile.role)) return json({ ok: false, error: 'FORBIDDEN' }, 403);
+        return await handleSyncVesselAisV2(request, env.CUSTOMS_AUTH_DB, env.OPEN_WATERS_API_TOKEN, fetch, profile.organization_id);
+      } catch (error) {
+        console.error('[Maritime AIS D1 API] sync failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'MARITIME_AIS_UNAVAILABLE' }, 503);
       }
     }
     // Route every browser-facing Supabase API through this Worker. Do not cache
