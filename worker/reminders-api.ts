@@ -79,9 +79,10 @@ function canSee(row: Row, profile: RemindersD1Profile) {
   if (profile.role === 'owner' || profile.role === 'admin') return true;
   return row.visibility !== 'private' || row.created_by === profile.id || row.assignee_id === profile.id;
 }
-async function loadReminder(db: RemindersD1Database, id: string, profile: RemindersD1Profile) {
+async function loadReminder(db: RemindersD1Database, id: string, profile: RemindersD1Profile, includeDeleted = false) {
+  const deletedFilter = includeDeleted ? '' : ' AND deleted_at IS NULL';
   const row = await db.prepare(
-    'SELECT * FROM operational_reminders WHERE id=? AND organization_id=? AND deleted_at IS NULL LIMIT 1',
+    'SELECT * FROM operational_reminders WHERE id=? AND organization_id=?' + deletedFilter + ' LIMIT 1',
   ).bind(id, profile.organization_id).first<Row>();
   return row && canSee(row, profile) ? row : null;
 }
@@ -226,6 +227,42 @@ async function searchEntities(db: RemindersD1Database, url: URL, profile: Remind
     ).bind(profile.organization_id, term, term, term).all<Row>();
     for (const row of clients.results) items.push({
       type: 'clients', id: row.id, label: row.name || row.economic_code || 'مشتری',
+      caseId: null, shipmentId: null,
+    });
+  } catch {}
+  try {
+    const customsDocs = await db.prepare(
+      'SELECT id,display_name,original_name,document_number,case_id,shipment_id FROM customs_documents WHERE organization_id=? AND (display_name LIKE ? OR original_name LIKE ? OR document_number LIKE ?) ORDER BY created_at DESC LIMIT 4',
+    ).bind(profile.organization_id, term, term, term).all<Row>();
+    for (const row of customsDocs.results) items.push({
+      type: 'customs_documents', id: row.id, label: row.display_name || row.original_name || row.document_number || 'سند گمرکی',
+      caseId: row.case_id ?? null, shipmentId: row.shipment_id ?? null,
+    });
+  } catch {}
+  try {
+    const shipmentDocs = await db.prepare(
+      'SELECT id,document_name,original_file_name,shipment_id FROM shipment_documents WHERE organization_id=? AND (document_name LIKE ? OR original_file_name LIKE ?) ORDER BY created_at DESC LIMIT 4',
+    ).bind(profile.organization_id, term, term).all<Row>();
+    for (const row of shipmentDocs.results) items.push({
+      type: 'shipment_documents', id: row.id, label: row.document_name || row.original_file_name || 'سند محموله',
+      caseId: null, shipmentId: row.shipment_id ?? null,
+    });
+  } catch {}
+  try {
+    const documents = await db.prepare(
+      'SELECT id,file_name,doc_type,case_id FROM documents WHERE organization_id=? AND file_name LIKE ? ORDER BY created_at DESC LIMIT 4',
+    ).bind(profile.organization_id, term).all<Row>();
+    for (const row of documents.results) items.push({
+      type: 'documents', id: row.id, label: row.file_name || row.doc_type || 'سند پرونده',
+      caseId: row.case_id ?? null, shipmentId: null,
+    });
+  } catch {}
+  try {
+    const invoices = await db.prepare(
+      'SELECT id,invoice_no,client_id FROM finance_invoices WHERE organization_id=? AND invoice_no LIKE ? ORDER BY created_at DESC LIMIT 4',
+    ).bind(profile.organization_id, term).all<Row>();
+    for (const row of invoices.results) items.push({
+      type: 'finance_invoices', id: row.id, label: row.invoice_no ? 'فاکتور ' + row.invoice_no : 'فاکتور مالی',
       caseId: null, shipmentId: null,
     });
   } catch {}
@@ -377,10 +414,10 @@ const UPDATE_FIELDS: Record<string, string> = {
   assignee_id: 'assignee_id', visibility: 'visibility', all_day: 'all_day', timezone: 'timezone',
   alarm_offsets_min: 'alarm_offsets_min', recurrence_rule: 'recurrence_rule', recurrence_until: 'recurrence_until',
   series_id: 'series_id', occurrence_key: 'occurrence_key', snoozed_until: 'snoozed_until',
-  snooze_count: 'snooze_count', tags: 'tags', case_id: 'case_id', shipment_id: 'shipment_id',
+  snooze_count: 'snooze_count', tags: 'tags', case_id: 'case_id', shipment_id: 'shipment_id', deleted_at: 'deleted_at',
 };
 async function updateReminder(request: Request, db: RemindersD1Database, id: string, profile: RemindersD1Profile) {
-  const existing = await loadReminder(db, id, profile);
+  const existing = await loadReminder(db, id, profile, true);
   if (!existing) return fail('REMINDER_NOT_FOUND', 404);
   if (profile.role !== 'owner' && profile.role !== 'admin' && existing.created_by !== profile.id && existing.assignee_id !== profile.id) {
     return fail('REMINDER_UPDATE_FORBIDDEN', 403);
@@ -450,7 +487,16 @@ async function completeReminder(request: Request, db: RemindersD1Database, id: s
   }
   await db.batch(statements);
   const completed = await loadReminder(db, id, profile);
-  return json({ ok: true, reminder: completed ? parseRow(completed) : null, nextReminderId: nextId, nextDueAt });
+  return json({
+    ok: true,
+    completed: true,
+    reminder: completed ? parseRow(completed) : null,
+    next_id: nextId,
+    next_due_at: nextDueAt,
+    next_exists: Boolean(nextId),
+    nextReminderId: nextId,
+    nextDueAt,
+  });
 }
 export async function handleRemindersApi(
   request: Request,
