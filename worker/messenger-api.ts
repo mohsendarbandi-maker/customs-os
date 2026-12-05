@@ -8,6 +8,7 @@ interface MessengerDB { prepare(sql: string): MessengerStatement; }
 interface MessengerProfile { id: string; organization_id: string; role: string; is_active: boolean; }
 interface MessengerEnv { D1_BACKUP_ENCRYPTION_KEY?: string; }
 // Phase 1 intentionally supports text-only Telegram and Bale transport.
+// Binary uploads, daily reports and other providers remain out of this migration scope.
 type Platform = 'telegram' | 'bale';
 type Connection = { id:string; organization_id:string; platform:Platform; display_name:string; encrypted_access_token:string; encrypted_webhook_secret:string; external_account_id:string|null; bot_username:string|null; enabled:number; };
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store, private','x-content-type-options':'nosniff'}});
