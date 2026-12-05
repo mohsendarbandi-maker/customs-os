@@ -170,6 +170,10 @@ class FakeD1 implements ShipmentsD1Database {
       const row = this.clients.find(item => item.id === values[0] && item.organization_id === values[1]);
       return row ? { name: row.name } as T : null;
     }
+    if (sql.startsWith('SELECT id,transport_documents_status FROM shipments')) {
+      const row = this.shipments.find(item => item.id === values[0] && item.organization_id === values[1]);
+      return row ? { id: row.id, transport_documents_status: row.transport_documents_status } as T : null;
+    }
     if (sql.startsWith('SELECT s.id,s.organization_id')) {
       const row = this.shipments.find(item => item.id === values[0] && item.organization_id === values[1]);
       return row ? this.withNames(row) as T : null;
@@ -239,6 +243,13 @@ class FakeD1 implements ShipmentsD1Database {
         cargo_description, net_weight_kg, gross_weight_kg, sata_code, customs_regime, created_by, created_at, updated_at });
       return 1;
     }
+    if (sql.startsWith('UPDATE shipments SET ship_passed=')) {
+      const [ship_passed, ship_passed_at, ship_passed_by, updated_at, id, organization_id] = values;
+      const row = this.shipments.find(item => item.id === id && item.organization_id === organization_id);
+      if (!row) return 0;
+      Object.assign(row, { ship_passed, ship_passed_at, ship_passed_by, updated_at });
+      return 1;
+    }
     if (sql.startsWith('UPDATE shipments SET')) {
       const [registration_order_id, client_id, vessel_id, shipping_line, bill_of_lading_no,
         bill_of_lading_year, voyage_no, origin_port, destination_port, cargo_count, cargo_count_unit,
@@ -279,6 +290,27 @@ describe('Cloudflare D1 shipments API', () => {
     expect(body.items).toEqual([expect.objectContaining({ id: 'order-a', is_closed: false })]);
     expect(db.queries.every(query => query.values.includes(organizationId))).toBe(true);
     expect(db.queries.every(query => !query.sql.includes('registration_order_external_allocations'))).toBe(true);
+  });
+  it('records ship pass in D1 only after transport documents are ready and scopes by organization', async () => {
+    const db = new FakeD1();
+    db.shipments = [makeShipment({ id: 'shipment-pass', transport_documents_status: 'ready', ship_passed: 0 })];
+    const url = urlFor('/api/shipments/shipment-pass/pass');
+    const response = await handleShipmentsApi(request('POST', url.pathname, { passed: true }), db, url, profile);
+    const body = await response.json() as { ok: boolean; shipment: ShipmentRow };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(db.shipments[0]).toMatchObject({ ship_passed: 1, ship_passed_by: profile.id });
+    expect(db.queries.every(query => query.values.includes(organizationId))).toBe(true);
+  });
+  it('refuses ship pass when transport documents are not ready', async () => {
+    const db = new FakeD1();
+    db.shipments = [makeShipment({ id: 'shipment-pass', transport_documents_status: 'not_ready', ship_passed: 0 })];
+    const url = urlFor('/api/shipments/shipment-pass/pass');
+    const response = await handleShipmentsApi(request('POST', url.pathname, { passed: true }), db, url, profile);
+    const body = await response.json() as { ok: boolean; error: string };
+    expect(response.status).toBe(409);
+    expect(body.error).toBe('TRANSPORT_DOCUMENTS_NOT_READY');
+    expect(db.shipments[0].ship_passed).toBe(0);
   });
   it('blocks inactive and unsupported roles before any query', async () => {
     const db = new FakeD1();
