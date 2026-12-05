@@ -206,7 +206,18 @@ export const handleMaritimeReadApi = async (
   profile: MaritimeReadProfile,
 ): Promise<Response> => {
   if (request.method !== 'GET') {
-    if (['POST', 'PATCH'].includes(request.method)) return writeMaritime(request, db, url, profile);
+    const writablePath = url.pathname === '/api/maritime/tracking-events' ||
+      url.pathname === '/api/maritime/shipping-lines' ||
+      url.pathname.startsWith('/api/maritime/shipping-lines/') ||
+      url.pathname === '/api/maritime/contacts' ||
+      url.pathname.startsWith('/api/maritime/contacts/');
+    if (writablePath && ['POST', 'PATCH'].includes(request.method)) {
+      const origin = request.headers.get('origin');
+      if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+        return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      }
+      return writeMaritime(request, db, url, profile);
+    }
     return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
   }
   if (!profile.organization_id) {
