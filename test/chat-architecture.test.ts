@@ -11,18 +11,24 @@ describe('chat architecture invariants',()=>{
     expect(legacy).not.toContain("localStorage.setItem('customs-settings'");
   });
 
-  it('keeps member DMs gated until the authenticated Cloudflare conversation API is deployed',()=>{
+  it('enables authenticated D1 direct messages with a text-only interface',()=>{
     const page=read('src/features/chat/ChatPage.tsx');
-    expect(page).toContain('<CloudflareTransferNotice title="چت سازمانی"');
-    expect(page).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
-    expect(page).not.toContain('supabase');
+    const api=read('src/features/chat/api.ts');
+    expect(page).toContain('sendChatTextMessage');
+    expect(page).toContain('getChatConversations');
+    expect(page).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(page).not.toContain('CloudflareTransferNotice');
+    expect(api).toContain('/api/chat/users');
+    expect(api).toContain('/api/chat/conversations');
+    expect(api).not.toContain('supabase');
   });
 
-  it('does not mount message-read or realtime listeners before the Cloudflare chat API exists',()=>{
+  it('uses five-second polling instead of realtime listeners',()=>{
     const page=read('src/features/chat/ChatPage.tsx');
-    expect(page).toContain('CloudflareTransferNotice');
-    expect(page).not.toContain('querySelectorAll');
-    expect(page).not.toContain('visibilitychange');
+    const api=read('src/features/chat/api.ts');
+    expect(page).toContain('window.setInterval');
+    expect(page).toContain('conversationRefreshInFlight');
+    expect(api).toContain('CHAT_POLL_INTERVAL_MS = 5000');
     expect(page).not.toContain('channel(');
   });
 
@@ -173,15 +179,16 @@ describe('chat architecture invariants',()=>{
     expect(gateway).toContain('previousStatus!=="failed"&&!staleSending');
   });
 
-  it('refreshes the canonical open chat when attachment security status changes',()=>{
+  it('keeps the D1 text chat independent from legacy attachment realtime events',()=>{
     const migration=read('supabase/migrations/20261011172209_chat_attachment_realtime_refresh.sql');
     const page=read('src/features/chat/ChatPage.tsx');
     expect(migration).toContain('trg_chat_attachment_realtime_update');
     expect(migration).toContain("'attachment:update'");
     expect(migration).toContain("security_status, security_checked_at, security_error");
-    expect(page).toContain('CloudflareTransferNotice');
+    expect(page).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(page).toContain('getChatMessages');
     expect(page).not.toContain("event:'attachment:update'");
-    expect(page).not.toContain('loadConversation(');
+    expect(page).not.toContain('channel(');
   });
 
   it('focuses daily reports on shipment status, completed work, pending tasks and recorded changes',()=>{

@@ -10,11 +10,12 @@ describe('Cloudflare chat migration boundary', () => {
   const api = read('src/features/chat/api.ts');
   const queue = read('src/lib/offlineQueue.ts');
 
-  it('keeps the unported chat composer and attachments explicitly gated', () => {
-    expect(page).toContain('<CloudflareTransferNotice title="چت سازمانی"');
-    expect(page).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود.');
+  it('enables text messages without enabling file attachments', () => {
+    expect(page).toContain('sendChatTextMessage');
+    expect(page).toContain('chat-composer');
+    expect(page).not.toContain('CloudflareTransferNotice');
     expect(page).not.toContain('type="file"');
-    expect(api).toContain('former direct database/realtime chat adapter has been retired');
+    expect(api).toContain('/api/chat/conversations');
     expect(api).not.toContain('supabase');
   });
 

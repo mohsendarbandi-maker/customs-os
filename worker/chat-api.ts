@@ -9,7 +9,7 @@ export interface ChatD1Database {
   batch(statements: ChatD1Statement[]): Promise<unknown[]>;
 }
 export interface ChatProfile { id:string; organization_id:string; role:string; is_active:boolean; }
-interface ConversationRow { id:string; organization_id:string; type:'direct'|'group'; title:string|null; created_by:string; created_at:string; updated_at:string; member_role?:string; }
+interface ConversationRow { id:string; organization_id:string; type:'direct'|'group'; title:string|null; created_by:string; created_at:string; updated_at:string; member_role?:string; direct_partner_name?:string|null; }
 interface MessageRow { id:string; organization_id:string; conversation_id:string; sender_id:string; client_uuid:string; message_type:'text'; body:string|null; reply_to_message_id:string|null; created_at:string; updated_at:string; edited_at:string|null; deleted_at:string|null; sender_name?:string|null; }
 const ROOT='/api/chat', BODY_LIMIT=8000, MEMBER_LIMIT=30;
 const ROLES=new Set(['owner','admin','broker','accountant','warehouse','client']);
@@ -58,7 +58,9 @@ const conversations=async(db:ChatD1Database,u:URL,p:ChatProfile)=>{
  const n=limit(u.searchParams.get('limit'),50,100);
  try{
   const rows=await db.prepare(
-   'SELECT c.id,c.organization_id,c.type,c.title,c.created_by,c.created_at,c.updated_at,m.role AS member_role,'+
+   'SELECT c.id,c.organization_id,c.type,c.title,c.created_by,c.created_at,c.updated_at,'+
+   '(SELECT p.full_name FROM chat_conversation_members other_member LEFT JOIN profiles p ON p.id=other_member.user_id AND p.organization_id=other_member.organization_id WHERE other_member.conversation_id=c.id AND other_member.organization_id=c.organization_id AND other_member.user_id<>? AND other_member.left_at IS NULL LIMIT 1) AS direct_partner_name,'+
+   'm.role AS member_role,'+
    '(SELECT COUNT(*) FROM chat_conversation_members cm WHERE cm.conversation_id=c.id AND cm.left_at IS NULL) AS member_count,'+
    '(SELECT COUNT(*) FROM chat_messages x WHERE x.conversation_id=c.id AND x.organization_id=c.organization_id AND x.deleted_at IS NULL AND x.sender_id<>? AND (m.last_read_at IS NULL OR x.created_at>m.last_read_at)) AS unread_count,'+
    '(SELECT x.id FROM chat_messages x WHERE x.conversation_id=c.id AND x.organization_id=c.organization_id AND x.deleted_at IS NULL ORDER BY x.created_at DESC,x.id DESC LIMIT 1) AS last_message_id,'+
@@ -67,7 +69,7 @@ const conversations=async(db:ChatD1Database,u:URL,p:ChatProfile)=>{
    'FROM chat_conversations c JOIN chat_conversation_members m ON m.conversation_id=c.id AND m.organization_id=c.organization_id '+
    'WHERE c.organization_id=? AND c.deleted_at IS NULL AND m.user_id=? AND m.left_at IS NULL '+
    'ORDER BY COALESCE(last_message_created_at,c.updated_at) DESC,c.id DESC LIMIT ?',
-  ).bind(p.id,p.organization_id,p.id,n).all<ConversationRow&Record<string,unknown>>();
+  ).bind(p.id,p.id,p.organization_id,p.id,n).all<ConversationRow&Record<string,unknown>>();
   return json({ok:true,conversations:rows.results,limit:n});
  }catch{return fail('CHAT_CONVERSATIONS_UNAVAILABLE',503);}
 };

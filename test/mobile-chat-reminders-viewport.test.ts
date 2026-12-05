@@ -42,9 +42,11 @@ describe('Phase 2 — keyboard-aware chat and reminder workspaces', () => {
     expect(finalMobileLayer).not.toContain('bottom: calc(92px + env(safe-area-inset-bottom))');
   });
 
-  it('keeps the not-yet-migrated chat route explicitly gated while reminders remain D1-backed', () => {
-    expect(chat).toContain('CloudflareTransferNotice');
-    expect(chat).not.toContain('chat-message-area relative flex-1');
+  it('renders the D1 text-chat workspace while reminders remain D1-backed', () => {
+    expect(chat).toContain('chat-message-area');
+    expect(chat).toContain('chat-composer');
+    expect(chat).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(chat).not.toContain('CloudflareTransferNotice');
     expect(reminders).toContain('cloudflareRemindersApi.create');
     expect(reminders).toContain('reminders-app-standalone');
     expect(finalMobileLayer).toContain('.app-shell.is-chat-route .chat-message-area');

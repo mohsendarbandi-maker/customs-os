@@ -3,6 +3,7 @@ import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleCustomsDeclarationsApi } from './customs-declarations-api';
 import { handleShipmentCustomsDataApi } from './shipment-customs-data-api';
 import { createEncryptedD1Backup } from './file-manager-backup-api';
+import { handleChatApi } from './chat-api';
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -99,9 +100,21 @@ async function authenticatedProfile(request: Request, env: Env): Promise<AuthPro
   }
 }
 
+function isChatApiRoute(pathname: string): boolean {
+  return pathname === '/api/chat/users' ||
+    pathname === '/api/chat/conversations' ||
+    pathname === '/api/chat/conversations/' ||
+    pathname.startsWith('/api/chat/conversations/') ||
+    pathname.startsWith('/api/chat/messages/');
+}
+
 async function handleNewD1Routes(request: Request, env: Env, url: URL): Promise<Response | null> {
   const profile = await authenticatedProfile(request, env);
   if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+
+  if (isChatApiRoute(url.pathname)) {
+    return handleChatApi(request, env.MIGRATION_DB, url, profile);
+  }
 
   if (
     url.pathname === '/api/customs-declaration-workflows' ||
@@ -251,6 +264,7 @@ export async function handleIsolatedStagingRequest(request: Request, env: Env): 
   if (url.pathname.startsWith('/api/auth/')) return env.LEGACY_STAGING.fetch(request);
 
   const isNewD1Route =
+    isChatApiRoute(url.pathname) ||
     url.pathname === '/api/customs-declaration-workflows' ||
     url.pathname.startsWith('/api/customs-declaration-workflows/') ||
     (url.pathname.startsWith('/api/declarations/') && url.pathname.includes('/exit')) ||

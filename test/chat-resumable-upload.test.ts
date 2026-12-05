@@ -8,9 +8,10 @@ describe('chat attachment migration boundary', () => {
   const api = read('src/features/chat/api.ts');
   const page = read('src/features/chat/ChatPage.tsx');
 
-  it('keeps resumable chat uploads gated until the authenticated Cloudflare file API exists', () => {
-    expect(page).toContain('CloudflareTransferNotice');
-    expect(api).toContain('former direct database/realtime chat adapter has been retired');
+  it('keeps the D1 chat text-only and does not expose resumable attachment uploads', () => {
+    expect(page).toContain('sendChatTextMessage');
+    expect(page).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(page).not.toContain('CloudflareTransferNotice');
     expect(api).not.toContain('TUS_THRESHOLD_BYTES');
     expect(api).not.toContain('supabase.storage');
     expect(api).not.toContain('/storage/v1/upload/resumable');

@@ -21,11 +21,16 @@ describe('chat and reminders Cloudflare transfer boundary', () => {
     expect(styles).toContain('.reminders-app-standalone .reminders-calendar-today');
   });
 
-  it('shows a transfer notice instead of rendering legacy chat and reminder operations', () => {
-    expect(chatPage).toContain('CloudflareTransferNotice');
+  it('renders the authenticated D1 text-chat interface without restoring legacy services', () => {
+    const chatApi = read('src/features/chat/api.ts');
+    expect(chatPage).toContain('sendChatTextMessage');
+    expect(chatPage).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(chatPage).not.toContain('CloudflareTransferNotice');
+    expect(chatApi).toContain('/api/chat/conversations');
     expect(reminders).toContain('cloudflareRemindersApi');
     expect(reminders).toContain('reminders-app-standalone');
     expect(chatPage).not.toContain(disabledServiceMarker);
+    expect(chatApi).not.toContain(disabledServiceMarker);
     expect(reminders).not.toContain(disabledServiceMarker);
   });
 

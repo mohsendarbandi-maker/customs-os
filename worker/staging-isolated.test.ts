@@ -157,6 +157,26 @@ describe('isolated Cloudflare staging gateway',()=>{
     expect(env.__forwarded).toHaveLength(0);
   });
 
+  it('routes authenticated chat API requests to the isolated D1 handler',async()=>{
+    const env=makeEnv();
+    const cookie='__Host-customs_os_session='+'a'.repeat(64);
+    const response=await handleIsolatedStagingRequest(request('/api/chat/users',{headers:{cookie}}),env);
+    const body=await response.json() as {ok:boolean;users:Array<unknown>};
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.users).toEqual([]);
+    expect(env.__forwarded).toHaveLength(0);
+    expect(env.__authCookies[0]).toContain(cookie);
+    expect(env.__queries.some((sql)=>sql.includes('FROM profiles')&&sql.includes('full_name LIKE'))).toBe(true);
+  });
+
+  it('rejects chat API requests without a valid legacy staging session',async()=>{
+    const env=makeEnv(false);
+    const response=await handleIsolatedStagingRequest(request('/api/chat/users'),env);
+    expect(response.status).toBe(401);
+    expect(env.__forwarded).toHaveLength(0);
+  });
+
   it('keeps already-migrated File Manager APIs on the existing staging service binding',async()=>{
     const env=makeEnv();
     const response=await handleIsolatedStagingRequest(request('/api/file-manager/archive-status'),env);

@@ -11,7 +11,7 @@ const picker = read('src/features/reminders/JalaliDateTimePicker.tsx');
 const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
 
 describe('mobile chat and reminders Cloudflare transfer boundaries', () => {
-  it('keeps chat route layout rules while unsupported chat UI is gated', () => {
+  it('keeps chat route layout rules for the D1 text-chat interface', () => {
     expect(shell).toContain("const isChatRoute = location.pathname.startsWith('/chat');");
     expect(shell).toContain("isChatRoute ? 'is-chat-route' : ''");
     expect(shell).toContain("isChatRoute ? 'is-chat-main' : ''");
@@ -22,10 +22,13 @@ describe('mobile chat and reminders Cloudflare transfer boundaries', () => {
     expect(css).toContain('var(--chat-visible-height, 100dvh)');
     expect(css).toContain('.app-shell.is-narrow-device.is-chat-route');
     expect(main).toContain("import './styles/mobile-chat-calendar-fix.css';");
-    expect(chatPage).toContain('CloudflareTransferNotice');
+    expect(chatPage).toContain('chat-message-area');
+    expect(chatPage).toContain('chat-composer');
+    expect(chatPage).not.toContain('CloudflareTransferNotice');
   });
-  it('does not retain an enabled message composer or an event listener for the retired chat backend', () => {
-    expect(chatPage).not.toContain('chat-composer');
+  it('keeps the text composer and does not attach legacy custom chat events', () => {
+    expect(chatPage).toContain('chat-composer');
+    expect(chatPage).toContain('sendChatTextMessage');
     expect(chatPage).not.toContain('customs-os:chat-new-message');
     expect(shell).toContain("disabled={location.pathname.startsWith('/reminders') || location.pathname.startsWith('/chat')}");
   });

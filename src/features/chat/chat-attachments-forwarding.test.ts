@@ -7,10 +7,15 @@ const page = read('ChatPage.tsx');
 const api = read('api.ts');
 const disabledServiceMarker = ['sup', 'abase'].join('');
 
-describe('chat Cloudflare migration boundary', () => {
-  it('gates chat, attachments and forwarding until the messenger API is available', () => {
-    expect(page).toContain('CloudflareTransferNotice');
-    expect(page).toContain('هیچ پیام یا پیوستی ارسال یا حذف نمی‌شود');
+describe('Cloudflare D1 text chat boundary', () => {
+  it('enables authenticated text conversations while keeping attachments and forwarding out of scope', () => {
+    expect(page).toContain('sendChatTextMessage');
+    expect(page).toContain('getChatMessages');
+    expect(page).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(page).not.toContain('CloudflareTransferNotice');
+    expect(page).not.toContain('type="file"');
+    expect(api).toContain('/api/chat/users');
+    expect(api).toContain('/api/chat/conversations');
     expect(api).not.toContain(disabledServiceMarker);
     expect(page).not.toContain(disabledServiceMarker);
   });

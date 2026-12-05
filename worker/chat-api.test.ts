@@ -165,6 +165,43 @@ describe('Cloudflare D1 text-chat API',()=>{
   expect(deleted.status).toBe(204);expect(db.messages[0].body).toBeNull();expect(db.messages[0].deleted_at).toBeTruthy();
   expect(db.audits.map(x=>x.entity_type)).toContain('chat_message');
  });
+ it('exchanges text messages and read receipts between two authenticated members',async()=>{
+  const db=new FakeD1(),path='/api/chat/conversations';
+  const userB={id:'user-b',organization_id:'org-a',role:'broker',is_active:true};
+  const created=await handleChatApi(req('POST',path,{
+   type:'direct',memberIds:['user-b'],clientUuid:'c0a80101-0000-4000-8000-000000000007',
+  }),db,new URL('https://stage.example'+path),owner);
+  expect(created.status).toBe(201);
+  const conversationId=db.conversations[0].id;
+  const messagesPath=path+'/'+conversationId+'/messages';
+  const first=await handleChatApi(req('POST',messagesPath,{
+   body:'پیام اول از کاربر اول',clientUuid:'c0a80101-0000-4000-8000-000000000008',
+  }),db,new URL('https://stage.example'+messagesPath),owner);
+  expect(first.status).toBe(201);
+
+  const receivedByB=await handleChatApi(req('GET',messagesPath),db,new URL('https://stage.example'+messagesPath),userB);
+  const receivedPayload=await receivedByB.json() as {messages:Array<{sender_id:string;body:string|null}>};
+  expect(receivedByB.status).toBe(200);
+  expect(receivedPayload.messages).toHaveLength(1);
+  expect(receivedPayload.messages[0].sender_id).toBe('user-a');
+  expect(receivedPayload.messages[0].body).toBe('پیام اول از کاربر اول');
+
+  const read=await handleChatApi(req('POST',path+'/'+conversationId+'/read'),db,new URL('https://stage.example'+path+'/'+conversationId+'/read'),userB);
+  expect(read.status).toBe(200);
+  expect(db.members.find((member)=>member.user_id==='user-b')?.last_read_at).toBeTruthy();
+
+  const reply=await handleChatApi(req('POST',messagesPath,{
+   body:'پاسخ از کاربر دوم',clientUuid:'c0a80101-0000-4000-8000-000000000009',
+  }),db,new URL('https://stage.example'+messagesPath),userB);
+  expect(reply.status).toBe(201);
+
+  const receivedByA=await handleChatApi(req('GET',messagesPath),db,new URL('https://stage.example'+messagesPath),owner);
+  const ownerPayload=await receivedByA.json() as {messages:Array<{sender_id:string;body:string|null}>};
+  expect(receivedByA.status).toBe(200);
+  expect(ownerPayload.messages.map((message)=>message.sender_id)).toEqual(['user-a','user-b']);
+  expect(ownerPayload.messages[1].body).toBe('پاسخ از کاربر دوم');
+  expect(db.messages).toHaveLength(2);
+ });
  it('rejects inactive users and cross-origin writes',async()=>{
   const db=new FakeD1(),url=new URL('https://stage.example/api/chat/conversations');
   expect((await handleChatApi(req('GET',url.pathname),db,url,{...owner,is_active:false})).status).toBe(403);
