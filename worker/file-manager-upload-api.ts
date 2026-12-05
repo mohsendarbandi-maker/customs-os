@@ -270,16 +270,29 @@ const completeUploadJob = async (
         '(id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
         'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
         'storage_path,operation_sections,is_archived,created_at,organization_id,relative_path) ' +
-        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,?,?,0,?,?,? ' +
+        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,0,?,?,? ' +
         'WHERE EXISTS (SELECT 1 FROM file_manager_folders WHERE id=? AND organization_id=?)',
       ).bind(
         job.file_manager_file_id,job.folder_id,job.shipment_id,job.client_id,job.file_manager_file_id,
         job.original_name,job.mime_type,job.size_bytes,job.external_message_id,job.document_type,
-        job.tags,JSON.stringify(metadata),'telegram://' + job.file_manager_file_id,job.operation_sections,createdAt,
+        job.tags,JSON.stringify(metadata),job.shipment_id ? job.file_manager_file_id : null,
+        'telegram://' + job.file_manager_file_id,job.operation_sections,createdAt,
         profile.organization_id,
         relativePath,
         job.folder_id,profile.organization_id,
       ),
+      ...(job.shipment_id ? [db.prepare(
+        'INSERT OR IGNORE INTO shipment_documents ' +
+        '(id,organization_id,shipment_id,uploaded_by,document_name,original_file_name,storage_path,mime_type,' +
+        'file_size_bytes,created_at,updated_at,extraction_status,storage_backend,file_asset_id,folder_id,' +
+        'telegram_message_id,telegram_archive_requested,document_type,tags,operation_sections) ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ).bind(
+        job.file_manager_file_id,profile.organization_id,job.shipment_id,job.created_by,
+        job.document_name,job.original_name,'telegram://' + job.file_manager_file_id,job.mime_type,
+        job.size_bytes,createdAt,createdAt,'pending','telegram',job.file_manager_file_id,job.folder_id,
+        job.external_message_id,0,job.document_type,job.tags,job.operation_sections,
+      )] : []),
       db.prepare(
         'UPDATE file_manager_upload_jobs SET status=\'stored\',error_code=NULL,updated_at=? ' +
         'WHERE id=? AND organization_id=? AND status=\'receipt_recorded\' AND EXISTS (SELECT 1 FROM file_manager_files WHERE id=? AND organization_id=? AND file_asset_id=?)',
