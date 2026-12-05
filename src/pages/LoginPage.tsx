@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
-import { isCloudflareRecoveryHost } from '../lib/recoveryHost';
 import { useAuth } from '../context/AuthContext';
 import { CustomsLogo } from '../components/CustomsLogo';
+import { createCloudflareLoginProof } from '../lib/cloudflareLoginProof';
 import { readReminderLanguage, type ReminderLanguage } from '../features/reminders/reminderI18n';
 
 export const LoginPage: React.FC = () => {
@@ -35,31 +34,94 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
 
     try {
-      if (isCloudflareRecoveryHost()) {
-        const response = await fetch('/api/auth/login', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { 'content-type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
-        });
-        const result = await response.json().catch(() => ({})) as { error?: string };
-        if (!response.ok) {
-          const messages: Record<string, string> = {
-            INVALID_CREDENTIALS: 'ایمیل یا رمز عبور صحیح نیست.',
-            RATE_LIMITED: 'تعداد تلاش‌ها زیاد است. چند دقیقه بعد دوباره امتحان کنید.',
-            AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
-          };
-          throw new Error(messages[result.error || ''] || 'ورود انجام نشد. دوباره تلاش کنید.');
-        }
-        await refreshProfile();
-      } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) throw signInError;
+      const normalizedEmail = email.trim().toLowerCase();
+      const requestHeaders = {
+        'content-type': 'application/json',
+        Accept: 'application/json',
+      };
+
+      // First obtain a short-lived, IP-bound, one-time challenge. The password
+      // remains in this component and is never included in an HTTP request.
+      const challengeResponse = await fetch('/api/auth/challenge', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: requestHeaders,
+        body: JSON.stringify({ email: normalizedEmail }),
+      });
+      const challengeResult = await challengeResponse.json().catch(() => ({})) as {
+        error?: string;
+        challenge_id?: string;
+        challenge?: string;
+        salt?: string;
+        iterations?: number;
+        retry_after_seconds?: number;
+      };
+      if (
+        !challengeResponse.ok ||
+        typeof challengeResult.challenge_id !== 'string' ||
+        typeof challengeResult.challenge !== 'string' ||
+        typeof challengeResult.salt !== 'string' ||
+        typeof challengeResult.iterations !== 'number'
+      ) {
+        const retryMinutes = Math.max(1, Math.ceil((challengeResult.retry_after_seconds || 900) / 60));
+        const challengeMessages: Record<string, string> = {
+          RATE_LIMITED: `تلاش‌های ورود بیش از حد مجاز است. ${retryMinutes} دقیقه بعد دوباره امتحان کنید.`,
+          AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
+          AUTH_DATABASE_UNAVAILABLE: 'اتصال پایگاه داده احراز هویت در دسترس نیست.',
+          AUTH_CHALLENGE_UNAVAILABLE: 'آماده‌سازی امن ورود موقتاً ناموفق بود. دوباره تلاش کنید.',
+          AUTH_RATE_LIMIT_UNAVAILABLE: 'کنترل امنیتی ورود موقتاً در دسترس نیست.',
+          ORIGIN_FORBIDDEN: 'درخواست ورود از مبدأ نامعتبر ارسال شده است.',
+        };
+        throw new Error(
+          challengeMessages[challengeResult.error || ''] ||
+          'دریافت مجوز امن ورود ناموفق بود. صفحه را تازه‌سازی و دوباره تلاش کنید.',
+        );
       }
+
+      const proof = await createCloudflareLoginProof({
+        password,
+        challenge_id: challengeResult.challenge_id,
+        challenge: challengeResult.challenge,
+        salt: challengeResult.salt,
+        iterations: challengeResult.iterations,
+      });
+
+      // Only the one-time HMAC proof is sent to the Worker; never send either
+      // the raw password or the derived PBKDF2 verifier.
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: requestHeaders,
+        body: JSON.stringify({
+          email: normalizedEmail,
+          challenge_id: challengeResult.challenge_id,
+          proof,
+        }),
+      });
+      const result = await response.json().catch(() => ({})) as {
+        error?: string;
+        retry_after_seconds?: number;
+        authenticated?: boolean;
+      };
+      if (!response.ok || result.authenticated !== true) {
+        const retryMinutes = Math.max(1, Math.ceil((result.retry_after_seconds || 900) / 60));
+        const messages: Record<string, string> = {
+          INVALID_CREDENTIALS: 'ایمیل یا رمز عبور صحیح نیست.',
+          RATE_LIMITED: `تلاش‌های ورود بیش از حد مجاز است. ${retryMinutes} دقیقه بعد دوباره امتحان کنید.`,
+          AUTH_NOT_CONFIGURED: 'ورود مدیر هنوز پیکربندی نشده است.',
+          AUTH_DATABASE_UNAVAILABLE: 'اتصال پایگاه داده احراز هویت در دسترس نیست.',
+          AUTH_SESSION_CREATE_FAILED: 'ساخت نشست ورود در پایگاه داده ناموفق بود. دوباره تلاش کنید.',
+          AUTH_RATE_LIMIT_UNAVAILABLE: 'کنترل امنیتی ورود موقتاً در دسترس نیست.',
+          AUTH_CHALLENGE_UNAVAILABLE: 'مجوز امن ورود منقضی یا نامعتبر شد. دوباره تلاش کنید.',
+          ORIGIN_FORBIDDEN: 'درخواست ورود از مبدأ نامعتبر ارسال شده است.',
+        };
+        throw new Error(messages[result.error || ''] || 'ورود انجام نشد. دوباره تلاش کنید.');
+      }
+
+      await refreshProfile();
+      setPassword('');
     } catch (err: unknown) {
       setError(
         err instanceof Error
