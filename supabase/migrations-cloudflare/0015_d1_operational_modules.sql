@@ -68,7 +68,6 @@ CREATE INDEX IF NOT EXISTS idx_operational_reminders_org_assignee
 UPDATE profiles
 SET id = '11ad257d-c3ba-49f4-b76a-c40a2cd0c948',
     full_name = 'محسن دربندی',
-    phone = '09113828743',
     updated_at = datetime('now')
 WHERE id = 'owner-cloudflare-staging'
   AND organization_id = 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd'
