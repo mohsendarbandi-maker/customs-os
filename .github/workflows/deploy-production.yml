@@ -359,6 +359,7 @@ jobs:
             productionRoutes: JSON.stringify(actualRoutes) === JSON.stringify([...expectedRoutes].sort()),
             assetsBinding: config.assets?.binding === 'ASSETS' && config.assets?.directory === './dist',
             noStagingD1Binding: !(config.d1_databases ?? []).some((db) => db.database_name === 'customs-os-migration-staging'),
+            productionD1Binding: (config.d1_databases ?? []).length === 1 && config.d1_databases[0].binding === 'CUSTOMS_AUTH_DB' && config.d1_databases[0].database_name === 'customs-os-production' && config.d1_databases[0].database_id === '253f07bd-69b7-4bbe-a555-973b84fa7e83',
           };
           console.log(JSON.stringify({ worker: config.name, routes: actualRoutes, checks }, null, 2));
           if (!Object.values(checks).every(Boolean)) {
@@ -466,35 +467,37 @@ jobs:
             done
             test "$asset_success" = 1
 
-            echo "Checking same-origin Supabase Auth proxy"
-            auth_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/auth-health.json -w '%{http_code}' -H "apikey: ${VITE_SUPABASE_ANON_KEY}" "$base/auth/v1/health")"
-            test "$auth_status" = "200"
+            echo "Checking retired Supabase-compatible routes are closed"
+            for legacy_path in "/auth/v1/health" "/rest/v1/" "/storage/v1/version" "/realtime/v1/websocket"; do
+              legacy_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/legacy-route.json -w '%{http_code}' "$base$legacy_path")"
+              test "$legacy_status" = "410"
+            done
 
-            echo "Checking same-origin PostgREST proxy and public-key root protection"
-            rest_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/rest-root.json -w '%{http_code}' -H "apikey: ${VITE_SUPABASE_ANON_KEY}" "$base/rest/v1/")"
-            echo "PostgREST root HTTP status: $rest_status"
-            # Current Supabase intentionally rejects schema/OpenAPI root enumeration
-            # for publishable keys. A 401 with this explicit message confirms the
-            # request reached PostgREST and that no secret key was used in CI.
-            if [ "$rest_status" != "401" ] || ! grep -Fq 'Secret API key required' /tmp/rest-root.json; then
-              echo "Unexpected PostgREST root response:"
-              head -c 2000 /tmp/rest-root.json || true
-              echo
-              exit 1
-            fi
+            echo "Checking Cloudflare D1 session endpoint"
+            session_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/d1-session.json -w '%{http_code}' "$base/api/auth/session")"
+            test "$session_status" = "200"
+            node -e '
+              const fs = require("node:fs");
+              const response = JSON.parse(fs.readFileSync("/tmp/d1-session.json", "utf8"));
+              if (response.authenticated !== false) {
+                console.error("Unauthenticated D1 session response is unexpected.");
+                process.exit(1);
+              }
+              console.log("D1 session endpoint returns the expected unauthenticated state.");
+            '
 
-            echo "Checking same-origin Storage proxy"
-            storage_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/storage-version.json -w '%{http_code}' -H "apikey: ${VITE_SUPABASE_ANON_KEY}" "$base/storage/v1/version")"
-            test "$storage_status" = "200"
+            echo "Checking internal chat and messenger APIs enforce D1 authentication"
+            chat_api_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/chat-api.json -w '%{http_code}' "$base/api/chat/users")"
+            messenger_api_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/messenger-api.json -w '%{http_code}' "$base/api/messenger/connections")"
+            test "$chat_api_status" = "401"
+            test "$messenger_api_status" = "401"
 
-            echo "Checking same-origin Realtime WebSocket handshake"
-            realtime_status="$(curl --silent --show-error --http1.1 --max-time 4 -D /tmp/realtime.headers -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$base/realtime/v1/websocket?apikey=${VITE_SUPABASE_ANON_KEY}&vsn=1.0.0" 2>/dev/null || true)"
-            if [ "$realtime_status" != "101" ]; then
-              echo "Realtime proxy did not complete a WebSocket upgrade (HTTP $realtime_status)"
-              cat /tmp/realtime.headers || true
-              exit 1
-            fi
+            echo "Checking messenger integration settings SPA"
+            messenger_page_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/messenger-settings.html -w '%{http_code}' "$base/settings/messengers")"
+            test "$messenger_page_status" = "200"
+            grep -q '<div id="root">' /tmp/messenger-settings.html
 
+            echo "Checking Cloudflare weather and marine data endpoint"
             echo "Checking Cloudflare weather and marine data endpoint"
             marine_status="$(curl --silent --show-error --location --max-time 25 -D /tmp/maritime.headers -o /tmp/maritime.json -w '%{http_code}' "$base/api/maritime/conditions?latitude=37.473&longitude=49.459")"
             content_type="$(grep -i '^content-type:' /tmp/maritime.headers | tail -n 1 | tr -d '\r' | awk -F': ' '{print $2}')"
