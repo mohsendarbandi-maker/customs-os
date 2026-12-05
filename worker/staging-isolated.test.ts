@@ -167,7 +167,7 @@ describe('isolated Cloudflare staging gateway',()=>{
     expect(body.users).toEqual([]);
     expect(env.__forwarded).toHaveLength(0);
     expect(env.__authCookies[0]).toContain(cookie);
-    expect(env.__queries.some((sql)=>sql.includes('FROM profiles')&&sql.includes('full_name LIKE'))).toBe(true);
+    expect(env.__queries.some((sql)=>sql.includes('FROM profiles')&&sql.includes('organization_id=?'))).toBe(true);
   });
 
   it('rejects chat API requests without a valid legacy staging session',async()=>{
