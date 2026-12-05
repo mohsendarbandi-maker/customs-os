@@ -346,7 +346,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      clientId:form.ownerId,registrationOrderId:form.registrationOrderId||null,
      shippingLine:form.shippingLine||null,billOfLading:form.billOfLading.trim()||null,
      billOfLadingYear:form.billOfLading.trim()?num(form.year):null,voyageNo:form.voyage||null,
-     vesselName:form.vessel.trim(),vesselImo:digits(form.imo).replace(/\\D/g,'')||null,
+     vesselName:form.vessel.trim(),vesselImo:digits(form.imo).replace(/\D/g,'')||null,
      vesselFlag:form.flag.toUpperCase()||null,originPort:form.originPort||null,destinationPort:form.destinationPort||null,
      cargoCount:num(form.count),cargoCountUnit:form.unit||'رول',netWeightKg:num(form.net),grossWeightKg:num(form.gross),
      currentStatus:form.status||'draft',currentLocation:form.location||null,
@@ -361,7 +361,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     if(!response.ok||!result.ok||!result.shipment?.id)throw new Error(result.error||'ذخیره محموله در D1 تأیید نشد.');
     const shipmentId=result.shipment.id;
     setSelected(shipmentId);
-    let linked=0;const failed:string[]=[];
+    let linked=0;const failed:string[]=[];const completedIds:string[]=[];
     if(pendingDocuments.length){
      const folderResult=await listCloudflareFileManagerFolders();
      const shipmentFolder=folderResult.folders.find(folder=>folder.shipment_id===shipmentId&&folder.folder_type==='shipment');
@@ -378,20 +378,15 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
         folderId:uploadFolder.id,shipmentId,documentType:staged.documentType,documentName,
         tags:staged.tags,operationSections:staged.operationSections,idempotencyKey,
        });
-       linked++;
+       linked++;completedIds.push(staged.id);
       }catch(uploadError:any){failed.push(staged.name+': '+(uploadError?.message||'آرشیو فایل ناموفق بود.'));}
      }
     }
-    if(linked){
-     const done=pendingDocuments.slice(0,0);
-     const completedNames=new Set<string>();
-     // The upload helper is idempotent; keep failed browser drafts for safe retry.
-     for(const staged of pendingDocuments){
-      if(!failed.some(message=>message.startsWith(staged.name+': ')))completedNames.add(staged.id);
-     }
-     setPendingDocuments(previous=>previous.filter(item=>!completedNames.has(item.id)));
-     pendingDocuments.filter(item=>completedNames.has(item.id)).forEach(item=>URL.revokeObjectURL(item.previewUrl));
-     if(pendingDocuments.some(item=>completedNames.has(item.id)&&item.id===selectedBillOfLadingId)){
+    if(completedIds.length){
+     const completedSet=new Set(completedIds);
+     setPendingDocuments(previous=>previous.filter(item=>!completedSet.has(item.id)));
+     pendingDocuments.filter(item=>completedSet.has(item.id)).forEach(item=>URL.revokeObjectURL(item.previewUrl));
+     if(completedSet.has(selectedBillOfLadingId)){
       setSelectedBillOfLadingId('');setPreviewBillOfLadingId('');setPreviewBillOfLadingUrl('');
      }
     }
