@@ -100,8 +100,8 @@ describe('chat architecture invariants',()=>{
     expect(migration).toContain('external_message_id');
     expect(gateway).toContain('external_sender_name');
     expect(gateway).toContain('CORE_CHAT_MIRROR_FAILED');
-    expect(integration).toContain('<CloudflareTransferNotice');
-    expect(integration).toContain('اتصال پیام‌رسان‌ها');
+    expect(integration).toContain('/api/messenger/connections');
+    expect(integration).toContain('اتصال چت تلگرام و بله');
     expect(integration).not.toContain('conversationId:conversationId||null');
   });
 
@@ -112,8 +112,8 @@ describe('chat architecture invariants',()=>{
     expect(migration).toContain("purpose not in ('inbox','shipment_notifications','shipment')");
     expect(migration).toContain('conversation_id is not null');
     expect(gateway).toContain('["inbox","shipment_notifications","shipment"].includes(purpose)');
-    expect(integration).toContain('<CloudflareTransferNotice');
-    expect(integration).not.toContain('required={');
+    expect(integration).toContain('/api/messenger/chats');
+    expect(integration).toContain('مرحله فعلی فقط پیام متنی تلگرام و بله است.');
   });
 
   it('makes chat attachments immediately available without scan gates',()=>{
@@ -229,7 +229,7 @@ describe('chat architecture invariants',()=>{
     expect(gateway).toContain('BALE_CHAT_DISCOVERY_SAVE_FAILED');
     expect(gateway).toContain('شناسهٔ گفت‌وگوی بله (Chat ID) شما:');
     expect(gateway).toContain('BALE_CHAT_ID_NOT_FOUND');
-    expect(page).toContain('<CloudflareTransferNotice');
+    expect(page).toContain('Chat ID');
     expect(page).not.toContain('شناسهٔ گفت‌وگو (Chat ID)');
     expect(page).not.toContain('شمارهٔ موبایل را وارد نکنید');
   });
