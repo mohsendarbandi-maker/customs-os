@@ -53,3 +53,6 @@ This record intentionally does not label the integration complete. A draft PR mu
 ## Build
 
 - GitHub Actions build for commit `5cb734728257a2a5c84ddd5e70136f6aef018e5e` was started; result must be checked before release.
+
+- Updated `ShipmentShowcasePage` so shipment cards are committed to the UI as soon as the shipment endpoint succeeds; a failure in the separate reminders request now produces a warning instead of suppressing the entire shipment list. The legacy Supabase path uses the same independent-result behavior.
+- The first CI run for the host-detection commit was cancelled after the PR head advanced. No successful CI result is available yet for the latest branch head.
