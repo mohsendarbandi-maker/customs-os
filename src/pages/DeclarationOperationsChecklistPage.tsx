@@ -9,7 +9,7 @@ import{CustomsTemporaryImportWorkflow}from'../components/CustomsTemporaryImportW
 import{CustomsTransitReimportWorkflow}from'../components/CustomsTransitReimportWorkflow';
 import { CustomsOtherRegimeWorkflow } from '../components/CustomsOtherRegimeWorkflow';
 import{supabase}from'../lib/supabase';
-import{isCloudflareStagingHost}from'../lib/recoveryHost';
+import{isCloudflareD1AuthHost}from'../lib/recoveryHost';
 import{cloudflareDeclarationExitApi}from'../lib/cloudflareDeclarationExit';
 import{useAuth}from'../context/AuthContext';
 import {ShipmentStageCosts} from '../features/finance/ShipmentStageCosts';
