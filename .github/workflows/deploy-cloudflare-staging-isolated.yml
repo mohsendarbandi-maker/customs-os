@@ -147,7 +147,7 @@ jobs:
             .filter((name) => name.endsWith('.sql') && !name.startsWith('rollback/'))
             .sort();
           const pending = migrationFiles.filter((name) => !applied.has(name));
-          assert(pending.length <= 2 &&
+          assert(pending.length <= 3 &&
             pending.every((name) => [
               '0017_shipment_customs_data_document_numbers.sql',
               '0018_file_manager_upload_content_sha256.sql',
