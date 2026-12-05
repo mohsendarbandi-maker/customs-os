@@ -43,7 +43,7 @@ type RemainingChecklistItem = {
 const BUCKET = 'customs_documents';
 
 export const ExitPage: React.FC = () => {
-  const useCloudflare = isCloudflareStagingHost();
+  const useCloudflare = isCloudflareD1AuthHost();
   const [params] = useSearchParams();
   const declarationId = params.get('declarationId') || '';
 
