@@ -12,7 +12,7 @@ const unwrap = <T>(result: { data: T | null; error: { message: string } | null }
 };
 
 type D1ChatPayload = Record<string, any>;
-const useD1Chat = () => isCloudflareD1AuthHost();
+const isD1ChatEnabled = () => isCloudflareD1AuthHost();
 async function d1ChatRequest<T extends D1ChatPayload = D1ChatPayload>(
   path: string,
   init: RequestInit = {},
@@ -81,7 +81,7 @@ async function getSignedAttachmentUrl(storagePath: string, userId: string): Prom
 }
 
 export async function listConversations(): Promise<ChatConversation[]> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const [regular, hierarchy] = await Promise.all([
       d1ChatRequest<{ conversations: ChatConversation[] }>('/api/chat/v2/conversations'),
       d1ChatRequest<{ conversations: ChatHierarchyItem[] }>('/api/chat/v2/hierarchy'),
@@ -264,7 +264,7 @@ export async function listMessages(
   conversationId: string,
   cursor?: { createdAt: string; id: string },
 ): Promise<ChatMessage[]> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const params = new URLSearchParams({ limit: '50' });
     if (cursor) { params.set('beforeCreatedAt', cursor.createdAt); params.set('beforeId', cursor.id); }
     const result = await d1ChatRequest<{ messages: ChatMessage[] }>(
@@ -285,7 +285,7 @@ export async function listMessagesAfter(
   conversationId: string,
   cursor: { createdAt: string; id: string },
 ): Promise<ChatMessage[]> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const params = new URLSearchParams({
       afterCreatedAt: cursor.createdAt,
       afterId: cursor.id,
@@ -314,7 +314,7 @@ export async function listMessagesAfter(
 
 export async function listMessageReceipts(messageIds: string[]): Promise<ChatMessageReceipt[]> {
   if (!messageIds.length) return [];
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const params = new URLSearchParams({ ids: messageIds.slice(0, 100).join(',') });
     const result = await d1ChatRequest<{ receipts: ChatMessageReceipt[] }>('/api/chat/v2/receipts?' + params.toString());
     return result.receipts || [];
@@ -328,7 +328,7 @@ export async function listMessageReceipts(messageIds: string[]): Promise<ChatMes
 }
 
 export async function getMessageById(messageId: string): Promise<ChatMessage | null> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ message: ChatMessage }>('/api/chat/v2/messages/' + encodeURIComponent(messageId));
     return result.message || null;
   }
@@ -345,7 +345,7 @@ export async function sendMessage(
   body: string,
   replyToMessageId?: string | null,
 ): Promise<ChatMessage | { queued: true; queueId: string }> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ message: ChatMessage }>(
       '/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/messages',
       { method: 'POST', body: d1ChatJson({
@@ -370,7 +370,7 @@ export async function sendMessage(
 }
 
 export async function setMessageMentions(messageId: string, userIds: string[]): Promise<number> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ count?: number; mentions?: number }>(
       '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/mentions',
       { method: 'POST', body: d1ChatJson({ userIds }) },
@@ -385,7 +385,7 @@ export async function setMessageMentions(messageId: string, userIds: string[]): 
 }
 
 export async function markRead(conversationId: string, messageId: string): Promise<void> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     await d1ChatRequest('/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/read', {
       method: 'POST', body: d1ChatJson({ messageId }),
     });
@@ -399,7 +399,7 @@ export async function markRead(conversationId: string, messageId: string): Promi
 }
 
 export async function markDelivered(messageId: string): Promise<void> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     await d1ChatRequest('/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/delivered', { method: 'POST' });
     return;
   }
@@ -408,7 +408,7 @@ export async function markDelivered(messageId: string): Promise<void> {
 }
 
 export async function markPlayed(messageId: string): Promise<void> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     await d1ChatRequest('/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/played', { method: 'POST' });
     return;
   }
@@ -417,7 +417,7 @@ export async function markPlayed(messageId: string): Promise<void> {
 }
 
 export async function markChatFocus(conversationId: string): Promise<void> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     await d1ChatRequest('/api/chat/v2/focus', { method: 'POST', body: d1ChatJson({ conversationId }) });
     return;
   }
@@ -426,7 +426,7 @@ export async function markChatFocus(conversationId: string): Promise<void> {
 }
 
 export async function clearChatFocus(): Promise<void> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     await d1ChatRequest('/api/chat/v2/focus', { method: 'DELETE' });
     return;
   }
@@ -435,7 +435,7 @@ export async function clearChatFocus(): Promise<void> {
 }
 
 export async function createDirectConversation(userId: string): Promise<ChatConversation & { id: string }> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ conversation: ChatConversation & { id: string } }>(
       '/api/chat/v2/conversations', { method: 'POST', body: d1ChatJson({ type: 'direct', directUserId: userId }) },
     );
@@ -454,7 +454,7 @@ export async function createDirectConversation(userId: string): Promise<ChatConv
 }
 
 export async function deleteForMe(messageId: string): Promise<void> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     await d1ChatRequest('/api/chat/v2/messages/' + encodeURIComponent(messageId), { method: 'DELETE' });
     return;
   }
@@ -463,7 +463,7 @@ export async function deleteForMe(messageId: string): Promise<void> {
 }
 
 export async function deleteForAll(messageId: string): Promise<void> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     await d1ChatRequest('/api/chat/v2/messages/delete-for-all', { method: 'POST', body: d1ChatJson({ messageId }) });
     return;
   }
@@ -472,7 +472,7 @@ export async function deleteForAll(messageId: string): Promise<void> {
 }
 
 export async function searchChat(query: string, conversationId?: string) {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const params = new URLSearchParams({ q: query });
     if (conversationId) params.set('conversationId', conversationId);
     const result = await d1ChatRequest<{ results: Array<{ kind: string; id: string; conversation_id: string; title: string; snippet: string; created_at: string }> }>(
@@ -510,7 +510,7 @@ export type OrgConnection = {
 };
 
 export async function listOrgConnections(): Promise<OrgConnection[]> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ connections: OrgConnection[] }>('/api/chat/v2/org-connections');
     return result.connections || [];
   }
@@ -519,7 +519,7 @@ export async function listOrgConnections(): Promise<OrgConnection[]> {
 }
 
 export async function createOrgConnection(targetOrganizationId: string, relationshipType = 'business_partner') {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ connection: OrgConnection }>('/api/chat/v2/org-connections', {
       method: 'POST', body: d1ChatJson({ targetOrganizationId, relationshipType }),
     });
@@ -549,7 +549,7 @@ export async function createOrgConnection(targetOrganizationId: string, relation
 }
 
 export async function acceptOrgConnection(connectionId: string) {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ connection: OrgConnection }>(
       '/api/chat/v2/org-connections/' + encodeURIComponent(connectionId) + '/accept', { method: 'POST' },
     );
@@ -570,7 +570,7 @@ export async function acceptOrgConnection(connectionId: string) {
 }
 
 export async function cancelOrgConnection(connectionId: string) {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ connection: OrgConnection }>(
       '/api/chat/v2/org-connections/' + encodeURIComponent(connectionId) + '/cancel', { method: 'POST' },
     );
@@ -587,7 +587,7 @@ export async function cancelOrgConnection(connectionId: string) {
 }
 
 export async function addConversationMember(conversationId: string, userId: string, role = 'member') {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest('/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/members', {
       method: 'POST', body: d1ChatJson({ userId, role }),
     });
@@ -609,7 +609,7 @@ export async function createConversation(input: {
   sharedWithOrganizationId?: string | null;
   orgConnectionId?: string | null;
 }) {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ conversation: ChatConversation }>('/api/chat/v2/conversations', {
       method: 'POST',
       body: d1ChatJson({
@@ -823,7 +823,7 @@ export async function sendFileMessage(
   onProgress?: (percentage: number) => void,
   caption?: string,
 ): Promise<ChatMessage> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     throw new Error('ارسال فایل و پیام صوتی تا اتصال آرشیو فایل به D1 غیرفعال است؛ پیام‌های قبلی قابل مشاهده هستند.');
   }
   const clientUuid = makeClientId();
@@ -891,7 +891,7 @@ export type ChatHierarchyItem = {
 };
 
 export async function listChatHierarchy(): Promise<ChatHierarchyItem[]> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ conversations: ChatHierarchyItem[] }>('/api/chat/v2/hierarchy');
     return result.conversations || [];
   }
@@ -900,7 +900,7 @@ export async function listChatHierarchy(): Promise<ChatHierarchyItem[]> {
 }
 
 export async function editChatMessage(messageId: string, body: string): Promise<ChatMessage> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ message: ChatMessage }>(
       '/api/chat/v2/messages/' + encodeURIComponent(messageId), { method: 'PATCH', body: d1ChatJson({ body }) },
     );
@@ -981,7 +981,7 @@ export async function forwardChatMessage(
   targetConversationId: string,
   operationId = makeClientId(),
 ): Promise<ChatMessage> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ message: ChatMessage }>(
       '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/forward',
       { method: 'POST', body: d1ChatJson({ targetConversationId, clientUuid: operationId }) },
@@ -1118,7 +1118,7 @@ export async function shareShipmentUpdate(
   status: string,
   note?: string,
 ): Promise<ChatMessage> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ message: ChatMessage }>(
       '/api/chat/v2/conversations/' + encodeURIComponent(conversationId) + '/shipments/' +
       encodeURIComponent(shipmentId) + '/share-update',
@@ -1136,7 +1136,7 @@ export async function shareShipmentUpdate(
 }
 
 export async function toggleChatReaction(messageId: string, emoji: string): Promise<boolean> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ active: boolean }>(
       '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/reactions',
       { method: 'POST', body: d1ChatJson({ emoji }) },
@@ -1151,7 +1151,7 @@ export async function toggleChatReaction(messageId: string, emoji: string): Prom
 }
 
 export async function toggleChatPin(messageId: string): Promise<boolean> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ active: boolean }>(
       '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/pin', { method: 'POST' },
     );
@@ -1164,7 +1164,7 @@ export async function toggleChatPin(messageId: string): Promise<boolean> {
 }
 
 export async function toggleChatStar(messageId: string): Promise<boolean> {
-  if (useD1Chat()) {
+  if (isD1ChatEnabled()) {
     const result = await d1ChatRequest<{ active: boolean }>(
       '/api/chat/v2/messages/' + encodeURIComponent(messageId) + '/star', { method: 'POST' },
     );
