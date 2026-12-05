@@ -48,7 +48,7 @@ export const ShipmentShowcasePage: React.FC = () => {
   const [pageSize, setPageSize] = useState(6);
 
   const load = useCallback(async () => {
-    if (!org) return;
+    if (!org && !isCloudflareD1AuthHost()) return;
     setLoading(true);
     setError('');
     try {
