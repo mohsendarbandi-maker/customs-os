@@ -400,6 +400,35 @@ export const handleShipmentsApi = async (
       return fail('SHIPMENT_LABELS_NOT_READY', 503);
     }
   }
+  const passRoute = url.pathname.match(/^\/api\/shipments\/([^/]+)\/pass$/);
+  if (request.method === 'POST' && passRoute) {
+    let shipmentId: string;
+    try { shipmentId = decodeURIComponent(passRoute[1]); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await request.json() as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('INVALID_REQUEST', 400);
+      body = parsed as Record<string, unknown>;
+    } catch { return fail('INVALID_REQUEST', 400); }
+    if (typeof body.passed !== 'boolean') return fail('INVALID_PASS_STATUS', 400);
+    try {
+      const current = await db.prepare(
+        'SELECT id,transport_documents_status FROM shipments WHERE id=? AND organization_id=? LIMIT 1',
+      ).bind(shipmentId, profile.organization_id).first<{ id: string; transport_documents_status: string | null }>();
+      if (!current) return fail('SHIPMENT_NOT_FOUND', 404);
+      if (body.passed && current.transport_documents_status !== 'ready') {
+        return fail('TRANSPORT_DOCUMENTS_NOT_READY', 409);
+      }
+      const now = new Date().toISOString();
+      await db.prepare(
+        'UPDATE shipments SET ship_passed=?,ship_passed_at=?,ship_passed_by=?,updated_at=? WHERE id=? AND organization_id=?',
+      ).bind(body.passed ? 1 : 0, body.passed ? now : null, body.passed ? profile.id : null, now, shipmentId, profile.organization_id).run();
+      const saved = await getShipment(db, shipmentId, profile.organization_id);
+      return saved ? json({ ok: true, shipment: saved }) : fail('SHIPMENT_WRITE_NOT_CONFIRMED', 500);
+    } catch {
+      return fail('SHIPMENT_PASS_UPDATE_FAILED', 503);
+    }
+  }
   const documentRoute = url.pathname.match(/^\/api\/shipments\/([^/]+)\/documents$/);
   if (request.method === 'GET' && documentRoute) {
     let shipmentId: string;
