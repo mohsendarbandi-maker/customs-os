@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Bell, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, Clock3, FileText, RefreshCw, Search, Ship, Truck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
 import { useAuth } from '../context/AuthContext';
 
 type Shipment = {
@@ -51,18 +52,33 @@ export const ShipmentShowcasePage: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      const [shipmentResult, reminderResult] = await Promise.all([
-        supabase.from('shipments')
-          .select('id,display_name,bill_of_lading_no,shipping_line,current_status,current_location,eta_destination,cargo_count,cargo_count_unit,gross_weight_kg,created_at')
-          .eq('organization_id', org).order('created_at', { ascending: false }).limit(500),
-        supabase.from('operational_reminders')
-          .select('id,shipment_id,title,description,due_at,priority,status')
-          .eq('organization_id', org).is('deleted_at', null).order('due_at', { ascending: true }).limit(1000),
-      ]);
-      if (shipmentResult.error) throw shipmentResult.error;
-      if (reminderResult.error) throw reminderResult.error;
-      setShipments((shipmentResult.data || []) as Shipment[]);
-      setReminders((reminderResult.data || []) as Reminder[]);
+      if (isCloudflareD1AuthHost()) {
+        const [shipmentResponse, reminderResponse] = await Promise.all([
+          fetch('/api/shipments?limit=200', { credentials: 'same-origin', cache: 'no-store' }),
+          fetch('/api/reminders?filter=all&limit=500', { credentials: 'same-origin', cache: 'no-store' }),
+        ]);
+        const [shipmentPayload, reminderPayload] = await Promise.all([
+          shipmentResponse.json() as Promise<{ ok?: boolean; error?: string; items?: Shipment[] }>,
+          reminderResponse.json() as Promise<{ ok?: boolean; error?: string; rows?: Reminder[] }>,
+        ]);
+        if (!shipmentResponse.ok || !shipmentPayload.ok) throw new Error(shipmentPayload.error || 'دریافت محموله‌ها از D1 ناموفق بود.');
+        if (!reminderResponse.ok || !reminderPayload.ok) throw new Error(reminderPayload.error || 'دریافت پیگیری‌ها از D1 ناموفق بود.');
+        setShipments(shipmentPayload.items || []);
+        setReminders(reminderPayload.rows || []);
+      } else {
+        const [shipmentResult, reminderResult] = await Promise.all([
+          supabase.from('shipments')
+            .select('id,display_name,bill_of_lading_no,shipping_line,current_status,current_location,eta_destination,cargo_count,cargo_count_unit,gross_weight_kg,created_at')
+            .eq('organization_id', org).order('created_at', { ascending: false }).limit(500),
+          supabase.from('operational_reminders')
+            .select('id,shipment_id,title,description,due_at,priority,status')
+            .eq('organization_id', org).is('deleted_at', null).order('due_at', { ascending: true }).limit(1000),
+        ]);
+        if (shipmentResult.error) throw shipmentResult.error;
+        if (reminderResult.error) throw reminderResult.error;
+        setShipments((shipmentResult.data || []) as Shipment[]);
+        setReminders((reminderResult.data || []) as Reminder[]);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'بارگذاری ویترین محموله ناموفق بود.');
     } finally {
