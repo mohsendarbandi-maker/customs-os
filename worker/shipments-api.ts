@@ -338,7 +338,9 @@ export const handleShipmentsApi = async (
     let shipmentId: string;
     try { shipmentId = decodeURIComponent(documentRoute[1]); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
     try {
-      if (!await getShipment(db, shipmentId, profile.organization_id)) return fail('SHIPMENT_NOT_FOUND', 404);
+      const shipmentExists = await db.prepare('SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1')
+        .bind(shipmentId, profile.organization_id).first<{ id: string }>();
+      if (!shipmentExists) return fail('SHIPMENT_NOT_FOUND', 404);
       const documents = await db.prepare(
         'SELECT id,shipment_id,document_name,original_file_name,storage_path,mime_type,file_size_bytes,' +
         'storage_backend,file_asset_id,folder_id,telegram_archive_requested,created_at ' +
