@@ -80,10 +80,11 @@ describe('maritime six-screen mobile reference', () => {
     expect(reminders).toContain('role="status" aria-live="polite" className="reminders-empty-state reminders-timeline-empty');
   });
 
-  it('keeps the D1 reminders workspace styled while the unported chat route is clearly gated', () => {
+  it('keeps the D1 reminders workspace styled alongside the D1 text chat', () => {
     expect(showcase).toContain('showcase-ship-icon');
-    expect(chat).toContain('CloudflareTransferNotice');
-    expect(chat).not.toContain('chat-conversation-view');
+    expect(chat).toContain('chat-message-area');
+    expect(chat).toContain('CHAT_POLL_INTERVAL_MS');
+    expect(chat).not.toContain('CloudflareTransferNotice');
     expect(reminders).toContain('reminders-timeline-screen');
     expect(reminders).toContain('cloudflareRemindersApi');
     expect(reminderTimeline).toContain('.reminders-timeline-card');
