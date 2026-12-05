@@ -309,7 +309,7 @@ export const handleShipmentsApi = async (
       return json({
         ok: true,
         clients: clients.results,
-        shipments: shipments.results.map(row => ({ ...row, ship_passed: Boolean(row.ship_passed) })),
+        shipments: shipments.results.map(row => ({ ...row, ship_passed: Boolean((row as unknown as Record<string, unknown>).ship_passed) })),
         vessels: vessels.results,
         shippingLines: lines.results,
         registrationOrders: orders.results.map(row => ({ ...row, is_closed: Boolean(row.is_closed) })),
