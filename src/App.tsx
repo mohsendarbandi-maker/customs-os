@@ -67,6 +67,7 @@ const CLOUDFLARE_D1_READY_ROUTES = new Set([
   '/',
   '/login',
   '/chat',
+  '/settings/messengers',
   '/reminders/login',
   '/clients',
   '/cases',
