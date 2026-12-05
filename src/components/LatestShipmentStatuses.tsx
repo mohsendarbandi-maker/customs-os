@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { buildCargoName } from '../lib/cargoNaming';
 import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
+import { cloudflareCaseSelectorApi } from '../lib/cloudflareCaseSelector';
 
 const EXIT_CHECKLIST = [
   'warehouse_invoice_initial',
@@ -84,25 +85,23 @@ export const LatestShipmentStatuses: React.FC = () => {
     (async () => {
       try {
         if (isCloudflareD1AuthHost()) {
-          const response = await fetch('/api/shipments?limit=12', {
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: { Accept: 'application/json' },
+          const result = await cloudflareCaseSelectorApi.load();
+          const declarationByShipment = new Map<string, any>();
+          result.declarations.forEach((declaration: any) => {
+            if (!declarationByShipment.has(declaration.shipment_id)) declarationByShipment.set(declaration.shipment_id, declaration);
           });
-          const payload = await response.json() as { ok?: boolean; error?: string; items?: any[] };
-          if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت محموله‌ها از D1 ناموفق بود.');
-          const nextData = (payload.items || []).map((shipment: any) => ({
+          const nextData = result.shipments.slice(0, 12).map((shipment: any) => ({
             ...shipment,
             owner: shipment.client_name || 'صاحب کالا نامشخص',
             vessel: shipment.vessel_name || 'کشتی نامشخص',
-            decl: null,
+            decl: declarationByShipment.get(shipment.id) || null,
             checkCompleted: 0,
             pendingChecklist: [],
             customsCompleted: false,
-            customsChecklistStarted: false,
+            customsChecklistStarted: Boolean(declarationByShipment.get(shipment.id)),
             exitChecks: [],
             exitCompleted: false,
-          })).filter((shipment: any) => !shipment.exitCompleted && shipment.finance_status !== 'closed');
+          })).filter((shipment: any) => shipment.finance_status !== 'closed');
           if (!cancelled) setData(nextData);
           return;
         }
