@@ -54,12 +54,5 @@
       "pattern": "mobile.darbandicommercial.ir",
       "custom_domain": true
     }
-  ],
-  "d1_databases": [
-    {
-      "binding": "CUSTOMS_AUTH_DB",
-      "database_name": "customs-os-production",
-      "database_id": "253f07bd-69b7-4bbe-a555-973b84fa7e83"
-    }
   ]
 }
