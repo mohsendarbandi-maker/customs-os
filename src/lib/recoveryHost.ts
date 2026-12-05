@@ -10,3 +10,21 @@ export const isCloudflareStagingHost = (): boolean => {
   return hostname.startsWith('customs-os-migration-staging.') &&
     hostname.endsWith('.workers.dev');
 };
+
+
+const CLOUDFLARE_PRIMARY_HOSTS = new Set([
+  'darbandicommercial.ir',
+  'www.darbandicommercial.ir',
+  'chat.darbandicommercial.ir',
+  'reminders.darbandicommercial.ir',
+  'mobile.darbandicommercial.ir',
+]);
+
+/** Production and isolated migration hosts use the same-origin Cloudflare D1 session. */
+export const isCloudflareMode = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  const hostname = window.location.hostname.toLowerCase();
+  return CLOUDFLARE_PRIMARY_HOSTS.has(hostname) ||
+    (hostname.startsWith('customs-os-migration-staging.') && hostname.endsWith('.workers.dev')) ||
+    (hostname.startsWith('customs-os-migration-staging-isolated.') && hostname.endsWith('.workers.dev'));
+};
