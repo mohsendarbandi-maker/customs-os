@@ -5,9 +5,17 @@ const sw = fs.readFileSync(path.resolve(__dirname, '../src/sw.ts'), 'utf8');
 describe('PWA navigation cache', () => {
   it('does not persist OAuth callback URLs containing authorization or error parameters', () => {
     expect(sw).toContain("!['code','error','error_description','access_token','refresh_token','type'].some(key=>url.searchParams.has(key))");
-    expect(sw).toContain("cacheName:'customs-os-navigation-v6'");
-    expect(sw).toContain('networkTimeoutSeconds:1');
+    expect(sw).toContain("cacheName:'customs-os-navigation-v7'");
+    expect(sw).toContain('networkTimeoutSeconds:5');
   });
+  it('automatically activates only when every open window is on a login screen', () => {
+    expect(sw).toContain("new Set(['/login', '/reminders/login'])");
+    expect(sw).toContain('if (windows.every(isAuthEntryWindow))');
+    expect(sw).toContain('await self.skipWaiting()');
+    expect(sw).toContain('await client.navigate(client.url)');
+    expect(sw).toContain("type: 'window'");
+  });
+
   it('registers the custom injectManifest service worker and keeps updates user-confirmed', () => {
     const main = fs.readFileSync(path.resolve(__dirname, '../src/main.tsx'), 'utf8');
     const vite = fs.readFileSync(path.resolve(__dirname, '../vite.config.ts'), 'utf8');
