@@ -74,7 +74,11 @@ self.addEventListener('install', (event: ExtendableEvent) => {
    type: 'window',
    includeUncontrolled: true,
   }) as WindowClient[];
-  if (windows.every(isAuthEntryWindow)) {
+  // On first installation there is no previous active worker or open app
+  // state to interrupt, so activate immediately to make the offline shell
+  // available on the first visit. On updates, preserve the existing safety
+  // rule and wait until all open windows are at an authentication entry page.
+  if (!self.registration.active || windows.every(isAuthEntryWindow)) {
    await self.skipWaiting();
   }
  })());
