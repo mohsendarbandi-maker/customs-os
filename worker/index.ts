@@ -293,7 +293,7 @@ export default {
 
     // D1 challenge-based admin authentication. This route runs alongside the
     // existing Supabase Auth proxy so legacy modules keep their current sessions.
-    if (/^\\/api\\/auth\\/(?:challenge|login|session|logout)$/.test(url.pathname)) {
+    if (['/api/auth/challenge', '/api/auth/login', '/api/auth/session', '/api/auth/logout'].includes(url.pathname)) {
       if (!env.CUSTOMS_AUTH_DB) return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
       try {
         const authResponse = await handleAuthApi(request, env.CUSTOMS_AUTH_DB, url);
