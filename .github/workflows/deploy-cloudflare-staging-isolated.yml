@@ -308,6 +308,8 @@ jobs:
             Boolean(result.response?.ok && result.body?.authenticated === false));
           const protectedApi = await get('/api/declarations?shipmentId=preflight-no-cookie', (result) =>
             result.response?.status === 401);
+          const messengerApi = await get('/api/messenger/connections', (result) =>
+            result.response?.status === 401);
           let spa = null;
           let html = '';
           let spaError = null;
@@ -328,6 +330,15 @@ jobs:
           if (!spa?.ok || !/text\/html/i.test(spa.headers.get('content-type') || '') ||
               !/id=["']root["']/.test(html)) {
             throw new Error('Isolated SPA asset route did not serve the application shell (' + String(spaError || 'unknown') + ').');
+          }
+
+          const messengerSpa = await fetch(url + '/settings/messengers', {
+            cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(25000),
+          });
+          const messengerHtml = await messengerSpa.text();
+          if (!messengerSpa.ok || !/text\/html/i.test(messengerSpa.headers.get('content-type') || '') ||
+              !/id=["']root["']/.test(messengerHtml)) {
+            throw new Error('Messenger settings SPA route did not serve the application shell.');
           }
 
           const [routes, domains, settings, counts, secrets] = await Promise.all([
@@ -356,6 +367,8 @@ jobs:
             databaseHealth: dbHealth.response.status,
             unauthenticatedSession: auth.body.authenticated,
             protectedNewApiStatus: protectedApi.response.status,
+            messengerApiUnauthenticatedStatus: messengerApi.response.status,
+            messengerSettingsSpaStatus: messengerSpa.status,
             spaStatus: spa.status,
             d1BindingVerified: true,
             legacyServiceBindingVerified: true,
