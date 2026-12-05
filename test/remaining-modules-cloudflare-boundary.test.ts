@@ -45,6 +45,7 @@ describe('remaining modules Cloudflare migration boundary',()=>{
   expect(worker).toContain('/webhooks/messenger/bale/');
   expect(entry).toContain('handleMessengerApi');
   expect(entry).toContain('handleMessengerWebhook');
+  expect(entry).toContain("url.pathname.startsWith('/api/messenger/')");
  });
  it('routes the regular AI workspace through the authenticated Cloudflare Gemini Worker',()=>{
     const page=read('src/components/AIWorkspace.tsx');
