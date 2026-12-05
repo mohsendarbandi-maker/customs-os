@@ -7,6 +7,7 @@ import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
 import { handleClientsApi } from './clients-api';
 import { handleClientDocumentsApi } from './client-documents-api';
+import { handleCaseSelectorApi } from './case-selector-api';
 import { handleFileManagerApi } from './file-manager-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
@@ -326,6 +327,19 @@ export default {
       } catch (error) {
         console.error('[Shipments D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/case-selector-data') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CASE_SELECTOR_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleCaseSelectorApi(request, env.CUSTOMS_AUTH_DB, profile);
+      } catch (error) {
+        console.error('[Case selector D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'CASE_SELECTOR_API_UNAVAILABLE' }, 503);
       }
     }
 
