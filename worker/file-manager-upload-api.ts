@@ -270,17 +270,28 @@ const completeUploadJob = async (
         '(id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
         'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
         'storage_path,operation_sections,is_archived,created_at,organization_id,relative_path) ' +
-        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,0,?,?,? ' +
+        'SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,0,?,?,? ' +
         'WHERE EXISTS (SELECT 1 FROM file_manager_folders WHERE id=? AND organization_id=?)',
       ).bind(
         job.file_manager_file_id,job.folder_id,job.shipment_id,job.client_id,job.file_manager_file_id,
         job.original_name,job.mime_type,job.size_bytes,job.external_message_id,job.document_type,
         job.tags,JSON.stringify(metadata),job.shipment_id ? job.file_manager_file_id : null,
+        job.client_id && !job.shipment_id ? job.file_manager_file_id : null,
         'telegram://' + job.file_manager_file_id,job.operation_sections,createdAt,
         profile.organization_id,
         relativePath,
         job.folder_id,profile.organization_id,
       ),
+      ...(job.client_id && !job.shipment_id ? [db.prepare(
+        'INSERT OR IGNORE INTO customs_documents ' +
+        '(id,organization_id,case_id,shipment_id,document_type,original_name,display_name,storage_path,mime_type,' +
+        'size_bytes,status,tags,client_id,created_by,created_at,updated_at,is_archived,storage_backend,file_asset_id,folder_id,telegram_message_id) ' +
+        'VALUES (?,?,NULL,NULL,?,?,?,?,?, ?,\'review\',?,?,?,?,?,0,\'telegram\',?,?,?)',
+      ).bind(
+        job.file_manager_file_id,profile.organization_id,job.document_type,job.original_name,job.document_name,
+        'telegram://' + job.file_manager_file_id,job.mime_type,job.size_bytes,job.tags,job.client_id,job.created_by,
+        createdAt,createdAt,job.file_manager_file_id,job.folder_id,job.external_message_id,
+      )] : []),
       ...(job.shipment_id ? [db.prepare(
         'INSERT OR IGNORE INTO shipment_documents ' +
         '(id,organization_id,shipment_id,uploaded_by,document_name,original_file_name,storage_path,mime_type,' +
