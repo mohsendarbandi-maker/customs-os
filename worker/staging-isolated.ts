@@ -4,6 +4,7 @@ import { handleCustomsDeclarationsApi } from './customs-declarations-api';
 import { handleShipmentCustomsDataApi } from './shipment-customs-data-api';
 import { createEncryptedD1Backup } from './file-manager-backup-api';
 import { handleChatApi } from './chat-api';
+import { handleMessengerApi, handleMessengerWebhook } from './messenger-api';
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -37,6 +38,7 @@ interface Env {
   MIGRATION_ENVIRONMENT?: string;
   PRODUCTION_DATA_IMPORTED?: string;
   D1_BACKUP_ENCRYPTION_KEY?: string;
+  MESSENGER_CREDENTIALS_ENCRYPTION_KEY?: string;
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -111,6 +113,9 @@ function isChatApiRoute(pathname: string): boolean {
 async function handleNewD1Routes(request: Request, env: Env, url: URL): Promise<Response | null> {
   const profile = await authenticatedProfile(request, env);
   if (!profile) return json({ ok: false, error: 'UNAUTHORIZED' }, 401);
+
+  const messenger = await handleMessengerApi(request, env.MIGRATION_DB, url, profile, env);
+  if (messenger) return messenger;
 
   if (isChatApiRoute(url.pathname)) {
     return handleChatApi(request, env.MIGRATION_DB, url, profile);
@@ -227,6 +232,9 @@ async function handleTelegramDatabaseBackup(
 
 export async function handleIsolatedStagingRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+
+  const messengerWebhook = await handleMessengerWebhook(request, env.MIGRATION_DB, url, env);
+  if (messengerWebhook) return messengerWebhook;
 
   if (url.pathname === '/health' && request.method === 'GET') {
     return json({
