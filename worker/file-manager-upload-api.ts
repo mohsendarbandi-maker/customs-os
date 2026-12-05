@@ -203,7 +203,8 @@ export const getFileManagerArchiveStatus = async (
     // inside the Worker and are never returned to the browser.
     return json({
       ok: true,
-      configured,
+      configured: telegramTokenConfigured && configured,
+      telegramTokenConfigured,
       sourceRecords: Number(row?.eligible_records || 0),
       distinctChatIds: Number(row?.distinct_chat_ids || 0),
       distinctConnections: Number(row?.distinct_connection_ids || 0),
