@@ -297,14 +297,14 @@ export const handleShipmentsApi = async (
           .bind(profile.organization_id).all<ShipmentRow>(),
         db.prepare('SELECT id,name,imo_number,flag_code,shipping_line_id FROM vessels WHERE organization_id=? ORDER BY name')
           .bind(profile.organization_id).all<Record<string, unknown>>(),
-        db.prepare('SELECT id,name,name_fa FROM shipping_lines WHERE organization_id=? OR organization_id IS NULL ORDER BY name')
-          .bind(profile.organization_id).all<Record<string, unknown>>(),
+        db.prepare('SELECT id,name,name_fa FROM shipping_lines ORDER BY name')
+          .all<Record<string, unknown>>(),
         db.prepare('SELECT id,client_id,order_number,is_closed,currency,value_amount,net_weight_kg,case_id FROM registration_orders WHERE organization_id=? ORDER BY created_at DESC')
           .bind(profile.organization_id).all<Record<string, unknown>>(),
         db.prepare('SELECT id,registration_order_no FROM cases WHERE organization_id=? ORDER BY created_at DESC')
           .bind(profile.organization_id).all<Record<string, unknown>>(),
-        db.prepare('SELECT id,code,name,city,is_active FROM customs_offices WHERE organization_id=? OR organization_id IS NULL ORDER BY name')
-          .bind(profile.organization_id).all<Record<string, unknown>>(),
+        db.prepare('SELECT id,code,name,city,is_active FROM customs_offices ORDER BY name')
+          .all<Record<string, unknown>>(),
       ]);
       return json({
         ok: true,
@@ -344,8 +344,8 @@ export const handleShipmentsApi = async (
       const documents = await db.prepare(
         'SELECT id,shipment_id,document_name,original_file_name,storage_path,mime_type,file_size_bytes,' +
         'storage_backend,file_asset_id,folder_id,telegram_archive_requested,created_at ' +
-        'FROM shipment_documents WHERE shipment_id=? AND organization_id=? ORDER BY created_at DESC',
-      ).bind(shipmentId, profile.organization_id).all<Record<string, unknown>>();
+        'FROM shipment_documents WHERE shipment_id=? ORDER BY created_at DESC',
+      ).bind(shipmentId).all<Record<string, unknown>>();
       return json({ ok: true, items: documents.results });
     } catch {
       return fail('SHIPMENT_DOCUMENTS_NOT_READY', 503);
