@@ -6,7 +6,6 @@ export interface MaritimeReadStatement {
 
 export interface MaritimeReadDatabase {
   prepare(sql: string): MaritimeReadStatement;
-  batch?(statements: MaritimeReadStatement[]): Promise<unknown[]>;
 }
 
 export interface MaritimeReadProfile {
@@ -86,7 +85,10 @@ const runStatement = async (statement: MaritimeReadStatement) => {
   return statement.run();
 };
 const runBatch = async (db: MaritimeReadDatabase, statements: MaritimeReadStatement[]) => {
-  if (db.batch) return db.batch(statements);
+  const batch = (db as unknown as {
+    batch?: (items: MaritimeReadStatement[]) => Promise<unknown[]>;
+  }).batch;
+  if (batch) return batch.call(db, statements);
   for (const statement of statements) await runStatement(statement);
   return [];
 };
