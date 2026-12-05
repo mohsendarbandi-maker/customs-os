@@ -6,6 +6,7 @@ import {
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { buildCargoName } from '../lib/cargoNaming';
+import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
 
 const EXIT_CHECKLIST = [
   'warehouse_invoice_initial',
@@ -82,6 +83,29 @@ export const LatestShipmentStatuses: React.FC = () => {
     let cancelled = false;
     (async () => {
       try {
+        if (isCloudflareD1AuthHost()) {
+          const response = await fetch('/api/shipments?limit=12', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { Accept: 'application/json' },
+          });
+          const payload = await response.json() as { ok?: boolean; error?: string; items?: any[] };
+          if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت محموله‌ها از D1 ناموفق بود.');
+          const nextData = (payload.items || []).map((shipment: any) => ({
+            ...shipment,
+            owner: shipment.client_name || 'صاحب کالا نامشخص',
+            vessel: shipment.vessel_name || 'کشتی نامشخص',
+            decl: null,
+            checkCompleted: 0,
+            pendingChecklist: [],
+            customsCompleted: false,
+            customsChecklistStarted: false,
+            exitChecks: [],
+            exitCompleted: false,
+          })).filter((shipment: any) => !shipment.exitCompleted && shipment.finance_status !== 'closed');
+          if (!cancelled) setData(nextData);
+          return;
+        }
         const { data: rows, error } = await supabase
           .from('shipments')
           .select('id,bill_of_lading_no,vessel_id,client_id,cargo_count,cargo_count_unit,current_status,transport_documents_status,release_invoice_payment_status,ship_passed,ship_passed_at,finance_status,updated_at,created_at')
