@@ -1,0 +1,1 @@
+import{j as o}from"./index-a597f196b2ed-CtP54N6C.js";import{C as s}from"./CloudflareTransferNotice-a597f196b2ed-Bh0MUalT.js";const r=()=>o.jsx(s,{title:"مدیریت گمرکات",description:"ایجاد، ویرایش و حذف اطلاعات گمرکات تا آماده‌شدن API مرجع گمرکات با کنترل دسترسی و جلوگیری از ارجاع‌های یتیم در Cloudflare D1 موقتاً غیرفعال است."});export{r as CustomsOfficesPage,r as default};

@@ -1,0 +1,1 @@
+import{j as e}from"./index-a597f196b2ed-CtP54N6C.js";import{C as t}from"./CloudflareTransferNotice-a597f196b2ed-Bh0MUalT.js";const a=()=>e.jsx(t,{title:"مالی محموله",description:"هزینه‌ها، فاکتورها، پرداخت‌ها و بستن مالی محموله تا آماده‌شدن API تراکنشی و آزمون‌های یکپارچگی Cloudflare D1 موقتاً غیرفعال است."});export{a as FinanceShipmentPage,a as default};
