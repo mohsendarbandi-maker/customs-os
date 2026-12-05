@@ -380,7 +380,7 @@ export default {
         const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
         if (url.pathname === '/api/file-manager/archive-status' && request.method === 'GET') {
-          return await getFileManagerArchiveStatus(env.CUSTOMS_AUTH_DB, profile);
+          return await getFileManagerArchiveStatus(env.CUSTOMS_AUTH_DB, profile, Boolean(env.TELEGRAM_BOT_TOKEN));
         }
         if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST') {
           return await handleFileManagerUpload(
