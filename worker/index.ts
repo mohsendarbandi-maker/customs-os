@@ -5,6 +5,10 @@ import { handleShipmentsApi } from './shipments-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
+import { handleClientsApi } from './clients-api';
+import { handleFileManagerApi } from './file-manager-api';
+import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
+import { handleTelegramFileDownload } from './telegram-files-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -16,6 +20,7 @@ export interface Env {
   TURN_API_TOKEN_V2?: string;
   TURN_KEY_ID_V2?: string;
   OPEN_WATERS_API_TOKEN?: string;
+  TELEGRAM_BOT_TOKEN?: string;
 }
 
 const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
@@ -320,6 +325,63 @@ export default {
       } catch (error) {
         console.error('[Shipments D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'SHIPMENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Company owners (clients) are served from the same production D1 database as shipments.
+    if (url.pathname === '/api/clients' || url.pathname.startsWith('/api/clients/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CLIENTS_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleClientsApi(request, { MIGRATION_DB: env.CUSTOMS_AUTH_DB }, url, profile);
+      } catch (error) {
+        console.error('[Clients D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'CLIENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // File Manager metadata and binary archive use D1 + Telegram; Supabase Storage is
+    // deliberately not part of the production read/write path for these records.
+    if (url.pathname === '/api/file-manager' || url.pathname.startsWith('/api/file-manager/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'FILE_MANAGER_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        if (url.pathname === '/api/file-manager/archive-status' && request.method === 'GET') {
+          return await getFileManagerArchiveStatus(env.CUSTOMS_AUTH_DB, profile);
+        }
+        if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST') {
+          return await handleFileManagerUpload(
+            request,
+            { MIGRATION_DB: env.CUSTOMS_AUTH_DB, TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN },
+            url,
+            profile,
+          );
+        }
+        return await handleFileManagerApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[File Manager D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'FILE_MANAGER_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname.startsWith('/api/files/') && url.pathname.endsWith('/download')) {
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'FILE_MANAGER_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleTelegramFileDownload(
+          request,
+          { MIGRATION_DB: env.CUSTOMS_AUTH_DB, TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN },
+          url,
+          profile,
+        );
+      } catch (error) {
+        console.error('[File Manager download] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'FILE_DOWNLOAD_UNAVAILABLE' }, 503);
       }
     }
 
