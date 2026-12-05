@@ -2,86 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { isCloudflareRecoveryHost } from '../lib/recoveryHost';
-import { createCloudflareLoginProof } from '../lib/cloudflareLoginProof';
 import { useAuth } from '../context/AuthContext';
 import { CustomsLogo } from '../components/CustomsLogo';
 import { readReminderLanguage, type ReminderLanguage } from '../features/reminders/reminderI18n';
 
 const D1_ADMIN_EMAIL = 'admin@darbandicommercial.ir';
-// Compatibility identity already present in the legacy Auth database. The D1
-// admin credential is verified first; this second sign-in preserves existing
-// RLS-protected modules until their Cloudflare replacements are complete.
+// Login alias retained for the existing Supabase owner identity. It does not
+// create a second account or change the owner's password.
 const LEGACY_OWNER_EMAIL = 'mrcrypto181@gmail.com';
 
-const isPrimaryCustomsHost = (): boolean => {
-  if (typeof window === 'undefined') return false;
-  return [
-    'darbandicommercial.ir',
-    'www.darbandicommercial.ir',
-    'mobile.darbandicommercial.ir',
-  ].includes(window.location.hostname.toLowerCase());
-};
-
-async function authenticateD1Admin(email: string, password: string): Promise<void> {
-  const challengeResponse = await fetch('/api/auth/challenge', {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'content-type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ email }),
-  });
-  const challenge = await challengeResponse.json().catch(() => ({})) as {
-    challenge_id?: string;
-    challenge?: string;
-    salt?: string;
-    iterations?: number;
-    error?: string;
-  };
-  if (!challengeResponse.ok || !challenge.challenge_id || !challenge.challenge || !challenge.salt || !challenge.iterations) {
-    const message = challenge.error === 'RATE_LIMITED'
-      ? 'تعداد تلاش‌های ورود زیاد است. چند دقیقه بعد دوباره امتحان کنید.'
-      : 'دریافت مرحلهٔ امن ورود مدیر ناموفق بود. اتصال را بررسی و دوباره تلاش کنید.';
-    throw new Error(message);
-  }
-
-  const proof = await createCloudflareLoginProof({
-    challenge_id: challenge.challenge_id,
-    challenge: challenge.challenge,
-    salt: challenge.salt,
-    iterations: challenge.iterations,
-    password,
-  });
-  const loginResponse = await fetch('/api/auth/login', {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { 'content-type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({
-      email,
-      challenge_id: challenge.challenge_id,
-      proof,
-    }),
-  });
-  const result = await loginResponse.json().catch(() => ({})) as { error?: string };
-  if (!loginResponse.ok) {
-    const messages: Record<string, string> = {
-      INVALID_CREDENTIALS: 'ایمیل یا رمز عبور مدیر در Cloudflare مطابقت ندارد.',
-      RATE_LIMITED: 'تعداد تلاش‌های ورود زیاد است. چند دقیقه بعد دوباره امتحان کنید.',
-      AUTH_NOT_CONFIGURED: 'ورود مدیر روی Worker پیکربندی نشده است.',
-      AUTH_SESSION_CREATE_FAILED: 'رمز تایید شد، اما ساخت نشست امن ناموفق بود.',
-    };
-    throw new Error(messages[result.error || ''] || 'ورود مدیر انجام نشد. دوباره تلاش کنید.');
-  }
-}
-
-async function clearD1AdminSession(): Promise<void> {
-  await fetch('/api/auth/logout', {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-  }).catch(() => undefined);
-}
-
+const isVercelPreview = (): boolean =>
+  typeof window !== 'undefined' && window.location.hostname.toLowerCase().endsWith('.vercel.app');
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -112,20 +43,18 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
 
     const normalizedEmail = email.trim().toLowerCase();
-    const isD1AdminEmail = normalizedEmail === D1_ADMIN_EMAIL;
-    const hostname = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    const isAdminAlias = normalizedEmail === D1_ADMIN_EMAIL;
 
     try {
-      // Preview deployments do not own the production D1 auth cookie or database.
-      // Send the production admin alias to the real application origin.
-      if (isD1AdminEmail && hostname.endsWith('.vercel.app')) {
+      // Preview hosts do not carry the production Worker route. Keep the
+      // production admin alias on the canonical domain.
+      if (isAdminAlias && isVercelPreview()) {
         window.location.assign('https://darbandicommercial.ir/login');
         return;
       }
 
       if (isCloudflareRecoveryHost()) {
-        // The isolated staging Worker intentionally retains its existing raw-password
-        // endpoint; production uses the stronger challenge/proof flow below.
+        // The isolated staging Worker has its own temporary migration login.
         const response = await fetch('/api/auth/login', {
           method: 'POST',
           credentials: 'same-origin',
@@ -143,25 +72,12 @@ export const LoginPage: React.FC = () => {
           throw new Error(messages[result.error || ''] || 'ورود انجام نشد. دوباره تلاش کنید.');
         }
         await refreshProfile();
-      } else if (isD1AdminEmail && isPrimaryCustomsHost()) {
-        // Authenticate the admin alias against the production D1 verifier first.
-        // Then establish the existing Supabase owner session with the same password
-        // so old RLS-protected modules keep working during the staged migration.
-        await authenticateD1Admin(normalizedEmail, password);
-        const { error: legacySignInError } = await supabase.auth.signInWithPassword({
-          email: LEGACY_OWNER_EMAIL,
-          password,
-        });
-        if (legacySignInError) {
-          await clearD1AdminSession();
-          throw new Error(
-            'رمز مدیر در D1 تایید شد، اما حساب قدیمی سامانه با همین رمز وارد نشد. برای جلوگیری از ورود ناقص، نشست پاک شد.',
-          );
-        }
-        await refreshProfile();
       } else {
+        // admin@darbandicommercial.ir is an application login alias only. The
+        // actual, verified owner identity remains the existing Auth user.
+        const authEmail = isAdminAlias ? LEGACY_OWNER_EMAIL : normalizedEmail;
         const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: normalizedEmail,
+          email: authEmail,
           password,
         });
         if (signInError) throw signInError;
