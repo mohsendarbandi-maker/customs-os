@@ -465,6 +465,29 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
   setUploading(true);setMessage('در حال ذخیره امن اسناد در سایت...');
   let completed=0;const failed:string[]=[];
   try{
+   if(isCloudflareD1AuthHost()){
+    const folders=await listCloudflareFileManagerFolders();
+    const shipmentFolder=folders.folders.find(folder=>folder.shipment_id===selected&&folder.folder_type==='shipment');
+    const target=shipmentFolder?folders.folders.find(folder=>folder.parent_id===shipmentFolder.id&&folder.folder_type==='other'):null;
+    if(!target)throw new Error('پوشه اسناد محموله در فایل‌منیجر پیدا نشد.');
+    for(const file of selectedFiles){
+     try{
+      if(file.size<=0||file.size>FILE_ARCHIVE_MAX_BYTES)throw new Error('حجم هر فایل باید حداکثر ۲۰ مگابایت باشد.');
+      const lowerName=file.name.toLowerCase();
+      const mime=(file.type||(lowerName.endsWith('.pdf')?'application/pdf':lowerName.endsWith('.png')?'image/png':(lowerName.endsWith('.jpg')||lowerName.endsWith('.jpeg'))?'image/jpeg':'application/octet-stream')).toLowerCase();
+      if(!['application/pdf','image/jpeg','image/png'].includes(mime))throw new Error('فقط PDF و تصویرهای JPG یا PNG پشتیبانی می‌شوند.');
+      const documentType=mime==='application/pdf'?'BILL_OF_LADING':'OTHER';
+      const tags=uploadTags;
+      const input={folderId:target.id,shipmentId:selected,documentType,documentName:file.name,tags,operationSections:[]};
+      const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(file,input);
+      await uploadCloudflareFileManagerFile(file,{...input,idempotencyKey});
+      completed++;
+     }catch(error:any){failed.push(file.name+': '+(error?.message||'خطا در ذخیره فایل'));}
+    }
+    await loadDocs(selected);
+    setMessage(completed+' سند در D1/تلگرام ذخیره و به محموله و فایل‌منیجر متصل شد.'+(failed.length?' خطا: '+failed.join(' · '):''));
+    return;
+   }
    const folder=await getDefaultShipmentUploadFolder(selected);
    for(const file of selectedFiles){
     let storagePath='';let documentCreated=false;
