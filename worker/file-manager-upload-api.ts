@@ -183,6 +183,7 @@ const resolveDestination = async (db: FileManagerD1Database, organizationId: str
 export const getFileManagerArchiveStatus = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
+  telegramTokenConfigured = true,
 ): Promise<Response> => {
   if (!profile.is_active || !profile.organization_id) return fail('FORBIDDEN', 403);
   try {
