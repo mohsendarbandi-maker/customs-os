@@ -58,7 +58,7 @@ async function verifyD1Bridge(req:Request){
  const digest=await crypto.subtle.digest("SHA-256",body);
  const bodyHash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
  const path=req.headers.get("x-messenger-path")||new URL(req.url).pathname;
- const canonical=[req.method,path,userId,organizationId,role,issuedAt,nonce,bodyHash].join("\n");
+ const canonical=[req.method,path+new URL(req.url).search,userId,organizationId,role,issuedAt,nonce,bodyHash].join("\n");
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secretValue),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  const expected=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonical)));
  const actual=Uint8Array.from(provided.match(/.{2}/g)||[],value=>parseInt(value,16));
