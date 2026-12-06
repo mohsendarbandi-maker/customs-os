@@ -859,7 +859,7 @@ export default {
           const bodyHash = Array.from(new Uint8Array(bodyDigest), byte => byte.toString(16).padStart(2, '0')).join('');
           const issuedAt = String(Math.floor(Date.now() / 1000));
           const nonce = crypto.randomUUID();
-          const canonical = [request.method, url.pathname, profile.id, profile.organization_id, profile.role, issuedAt, nonce, bodyHash].join('\n');
+          const canonical = [request.method, url.pathname + url.search, profile.id, profile.organization_id, profile.role, issuedAt, nonce, bodyHash].join('\n');
           const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.MESSENGER_BRIDGE_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
           const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(canonical));
           const signatureHex = Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, '0')).join('');
