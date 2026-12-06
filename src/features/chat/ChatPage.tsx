@@ -659,7 +659,7 @@ const[menu,setMenu]=useState<string|null>(null);const[menuPosition,setMenuPositi
   </header>
 
   <div className={selectedId?'hidden md:flex':'flex'} style={{height:selectedId?'0':'auto',minHeight:selectedId?'0':undefined}}>
-   {!selectedId&&<ChatQuickNav
+   {!selectedId&&folder!=='messengers'&&<ChatQuickNav
  people={people.filter(person=>person.id!==user?.id)}
  role={profile?.role}
  onNewMessage={()=>void openPeople('direct')}
