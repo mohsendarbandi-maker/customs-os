@@ -21,7 +21,7 @@ Show the already-connected Telegram and Bale bot conversations from inside the w
 1. Added `src/features/chat/MessengerInboxPanel.tsx`, opened from the main Chat page by an owner/admin-only action.
 2. The panel lists Telegram/Bale destinations whose purpose is `inbox`; it intentionally excludes `file_archive`, `daily_report`, and other operational destinations.
 3. Private chats received by Telegram or Bale bots are discovered as disabled inbox contacts. They are not enabled for message delivery automatically.
-4. An owner/admin can enable a discovered inbox chat from the panel. Inbox mappings can exist without linking to a legacy internal conversation.
+4. An owner/admin can enable a discovered inbox chat from the panel. Inbox mappings can exist without linking to a legacy internal conversation. The new Supabase migration `20261206120000_messenger_inbox_optional_internal_conversation.sql` relaxes the old database check for `inbox` only; shipment notification purposes still require a canonical conversation.
 5. The existing message-log API now accepts `connectionId`, `chatId`, and `limit` filters so the panel loads only the selected chat's history.
 6. Text replies use the existing authenticated `/api/messenger/messages` route and the existing Vault-backed provider gateway.
 7. For standalone inbox chats, inbound files are not copied into Supabase Storage or duplicated into File Manager metadata. The panel shows an attachment notice only; existing shipment/file-archive workflows remain separate.
@@ -37,7 +37,7 @@ This is an embedded messenger inbox within the Chat page, but it is intentionall
 
 ## Validation and release gate
 
-- GitHub Actions run `47645260323` was observed in progress while this record was written. Do not mark CI passed until the latest head's unit tests, typecheck, lint, build, Worker dry-run, and Deno checks have completed successfully.
+- GitHub Actions run `47645503073` completed its unit-test step successfully. Typecheck, lint, production build, Worker dry-run, Deno checks, and the remaining integration checks were still running when this record was updated. Do not mark CI fully passed until the latest head completes all required checks.
 - The branch is draft-only and has not been merged or deployed.
 - No messenger credentials, Vault secrets, existing webhook registrations, production records, or D1 data were changed.
 - No new paid service, external storage, or D1 migration was introduced.
