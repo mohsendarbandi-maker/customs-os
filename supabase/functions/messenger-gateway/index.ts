@@ -65,7 +65,8 @@ async function verifyD1Bridge(req:Request){
  if(actual.length!==expected.length)throw new Error("AUTH_BRIDGE_SIGNATURE_INVALID");
  let mismatch=0;for(let i=0;i<expected.length;i++)mismatch|=expected[i]^actual[i];
  if(mismatch!==0)throw new Error("AUTH_BRIDGE_SIGNATURE_INVALID");
- await db.from("messenger_bridge_nonces").delete().lt("created_at",new Date(Date.now()-10*60*1000).toISOString());
+ const {error:cleanupError}=await db.from("messenger_bridge_nonces").delete().lt("created_at",new Date(Date.now()-10*60*1000).toISOString());
+ if(cleanupError)throw new Error("AUTH_BRIDGE_NONCE_CLEANUP_FAILED");
  const {error:nonceError}=await db.from("messenger_bridge_nonces").insert({nonce,organization_id:organizationId,user_id:userId,issued_at:new Date(timestamp*1000).toISOString()});
  if(nonceError)throw new Error("AUTH_BRIDGE_REPLAY_REJECTED");
  const {data:p,error:profileError}=await db.from("profiles").select("id,organization_id,role,is_active,client_id").eq("id",userId).eq("organization_id",organizationId).eq("is_active",true).maybeSingle();
