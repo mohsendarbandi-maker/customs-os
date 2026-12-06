@@ -23,11 +23,10 @@ export const MessengerInboxPanel:React.FC<{onClose:()=>void;embedded?:boolean}>=
  useEffect(()=>{selectedIdRef.current=selectedId;},[selectedId]);
 
  const api=useCallback(async <T = any,>(path:string,init:RequestInit={}):Promise<T>=>{
-  const {data}=await supabase.auth.getSession();
-  const jwt=data.session?.access_token;
-  if(!jwt)throw new Error('نشست پیام‌رسان معتبر نیست؛ دوباره وارد شوید.');
+  let jwt:string|null=null;
+  try{const {data}=await supabase.auth.getSession();jwt=data.session?.access_token||null;}catch{/* D1-only sessions use the signed same-origin Worker bridge. */}
   const headers=new Headers(init.headers);
-  headers.set('Authorization','Bearer '+jwt);
+  if(jwt)headers.set('Authorization','Bearer '+jwt);
   headers.set('apikey',(import.meta as any).env.VITE_SUPABASE_ANON_KEY||'');
   if(typeof init.body==='string'&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
   const response=await fetch(path,{...init,headers,cache:'no-store'});
