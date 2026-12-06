@@ -29,7 +29,8 @@ export const MessengerInboxPanel:React.FC<{onClose:()=>void;embedded?:boolean}>=
   if(jwt)headers.set('Authorization','Bearer '+jwt);
   headers.set('apikey',(import.meta as any).env.VITE_SUPABASE_ANON_KEY||'');
   if(typeof init.body==='string'&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
-  const response=await fetch(path,{...init,headers,cache:'no-store'});
+  let response=await fetch(path,{...init,headers,cache:'no-store'});
+  if(response.status===401&&jwt){headers.delete('Authorization');response=await fetch(path,{...init,headers,cache:'no-store'});}
   const payload=await response.json().catch(()=>({}));
   if(!response.ok||payload?.ok===false)throw new Error(String(payload?.error||'درخواست پیام‌رسان ناموفق بود.'));
   return payload as T;
