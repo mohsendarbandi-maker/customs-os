@@ -43,6 +43,29 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 });
 
+async function readRequestBodyLimited(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+  const stream = request.clone().body;
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) { await reader.cancel(); return null; }
+      chunks.push(part.value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* reader may already be released */ }
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
+}
+
 
 type ExternalJson = Record<string, any>;
 
@@ -830,8 +853,8 @@ export default {
           const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
           if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
           if (!['owner', 'admin'].includes(profile.role)) return json({ ok: false, error: 'MANAGER_REQUIRED' }, 403);
-          const body = ['GET', 'HEAD'].includes(request.method) ? new Uint8Array() : new Uint8Array(await request.clone().arrayBuffer());
-          if (body.byteLength > 16 * 1024) return json({ ok: false, error: 'MESSENGER_BRIDGE_BODY_TOO_LARGE' }, 413);
+          const body = ['GET', 'HEAD'].includes(request.method) ? new Uint8Array() : await readRequestBodyLimited(request, 16 * 1024);
+          if (!body) return json({ ok: false, error: 'MESSENGER_BRIDGE_BODY_TOO_LARGE' }, 413);
           const bodyDigest = await crypto.subtle.digest('SHA-256', body);
           const bodyHash = Array.from(new Uint8Array(bodyDigest), byte => byte.toString(16).padStart(2, '0')).join('');
           const issuedAt = String(Math.floor(Date.now() / 1000));
