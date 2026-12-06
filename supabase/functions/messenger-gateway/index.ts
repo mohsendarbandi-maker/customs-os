@@ -44,7 +44,46 @@ function out(body:unknown,status=200,req?:Request){const h=new Headers({...noSto
 const bad=(code:string,status=400,req?:Request)=>out({ok:false,error:code},status,req);
 async function readText(req:Request,limit:number){const claimed=Number(req.headers.get("content-length")||0);if(claimed>limit)throw new Error("BODY_TOO_LARGE");if(!req.body)return "";const r=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;try{let done=false;while(!done){const p=await r.read();if(p.done){done=true;continue;}total+=p.value.byteLength;if(total>limit){await r.cancel();throw new Error("BODY_TOO_LARGE");}chunks.push(p.value);}}finally{try{r.releaseLock();}catch{}}const all=new Uint8Array(total);let off=0;for(const c of chunks){all.set(c,off);off+=c.byteLength;}return new TextDecoder().decode(all);}
 async function bodyJson(req:Request){const raw=await readText(req,100*1024);if(!raw)return {};const v=JSON.parse(raw);if(!v||typeof v!=="object"||Array.isArray(v))throw new Error("INVALID_JSON");return v as Record<string,any>;}
-async function context(req:Request){const jwt=(req.headers.get("Authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];if(!jwt||!ANON)throw new Error("AUTH_REQUIRED");const anon=createClient(SB,ANON,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:"Bearer "+jwt}}});const {data,error}=await anon.auth.getUser(jwt);if(error||!data.user)throw new Error("AUTH_INVALID");const {data:p,error:pe}=await db.from("profiles").select("id,organization_id,role,is_active,client_id").eq("id",data.user.id).maybeSingle();if(pe||!p||!p.is_active||!p.organization_id)throw new Error("PROFILE_UNAVAILABLE");return {userId:data.user.id,p:p as Profile};}
+async function verifyD1Bridge(req:Request){
+ const secretValue=Deno.env.get("MESSENGER_BRIDGE_SECRET")||"";
+ if(secretValue.length<32)throw new Error("AUTH_REQUIRED");
+ const userId=req.headers.get("x-customs-bridge-user-id")||"",organizationId=req.headers.get("x-customs-bridge-organization-id")||"",
+  role=req.headers.get("x-customs-bridge-role")||"",issuedAt=req.headers.get("x-customs-bridge-issued-at")||"",
+  nonce=req.headers.get("x-customs-bridge-nonce")||"",provided=req.headers.get("x-customs-bridge-signature")||"";
+ if(!uuid.test(userId)||!uuid.test(organizationId)||!["owner","admin"].includes(role)||!/^\\d{10}$/.test(issuedAt)||!uuid.test(nonce)||! /^[0-9a-f]{64}$/i.test(provided))throw new Error("AUTH_BRIDGE_INVALID");
+ const timestamp=Number(issuedAt);
+ if(!Number.isSafeInteger(timestamp)||Math.abs(Math.floor(Date.now()/1000)-timestamp)>60)throw new Error("AUTH_BRIDGE_EXPIRED");
+ const body=new Uint8Array(await req.clone().arrayBuffer());
+ if(body.byteLength>16*1024)throw new Error("AUTH_BRIDGE_BODY_TOO_LARGE");
+ const digest=await crypto.subtle.digest("SHA-256",body);
+ const bodyHash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+ const path=req.headers.get("x-messenger-path")||new URL(req.url).pathname;
+ const canonical=[req.method,path,userId,organizationId,role,issuedAt,nonce,bodyHash].join("\\n");
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secretValue),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const expected=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonical)));
+ const actual=Uint8Array.from(provided.match(/.{2}/g)||[],value=>parseInt(value,16));
+ if(actual.length!==expected.length)throw new Error("AUTH_BRIDGE_SIGNATURE_INVALID");
+ let mismatch=0;for(let i=0;i<expected.length;i++)mismatch|=expected[i]^actual[i];
+ if(mismatch!==0)throw new Error("AUTH_BRIDGE_SIGNATURE_INVALID");
+ await db.from("messenger_bridge_nonces").delete().lt("created_at",new Date(Date.now()-10*60*1000).toISOString());
+ const {error:nonceError}=await db.from("messenger_bridge_nonces").insert({nonce,organization_id:organizationId,user_id:userId,issued_at:new Date(timestamp*1000).toISOString()});
+ if(nonceError)throw new Error("AUTH_BRIDGE_REPLAY_REJECTED");
+ const {data:p,error:profileError}=await db.from("profiles").select("id,organization_id,role,is_active,client_id").eq("id",userId).eq("organization_id",organizationId).eq("is_active",true).maybeSingle();
+ if(profileError||!p||p.role!==role||!manager(p as Profile))throw new Error("AUTH_BRIDGE_PROFILE_INVALID");
+ return {userId,p:p as Profile};
+}
+async function context(req:Request){
+ const jwt=(req.headers.get("Authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ if(jwt&&ANON){
+  const anon=createClient(SB,ANON,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:"Bearer "+jwt}}});
+  const {data,error}=await anon.auth.getUser(jwt);
+  if(error||!data.user)throw new Error("AUTH_INVALID");
+  const {data:p,error:pe}=await db.from("profiles").select("id,organization_id,role,is_active,client_id").eq("id",data.user.id).maybeSingle();
+  if(pe||!p||!p.is_active||!p.organization_id)throw new Error("PROFILE_UNAVAILABLE");
+  return {userId:data.user.id,p:p as Profile};
+ }
+ return await verifyD1Bridge(req);
+}
 function onlyManager(p:Profile){if(!manager(p))throw new Error("MANAGER_REQUIRED");}
 async function secret(ref:string|null){if(!ref)return null;if(!ref.startsWith("vault:"))return Deno.env.get(ref)||null;const id=ref.slice(6);if(!validId(id))return null;const {data,error}=await db.rpc("messenger_vault_get_secrets",{p_secret_ids:[id]});if(error||!Array.isArray(data))throw new Error("VAULT_READ_FAILED");return data.find((x:any)=>x.secret_id===id)?.decrypted_secret||null;}
 async function saveSecret(v:string,name:string){const {data,error}=await db.rpc("messenger_vault_create_secret",{p_secret:v,p_name:name,p_description:"Encrypted Customs OS messenger credential"});if(error||typeof data!=="string"||!validId(data))throw new Error("VAULT_WRITE_FAILED");return "vault:"+data;}
