@@ -11,6 +11,7 @@ describe('Telegram and Bale inbox in the organization chat area', () => {
 
   it('discovers private Telegram and Bale bot chats without enabling them automatically', () => {
     expect(gateway).toContain('PRIVATE_CHAT_DISCOVERY_SAVE_FAILED');
+    expect(gateway).toContain('if(media&&chat.conversation_id){');
     expect(gateway).toContain('purpose:"inbox",display_name:displayName,enabled:false');
   });
 
