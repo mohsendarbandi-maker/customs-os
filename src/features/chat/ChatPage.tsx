@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import{createPortal}from'react-dom';
-import{AlertCircle,ArrowRight,Bell,BellOff,Check,CheckCheck,ChevronDown,Clock,FileText,FolderOpen,Hash,Loader2,Mic,MicOff,MoreVertical,PackageCheck,Paperclip,Phone,Pin,Plus,Search,Send,Star,Trash2,UserPlus,UserRound,Users,Wifi,WifiOff,X}from'lucide-react';
+import{AlertCircle,ArrowRight,Bell,MessageSquare,BellOff,Check,CheckCheck,ChevronDown,Clock,FileText,FolderOpen,Hash,Loader2,Mic,MicOff,MoreVertical,PackageCheck,Paperclip,Phone,Pin,Plus,Search,Send,Star,Trash2,UserPlus,UserRound,Users,Wifi,WifiOff,X}from'lucide-react';
 import{useNavigate,useSearchParams}from'react-router-dom';
 import{createAppFileTransfer,consumeAppFileTransfer}from'../../lib/appFileTransfer';
 import{useAuth}from'../../context/AuthContext';
@@ -20,6 +20,7 @@ import{parseRealtimeMessage,parseRealtimeReaction,parseRealtimeRead,parseRealtim
 import{useVoiceCall}from'./voiceCall';
 import{VoiceCallPanel}from'./VoiceCallPanel';
 import{ChatSettingsPanel}from'./ChatSettingsPanel';
+import{MessengerInboxPanel}from'./MessengerInboxPanel';
 
 type Person={id:string;full_name:string;phone:string|null;role:string};
 type ChatFolder='all'|'coworkers'|'groups'|'owners'|'shipments'|'unread';
@@ -114,7 +115,7 @@ export const ChatPage:React.FC=()=>{
   });
  },[incomingFileTransferId,searchParams,setSearchParams]);
  const[recording,setRecording]=useState(false);const[ocrBusy,setOcrBusy]=useState(false);const[pushReady,setPushReady]=useState(false);const[pushBusy,setPushBusy]=useState(false);const[settingsOpen,setSettingsOpen]=useState(false);
- const[menu,setMenu]=useState<string|null>(null);const[menuPosition,setMenuPosition]=useState<{top:number;left:number;width:number}|null>(null);const[directoryOpen,setDirectoryOpen]=useState(false);const[directoryMode,setDirectoryMode]=useState<ChatDirectoryMode>('members');
+ const[messengerInboxOpen,setMessengerInboxOpen]=useState(false);const[menu,setMenu]=useState<string|null>(null);const[menuPosition,setMenuPosition]=useState<{top:number;left:number;width:number}|null>(null);const[directoryOpen,setDirectoryOpen]=useState(false);const[directoryMode,setDirectoryMode]=useState<ChatDirectoryMode>('members');
  const[folder,setFolder]=useState<ChatFolder>('all');const[newMessageCount,setNewMessageCount]=useState(0);
  const[olderLoading,setOlderLoading]=useState(false);const[hasOlder,setHasOlder]=useState(true);
  const[realtimeReady,setRealtimeReady]=useState(false);
@@ -652,6 +653,7 @@ export const ChatPage:React.FC=()=>{
      {selectedId?<ArrowRight size={18}/>:<ChatBrandLogo size={34}/>}<span><b>چت سازمانی</b><small>{selectedId?'گفتگو':'مرکز ارتباطات داخلی Customs OS'}</small></span>
     </button>
     <div className="chat-app-header-status"><span className={"chat-app-status-dot "+(online?'is-online':'is-offline')}/><span>{realtimeState==='offline'?'آفلاین':realtimeState==='syncing'?'همگام‌سازی…':realtimeState==='connecting'?'در حال اتصال…':realtimeState==='degraded'?'اتصال ناپایدار':'آنلاین'}</span></div>
+    {['owner','admin'].includes(profile?.role||'')&&<button type="button" className="chat-header-action is-icon" onClick={()=>setMessengerInboxOpen(true)} aria-label="صندوق بله و تلگرام" title="صندوق بله و تلگرام"><MessageSquare size={18}/></button>}
     {!selectedId&&<div className="hidden md:flex items-center gap-2 min-w-0 text-right"><div className="h-9 w-9 rounded-full bg-[var(--primary)] text-white grid place-items-center font-black">{(profile?.full_name||'ک').slice(0,1)}</div><div className="min-w-0"><b className="block text-xs truncate">{profile?.full_name||'کاربر'}</b><span className="block text-[10px] app-muted truncate">{profile?.role||''}</span></div></div>}
    </div>
   </header>
@@ -815,6 +817,8 @@ export const ChatPage:React.FC=()=>{
     <button type="button" onClick={()=>void publishShipmentUpdate()} className="w-full h-11 rounded-xl bg-[var(--primary)] text-white font-bold mt-3">ارسال وضعیت در کانال محموله</button>
    </div>
   </div>}
+
+  {messengerInboxOpen&&<MessengerInboxPanel onClose={()=>setMessengerInboxOpen(false)}/>}
 
   {success&&<div role="status" aria-live="polite" className="fixed bottom-4 left-3 right-3 md:left-4 md:right-auto z-[849] max-w-md rounded-2xl border border-emerald-500/30 bg-[var(--surface)] p-3 shadow-xl text-sm">{success}<button type="button" className="block text-xs mt-2 app-muted min-h-8" onClick={()=>setSuccess(null)}>بستن</button></div>}
   {error&&<div className="fixed bottom-4 left-3 right-3 md:left-4 md:right-auto z-[850] max-w-md rounded-2xl border app-border bg-[var(--surface)] p-3 shadow-xl text-sm">{error}<button type="button" className="block text-xs mt-2 app-muted min-h-8" onClick={()=>setError(null)}>بستن</button></div>}
