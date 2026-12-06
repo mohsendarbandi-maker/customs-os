@@ -1,4 +1,4 @@
-# Messenger inbox in Chat V2 — implementation record
+# Telegram and Bale inbox in the main Chat page
 
 Date: 2026-12-06
 Branch: `fix/d1-operational-data-integration`
@@ -6,34 +6,38 @@ Related PR: #340
 
 ## User request
 
-Show the already-connected Telegram and Bale inboxes inside the main Customs OS chat, with incoming messages, conversation/contact list, message history available from the bot connection, and the ability to reply from the website.
+Show the already-connected Telegram and Bale bot conversations from inside the website's main Chat page, with a contact/conversation list, available message history, and the ability to reply from the website.
 
-## Verified architecture
+## Verified existing architecture
 
-- The active website Chat UI uses the Cloudflare D1 `chat_v2_*` API (`worker/chat-api-v2.ts`).
-- The active Telegram/Bale connection records and webhook credentials are currently in Supabase (`messenger_connections`, credentials referenced through Vault).
-- The current Worker forwards `/api/messenger/*` and `/webhooks/messenger/*` to the Supabase Edge Function `messenger-gateway`.
-- The Supabase migrations `20261011164146_messenger_unified_chat_bridge.sql` and `20261011165706_messenger_inbound_chat_bridge.sql` bridge messages into the legacy Supabase `chat_messages` / `chat_conversations` model, not the current D1 `chat_v2_messages` / `chat_v2_conversations` model.
-- The separate `worker/messenger-api.ts` is a D1-native prototype, but it is not wired into `worker/index.ts`; the active route is the Supabase Edge Function proxy. Its schema and credentials are not the same as the live Supabase messenger connections.
-- Therefore the current bridge cannot make messages appear in Chat V2 merely by adding a tab or changing the chat list query.
+- The main website chat uses Cloudflare D1 `chat_v2_*`.
+- Messenger connection credentials remain in Supabase Vault and are accessed only by the existing `messenger-gateway` Edge Function.
+- The Worker already proxies `/api/messenger/*` and `/webhooks/messenger/*` to that gateway.
+- The existing webhook writes message history to Supabase `message_logs` and optionally mirrors to legacy Supabase chat tables when a legacy internal conversation is linked.
+- The previous legacy bridge does not write into D1 `chat_v2_messages`.
 
-## Safe implementation target
+## Implemented on this branch
 
-1. Preserve existing Supabase messenger connections, Vault secrets, webhook URLs, file archive routes, and daily-report destinations.
-2. Add a server-to-server authenticated bridge from the Supabase webhook/outbox service to the D1 Worker. Do not expose bot tokens, Vault references, service-role credentials, or webhook secrets to the browser.
-3. Add organization-scoped D1 records/mappings for external conversations and idempotent external message IDs.
-4. On inbound Telegram/Bale updates, upsert an external conversation and persist the message in Chat V2 with `external_platform`, `external_connection_id`, `external_chat_id`, `external_message_id`, `external_sender_id`, and `external_sender_name`.
-5. On a Chat V2 reply, enqueue delivery to the mapped messenger destination and let the existing server-side gateway send it. Record retryable delivery state and the provider message ID.
-6. Render external conversations in the main Chat UI with platform/source labels and preserve the existing internal chat list and behavior.
-7. Keep file-archive and daily-report destinations out of the ordinary inbox unless explicitly configured as inbox conversations.
-8. Add tests for webhook replay/idempotency, organization isolation, unauthorized bridge calls, inbound rendering, outbound retry, and provider errors.
+1. Added `src/features/chat/MessengerInboxPanel.tsx`, opened from the main Chat page by an owner/admin-only action.
+2. The panel lists Telegram/Bale destinations whose purpose is `inbox`; it intentionally excludes `file_archive`, `daily_report`, and other operational destinations.
+3. Private chats received by Telegram or Bale bots are discovered as disabled inbox contacts. They are not enabled for message delivery automatically.
+4. An owner/admin can enable a discovered inbox chat from the panel. Inbox mappings can exist without linking to a legacy internal conversation.
+5. The existing message-log API now accepts `connectionId`, `chatId`, and `limit` filters so the panel loads only the selected chat's history.
+6. Text replies use the existing authenticated `/api/messenger/messages` route and the existing Vault-backed provider gateway.
+7. For standalone inbox chats, inbound files are not copied into Supabase Storage or duplicated into File Manager metadata. The panel shows an attachment notice only; existing shipment/file-archive workflows remain separate.
+8. Added `test/messenger-chat-inbox.test.ts` for private-chat discovery, standalone inbox configuration, filtered history, destination separation, and Chat-page entry point.
 
-## Important platform limitation
+This is an embedded messenger inbox within the Chat page, but it is intentionally a separate inbox panel from the D1 internal conversation records. It does not claim that external messages have been imported into `chat_v2_messages`.
 
-Telegram Bot API and Bale Bot API expose chats/messages delivered to the bot and permitted by the provider. They do not provide the bot with a user's complete personal contact list or arbitrary private-account history from before the bot interaction. The website can show discovered bot conversations and their available message history, and can send replies through the bot. It must not claim to be a full personal-account client.
+## Important platform limitations
 
-## Configuration / release gate
+- Telegram/Bale bot APIs expose conversations and messages delivered to the bot and permitted by the provider. They do not expose a user's complete personal contact list or arbitrary private-account history from before bot interaction.
+- A private chat appears after the user sends the bot a message (or `/start`). An owner/admin must enable it before the site will accept it as an inbox destination.
+- The current panel supports text replies. File archive and file transfer remain in the existing messenger integration workflows; files are not copied into storage by the standalone inbox.
 
-The server-to-server bridge requires a dedicated high-entropy secret configured independently in Cloudflare Worker secrets and Supabase Edge Function secrets (or an equivalent verified signing scheme). The current connector toolset does not expose a safe secret-write operation in this task, and no secret should be hard-coded or committed. The bridge code must remain disabled until both sides are configured.
+## Validation and release gate
 
-No production data, existing messenger credentials, webhook registration, database records, or production deployment were changed as part of this investigation.
+- GitHub Actions run `47645260323` was observed in progress while this record was written. Do not mark CI passed until the latest head's unit tests, typecheck, lint, build, Worker dry-run, and Deno checks have completed successfully.
+- The branch is draft-only and has not been merged or deployed.
+- No messenger credentials, Vault secrets, existing webhook registrations, production records, or D1 data were changed.
+- No new paid service, external storage, or D1 migration was introduced.
