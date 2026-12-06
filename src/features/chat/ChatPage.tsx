@@ -653,7 +653,7 @@ export const ChatPage:React.FC=()=>{
      {selectedId?<ArrowRight size={18}/>:<ChatBrandLogo size={34}/>}<span><b>چت سازمانی</b><small>{selectedId?'گفتگو':'مرکز ارتباطات داخلی Customs OS'}</small></span>
     </button>
     <div className="chat-app-header-status"><span className={"chat-app-status-dot "+(online?'is-online':'is-offline')}/><span>{realtimeState==='offline'?'آفلاین':realtimeState==='syncing'?'همگام‌سازی…':realtimeState==='connecting'?'در حال اتصال…':realtimeState==='degraded'?'اتصال ناپایدار':'آنلاین'}</span></div>
-    {['owner','admin'].includes(profile?.role||'')&&<button type="button" className="chat-header-action is-icon" onClick={()=>setMessengerInboxOpen(true)} aria-label="صندوق بله و تلگرام" title="صندوق بله و تلگرام"><MessageSquare size={18}/></button>}
+    {['owner','admin'].includes(profile?.role||'')&&<button type="button" className="chat-header-action is-primary" onClick={()=>setMessengerInboxOpen(true)} aria-label="صندوق بله و تلگرام" title="صندوق بله و تلگرام"><MessageSquare size={16}/><span className="hidden sm:inline">بله و تلگرام</span></button>}
     {!selectedId&&<div className="hidden md:flex items-center gap-2 min-w-0 text-right"><div className="h-9 w-9 rounded-full bg-[var(--primary)] text-white grid place-items-center font-black">{(profile?.full_name||'ک').slice(0,1)}</div><div className="min-w-0"><b className="block text-xs truncate">{profile?.full_name||'کاربر'}</b><span className="block text-[10px] app-muted truncate">{profile?.role||''}</span></div></div>}
    </div>
   </header>
