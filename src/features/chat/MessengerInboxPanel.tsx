@@ -22,7 +22,7 @@ export const MessengerInboxPanel:React.FC<{onClose:()=>void}>=({onClose})=>{
  const selectedIdRef=useRef(selectedId);
  useEffect(()=>{selectedIdRef.current=selectedId;},[selectedId]);
 
- const api=useCallback(async(path:string,init:RequestInit={}):Promise<any>=>{
+ const api=useCallback(async <T = any,>(path:string,init:RequestInit={}):Promise<T>=>{
   const {data}=await supabase.auth.getSession();
   const jwt=data.session?.access_token;
   if(!jwt)throw new Error('نشست پیام‌رسان معتبر نیست؛ دوباره وارد شوید.');
@@ -33,7 +33,7 @@ export const MessengerInboxPanel:React.FC<{onClose:()=>void}>=({onClose})=>{
   const response=await fetch(path,{...init,headers,cache:'no-store'});
   const payload=await response.json().catch(()=>({}));
   if(!response.ok||payload?.ok===false)throw new Error(String(payload?.error||'درخواست پیام‌رسان ناموفق بود.'));
-  return payload;
+  return payload as T;
  },[]);
 
  const visibleChats=useMemo(()=>chats.filter(chat=>chat.purpose==='inbox'&&connections.some(c=>c.id===chat.connection_id&&['telegram','bale'].includes(c.platform))),[chats,connections]);
