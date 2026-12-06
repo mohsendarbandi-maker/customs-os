@@ -41,7 +41,7 @@ const patterns = {
   supabaseMentions: /\bsupabase\b/gi,
   supabaseImports: /from\s*['"]@supabase\/supabase-js['"]/g,
   supabaseSdkPackage: /@supabase\/supabase-js/gi,
-  supabaseEnvNames: /\b[A-Z][A-Z0-9_]*SUPABASE[A-Z0-9_]*\b/g,
+  supabaseEnvNames: /\b[A-Z0-9_]*SUPABASE[A-Z0-9_]*\b/g,
   legacyV1Paths: /\/(?:auth|rest|storage|realtime|functions|graphql)\/v1(?:\/[^\s"'\x60?#]*)?/gi,
   tables: /\b(?:supabase|baseClient)\s*\.\s*from\s*\(\s*['"\x60]([^'"\x60]+)['"\x60]/g,
   rpc: /\b(?:supabase|baseClient)\s*\.\s*rpc\s*\(\s*['"\x60]([^'"\x60]+)['"\x60]/g,
