@@ -23,14 +23,14 @@ No message records, connection records, credentials, or webhook registrations we
 
 The current `MessengerInboxPanel` obtains a Supabase Auth access token using `supabase.auth.getSession()` and sends it to the existing `/api/messenger/*` gateway. The current Chat V2 operational session is D1-backed. If the browser has only a D1 session and no valid Supabase Auth session, the messenger inbox API will return an authentication error even though the UI tab is visible.
 
-The next required implementation step for a fully D1-authenticated experience is a server-to-server identity bridge:
-1. Authenticate the browser against the existing D1 session in the Cloudflare Worker.
-2. Forward a signed, short-lived, organization-scoped identity assertion to the Supabase messenger gateway.
-3. Verify that assertion server-side before reading messenger connections/messages or sending replies.
-4. Keep bot credentials in Supabase Vault and never expose them to the browser.
-5. Reject expired, replayed, cross-organization, and unsigned requests.
+The D1-to-Supabase identity bridge is now implemented in code:
+1. Cloudflare Worker authenticates the existing D1 session and restricts bridge signing to owner/admin inbox routes.
+2. Worker signs method, path, user ID, organization ID, role, timestamp, one-time nonce, and body hash with HMAC-SHA256.
+3. Supabase Edge Function verifies the signature, timestamp window, organization-scoped active profile, and manager role.
+4. A service-role-only nonce ledger rejects replayed assertions and deletes entries older than ten minutes on each accepted bridge request.
+5. The browser may call the same-origin inbox endpoints without a Supabase Auth bearer token; bot credentials remain in Supabase Vault.
 
-No shared bridge secret has been committed or configured in this PR. No production deployment, secret rotation, webhook re-registration, or database write has been performed. The bridge remains a release gate until its secret can be safely configured in both environments and the authentication contract is tested.
+Release configuration is still required: set the same high-entropy value (at least 32 characters) as `MESSENGER_BRIDGE_SECRET` in the Cloudflare Worker `customs` secret store and the Supabase Edge Function secrets. Apply the additive nonce migration, deploy the Edge Function and Worker, then test D1-only owner/admin access, replay rejection, role isolation, and organization isolation. The secret is not hard-coded or committed. No production secret, migration, or deployment has been changed by this PR.
 
 ## Access scope
 
