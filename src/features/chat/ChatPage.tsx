@@ -23,7 +23,7 @@ import{ChatSettingsPanel}from'./ChatSettingsPanel';
 import{MessengerInboxPanel}from'./MessengerInboxPanel';
 
 type Person={id:string;full_name:string;phone:string|null;role:string};
-type ChatFolder='all'|'coworkers'|'groups'|'owners'|'shipments'|'unread';
+type ChatFolder='all'|'coworkers'|'groups'|'owners'|'shipments'|'unread'|'messengers';
 type MediaState='idle'|'preparing'|'uploading'|'committed'|'recording';
 type RealtimeState='offline'|'connecting'|'syncing'|'ready'|'degraded';
 
@@ -115,7 +115,7 @@ export const ChatPage:React.FC=()=>{
   });
  },[incomingFileTransferId,searchParams,setSearchParams]);
  const[recording,setRecording]=useState(false);const[ocrBusy,setOcrBusy]=useState(false);const[pushReady,setPushReady]=useState(false);const[pushBusy,setPushBusy]=useState(false);const[settingsOpen,setSettingsOpen]=useState(false);
- const[messengerInboxOpen,setMessengerInboxOpen]=useState(false);const[menu,setMenu]=useState<string|null>(null);const[menuPosition,setMenuPosition]=useState<{top:number;left:number;width:number}|null>(null);const[directoryOpen,setDirectoryOpen]=useState(false);const[directoryMode,setDirectoryMode]=useState<ChatDirectoryMode>('members');
+const[menu,setMenu]=useState<string|null>(null);const[menuPosition,setMenuPosition]=useState<{top:number;left:number;width:number}|null>(null);const[directoryOpen,setDirectoryOpen]=useState(false);const[directoryMode,setDirectoryMode]=useState<ChatDirectoryMode>('members');
  const[folder,setFolder]=useState<ChatFolder>('all');const[newMessageCount,setNewMessageCount]=useState(0);
  const[olderLoading,setOlderLoading]=useState(false);const[hasOlder,setHasOlder]=useState(true);
  const[realtimeReady,setRealtimeReady]=useState(false);
@@ -634,7 +634,7 @@ export const ChatPage:React.FC=()=>{
  const unread=useMemo(()=>conversations.reduce((n,c)=>n+Number(c.unread_count??0),0),[conversations]);
  useEffect(()=>{window.dispatchEvent(new CustomEvent('customs-os:chat-unread-count',{detail:{count:unread}}))},[unread]);
  const filteredPeople=useMemo(()=>{const q=normalizeFaText(personQuery).toLowerCase();return people.filter(person=>person.id!==user?.id&&(!q||normalizeFaText(person.full_name).toLowerCase().includes(q)||(person.phone??'').includes(q)))},[people,personQuery,user?.id]);
- const folderLabels:Partial<Record<ChatFolder,string>>={all:'همه',coworkers:'مستقیم',groups:'گروه‌ها',unread:'خوانده‌نشده'};
+ const folderLabels:Partial<Record<ChatFolder,string>>={all:'همه',coworkers:'مستقیم',groups:'گروه‌ها',unread:'خوانده‌نشده',...(['owner','admin'].includes(profile?.role||'')?{messengers:'بله و تلگرام'}:{})};
  const statusView=(m:ChatMessage)=>{
   if(m.delivery_status==='queued')return<Clock size={13} aria-label="در صف ارسال"/>;
   if(m.delivery_status==='sending')return<Loader2 size={13} className="animate-spin" aria-label="در حال ارسال"/>;
@@ -649,11 +649,11 @@ export const ChatPage:React.FC=()=>{
   <div className="chat-safe-top" aria-hidden="true"/>
   <header className="chat-app-header shrink-0">
    <div className="chat-app-header-main">
-    <button type="button" className="chat-app-brand" onClick={()=>{if(selectedId){setSelectedId(null);setMessages([]);setReply(null);setResults([])}}} aria-label={selectedId?'بازگشت به فهرست گفتگوها':'صفحه اصلی چت'}>
-     {selectedId?<ArrowRight size={18}/>:<ChatBrandLogo size={34}/>}<span><b>چت سازمانی</b><small>{selectedId?'گفتگو':'مرکز ارتباطات داخلی Customs OS'}</small></span>
+    <button type="button" className="chat-app-brand" onClick={()=>{if(folder==='messengers'){setFolder('all')}if(selectedId){setSelectedId(null);setMessages([]);setReply(null);setResults([])}}} aria-label={selectedId?'بازگشت به فهرست گفتگوها':'صفحه اصلی چت'}>
+     {selectedId?<ArrowRight size={18}/>:<ChatBrandLogo size={34}/>}<span><b>{folder==='messengers'?'صندوق پیام‌رسان‌ها':'چت سازمانی'}</b><small>{selectedId?'گفتگو':folder==='messengers'?'پیام‌های تلگرام و بله':'مرکز ارتباطات داخلی Customs OS'}</small></span>
     </button>
     <div className="chat-app-header-status"><span className={"chat-app-status-dot "+(online?'is-online':'is-offline')}/><span>{realtimeState==='offline'?'آفلاین':realtimeState==='syncing'?'همگام‌سازی…':realtimeState==='connecting'?'در حال اتصال…':realtimeState==='degraded'?'اتصال ناپایدار':'آنلاین'}</span></div>
-    {['owner','admin'].includes(profile?.role||'')&&<button type="button" className="chat-header-action is-primary" onClick={()=>setMessengerInboxOpen(true)} aria-label="صندوق بله و تلگرام" title="صندوق بله و تلگرام"><MessageSquare size={16}/><span className="hidden sm:inline">بله و تلگرام</span></button>}
+    
     {!selectedId&&<div className="hidden md:flex items-center gap-2 min-w-0 text-right"><div className="h-9 w-9 rounded-full bg-[var(--primary)] text-white grid place-items-center font-black">{(profile?.full_name||'ک').slice(0,1)}</div><div className="min-w-0"><b className="block text-xs truncate">{profile?.full_name||'کاربر'}</b><span className="block text-[10px] app-muted truncate">{profile?.role||''}</span></div></div>}
    </div>
   </header>
@@ -679,10 +679,10 @@ export const ChatPage:React.FC=()=>{
      {profile?.role!=='client'&&<button type="button" className="chat-header-action is-primary" onClick={()=>{setChannelType('group');setChannelOpen(true)}} aria-label="گروه جدید"><Users size={16}/><span>گروه جدید</span></button>}
     </header>
     <div className="chat-search-row px-3 py-1.5 border-b app-border"><div className="h-10 rounded-xl bg-black/5 dark:bg-white/10 flex items-center gap-2 px-3"><Search size={16} className="app-muted"/><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void runSearch()}} placeholder="جست‌وجو در گفتگوها" className="bg-transparent outline-none flex-1 text-sm min-w-0"/></div></div>
-    <div className="chat-folder-strip px-2 py-1 border-b app-border overflow-x-auto flex gap-2">{Object.entries(folderLabels).map(([key,label])=><button type="button" key={key} onClick={()=>setFolder(key as ChatFolder)} className={"shrink-0 min-h-9 px-2.5 rounded-lg text-[11px] font-bold border app-border "+(folder===key?'bg-[var(--primary)] text-white':'bg-[var(--surface-2)]')} aria-pressed={folder===key}>{label}{key==='unread'&&unread>0?<span className="mr-1">({unread})</span>:null}</button>)}</div>
+    <div className="chat-folder-strip px-2 py-1 border-b app-border overflow-x-auto flex gap-2">{Object.entries(folderLabels).map(([key,label])=><button type="button" key={key} onClick={()=>{if(key==='messengers'){setSelectedId(null);setMessages([]);setFolder('messengers')}else setFolder(key as ChatFolder)}} className={"shrink-0 min-h-9 px-2.5 rounded-lg text-[11px] font-bold border app-border "+(folder===key?'bg-[var(--primary)] text-white':'bg-[var(--surface-2)]')} aria-pressed={folder===key}>{label}{key==='unread'&&unread>0?<span className="mr-1">({unread})</span>:null}</button>)}</div>
     {results.length>0&&<div className="border-b app-border max-h-48 overflow-y-auto">{results.map(r=><button type="button" key={r.id} onClick={()=>jumpToSearchResult(r)} className="w-full text-right px-3 py-2 hover:bg-black/5 dark:hover:bg-white/5"><b className="text-xs block truncate">{r.title}</b><span className="text-[10px] app-muted block truncate mt-1">{r.snippet}</span></button>)}</div>}
     {pendingFiles.length>0&&<div className="mx-3 mt-3 rounded-xl border border-blue-500/30 bg-blue-500/5 p-3 text-xs leading-5"><b>{pendingFiles.length} فایل آماده ارسال</b><div className="app-muted">فایل از فایل‌منیجر یا بخش دیگری آمده است. یک گفتگو را باز کنید تا فایل‌ها را ارسال کنید.</div></div>}
-   <ChatHierarchyPanel selectedId={selectedId} onSelect={id=>{setSelectedId(id);setMessages([]);setResults([]);closeMessageMenu()}} conversations={conversations} folder={folder} loading={loading} storageScope={user?.id||'guest'}/>
+   {folder==='messengers'?<ChatFeatureBoundary><MessengerInboxPanel embedded onClose={()=>setFolder('all')}/></ChatFeatureBoundary>:<ChatHierarchyPanel selectedId={selectedId} onSelect={id=>{setSelectedId(id);setMessages([]);setResults([]);closeMessageMenu()}} conversations={conversations} folder={folder} loading={loading} storageScope={user?.id||'guest'}/>}
    </section>
   </div>}
 
@@ -818,7 +818,6 @@ export const ChatPage:React.FC=()=>{
    </div>
   </div>}
 
-  {messengerInboxOpen&&<MessengerInboxPanel onClose={()=>setMessengerInboxOpen(false)}/>}
 
   {success&&<div role="status" aria-live="polite" className="fixed bottom-4 left-3 right-3 md:left-4 md:right-auto z-[849] max-w-md rounded-2xl border border-emerald-500/30 bg-[var(--surface)] p-3 shadow-xl text-sm">{success}<button type="button" className="block text-xs mt-2 app-muted min-h-8" onClick={()=>setSuccess(null)}>بستن</button></div>}
   {error&&<div className="fixed bottom-4 left-3 right-3 md:left-4 md:right-auto z-[850] max-w-md rounded-2xl border app-border bg-[var(--surface)] p-3 shadow-xl text-sm">{error}<button type="button" className="block text-xs mt-2 app-muted min-h-8" onClick={()=>setError(null)}>بستن</button></div>}
