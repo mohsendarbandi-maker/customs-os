@@ -93,3 +93,204 @@ These names are source-recovery requirements, not proof that the corresponding f
 - [x] Identified the local Edge Function source folders and missing source set.
 - [ ] Attach the fresh CI-generated path-by-path scanner output to this inventory PR.
 - [ ] No runtime dependency has been removed in this inventory step.
+
+## Fresh CI inventory snapshot — 2026-12-06
+
+The pull-request inventory workflow completed successfully on 2026-12-06 at 15:58:38 UTC.
+
+- Workflow run: `47670139620` (job `146147111187`, conclusion `success`).
+- Machine-readable artifact: `customs-os-read-only-runtime-inventory`, artifact ID `15995674529` (7-day retention).
+- Source/config files scanned: **237**.
+- Files with one or more recognized references: **115**.
+- Pattern matches: **1,802**. This aggregate deliberately includes overlapping broad word matches (for example, mentions in comments and docs-like source strings); it is not a count of API calls.
+- Scan was static and read-only; it made no external requests and read no secret values.
+
+| Pattern category | Distinct literal identifiers / references |
+|---|---:|
+| Supabase words (unique spellings) | 2 |
+| SDK import form | 1 |
+| SDK package | 1 |
+| `SUPABASE_*` identifiers (not all are secrets) | 9 |
+| Legacy API v1 path literals | 16 |
+| PostgREST table names | 64 |
+| RPC names | 76 |
+| Literal Edge Function names | 6 |
+| Edge Function wrapper names | 5 |
+| Storage bucket names | 4 |
+| Realtime channel patterns | 7 |
+| Auth method names | 5 |
+| Literal `*.supabase.co` hosts | 1 |
+
+### Exact environment/config identifiers found
+
+`SUPABASE_ANON_KEY`, `SUPABASE_AUTH_STORAGE_KEY`, `SUPABASE_AUTH_WORKER_USER_AGENT`, `SUPABASE_SECRET_KEY`, `SUPABASE_SECRET_KEYS`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPABASE_URL`.
+
+The scanner deliberately reports identifier names only. It does not read or print their values. Some identifiers are code constants or names referenced by Edge Function source, not necessarily deployed Worker environment bindings.
+
+### Exact legacy API path literals
+
+- `/auth/v1/token`
+- `/auth/v1/token.`
+- `/auth/v1/user`
+- `/functions/v1/`
+- `/functions/v1/${encodeURIComponent(name)}`
+- `/functions/v1/ai-assistant`
+- `/functions/v1/messenger-gateway`
+- `/functions/v1/sync-vessel-ais`
+- `/functions/v1/sync-vessel-ais-v2`
+- `/functions/v1/vessel-multi-source`
+- `/rest/v1/`
+- `/rest/v1/profiles`
+- `/storage/v1`
+- `/storage/v1/object/customs-knowledge/`
+- `/storage/v1/upload/resumable`
+- `/storage/v1/upload/resumable/`
+
+No literal `/realtime/v1` or `/graphql/v1` path was found in the scanned source/config files. This is not proof that no dynamically assembled request can use those paths.
+
+Literal host found: `https://bjngfgiecvihofemptub.supabase.co`.
+
+### Full path-by-path manifest
+
+Each path below had at least one match. Category labels correspond to the scanner's machine-readable `categories` keys. The scan is not an import-graph proof; some files contain documentation/comments, type references, or legacy helpers rather than a live call from an active screen.
+
+#### Root/config, components, context, feature modules, hooks and libraries
+
+| File | Recognized categories |
+|---|---|
+| `package.json` | `supabaseMentions`, `supabaseSdkPackage` |
+| `src/components/AIOperatorPanel.tsx` | `supabaseMentions`, `tables`, `edgeFunctionWrappers`, `storageBuckets` |
+| `src/components/AIWorkspace.tsx` | `supabaseMentions`, `tables`, `edgeFunctionWrappers`, `storageBuckets`, `authMethods` |
+| `src/components/AIWorkspaceUploadQueue.tsx` | `supabaseMentions`, `tables`, `edgeFunctions`, `storageBuckets`, `authMethods` |
+| `src/components/CloudSyncStatus.tsx` | `supabaseMentions`, `tables`, `authMethods` |
+| `src/components/CustomsDeclarationWorkflow.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/components/CustomsExportWorkflow.tsx` | `supabaseMentions`, `tables` |
+| `src/components/CustomsOtherRegimeWorkflow.tsx` | `supabaseMentions`, `tables` |
+| `src/components/CustomsStageDocumentAI.tsx` | `supabaseMentions`, `tables`, `edgeFunctionWrappers`, `authMethods` |
+| `src/components/CustomsTemporaryImportWorkflow.tsx` | `supabaseMentions`, `tables` |
+| `src/components/CustomsTransitReimportWorkflow.tsx` | `supabaseMentions`, `tables` |
+| `src/components/CustomsWorkflowAuditHistory.tsx` | `supabaseMentions`, `tables` |
+| `src/components/LatestShipmentStatuses.tsx` | `supabaseMentions`, `tables` |
+| `src/components/MaritimeDirectoryPanel.tsx` | `supabaseMentions`, `tables`, `authMethods` |
+| `src/components/MaritimeTab.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/components/OperationalAlertsDropdown.tsx` | `supabaseMentions`, `tables` |
+| `src/components/QueryCachePersistence.tsx` | `supabaseMentions` |
+| `src/components/SessionLifecycle.tsx` | `supabaseMentions`, `tables`, `realtimeChannels` |
+| `src/components/SessionManagementPanel.tsx` | `supabaseMentions`, `tables`, `rpc`, `realtimeChannels`, `authMethods` |
+| `src/components/SettingsPersistenceBridge.tsx` | `supabaseMentions`, `tables` |
+| `src/context/AuthContext.tsx` | `supabaseMentions`, `supabaseImports`, `supabaseSdkPackage`, `supabaseEnvNames`, `tables`, `authMethods` |
+| `src/features/chat/ChatPage.tsx` | `supabaseMentions`, `tables`, `storageBuckets`, `realtimeChannels` |
+| `src/features/chat/ChatQuickNav.tsx` | `supabaseMentions`, `tables` |
+| `src/features/chat/ChatSettingsPanel.tsx` | `supabaseMentions`, `tables` |
+| `src/features/chat/api.ts` | `supabaseMentions`, `supabaseEnvNames`, `legacyV1Paths`, `tables`, `rpc`, `storageBuckets`, `authMethods` |
+| `src/features/chat/push.ts` | `supabaseMentions`, `rpc` |
+| `src/features/chat/voiceCall.ts` | `supabaseMentions`, `supabaseEnvNames`, `tables`, `rpc`, `realtimeChannels`, `authMethods` |
+| `src/features/file-manager/FileManagerFilePicker.tsx` | `supabaseMentions`, `tables` |
+| `src/features/finance/ShipmentCostsPanel.tsx` | `supabaseMentions`, `tables`, `rpc`, `storageBuckets` |
+| `src/features/reminders/AddReminderButton.tsx` | `supabaseMentions`, `rpc` |
+| `src/features/reminders/RemindersHomeCard.tsx` | `supabaseMentions`, `tables` |
+| `src/features/reminders/RemindersPage.tsx` | `supabaseMentions`, `tables`, `rpc`, `realtimeChannels`, `authMethods` |
+| `src/features/reminders/push.ts` | `supabaseMentions`, `tables`, `rpc`, `edgeFunctionWrappers`, `authMethods` |
+| `src/features/reminders/reminderCore.ts` | `supabaseMentions`, `tables` |
+| `src/hooks/useCaseSelectorData.ts` | `supabaseMentions`, `tables` |
+| `src/lib/authSessionErrors.ts` | `supabaseMentions` |
+| `src/lib/authStorage.ts` | `supabaseMentions` |
+| `src/lib/customsChecklistStatus.ts` | `supabaseMentions` |
+| `src/lib/customsDeclarationWorkflow.ts` | `supabaseMentions` |
+| `src/lib/customsPendingTasks.ts` | `supabaseMentions` |
+| `src/lib/edgeFunction.ts` | `supabaseMentions`, `supabaseEnvNames`, `legacyV1Paths`, `authMethods` |
+| `src/lib/fileManager.ts` | `supabaseMentions`, `supabaseEnvNames`, `tables`, `authMethods` |
+| `src/lib/fileManagerPortableSyncService.ts` | `supabaseMentions`, `tables` |
+| `src/lib/offlineQueue.ts` | `supabaseMentions`, `supabaseImports`, `supabaseSdkPackage` |
+| `src/lib/ownerConsole.ts` | `supabaseMentions`, `edgeFunctionWrappers` |
+| `src/lib/supabase.ts` | `supabaseMentions`, `supabaseImports`, `supabaseSdkPackage`, `supabaseEnvNames`, `legacyV1Paths`, `authMethods` |
+| `src/lib/supabaseAuthFetch.ts` | `supabaseMentions` |
+
+#### Frontend pages and service worker
+
+| File | Recognized categories |
+|---|---|
+| `src/pages/AdvancedSettingsPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/CaseAlertPanel.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/CaseAlertsPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/CaseDeletePage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/CaseDocumentManagementPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/CaseOperationsPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/CaseStagePage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/CaspianMaritimePage.tsx` | `supabaseMentions`, `tables`, `edgeFunctions` |
+| `src/pages/ClientDocumentManagerPage.tsx` | `supabaseMentions`, `tables`, `authMethods` |
+| `src/pages/ControlCenterPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/CustomsAccountingVoucherPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/CustomsAccountingVoucherPrintPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/CustomsDocumentManagerPage.tsx` | `supabaseMentions`, `tables`, `authMethods` |
+| `src/pages/CustomsOfficesPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/CustomsPendingReportPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/DashboardPage.tsx` | `supabaseMentions`, `rpc` |
+| `src/pages/DeclarationChecklistPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/DeclarationOperationsChecklistPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/DeclarationRegistrationPage.tsx` | `supabaseMentions`, `tables`, `rpc`, `storageBuckets` |
+| `src/pages/DesktopHomePage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/DocumentExtractionPage.tsx` | `supabaseMentions`, `tables`, `storageBuckets`, `authMethods` |
+| `src/pages/DutiesCalculationPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/EnterpriseERPPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/ExitPage.tsx` | `supabaseMentions`, `tables`, `rpc`, `authMethods` |
+| `src/pages/FileManagerPage.tsx` | `supabaseMentions`, `tables`, `rpc`, `edgeFunctions` |
+| `src/pages/FinancePage.tsx` | `supabaseMentions`, `tables`, `rpc`, `storageBuckets` |
+| `src/pages/FinanceShipmentPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/KnowledgeCenterPage.tsx` | `supabaseMentions`, `tables`, `edgeFunctions`, `storageBuckets`, `authMethods` |
+| `src/pages/KnowledgeCenterV2Page.tsx` | `supabaseMentions`, `supabaseEnvNames`, `legacyV1Paths`, `tables`, `edgeFunctions`, `storageBuckets`, `authMethods` |
+| `src/pages/MainMenuPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/MaritimePage.tsx` | `supabaseMentions`, `tables`, `rpc`, `authMethods` |
+| `src/pages/MessengerIntegrationsPage.tsx` | `supabaseMentions`, `supabaseEnvNames`, `authMethods` |
+| `src/pages/OfficeAutomationPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/OperationsPage.tsx` | `supabaseMentions`, `tables`, `rpc`, `storageBuckets` |
+| `src/pages/PaymentRequestPrintPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/PdfStudioPage.tsx` | `supabaseMentions`, `tables`, `storageBuckets`, `authMethods` |
+| `src/pages/PermitRulesPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/PreDeclarationPage.tsx` | `supabaseMentions`, `supabaseEnvNames`, `tables`, `edgeFunctions`, `storageBuckets`, `authMethods` |
+| `src/pages/SettingsEnterprisePage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/ShareImportPage.tsx` | `supabaseMentions`, `supabaseEnvNames`, `tables`, `authMethods` |
+| `src/pages/ShipmentCaseLinkPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/ShipmentFirstPage.tsx` | `supabaseMentions`, `tables`, `rpc`, `edgeFunctionWrappers`, `authMethods` |
+| `src/pages/ShipmentReportsPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/ShipmentShowcasePage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/ShippingManagementPage.tsx` | `supabaseMentions`, `tables` |
+| `src/pages/ValuationPage.tsx` | `supabaseMentions`, `tables`, `rpc` |
+| `src/pages/VesselMultiSourcePage.tsx` | `supabaseMentions`, `edgeFunctions` |
+| `src/pages/VesselSearchPage.tsx` | `supabaseMentions`, `edgeFunctions` |
+| `src/pages/VesselTrackingPage.tsx` | `supabaseMentions`, `tables` |
+| `src/sw.ts` | `supabaseMentions` |
+| `src/types/supabase.ts` | `supabaseMentions` |
+
+#### Local Edge Function source, Worker and Wrangler configuration
+
+| File | Recognized categories |
+|---|---|
+| `supabase/functions/ai-assistant/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/ai-core/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/ai-operator/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/knowledge-ai/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/messenger-gateway/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/owner-console/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/scan-chat-file/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/send-chat-push/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `supabase/functions/send-reminders/index.ts` | `supabaseMentions`, `supabaseSdkPackage`, `supabaseEnvNames` |
+| `worker/cloudflare-auth-profile.ts` | `supabaseMentions`, `legacyV1Paths` |
+| `worker/customs-declaration-workflow-api.ts` | `supabaseMentions` |
+| `worker/declaration-exit-api.ts` | `supabaseMentions` |
+| `worker/index.ts` | `supabaseMentions`, `supabaseEnvNames`, `legacyV1Paths` |
+| `worker/migration-staging.ts` | `supabaseMentions`, `legacyV1Paths` |
+| `worker/supabaseAuthProxy.ts` | `supabaseMentions`, `supabaseEnvNames`, `legacyV1Paths` |
+| `wrangler.jsonc` | `supabaseMentions`, `supabaseEnvNames`, `supabaseHosts` |
+| `wrangler.migration-staging.jsonc` | `supabaseMentions` |
+
+### Inventory interpretation and sequencing constraints
+
+- The path list is deliberately broader than active frontend imports. It includes a local source tree for Edge Functions, Worker proxy/helper code, a service worker, and generated TypeScript types.
+- The scanner found **one literal Supabase host** in checked-in config, not a request capture. Dynamic URLs can still be assembled at runtime; final acceptance must include code search and browser/network tests.
+- The 76 RPC names are not limited to the 14 requested for the initial business-workflow port. The other RPCs include finance, chat, reminders, push, sessions, and knowledge operations. Each must either be ported or removed with its caller; removing the SDK alone is insufficient.
+- The 64 table references include direct SDK table names. They are not a complete D1 schema inventory and must not be used to alter or rebuild existing D1 tables.
+- The current staging Wrangler config points its D1 migration directory at `supabase/migrations-cloudflare`. Preserve that entire migration history; relocate it in a dedicated repository-only PR before deleting or renaming the directory.
+- **Proxy retirement ordering:** immediately changing the legacy catch-all to HTTP 410 would break any remaining frontend or service-worker caller listed above. Complete the corresponding D1 frontend migrations and test them first; then make 410 behavior a separate deployable PR.
+- Open draft PR #340 currently includes a D1-authenticated bridge that still verifies requests through a Supabase Edge Function. It must be redesigned to a Worker-native/D1-only webhook or inbox boundary before that PR can be merged as part of a no-Supabase runtime.
+
