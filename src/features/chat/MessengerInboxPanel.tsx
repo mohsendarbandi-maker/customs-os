@@ -9,7 +9,7 @@ type MessageLog={id:string;connection_id:string;direction:string;message_type:st
 const platformName=(value:string)=>value==='bale'?'بله':value==='telegram'?'تلگرام':value;
 const stamp=(value:string)=>new Intl.DateTimeFormat('fa-IR-u-ca-persian',{timeZone:'Asia/Tehran',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 
-export const MessengerInboxPanel:React.FC<{onClose:()=>void}>=({onClose})=>{
+export const MessengerInboxPanel:React.FC<{onClose:()=>void;embedded?:boolean}>=({onClose,embedded=false})=>{
  const[connections,setConnections]=useState<Connection[]>([]);
  const[chats,setChats]=useState<MessengerChat[]>([]);
  const[selectedId,setSelectedId]=useState('');
@@ -92,8 +92,8 @@ export const MessengerInboxPanel:React.FC<{onClose:()=>void}>=({onClose})=>{
   finally{setBusy(false);}
  };
 
- return <div className="fixed inset-0 z-[860] bg-black/55 flex items-end md:items-center justify-center" onClick={onClose}>
-  <section dir="rtl" className="w-full h-[94dvh] md:h-[min(760px,88vh)] md:max-w-5xl rounded-t-3xl md:rounded-2xl border app-border bg-[var(--surface)] shadow-2xl overflow-hidden flex flex-col" onClick={e=>e.stopPropagation()}>
+ return <div className={embedded?'flex-1 min-h-0 min-w-0 flex flex-col':'fixed inset-0 z-[860] bg-black/55 flex items-end md:items-center justify-center'} onClick={embedded?undefined:onClose}>
+  <section dir="rtl" className={embedded?'w-full h-full min-h-0 border-0 bg-[var(--surface)] overflow-hidden flex flex-col':'w-full h-[94dvh] md:h-[min(760px,88vh)] md:max-w-5xl rounded-t-3xl md:rounded-2xl border app-border bg-[var(--surface)] shadow-2xl overflow-hidden flex flex-col'} onClick={e=>e.stopPropagation()}>
    <header className="shrink-0 flex items-center justify-between gap-3 p-4 border-b app-border">
     <div className="flex items-center gap-3 min-w-0"><span className="h-10 w-10 rounded-xl bg-[var(--surface-2)] grid place-items-center"><MessageSquare size={19}/></span><div className="min-w-0"><b>صندوق بله و تلگرام</b><p className="text-xs app-muted mt-1">فقط گفتگوهایی که به ربات پیام داده‌اند · پاسخ متنی از سایت</p></div></div>
     <div className="flex items-center gap-2"><button type="button" onClick={()=>void refresh()} disabled={busy||loading} className="h-10 w-10 rounded-xl border app-border grid place-items-center disabled:opacity-40" title="تازه‌سازی"><RefreshCw size={17}/></button><button type="button" onClick={onClose} className="h-10 w-10 rounded-xl border app-border grid place-items-center" aria-label="بستن"><X size={18}/></button></div>
