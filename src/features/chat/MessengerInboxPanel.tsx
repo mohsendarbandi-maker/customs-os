@@ -95,7 +95,7 @@ export const MessengerInboxPanel:React.FC<{onClose:()=>void}>=({onClose})=>{
  return <div className="fixed inset-0 z-[860] bg-black/55 flex items-end md:items-center justify-center" onClick={onClose}>
   <section dir="rtl" className="w-full h-[94dvh] md:h-[min(760px,88vh)] md:max-w-5xl rounded-t-3xl md:rounded-2xl border app-border bg-[var(--surface)] shadow-2xl overflow-hidden flex flex-col" onClick={e=>e.stopPropagation()}>
    <header className="shrink-0 flex items-center justify-between gap-3 p-4 border-b app-border">
-    <div className="flex items-center gap-3 min-w-0"><span className="h-10 w-10 rounded-xl bg-[var(--surface-2)] grid place-items-center"><MessageSquare size={19}/></span><div className="min-w-0"><b>صندوق بله و تلگرام</b><p className="text-xs app-muted mt-1">گفتگوهای رباتی · پیام‌های دریافتی و پاسخ از سایت</p></div></div>
+    <div className="flex items-center gap-3 min-w-0"><span className="h-10 w-10 rounded-xl bg-[var(--surface-2)] grid place-items-center"><MessageSquare size={19}/></span><div className="min-w-0"><b>صندوق بله و تلگرام</b><p className="text-xs app-muted mt-1">فقط گفتگوهایی که به ربات پیام داده‌اند · پاسخ متنی از سایت</p></div></div>
     <div className="flex items-center gap-2"><button type="button" onClick={()=>void refresh()} disabled={busy||loading} className="h-10 w-10 rounded-xl border app-border grid place-items-center disabled:opacity-40" title="تازه‌سازی"><RefreshCw size={17}/></button><button type="button" onClick={onClose} className="h-10 w-10 rounded-xl border app-border grid place-items-center" aria-label="بستن"><X size={18}/></button></div>
    </header>
    {error&&<div role="alert" className="mx-3 mt-3 rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-xs text-red-500">{error}</div>}
