@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
-import{CheckCircle2,MessageSquare,RefreshCw,Send,X}from'lucide-react';
+import{MessageSquare,RefreshCw,Send,X}from'lucide-react';
 import{supabase}from'../../lib/supabase';
 
 type Connection={id:string;platform:string;display_name:string;enabled:boolean};
