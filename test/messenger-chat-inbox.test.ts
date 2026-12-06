@@ -36,7 +36,8 @@ describe('Telegram and Bale inbox in the organization chat area', () => {
 
   it('exposes the messenger inbox from the ChatPage without replacing internal conversations', () => {
     expect(chatPage).toContain('MessengerInboxPanel');
-    expect(chatPage).toContain('صندوق بله و تلگرام');
-    expect(chatPage).toContain('setMessengerInboxOpen(true)');
+    expect(chatPage).toContain("messengers:'بله و تلگرام'");
+    expect(chatPage).toContain("folder==='messengers'");
+    expect(chatPage).toContain('<MessengerInboxPanel embedded');
   });
 });
