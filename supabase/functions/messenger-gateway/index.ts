@@ -50,7 +50,7 @@ async function verifyD1Bridge(req:Request){
  const userId=req.headers.get("x-customs-bridge-user-id")||"",organizationId=req.headers.get("x-customs-bridge-organization-id")||"",
   role=req.headers.get("x-customs-bridge-role")||"",issuedAt=req.headers.get("x-customs-bridge-issued-at")||"",
   nonce=req.headers.get("x-customs-bridge-nonce")||"",provided=req.headers.get("x-customs-bridge-signature")||"";
- if(!uuid.test(userId)||!uuid.test(organizationId)||!["owner","admin"].includes(role)||!/^\\d{10}$/.test(issuedAt)||!uuid.test(nonce)||! /^[0-9a-f]{64}$/i.test(provided))throw new Error("AUTH_BRIDGE_INVALID");
+ if(!uuid.test(userId)||!uuid.test(organizationId)||!["owner","admin"].includes(role)||!/^\d{10}$/.test(issuedAt)||!uuid.test(nonce)||! /^[0-9a-f]{64}$/i.test(provided))throw new Error("AUTH_BRIDGE_INVALID");
  const timestamp=Number(issuedAt);
  if(!Number.isSafeInteger(timestamp)||Math.abs(Math.floor(Date.now()/1000)-timestamp)>60)throw new Error("AUTH_BRIDGE_EXPIRED");
  const body=new Uint8Array(await req.clone().arrayBuffer());
@@ -58,7 +58,7 @@ async function verifyD1Bridge(req:Request){
  const digest=await crypto.subtle.digest("SHA-256",body);
  const bodyHash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
  const path=req.headers.get("x-messenger-path")||new URL(req.url).pathname;
- const canonical=[req.method,path,userId,organizationId,role,issuedAt,nonce,bodyHash].join("\\n");
+ const canonical=[req.method,path,userId,organizationId,role,issuedAt,nonce,bodyHash].join("\n");
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secretValue),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  const expected=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(canonical)));
  const actual=Uint8Array.from(provided.match(/.{2}/g)||[],value=>parseInt(value,16));
@@ -73,7 +73,7 @@ async function verifyD1Bridge(req:Request){
  return {userId,p:p as Profile};
 }
 async function context(req:Request){
- const jwt=(req.headers.get("Authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ const jwt=(req.headers.get("Authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(jwt&&ANON){
   const anon=createClient(SB,ANON,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:"Bearer "+jwt}}});
   const {data,error}=await anon.auth.getUser(jwt);
