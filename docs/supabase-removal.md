@@ -91,8 +91,8 @@ These names are source-recovery requirements, not proof that the corresponding f
 - [x] Repository and current `main` source inspected read-only.
 - [x] Confirmed legacy frontend SDK, Worker proxy, environment bindings, and Wrangler variables remain.
 - [x] Identified the local Edge Function source folders and missing source set.
-- [ ] Attach the fresh CI-generated path-by-path scanner output to this inventory PR.
-- [ ] No runtime dependency has been removed in this inventory step.
+- [x] Attach the fresh CI-generated path-by-path scanner output to this inventory PR (run `47670139620`, artifact `15995674529`).
+- [x] No runtime dependency has been removed in this inventory step; this PR is inventory/tooling only.
 
 ## Fresh CI inventory snapshot — 2026-12-06
 
