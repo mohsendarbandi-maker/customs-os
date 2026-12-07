@@ -27,7 +27,7 @@ jobs:
           node-version: "20"
 
       - name: Test pgvector embedding and metadata serialization
-        run: node --test scripts/import-legacy-from-supabase.test.mjs
+        run: node --test scripts/import-legacy-from-supabase.node-test.mjs
 
       - name: Run importer or read-only dry run
         shell: bash
