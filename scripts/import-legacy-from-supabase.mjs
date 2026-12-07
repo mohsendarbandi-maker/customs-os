@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { pathToFileURL } from "node:url";
+import { Buffer } from "node:buffer";
 /**
  * Manual, one-off legacy row importer: Supabase read-only export -> Cloudflare D1.
  *
@@ -86,7 +87,13 @@ function getConfig() {
   return { accountId, apiToken, databaseId };
 }
 
+let cachedGitHubOidcToken = null;
+
 async function requestGitHubOidcToken() {
+  if (cachedGitHubOidcToken && cachedGitHubOidcToken.expiresAt > Date.now() + 60_000) {
+    return cachedGitHubOidcToken.token;
+  }
+
   const requestUrl = new URL(requiredEnv("ACTIONS_ID_TOKEN_REQUEST_URL"));
   const requestToken = requiredEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
   requestUrl.searchParams.set("audience", "customs-os-legacy-export");
@@ -102,6 +109,13 @@ async function requestGitHubOidcToken() {
   if (typeof payload?.value !== "string" || payload.value.split(".").length !== 3) {
     throw new Error("GitHub Actions did not return a valid OIDC JWT.");
   }
+
+  const claims = JSON.parse(Buffer.from(payload.value.split(".")[1], "base64url").toString("utf8"));
+  const expiresAt = Number(claims?.exp) * 1000;
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+    throw new Error("GitHub Actions returned an OIDC JWT without a valid expiry.");
+  }
+  cachedGitHubOidcToken = { token: payload.value, expiresAt };
   return payload.value;
 }
 
@@ -298,11 +312,12 @@ async function fetchSourcePage(table, offset, config) {
   url.searchParams.set("offset", String(offset));
   url.searchParams.set("limit", String(PAGE_SIZE));
 
+  const oidcToken = await requestGitHubOidcToken();
   const payload = await requestJson(url, {
     method: "GET",
     headers: {
       Accept: "application/json",
-      "x-github-oidc-token": config.exportToken,
+      "x-github-oidc-token": oidcToken,
     },
   }, `Supabase export ${table} offset=${offset}`, parseJsonLossless);
 
@@ -481,8 +496,7 @@ async function main() {
   const writeEnabled = process.argv.includes("--confirm-write");
 
   const config = getConfig();
-  config.exportToken = await requestGitHubOidcToken();
-  console.log("Source authorization: short-lived GitHub Actions OIDC token (custom audience).");
+  console.log("Source authorization: short-lived GitHub Actions OIDC token (custom audience; refreshed before expiry).");
   console.log(`Target D1 database: ${config.databaseId}`);
   console.log(`Allowlisted tables: ${TABLES.length}`);
   console.log(`Source page size: ${PAGE_SIZE}; D1 batch size: ${INSERT_BATCH_SIZE}`);
