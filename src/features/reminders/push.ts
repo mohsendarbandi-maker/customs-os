@@ -1,6 +1,7 @@
 import {supabase} from '../../lib/supabase';
 import {invokeEdgeFunction} from '../../lib/edgeFunction';
 import {isPwaInstalled} from './PwaLifecycle';
+import {usesD1OperationalModules,d1OperationalRequest,d1JsonBody} from './d1Api';
 
 const b64=(s:string)=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
 const supported=()=>typeof window!=='undefined'&&'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window&&window.isSecureContext;
@@ -42,6 +43,10 @@ export async function listPushDevices(){
  if(error)throw error; return data??[];
 }
 export async function setNotificationPreferences(values:Record<string,unknown>){
+ if(usesD1OperationalModules()){
+  await d1OperationalRequest('/api/reminders/preferences',{method:'PATCH',body:d1JsonBody(values)});
+  return;
+ }
  const user=(await supabase.auth.getUser()).data.user;if(!user)throw new Error('ورود به سامانه لازم است');
  const {error}=await supabase.from('notification_preferences').upsert({user_id:user.id,...values});if(error)throw error;
 }
