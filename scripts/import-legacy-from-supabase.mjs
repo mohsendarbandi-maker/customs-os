@@ -74,4 +74,131 @@ function getConfig() {
   if (!/^[a-f0-9]{32}$/i.test(accountId)) {
     throw new Error("CF_ACCOUNT_ID must be a 32-character hexadecimal Cloudflare account ID.");
   }
-  if (databaseId !==
+  if (databaseId !== EXPECTED_DATABASE_ID) {
+    throw new Error(`Refusing to use D1_DATABASE_ID other than the approved target ${EXPECTED_DATABASE_ID}.`);
+  }
+
+  return { exportKey, accountId, apiToken, databaseId };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function retryAfterMs(response) {
+  const value = response.headers.get("retry-after");
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 60_000);
+  const dateMs = Date.parse(value);
+  return Number.isFinite(dateMs) ? Math.max(0, Math.min(dateMs - Date.now(), 60_000)) : 0;
+}
+
+function summarizeApiError(payload) {
+  const messages = [];
+  if (Array.isArray(payload?.errors)) {
+    for (const item of payload.errors) {
+      if (item?.message) messages.push(String(item.message));
+    }
+  }
+  if (Array.isArray(payload?.messages)) {
+    for (const item of payload.messages) {
+      if (item?.message) messages.push(String(item.message));
+    }
+  }
+  if (messages.length) return messages.join("; ").slice(0, 1200);
+  return "API returned an unsuccessful response.";
+}
+
+function parseJsonLossless(input) {
+  let position = 0;
+
+  function whitespace() {
+    while (position < input.length && /\s/.test(input[position])) position += 1;
+  }
+
+  function parseString() {
+    const start = position;
+    if (input[position] !== '"') throw new Error("Expected JSON string.");
+    position += 1;
+    while (position < input.length) {
+      const character = input[position++];
+      if (character === '"') return JSON.parse(input.slice(start, position));
+      if (character === "\\") {
+        if (position >= input.length) throw new Error("Invalid JSON escape.");
+        position += 1;
+      }
+    }
+    throw new Error("Unterminated JSON string.");
+  }
+
+  function parseValue() {
+    whitespace();
+    const character = input[position];
+
+    if (character === '"') return parseString();
+    if (character === "{") {
+      position += 1;
+      const object = Object.create(null);
+      whitespace();
+      if (input[position] === "}") { position += 1; return object; }
+      while (position < input.length) {
+        whitespace();
+        const key = parseString();
+        whitespace();
+        if (input[position++] !== ":") throw new Error("Expected colon in JSON object.");
+        object[key] = parseValue();
+        whitespace();
+        const separator = input[position++];
+        if (separator === "}") return object;
+        if (separator !== ",") throw new Error("Expected comma in JSON object.");
+      }
+      throw new Error("Unterminated JSON object.");
+    }
+    if (character === "[") {
+      position += 1;
+      const array = [];
+      whitespace();
+      if (input[position] === "]") { position += 1; return array; }
+      while (position < input.length) {
+        array.push(parseValue());
+        whitespace();
+        const separator = input[position++];
+        if (separator === "]") return array;
+        if (separator !== ",") throw new Error("Expected comma in JSON array.");
+      }
+      throw new Error("Unterminated JSON array.");
+    }
+
+    const remainder = input.slice(position);
+    if (remainder.startsWith("true")) { position += 4; return true; }
+    if (remainder.startsWith("false")) { position += 5; return false; }
+    if (remainder.startsWith("null")) { position += 4; return null; }
+
+    const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(remainder);
+    if (number) {
+      position += number[0].length;
+      return new JsonNumber(number[0]);
+    }
+    throw new Error(`Invalid JSON value at character ${position}.`);
+  }
+
+  const value = parseValue();
+  whitespace();
+  if (position !== input.length) throw new Error(`Unexpected trailing JSON at character ${position}.`);
+  return value;
+}
+
+function stringifyLossless(value) {
+  if (value instanceof JsonNumber) return value.raw;
+  if (value === null) return "null";
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (Array.isArray(value)) return `[${value.map(stringifyLossless).join(",")}]`;
+  if (typeof value === "object") {
+    const entries = Object.keys(value).map((key) => `${JSON.stringify(key)}:${stringifyLossless(value[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  throw new Error("Encountered a non-JSON value in the source payload.");
+}
+
