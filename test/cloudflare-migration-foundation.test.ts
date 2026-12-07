@@ -45,7 +45,7 @@ describe('Cloudflare migration foundation', () => {
   });
 
   it('uses only resumable migration metadata tables in the initial D1 schema', () => {
-    const sql = read('../supabase/migrations-cloudflare/0001_migration_control.sql');
+    const sql = read('../migrations/cloudflare-d1/0001_migration_control.sql');
     expect(sql).toContain('_migration_manifest');
     expect(sql).toContain('_migration_table_state');
     expect(sql).toContain('_migration_chunk_checkpoint');
@@ -197,7 +197,7 @@ describe('Cloudflare migration foundation', () => {
 });
 describe('customs office reference restoration migration', () => {
   it('preserves the two source UUIDs and restores names and codes found in source metadata', () => {
-    const sql = read('../supabase/migrations-cloudflare/0002_restore_customs_offices_reference_rows.sql');
+    const sql = read('../migrations/cloudflare-d1/0002_restore_customs_offices_reference_rows.sql');
     expect(sql).toContain("'3aa9da26-3ded-40e4-8772-51c5f4d8385b'");
     expect(sql).toContain("'20100'");
     expect(sql).toContain("'منطقه آزاد تجاری صنعتی انزلی'");
@@ -208,7 +208,7 @@ describe('customs office reference restoration migration', () => {
   });
 
   it('is additive, idempotent, and protects customs-office code uniqueness', () => {
-    const sql = read('../supabase/migrations-cloudflare/0002_restore_customs_offices_reference_rows.sql');
+    const sql = read('../migrations/cloudflare-d1/0002_restore_customs_offices_reference_rows.sql');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS customs_offices_code_unique_idx');
     expect(sql.match(/ON CONFLICT\(id\) DO UPDATE SET/g)).toHaveLength(2);
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE|DELETE FROM)\b/i);
@@ -298,7 +298,7 @@ describe('Cloudflare registration orders vertical slice', () => {
   });
 
   it('defines additive D1 order-allocation storage and hard capacity/finalization triggers', () => {
-    const sql = read('../supabase/migrations-cloudflare/0006_registration_orders_api.sql');
+    const sql = read('../migrations/cloudflare-d1/0006_registration_orders_api.sql');
     expect(sql).toContain('registration_order_external_allocations');
     expect(sql).toContain('registration_orders_org_number_unique_idx');
     expect(sql).toContain('registration_order_external_allocation_before_insert');
