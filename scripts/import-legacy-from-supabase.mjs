@@ -190,6 +190,7 @@ function parseJsonLossless(input) {
 }
 
 function stringifyLossless(value) {
+  if (value instanceof JsonNumber) return value.raw;
   if (value === null) return "null";
   if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "boolean") return value ? "true" : "false";
