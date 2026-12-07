@@ -66,7 +66,7 @@ The staging authentication source currently identifies a single hard-coded stagi
 The Gemini handler currently reports `context_loaded: false`. The inspected implementation does not persist document extraction results to D1, does not connect retrieval to the knowledge repository, and does not implement a guarded AI Operator workflow. The staging Worker type/config inspected here does not wire a Telegram Bot token or Telegram archive endpoints.
 
 ## D1 schema and migration gap
-The only SQL file under `supabase/migrations-cloudflare` in the audited tree is `0001_migration_control.sql`. It creates the migration-control tables:
+The only SQL file under `migrations/cloudflare-d1` in the audited tree is `0001_migration_control.sql`. It creates the migration-control tables:
 - `_migration_manifest`
 - `_migration_table_state`
 - `_migration_chunk_checkpoint`
