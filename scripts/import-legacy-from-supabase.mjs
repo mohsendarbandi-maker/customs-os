@@ -314,7 +314,6 @@ function encodeBoundValue(value, table, column) {
   if (value === undefined || value === null || typeof value === "boolean") {
     throw new Error(`Unexpected value passed to bound encoder for ${table}.${column}.`);
   }
-  if (value instanceof JsonNumber) return value.raw;
   if (typeof value === "string") return value;
   if (Array.isArray(value) || (typeof value === "object" && value !== null)) {
     // Preserve JSON objects/arrays (embedding, metadata, etc.) as compact JSON text.
@@ -336,7 +335,8 @@ function buildInsert(sourceTable, row) {
     if (value === null || typeof value === "boolean" || value instanceof JsonNumber) {
       // Bound JSON scalar literals let SQLite restore NULL, INTEGER/REAL, and
       // boolean 1/0 values without interpolating any source data into SQL.
-      valueExpressions.push("json_extract(?, '
+      valueExpressions.push("json_extract(?, '$')");
+      params.push(value instanceof JsonNumber ? value.raw : value === null ? "null" : value ? "true" : "false");
     } else {
       valueExpressions.push("?");
       params.push(encodeBoundValue(value, sourceTable, column));
