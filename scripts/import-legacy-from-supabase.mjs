@@ -314,6 +314,7 @@ function encodeBoundValue(value, table, column) {
   if (value === undefined || value === null || typeof value === "boolean") {
     throw new Error(`Unexpected value passed to bound encoder for ${table}.${column}.`);
   }
+  if (value instanceof JsonNumber) return value.raw;
   if (typeof value === "string") return value;
   if (Array.isArray(value) || (typeof value === "object" && value !== null)) {
     // Preserve JSON objects/arrays (embedding, metadata, etc.) as compact JSON text.
@@ -332,11 +333,186 @@ function buildInsert(sourceTable, row) {
   const params = [];
   for (const column of columns) {
     const value = row[column];
-    if (value === null || typeof value === "boolean" || value instanceof JsonNumber) {
-      // Bound JSON scalar literals let SQLite restore NULL, INTEGER/REAL, and
-      // boolean 1/0 values without interpolating any source data into SQL.
-      valueExpressions.push("json_extract(?, '$')");
-      params.push(value instanceof JsonNumber ? value.raw : value === null ? "null" : value ? "true" : "false");
+    if (value === null || typeof value === "boolean") {
+      // These fixed JSON literals are still bound strings; json_extract maps
+      // null to SQL NULL and booleans to SQLite's integer 1/0 representation.
+      valueExpressions.push("json_extract(?, '
+    } else {
+      valueExpressions.push("?");
+      params.push(encodeBoundValue(value, sourceTable, column));
+    }
+  }
+
+  return {
+    sql: `INSERT OR IGNORE INTO ${target} (${quotedColumns}) VALUES (${valueExpressions.join(", ")})`,
+    params,
+  };
+}
+
+function d1QueryUrl(config) {
+  return `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/query`;
+}
+
+async function callD1(body, config, label) {
+  return requestJson(d1QueryUrl(config), {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.apiToken}`,
+    },
+    body: JSON.stringify(body),
+  }, label);
+}
+
+function readCount(payload, table, context) {
+  const result = payload?.result?.[0]?.results?.[0];
+  const count = result?.count;
+  const numericCount = typeof count === "number" ? count : Number(count);
+  if (!Number.isSafeInteger(numericCount) || numericCount < 0) {
+    throw new Error(`Could not read D1 COUNT(*) for ${table} (${context}).`);
+  }
+  return numericCount;
+}
+
+async function countD1Rows(sourceTable, config, context = "count") {
+  const target = quoteIdentifier(targetTable(sourceTable));
+  const payload = await callD1({ sql: `SELECT COUNT(*) AS count FROM ${target}` }, config, `D1 ${context} ${sourceTable}`);
+  return readCount(payload, sourceTable, context);
+}
+
+async function insertBatch(sourceTable, rows, config, firstRowNumber) {
+  const batch = rows.map((row) => buildInsert(sourceTable, row));
+  const payload = await callD1({ batch }, config, `D1 insert ${sourceTable} rows ${firstRowNumber}-${firstRowNumber + rows.length - 1}`);
+  if (!Array.isArray(payload?.result) || payload.result.length !== batch.length) {
+    throw new Error(`D1 returned an unexpected batch result for ${sourceTable} rows ${firstRowNumber}-${firstRowNumber + rows.length - 1}.`);
+  }
+  const failedIndex = payload.result.findIndex((item) => item?.success !== true);
+  if (failedIndex !== -1) {
+    throw new Error(`D1 batch statement ${failedIndex + 1}/${batch.length} did not report success for ${sourceTable}.`);
+  }
+}
+
+async function importTable(sourceTable, initialPage, expectedTotal, config) {
+  let offset = 0;
+  let insertedOrIgnored = 0;
+  let buffer = [];
+  const target = targetTable(sourceTable);
+
+  async function consumePage(page) {
+    const expectedRows = Math.min(PAGE_SIZE, expectedTotal - offset);
+    if (page.rows.length !== expectedRows) {
+      throw new Error(`Incomplete page for ${sourceTable} at offset ${offset}: expected ${expectedRows}, received ${page.rows.length}.`);
+    }
+
+    for (const row of page.rows) {
+      buffer.push(row);
+      insertedOrIgnored += 1;
+      if (buffer.length === INSERT_BATCH_SIZE) {
+        const firstRow = insertedOrIgnored - buffer.length + 1;
+        await insertBatch(sourceTable, buffer, config, firstRow);
+        buffer = [];
+        console.log(`  ${target}: processed ${insertedOrIgnored}/${expectedTotal} source rows`);
+      }
+    }
+    offset += page.rows.length;
+  }
+
+  let page = initialPage;
+  while (offset < expectedTotal) {
+    if (offset > 0) {
+      page = validatePage(await fetchSourcePage(sourceTable, offset, config), sourceTable, expectedTotal);
+    }
+    await consumePage(page);
+  }
+
+  if (buffer.length > 0) {
+    const firstRow = insertedOrIgnored - buffer.length + 1;
+    await insertBatch(sourceTable, buffer, config, firstRow);
+    console.log(`  ${target}: processed ${insertedOrIgnored}/${expectedTotal} source rows`);
+  }
+
+  if (insertedOrIgnored !== expectedTotal) {
+    throw new Error(`Pagination ended early for ${sourceTable}: processed ${insertedOrIgnored}, expected ${expectedTotal}.`);
+  }
+}
+
+async function main() {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    usage();
+    return;
+  }
+  if (!process.argv.includes("--confirm-write")) {
+    usage();
+    throw new Error("Refusing to write without the explicit --confirm-write flag.");
+  }
+
+  const config = getConfig();
+  console.log(`Target D1 database: ${config.databaseId}`);
+  console.log(`Allowlisted tables: ${TABLES.length}`);
+  console.log(`Source page size: ${PAGE_SIZE}; D1 batch size: ${INSERT_BATCH_SIZE}`);
+
+  // Read all source totals and target counts before the first write. This also
+  // validates that each allowlisted target table exists and is not over-counted.
+  const preflight = new Map();
+  for (const table of TABLES) {
+    const firstPage = await fetchSourcePage(table, 0, config);
+    const currentD1Count = await countD1Rows(table, config, "preflight count");
+    if (currentD1Count > firstPage.total) {
+      throw new Error(`Safety check failed for ${table}: D1 already has ${currentD1Count} rows but source reports ${firstPage.total}. No imports have started.`);
+    }
+    if (firstPage.rows.length !== Math.min(PAGE_SIZE, firstPage.total)) {
+      throw new Error(`Source first page for ${table} is incomplete. No imports have started.`);
+    }
+    preflight.set(table, { firstPage, total: firstPage.total, currentD1Count });
+    console.log(`Preflight ${table}: source=${firstPage.total}, current D1=${currentD1Count}`);
+  }
+
+  const importErrors = new Map();
+  for (const table of TABLES) {
+    const state = preflight.get(table);
+    console.log(`Importing ${table} -> ${targetTable(table)} ...`);
+    try {
+      await importTable(table, state.firstPage, state.total, config);
+    } catch (error) {
+      importErrors.set(table, error instanceof Error ? error.message : String(error));
+      console.error(`  FAILED ${table}: ${importErrors.get(table)}`);
+    }
+  }
+
+  console.log("\nFinal row-count verification");
+  let mismatchCount = 0;
+  for (const table of TABLES) {
+    const state = preflight.get(table);
+    try {
+      const d1Count = await countD1Rows(table, config, "final count");
+      const matches = d1Count === state.total;
+      const errorSuffix = importErrors.has(table) ? `; import error: ${importErrors.get(table)}` : "";
+      console.log(`${table}: source=${state.total} | D1 legacy_${table}=${d1Count} | ${matches ? "MATCH" : "MISMATCH"}${errorSuffix}`);
+      if (!matches || importErrors.has(table)) mismatchCount += 1;
+    } catch (error) {
+      mismatchCount += 1;
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`${table}: source=${state.total} | D1 count=ERROR | ${message}`);
+    }
+  }
+
+  if (mismatchCount > 0) {
+    console.error(`\nImport finished with ${mismatchCount} table(s) requiring attention.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log("\nAll seven source totals match their D1 legacy table counts.");
+}
+
+main().catch((error) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`\nLegacy import aborted: ${message}`);
+  process.exitCode = 1;
+});
+)");
+      params.push(value === null ? "null" : value ? "true" : "false");
     } else {
       valueExpressions.push("?");
       params.push(encodeBoundValue(value, sourceTable, column));
