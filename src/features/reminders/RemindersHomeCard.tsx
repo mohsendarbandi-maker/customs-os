@@ -4,8 +4,9 @@ import {AlertCircle,ArrowLeft,Bell} from 'lucide-react';
 import {addJalaliDays,startOfTehranDay} from '../../lib/jalali';
 import {useQuery} from '@tanstack/react-query';
 import {supabase} from '../../lib/supabase';
+import {usesD1OperationalModules,d1OperationalRequest} from './d1Api';
 export const RemindersHomeCard:React.FC=()=>{
- const {data}=useQuery({queryKey:['reminders-home-card'],queryFn:async()=>{const now=new Date();const start=startOfTehranDay(now);const end=addJalaliDays(start,1);const [open,overdue]=await Promise.all([
+ const {data}=useQuery({queryKey:['reminders-home-card'],queryFn:async()=>{const now=new Date();const start=startOfTehranDay(now);const end=addJalaliDays(start,1);if(usesD1OperationalModules()){const params=new URLSearchParams({dayStart:start.toISOString(),dayEnd:end.toISOString(),now:now.toISOString()});const payload=await d1OperationalRequest<{overview?:{today_count?:number|null;overdue_count?:number|null}}>('/api/reminders/overview?'+params.toString());return{today:Number(payload.overview?.today_count??0),overdue:Number(payload.overview?.overdue_count??0)};}const [open,overdue]=await Promise.all([
   supabase.from('operational_reminders').select('id',{count:'exact',head:true}).eq('status','open').gte('due_at',start.toISOString()).lt('due_at',end.toISOString()),
   supabase.from('operational_reminders').select('id',{count:'exact',head:true}).eq('status','open').lt('due_at',now.toISOString())
  ]);return{today:open.count??0,overdue:overdue.count??0};},staleTime:30000});
