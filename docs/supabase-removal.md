@@ -322,4 +322,4 @@ SHA-256 was calculated over the raw decoded GitHub blob bytes before and after t
 | `0021_file_asset_locations.sql` | 1,454 | `e242340abeb32340e286382c9b8be5b0f382e7655a609435809c2d331a9d288d` |
 | `0022_shipment_document_extractions.sql` | 873 | `a7813192b1dce8d52c382bceca76e6cddd85bde9f230e15f6075d334d1dd4578` |
 
-Total: **17 files, 108,751 bytes**. All 17 before/after SHA-256 comparisons matched. No D1 migration was applied to any database as part of this relocation.
+Total: **17 files, 106,743 bytes**. All 17 before/after SHA-256 comparisons matched. No D1 migration was applied to any database as part of this relocation.
