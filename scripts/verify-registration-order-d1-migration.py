@@ -6,8 +6,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = (
-    ROOT / "supabase/migrations-cloudflare/0006_registration_orders_api.sql",
-    ROOT / "supabase/migrations-cloudflare/0007_registration_order_integer_capacity.sql",
+    ROOT / "migrations/cloudflare-d1/0006_registration_orders_api.sql",
+    ROOT / "migrations/cloudflare-d1/0007_registration_order_integer_capacity.sql",
 )
 
 def expect_integrity(action, marker):

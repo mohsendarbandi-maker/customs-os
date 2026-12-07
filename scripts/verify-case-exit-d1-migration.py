@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase/migrations-cloudflare/0013_case_exit_operations.sql"
+MIGRATION = ROOT / "migrations/cloudflare-d1/0013_case_exit_operations.sql"
 
 
 def must_fail(fn, message: str) -> None:

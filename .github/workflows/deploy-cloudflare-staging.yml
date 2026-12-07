@@ -18,7 +18,7 @@ on:
       - "worker/registration-orders-api.ts"
       - "test/cloudflare-migration-foundation.test.ts"
       - "wrangler.migration-staging.jsonc"
-      - "supabase/migrations-cloudflare/**"
+      - "migrations/cloudflare-d1/**"
       - "package.json"
       - "vite.config.ts"
       - ".github/workflows/deploy-cloudflare-staging.yml"
