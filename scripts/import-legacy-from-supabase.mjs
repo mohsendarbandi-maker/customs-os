@@ -475,4 +475,41 @@ async function main() {
     const state = preflight.get(table);
     console.log(`Importing ${table} -> ${targetTable(table)} ...`);
     try {
-  
+      await importTable(table, state.firstPage, state.total, config);
+    } catch (error) {
+      importErrors.set(table, error instanceof Error ? error.message : String(error));
+      console.error(`  FAILED ${table}: ${importErrors.get(table)}`);
+    }
+  }
+
+  console.log("\nFinal row-count verification");
+  let mismatchCount = 0;
+  for (const table of TABLES) {
+    const state = preflight.get(table);
+    try {
+      const d1Count = await countD1Rows(table, config, "final count");
+      const matches = d1Count === state.total;
+      const errorSuffix = importErrors.has(table) ? `; import error: ${importErrors.get(table)}` : "";
+      console.log(`${table}: source=${state.total} | D1 legacy_${table}=${d1Count} | ${matches ? "MATCH" : "MISMATCH"}${errorSuffix}`);
+      if (!matches || importErrors.has(table)) mismatchCount += 1;
+    } catch (error) {
+      mismatchCount += 1;
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`${table}: source=${state.total} | D1 count=ERROR | ${message}`);
+    }
+  }
+
+  if (mismatchCount > 0) {
+    console.error(`\nImport finished with ${mismatchCount} table(s) requiring attention.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log("\nAll seven source totals match their D1 legacy table counts.");
+}
+
+main().catch((error) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`\nLegacy import aborted: ${message}`);
+  process.exitCode = 1;
+});
