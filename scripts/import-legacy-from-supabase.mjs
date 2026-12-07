@@ -312,4 +312,63 @@ function quoteIdentifier(identifier) {
 }
 
 function encodeBoundValue(value, table, column) {
-  if (value === undefined || value === null || typeof value =
+  if (value === undefined || value === null || typeof value === "boolean") {
+    throw new Error(`Unexpected value passed to bound encoder for ${table}.${column}.`);
+  }
+  if (value instanceof JsonNumber) return value.raw;
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) || (typeof value === "object" && value !== null)) {
+    // Preserve JSON objects/arrays (embedding, metadata, etc.) as compact JSON text.
+    return stringifyLossless(value);
+  }
+  throw new Error(`Unsupported source value for ${table}.${column}.`);
+}
+
+function buildInsert(sourceTable, row) {
+  const columns = Object.keys(row).sort();
+  if (columns.length === 0) throw new Error(`Source returned an empty row for ${sourceTable}.`);
+
+  const target = quoteIdentifier(targetTable(sourceTable));
+  const quotedColumns = columns.map(quoteIdentifier).join(", ");
+  const valueExpressions = [];
+  const params = [];
+  for (const column of columns) {
+    const value = row[column];
+    if (value === null || typeof value === "boolean") {
+      // These fixed JSON literals are still bound strings; json_extract maps
+      // null to SQL NULL and booleans to SQLite's integer 1/0 representation.
+      valueExpressions.push("json_extract(?, '$')");
+      params.push(value === null ? "null" : value ? "true" : "false");
+    } else {
+      valueExpressions.push("?");
+      params.push(encodeBoundValue(value, sourceTable, column));
+    }
+  }
+
+  return {
+    sql: `INSERT OR IGNORE INTO ${target} (${quotedColumns}) VALUES (${valueExpressions.join(", ")})`,
+    params,
+  };
+}
+
+function d1QueryUrl(config) {
+  return `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/query`;
+}
+
+async function callD1(body, config, label) {
+  return requestJson(d1QueryUrl(config), {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.apiToken}`,
+    },
+    body: JSON.stringify(body),
+  }, label);
+}
+
+function readCount(payload, table, context) {
+  const result = payload?.result?.[0]?.results?.[0];
+  const count = result?.count;
+  const numericCount = typeof count === "number" ? count : Number(count);
+  if (!Number.isSafeInteger(numeric
