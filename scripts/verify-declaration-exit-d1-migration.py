@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase/migrations-cloudflare/0012_customs_declaration_exit_checklists.sql"
+MIGRATION = ROOT / "migrations/cloudflare-d1/0012_customs_declaration_exit_checklists.sql"
 
 
 def must_fail(fn, message: str) -> None:
