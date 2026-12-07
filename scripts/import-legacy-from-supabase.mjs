@@ -255,4 +255,61 @@ async function requestJson(url, options, label, parsePayload = JSON.parse) {
 
       const backoffMs = Math.min(1000 * (2 ** (attempt - 1)), 15_000);
       const serverDelayMs = error instanceof HttpError ? error.retryAfterMs : 0;
-     
+      const waitMs = Math.max(backoffMs, serverDelayMs);
+      console.warn(`${label}: transient failure (${attempt}/${MAX_ATTEMPTS}); retrying in ${waitMs} ms.`);
+      await sleep(waitMs);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(`${label}: request failed.`);
+}
+
+function validatePage(payload, table, expectedTotal) {
+  const total = payload?.total instanceof JsonNumber ? Number(payload.total.raw) : payload?.total;
+  if (!Number.isSafeInteger(total) || total < 0 || !Array.isArray(payload.rows)) {
+    throw new Error(`Source response for ${table} must contain a non-negative integer total and a rows array.`);
+  }
+  if (expectedTotal !== undefined && total !== expectedTotal) {
+    throw new Error(`Source total for ${table} changed during pagination (${expectedTotal} -> ${total}).`);
+  }
+  for (let index = 0; index < payload.rows.length; index += 1) {
+    const row = payload.rows[index];
+    if (!row || typeof row !== "object" || Array.isArray(row)) {
+      throw new Error(`Source returned a non-object row for ${table} at page row ${index}.`);
+    }
+  }
+  return { total, rows: payload.rows };
+}
+
+async function fetchSourcePage(table, offset, config) {
+  const url = new URL(SOURCE_URL);
+  url.searchParams.set("table", table);
+  url.searchParams.set("offset", String(offset));
+  url.searchParams.set("limit", String(PAGE_SIZE));
+
+  const payload = await requestJson(url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      "x-export-key": config.exportKey,
+    },
+  }, `Supabase export ${table} offset=${offset}`, parseJsonLossless);
+
+  return validatePage(payload, table);
+}
+
+function targetTable(sourceTable) {
+  // The only callers pass a TABLES allowlist member, never user input.
+  if (!TABLES.includes(sourceTable)) throw new Error(`Table is not allowlisted: ${sourceTable}`);
+  return `legacy_${sourceTable}`;
+}
+
+function quoteIdentifier(identifier) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(identifier)) {
+    throw new Error(`Unsafe SQL identifier returned by source: ${identifier}`);
+  }
+  return `"${identifier}"`;
+}
+
+function encodeBoundValue(value, table, column) {
+  if (value === undefined || value === null || typeof value =
