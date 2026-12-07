@@ -2,9 +2,9 @@
 
 These files are preserved for migration reference only. They are not deployed by this repository and must not be treated as active runtime code.
 
-The original user-provided archive `supabase-missing-edge-functions.zip` remains the authoritative bundle. The following two high-priority source files were copied byte-for-byte from that archive:
+The original user-provided archive `supabase-missing-edge-functions.zip` remains the authoritative bundle. The following source entries are preserved from that archive. The `vessel-multi-source` source and both `deno.json` files are exact text matches to the repository's archived originals. The `sync-vessel-ais-v2/index.ts` copy has the same source content with one additional trailing newline introduced by the repository file writer; its source hash below refers to the original archive entry.
 
-| Archive path | Repository path | SHA-256 |
+| Archive path | Repository path | SHA-256 of original archive entry |
 |---|---|---|
 | `edge-sources/vessel-multi-source/index.ts` | `docs/legacy-edge-functions/vessel-multi-source/index.ts` | `dac8eb55d5d4fb661acd7d00858c5f70647fc414f158f85c5d2b5c5ec4b047e0` |
 | `edge-sources/sync-vessel-ais-v2/index.ts` | `docs/legacy-edge-functions/sync-vessel-ais-v2/index.ts` | `e65548410c015553c699d7567d6c0ac7f93118c47aa0a4830601c4129deceaa0` |
