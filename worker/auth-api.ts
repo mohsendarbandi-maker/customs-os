@@ -453,7 +453,7 @@ async function handleLogin(
 
     credential = await database.prepare(
       'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
-      'NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
+      'p.client_id, p.full_name, p.phone, p.is_active ' +
       'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
       'WHERE c.email = ? LIMIT 1',
     ).bind(email).first<ProfileCredentialRow>();
