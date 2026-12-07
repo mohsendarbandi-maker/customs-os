@@ -423,4 +423,56 @@ async function importTable(sourceTable, initialPage, expectedTotal, config) {
   let page = initialPage;
   while (offset < expectedTotal) {
     if (offset > 0) {
-      p
+      page = validatePage(await fetchSourcePage(sourceTable, offset, config), sourceTable, expectedTotal);
+    }
+    await consumePage(page);
+  }
+
+  if (buffer.length > 0) {
+    const firstRow = insertedOrIgnored - buffer.length + 1;
+    await insertBatch(sourceTable, buffer, config, firstRow);
+    console.log(`  ${target}: processed ${insertedOrIgnored}/${expectedTotal} source rows`);
+  }
+
+  if (insertedOrIgnored !== expectedTotal) {
+    throw new Error(`Pagination ended early for ${sourceTable}: processed ${insertedOrIgnored}, expected ${expectedTotal}.`);
+  }
+}
+
+async function main() {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    usage();
+    return;
+  }
+  if (!process.argv.includes("--confirm-write")) {
+    usage();
+    throw new Error("Refusing to write without the explicit --confirm-write flag.");
+  }
+
+  const config = getConfig();
+  console.log(`Target D1 database: ${config.databaseId}`);
+  console.log(`Allowlisted tables: ${TABLES.length}`);
+  console.log(`Source page size: ${PAGE_SIZE}; D1 batch size: ${INSERT_BATCH_SIZE}`);
+
+  // Read all source totals and target counts before the first write. This also
+  // validates that each allowlisted target table exists and is not over-counted.
+  const preflight = new Map();
+  for (const table of TABLES) {
+    const firstPage = await fetchSourcePage(table, 0, config);
+    const currentD1Count = await countD1Rows(table, config, "preflight count");
+    if (currentD1Count > firstPage.total) {
+      throw new Error(`Safety check failed for ${table}: D1 already has ${currentD1Count} rows but source reports ${firstPage.total}. No imports have started.`);
+    }
+    if (firstPage.rows.length !== Math.min(PAGE_SIZE, firstPage.total)) {
+      throw new Error(`Source first page for ${table} is incomplete. No imports have started.`);
+    }
+    preflight.set(table, { firstPage, total: firstPage.total, currentD1Count });
+    console.log(`Preflight ${table}: source=${firstPage.total}, current D1=${currentD1Count}`);
+  }
+
+  const importErrors = new Map();
+  for (const table of TABLES) {
+    const state = preflight.get(table);
+    console.log(`Importing ${table} -> ${targetTable(table)} ...`);
+    try {
+  
