@@ -202,3 +202,57 @@ function stringifyLossless(value) {
   throw new Error("Encountered a non-JSON value in the source payload.");
 }
 
+async function requestJson(url, options, label, parsePayload = JSON.parse) {
+  let lastError;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      const text = await response.text();
+      let payload;
+      try {
+        payload = text ? parsePayload(text) : {};
+      } catch {
+        throw new HttpError(`${label}: server returned invalid JSON (HTTP ${response.status}).`, {
+          status: response.status,
+          retryable: RETRYABLE_HTTP_STATUSES.has(response.status) || response.status >= 500,
+          retryAfterMs: retryAfterMs(response),
+        });
+      }
+
+      if (!response.ok) {
+        const detail = summarizeApiError(payload);
+        throw new HttpError(`${label}: HTTP ${response.status}: ${detail}`, {
+          status: response.status,
+          retryable: RETRYABLE_HTTP_STATUSES.has(response.status),
+          retryAfterMs: retryAfterMs(response),
+        });
+      }
+
+      if (payload?.success === false) {
+        const detail = summarizeApiError(payload);
+        const retryable = /busy|temporar|timeout|rate.?limit|overload|unavailable|internal/i.test(detail);
+        throw new HttpError(`${label}: ${detail}`, { retryable });
+      }
+
+      if (Array.isArray(payload?.result)) {
+        const failed = payload.result.find((item) => item?.success === false || (Array.isArray(item?.errors) && item.errors.length));
+        if (failed) {
+          const detail = summarizeApiError(failed);
+          const retryable = /busy|temporar|timeout|rate.?limit|overload|unavailable|internal/i.test(detail);
+          throw new HttpError(`${label}: ${detail}`, { retryable });
+        }
+      }
+
+      return payload;
+    } catch (error) {
+      lastError = error;
+      const retryable = error instanceof HttpError ? error.retryable : error instanceof TypeError || error?.name === "TimeoutError";
+      if (!retryable || attempt === MAX_ATTEMPTS) break;
+
+      const backoffMs = Math.min(1000 * (2 ** (attempt - 1)), 15_000);
+      const serverDelayMs = error instanceof HttpError ? error.retryAfterMs : 0;
+     
