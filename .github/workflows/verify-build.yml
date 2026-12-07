@@ -46,6 +46,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Legacy importer serialization tests
+        run: node --test scripts/import-legacy-from-supabase.node-test.mjs
+
       - name: Unit tests
         run: npm test
       - name: Verify Cloudflare D1 case permits migration with SQLite
@@ -122,6 +125,10 @@ jobs:
 
       - name: Check Supabase reminder function
         run: deno check --node-modules-dir=auto supabase/functions/send-reminders/index.ts
+
+      - name: Check temporary read-only legacy exporter
+        run: deno check --node-modules-dir=auto supabase/functions/tmp-readonly-export/index.ts
+
       - name: Cloudflare Worker dry run
         run: npx wrangler@4 deploy --dry-run --config wrangler.migration-staging.jsonc
 
