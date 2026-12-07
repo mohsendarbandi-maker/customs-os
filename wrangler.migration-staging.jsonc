@@ -31,7 +31,7 @@
       "binding": "MIGRATION_DB",
       "database_name": "customs-os-migration-staging",
       "database_id": "b938fa3c-4995-4d27-aeda-f72f2d484a3c",
-      "migrations_dir": "supabase/migrations-cloudflare"
+      "migrations_dir": "migrations/cloudflare-d1"
     }
   ],
   "secrets": {
