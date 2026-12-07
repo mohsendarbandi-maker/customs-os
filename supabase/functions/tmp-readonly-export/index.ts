@@ -16,20 +16,29 @@ const TABLES = new Set([
   "knowledge_chunks",
 ]);
 
-let jwksCache: { keys: JsonWebKey[]; expiresAt: number } | null = null;
+interface GitHubSigningKey extends JsonWebKey {
+  kid?: string;
+}
 
-function decodeBase64Url(value: string): Uint8Array {
+let jwksCache: { keys: GitHubSigningKey[]; expiresAt: number } | null = null;
+
+function decodeBase64Url(value: string): ArrayBuffer {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
   const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
   const binary = atob(padded);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return buffer;
 }
 
 function decodeJwtJson<T>(part: string): T {
   return JSON.parse(new TextDecoder().decode(decodeBase64Url(part))) as T;
 }
 
-async function getSigningKeys(forceRefresh = false): Promise<JsonWebKey[]> {
+async function getSigningKeys(forceRefresh = false): Promise<GitHubSigningKey[]> {
   if (!forceRefresh && jwksCache && jwksCache.expiresAt > Date.now()) {
     return jwksCache.keys;
   }
@@ -41,7 +50,7 @@ async function getSigningKeys(forceRefresh = false): Promise<JsonWebKey[]> {
   });
   if (!response.ok) throw new Error("GitHub OIDC signing keys are unavailable.");
 
-  const payload = await response.json() as { keys?: JsonWebKey[] };
+  const payload = await response.json() as { keys?: GitHubSigningKey[] };
   if (!Array.isArray(payload.keys) || payload.keys.length === 0) {
     throw new Error("GitHub OIDC signing-key set is empty.");
   }
