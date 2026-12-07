@@ -38,7 +38,7 @@ A static scan cannot discover dynamically assembled paths/names, indirect calls 
 | `worker/supabaseAuthProxy.ts` | Adds Supabase-specific Auth headers for token requests | Delete in the Worker-proxy retirement PR |
 | `package.json` | Runtime dependency `@supabase/supabase-js`; Supabase CLI type-generation script | Remove the dependency and script after the last source import and generated-type dependency are removed |
 | `wrangler.jsonc` | Defines `SUPABASE_URL` and `SUPABASE_ANON_KEY`; Worker-first paths include legacy proxy route families | Remove Supabase vars and obsolete proxy path entries in the Worker retirement PR |
-| `wrangler.migration-staging.jsonc` | D1 migration directory is currently `migrations/cloudflare-d1`; this is a path dependency, not a runtime Supabase API call | Preserve every existing D1 migration file. Move the directory to a neutral path and update Wrangler configuration before any removal of the `supabase/` directory |
+| `wrangler.migration-staging.jsonc` | D1 migration directory is now `migrations/cloudflare-d1`; this is a path dependency, not a runtime Supabase API call | Preserve all 17 existing migration files byte-for-byte; PR #342 relocates the directory and updates the staging Wrangler path |
 | `supabase/functions/` | Local source exists for a subset of deployed Edge Functions | Port the available source into Worker-native modules and retire the Supabase forwarder only after callsites and scheduled/webhook behavior pass D1 staging tests |
 
 ## Local Edge Function source inventory
@@ -70,7 +70,7 @@ These names are source-recovery requirements, not proof that the corresponding f
 ## Existing D1 and migration constraints
 
 - `CUSTOMS_AUTH_DB` is already declared in the production Worker `Env`; the D1 APIs currently present in `worker/` must be preserved and extended.
-- `migrations/cloudflare-d1/` contains Cloudflare/D1 migration SQL and is referenced by the staging Wrangler config. Its path must be relocated before the final acceptance rule “no Supabase references outside docs” can be met.
+- `migrations/cloudflare-d1/` contains the preserved Cloudflare/D1 migration history. PR #342 relocates it from `supabase/migrations-cloudflare/`; the `supabase/` prefix is no longer needed for these D1 files.
 - `supabase/legacy-migrations/` contains the historical PostgreSQL schema/RPC definitions needed to reproduce business behavior. Treat it as read-only source material during RPC porting. It must not be blindly executed against D1 or used to drop/rebuild existing D1 tables.
 - The RPCs listed in the migration plan are business transactions, not mechanical SQL translations. Each TypeScript implementation must validate the current D1 schema, preserve tenant/role checks and immutable audit behavior, and use D1 batch semantics where supported.
 - Current D1 APIs are partial. Existing endpoints are not evidence of full functional parity. Do not route a page to D1 until the required read/write contract, authorization boundary, error behavior, and regression tests exist.
@@ -290,7 +290,7 @@ Each path below had at least one match. Category labels correspond to the scanne
 - The scanner found **one literal Supabase host** in checked-in config, not a request capture. Dynamic URLs can still be assembled at runtime; final acceptance must include code search and browser/network tests.
 - The 76 RPC names are not limited to the 14 requested for the initial business-workflow port. The other RPCs include finance, chat, reminders, push, sessions, and knowledge operations. Each must either be ported or removed with its caller; removing the SDK alone is insufficient.
 - The 64 table references include direct SDK table names. They are not a complete D1 schema inventory and must not be used to alter or rebuild existing D1 tables.
-- The current staging Wrangler config points its D1 migration directory at `migrations/cloudflare-d1`. Preserve that entire migration history; relocate it in a dedicated repository-only PR before deleting or renaming the directory.
+- PR #342 updates the staging Wrangler `migrations_dir` to `migrations/cloudflare-d1/` and preserves all 17 SQL files byte-for-byte. The relocation does not apply any migration to Staging or Production.
 - **Proxy retirement ordering:** immediately changing the legacy catch-all to HTTP 410 would break any remaining frontend or service-worker caller listed above. Complete the corresponding D1 frontend migrations and test them first; then make 410 behavior a separate deployable PR.
 - Open draft PR #340 currently includes a D1-authenticated bridge that still verifies requests through a Supabase Edge Function. It must be redesigned to a Worker-native/D1-only webhook or inbox boundary before that PR can be merged as part of a no-Supabase runtime.
 
