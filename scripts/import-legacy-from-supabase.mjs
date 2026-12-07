@@ -469,22 +469,27 @@ async function main() {
   // Read all source totals and target counts before the first write. This also
   // validates that each allowlisted target table exists and is not over-counted.
   const preflight = new Map();
+  const preflightErrors = new Map();
   for (const table of TABLES) {
     const firstPage = await fetchSourcePage(table, 0, config);
     const currentD1Count = await countD1Rows(table, config, "preflight count");
     if (currentD1Count > firstPage.total) {
-      throw new Error(`Safety check failed for ${table}: D1 already has ${currentD1Count} rows but source reports ${firstPage.total}. No imports have started.`);
+      preflightErrors.set(table, `D1 already has ${currentD1Count} rows but source reports ${firstPage.total}; refusing to add rows to this table.`);
     }
     if (firstPage.rows.length !== Math.min(PAGE_SIZE, firstPage.total)) {
-      throw new Error(`Source first page for ${table} is incomplete. No imports have started.`);
+      preflightErrors.set(table, "Source first page is incomplete.");
     }
     preflight.set(table, { firstPage, total: firstPage.total, currentD1Count });
-    console.log(`Preflight ${table}: source=${firstPage.total}, current D1=${currentD1Count}`);
+    console.log(`Preflight ${table}: source=${firstPage.total}, current D1=${currentD1Count}${preflightErrors.has(table) ? ` | ERROR: ${preflightErrors.get(table)}` : ""}`);
   }
 
-  const importErrors = new Map();
+  const importErrors = new Map(preflightErrors);
   for (const table of TABLES) {
     const state = preflight.get(table);
+    if (importErrors.has(table)) {
+      console.error(`  SKIPPED ${table}: ${importErrors.get(table)}`);
+      continue;
+    }
     if (!writeEnabled) {
       console.log(`Dry run: validating all source pages for ${table}; no D1 writes will be made.`);
       try {
