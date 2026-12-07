@@ -966,19 +966,11 @@ async function inbound(c:Conn,chatId:string,msgId:string,media:any,messageText:s
   .eq("organization_id",organizationId).eq("connection_id",connection.id)
   .eq("purpose","file_archive").eq("enabled",true).order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(destinationError||!destination)return bad("FILE_ARCHIVE_DESTINATION_NOT_FOUND",409,req);
- const {data:queuedDocuments,error:queuedError}=await db.from("shipment_documents")
-  .select("id").eq("organization_id",organizationId).eq("telegram_archive_requested",true)
-  .eq("storage_backend","supabase").is("file_asset_id",null).eq("is_archived",false)
+ const {data:rows,error:rowsError}=await db.from("file_manager_files")
+  .select("id,organization_id,folder_id,shipment_id,client_id,shipment_document_id,file_asset_id,original_name,mime_type,size_bytes,document_type,tags,metadata,storage_path,is_archived,created_at")
+  .eq("organization_id",organizationId).eq("is_archived",false).is("file_asset_id",null)
+  .not("storage_path","is",null).filter("metadata->>legacyStorageBackend","eq","supabase")
   .order("created_at",{ascending:true}).limit(200);
- if(queuedError)return bad("LEGACY_ARCHIVE_QUEUE_LOOKUP_FAILED",500,req);
- const queuedDocumentIds=(queuedDocuments||[]).map((row:any)=>String(row.id)).filter(validId);
- const {data:rows,error:rowsError}=queuedDocumentIds.length
-  ?await db.from("file_manager_files")
-   .select("id,organization_id,folder_id,shipment_id,client_id,shipment_document_id,file_asset_id,original_name,mime_type,size_bytes,document_type,tags,metadata,storage_path,is_archived,created_at")
-   .eq("organization_id",organizationId).eq("is_archived",false).is("file_asset_id",null)
-   .in("shipment_document_id",queuedDocumentIds).not("storage_path","is",null)
-   .order("created_at",{ascending:true}).limit(200)
-  :{data:[],error:null};
  if(rowsError)return bad("LEGACY_ARCHIVE_SOURCE_LOOKUP_FAILED",500,req);
  const candidates=(rows||[]).filter((row:any)=>{
   const meta=row.metadata&&typeof row.metadata==="object"?row.metadata:{};
