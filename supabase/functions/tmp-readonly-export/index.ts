@@ -1,6 +1,11 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ALLOWED_REPOSITORY = "mohsendarbandi-maker/customs-os";
+const ALLOWED_REPOSITORY_ID = "1355161228";
+const ALLOWED_AUDIENCE = "customs-os-legacy-export";
+const EXPECTED_ISSUER = "https://token.actions.githubusercontent.com";
+const EXPECTED_WORKFLOW_SUFFIX = "/.github/workflows/import-legacy.yml@";
+const JWKS_URL = "https://token.actions.githubusercontent.com/.well-known/jwks";
 const TABLES = new Set([
   "customs_declaration_workflow_events",
   "message_logs",
@@ -11,27 +16,97 @@ const TABLES = new Set([
   "knowledge_chunks",
 ]);
 
-async function isAuthorizedGitHubActionsRequest(req: Request): Promise<boolean> {
-  const token = req.headers.get("x-github-token")?.trim();
-  if (!token) return false;
+let jwksCache: { keys: JsonWebKey[]; expiresAt: number } | null = null;
+
+function decodeBase64Url(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function decodeJwtJson<T>(part: string): T {
+  return JSON.parse(new TextDecoder().decode(decodeBase64Url(part))) as T;
+}
+
+async function getSigningKeys(forceRefresh = false): Promise<JsonWebKey[]> {
+  if (!forceRefresh && jwksCache && jwksCache.expiresAt > Date.now()) {
+    return jwksCache.keys;
+  }
+
+  const response = await fetch(JWKS_URL, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error("GitHub OIDC signing keys are unavailable.");
+
+  const payload = await response.json() as { keys?: JsonWebKey[] };
+  if (!Array.isArray(payload.keys) || payload.keys.length === 0) {
+    throw new Error("GitHub OIDC signing-key set is empty.");
+  }
+
+  jwksCache = { keys: payload.keys, expiresAt: Date.now() + 10 * 60_000 };
+  return payload.keys;
+}
+
+async function verifyGitHubActionsOidcToken(token: string): Promise<boolean> {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
 
   try {
-    const response = await fetch(`https://api.github.com/repos/${ALLOWED_REPOSITORY}`, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "customs-os-legacy-export",
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) return false;
+    const header = decodeJwtJson<{ alg?: string; kid?: string }>(parts[0]);
+    const claims = decodeJwtJson<Record<string, unknown>>(parts[1]);
+    if (header.alg !== "RS256" || typeof header.kid !== "string") return false;
 
-    const repository = await response.json();
-    return typeof repository?.full_name === "string"
-      && repository.full_name.toLowerCase() === ALLOWED_REPOSITORY.toLowerCase()
-      && repository.private === true;
+    const now = Math.floor(Date.now() / 1000);
+    const issuedAt = Number(claims.iat);
+    const expiresAt = Number(claims.exp);
+    const notBefore = claims.nbf === undefined ? 0 : Number(claims.nbf);
+    const audience = claims.aud;
+    const audienceMatches = audience === ALLOWED_AUDIENCE
+      || (Array.isArray(audience) && audience.includes(ALLOWED_AUDIENCE));
+    const workflowRef = claims.workflow_ref;
+
+    if (
+      claims.iss !== EXPECTED_ISSUER
+      || !audienceMatches
+      || claims.repository !== ALLOWED_REPOSITORY
+      || String(claims.repository_id) !== ALLOWED_REPOSITORY_ID
+      || claims.event_name !== "workflow_dispatch"
+      || claims.environment !== "production"
+      || typeof workflowRef !== "string"
+      || !workflowRef.startsWith(ALLOWED_REPOSITORY + EXPECTED_WORKFLOW_SUFFIX)
+      || !Number.isFinite(issuedAt)
+      || !Number.isFinite(expiresAt)
+      || issuedAt > now + 30
+      || now - issuedAt > 10 * 60
+      || expiresAt <= now
+      || (notBefore > 0 && notBefore > now + 30)
+    ) {
+      return false;
+    }
+
+    let key = (await getSigningKeys()).find((candidate) => candidate.kid === header.kid);
+    if (!key) {
+      key = (await getSigningKeys(true)).find((candidate) => candidate.kid === header.kid);
+    }
+    if (!key || key.kty !== "RSA") return false;
+
+    const cryptoKey = await crypto.subtle.importKey(
+      "jwk",
+      key,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    const validSignature = await crypto.subtle.verify(
+      { name: "RSASSA-PKCS1-v1_5" },
+      cryptoKey,
+      decodeBase64Url(parts[2]),
+      new TextEncoder().encode(parts[0] + "." + parts[1]),
+    );
+    return validSignature;
   } catch {
     return false;
   }
@@ -42,7 +117,8 @@ Deno.serve(async (req: Request) => {
     return new Response("method not allowed", { status: 405 });
   }
 
-  if (!await isAuthorizedGitHubActionsRequest(req)) {
+  const oidcToken = req.headers.get("x-github-oidc-token")?.trim();
+  if (!oidcToken || !await verifyGitHubActionsOidcToken(oidcToken)) {
     return new Response("forbidden", { status: 403 });
   }
 
