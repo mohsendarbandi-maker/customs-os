@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+
+import { pathToFileURL } from "node:url";
 /**
  * Manual, one-off legacy row importer: Supabase read-only export -> Cloudflare D1.
  *
- * Intentionally NOT referenced by package.json, Wrangler, GitHub Actions, or any
- * deployment workflow. Requires an explicit --confirm-write flag before writing.
+ * Manual-only importer. The dedicated workflow_dispatch workflow is the only
+ * automation entry point; without --confirm-write this script performs a read-only dry run.
  *
  * Node.js 20+, no external dependencies.
  */
@@ -51,7 +53,10 @@ Required environment variables:
   CF_API_TOKEN     Cloudflare API token with D1 Read + D1 Write
   D1_DATABASE_ID   Must equal ${EXPECTED_DATABASE_ID}
 
-Run only after reviewing the target and setting the four variables:
+Read-only dry run (default):
+  node scripts/import-legacy-from-supabase.mjs
+
+Import after reviewing the target:
   node scripts/import-legacy-from-supabase.mjs --confirm-write
 
 The script writes only to the seven allowlisted legacy_* tables. It uses
@@ -189,19 +194,6 @@ function parseJsonLossless(input) {
   return value;
 }
 
-function stringifyLossless(value) {
-  if (value instanceof JsonNumber) return value.raw;
-  if (value === null) return "null";
-  if (typeof value === "string") return JSON.stringify(value);
-  if (typeof value === "boolean") return value ? "true" : "false";
-  if (Array.isArray(value)) return `[${value.map(stringifyLossless).join(",")}]`;
-  if (typeof value === "object") {
-    const entries = Object.keys(value).map((key) => `${JSON.stringify(key)}:${stringifyLossless(value[key])}`);
-    return `{${entries.join(",")}}`;
-  }
-  throw new Error("Encountered a non-JSON value in the source payload.");
-}
-
 async function requestJson(url, options, label, parsePayload = JSON.parse) {
   let lastError;
 
@@ -319,7 +311,9 @@ function encodeBoundValue(value, table, column) {
   if (typeof value === "string") return value;
   if (Array.isArray(value) || (typeof value === "object" && value !== null)) {
     // Preserve JSON objects/arrays (embedding, metadata, etc.) as compact JSON text.
-    return stringifyLossless(value);
+    return JSON.stringify(value, (_key, nestedValue) =>
+      nestedValue instanceof JsonNumber ? Number(nestedValue.raw) : nestedValue,
+    );
   }
   throw new Error(`Unsupported source value for ${table}.${column}.`);
 }
@@ -438,15 +432,34 @@ async function importTable(sourceTable, initialPage, expectedTotal, config) {
   }
 }
 
+
+async function validateSourceTable(sourceTable, initialPage, expectedTotal, config) {
+  let offset = 0;
+  let page = initialPage;
+
+  while (offset < expectedTotal) {
+    const expectedRows = Math.min(PAGE_SIZE, expectedTotal - offset);
+    if (page.rows.length !== expectedRows) {
+      throw new Error(`Incomplete dry-run page for ${sourceTable} at offset ${offset}: expected ${expectedRows}, received ${page.rows.length}.`);
+    }
+    offset += page.rows.length;
+    if (offset < expectedTotal) {
+      page = validatePage(await fetchSourcePage(sourceTable, offset, config), sourceTable, expectedTotal);
+    }
+  }
+
+  if (offset !== expectedTotal) {
+    throw new Error(`Dry-run pagination ended early for ${sourceTable}: processed ${offset}, expected ${expectedTotal}.`);
+  }
+}
+
+
 async function main() {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
     usage();
     return;
   }
-  if (!process.argv.includes("--confirm-write")) {
-    usage();
-    throw new Error("Refusing to write without the explicit --confirm-write flag.");
-  }
+  const writeEnabled = process.argv.includes("--confirm-write");
 
   const config = getConfig();
   console.log(`Target D1 database: ${config.databaseId}`);
@@ -472,6 +485,17 @@ async function main() {
   const importErrors = new Map();
   for (const table of TABLES) {
     const state = preflight.get(table);
+    if (!writeEnabled) {
+      console.log(`Dry run: validating all source pages for ${table}; no D1 writes will be made.`);
+      try {
+        await validateSourceTable(table, state.firstPage, state.total, config);
+      } catch (error) {
+        importErrors.set(table, error instanceof Error ? error.message : String(error));
+        console.error(`  FAILED ${table}: ${importErrors.get(table)}`);
+      }
+      continue;
+    }
+
     console.log(`Importing ${table} -> ${targetTable(table)} ...`);
     try {
       await importTable(table, state.firstPage, state.total, config);
@@ -507,8 +531,12 @@ async function main() {
   console.log("\nAll seven source totals match their D1 legacy table counts.");
 }
 
-main().catch((error) => {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(`\nLegacy import aborted: ${message}`);
-  process.exitCode = 1;
-});
+export { buildInsert, parseJsonLossless };
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`\nLegacy import aborted: ${message}`);
+    process.exitCode = 1;
+  });
+}
