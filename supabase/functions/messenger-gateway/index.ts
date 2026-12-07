@@ -974,7 +974,8 @@ async function inbound(c:Conn,chatId:string,msgId:string,media:any,messageText:s
  if(rowsError)return bad("LEGACY_ARCHIVE_SOURCE_LOOKUP_FAILED",500,req);
  const candidates=(rows||[]).filter((row:any)=>{
   const meta=row.metadata&&typeof row.metadata==="object"?row.metadata:{};
-  return meta.legacyStorageBackend==="supabase"&&
+  const legacyBucket=String(meta.legacyStorageBucket||"customs_documents");
+  return meta.legacyStorageBackend==="supabase"&&legacyBucket==="customs_documents"&&
    !String(row.storage_path||"").startsWith("telegram://")&&
    meta.legacyArchiveStatus!=="archived"&&
    (retryFailed||meta.legacyArchiveStatus!=="failed");
@@ -997,7 +998,9 @@ async function inbound(c:Conn,chatId:string,msgId:string,media:any,messageText:s
   try{
    const path=String(row.storage_path||"");
    if(!path||path.startsWith("/")||path.includes("..")||path.startsWith("telegram://"))throw new Error("LEGACY_STORAGE_PATH_INVALID");
-   const {data:file,error:fileError}=await db.storage.from("customs_documents").download(path);
+   const legacyBucket=String((row.metadata&&typeof row.metadata==="object"?row.metadata:{}).legacyStorageBucket||"customs_documents");
+   if(legacyBucket!=="customs_documents")throw new Error("LEGACY_STORAGE_BUCKET_UNSUPPORTED");
+   const {data:file,error:fileError}=await db.storage.from(legacyBucket).download(path);
    if(fileError||!file)throw new Error("LEGACY_SOURCE_DOWNLOAD_FAILED");
    const size=Number(file.size||0);
    if(size<=0||size> TG_DOWNLOAD_LIMIT || (Number(row.size_bytes||0)>0&&Number(row.size_bytes)!==size))
