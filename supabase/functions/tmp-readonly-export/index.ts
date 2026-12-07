@@ -4,7 +4,7 @@ const ALLOWED_REPOSITORY = "mohsendarbandi-maker/customs-os";
 const ALLOWED_REPOSITORY_ID = "1355161228";
 const ALLOWED_AUDIENCE = "customs-os-legacy-export";
 const EXPECTED_ISSUER = "https://token.actions.githubusercontent.com";
-const EXPECTED_WORKFLOW_SUFFIX = "/.github/workflows/import-legacy.yml@";
+const EXPECTED_WORKFLOW_REF = "mohsendarbandi-maker/customs-os/.github/workflows/import-legacy.yml@refs/heads/main";
 const JWKS_URL = "https://token.actions.githubusercontent.com/.well-known/jwks";
 const TABLES = new Set([
   "customs_declaration_workflow_events",
@@ -85,7 +85,7 @@ async function verifyGitHubActionsOidcToken(token: string): Promise<boolean> {
       || claims.event_name !== "workflow_dispatch"
       || claims.environment !== "production"
       || typeof workflowRef !== "string"
-      || !workflowRef.startsWith(ALLOWED_REPOSITORY + EXPECTED_WORKFLOW_SUFFIX)
+      || workflowRef !== EXPECTED_WORKFLOW_REF
       || !Number.isFinite(issuedAt)
       || !Number.isFinite(expiresAt)
       || issuedAt > now + 30
