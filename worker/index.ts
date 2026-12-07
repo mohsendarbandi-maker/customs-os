@@ -5,6 +5,7 @@ import { handleShipmentsApi } from './shipments-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
+import { handleVesselMultiSourceLookup } from './vessel-multi-source-api';
 import { handleClientsApi } from './clients-api';
 import { handleClientDocumentsApi } from './client-documents-api';
 import { handleCaseSelectorApi } from './case-selector-api';
@@ -698,6 +699,32 @@ export default {
         return json({ ok: false, error: 'MARITIME_AIS_UNAVAILABLE' }, 503);
       }
     }
+    const legacyD1Function = url.pathname === '/api/edge/sync-vessel-ais-v2'
+      || url.pathname === '/functions/v1/sync-vessel-ais-v2'
+      || url.pathname === '/api/edge/vessel-multi-source'
+      || url.pathname === '/functions/v1/vessel-multi-source';
+    if (legacyD1Function) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (request.method !== 'POST') return json({ ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+      const origin = request.headers.get('origin');
+      if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+        return json({ ok: false, error: 'ORIGIN_FORBIDDEN' }, 403);
+      }
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        if (!['owner', 'admin', 'broker'].includes(profile.role)) return json({ ok: false, error: 'FORBIDDEN' }, 403);
+        if (url.pathname.endsWith('/sync-vessel-ais-v2')) {
+          return await handleSyncVesselAisV2(request, env.CUSTOMS_AUTH_DB, env.OPEN_WATERS_API_TOKEN, fetch, profile.organization_id);
+        }
+        return await handleVesselMultiSourceLookup(request);
+      } catch (error) {
+        console.error('[Legacy D1 Edge Function] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'EDGE_FUNCTION_UNAVAILABLE' }, 503);
+      }
+    }
+
     // Route every browser-facing Supabase API through this Worker. Do not cache
     // authenticated API responses: each request may contain tenant-specific data.
     if (/^\/(?:auth|rest|storage|realtime|functions|graphql)\/v1(?:\/|$)/.test(url.pathname)) {
