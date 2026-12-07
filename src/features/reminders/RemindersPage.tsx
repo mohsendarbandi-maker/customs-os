@@ -459,11 +459,18 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
    queryFn:async()=>{
     if(!profile?.organization_id)return[];
     try{
-     const nextMonth=shiftJalaliMonth(calendarMonth,1),start=zonedJalaliToDate(calendarMonth.year,calendarMonth.month,1,0,0,0),end=zonedJalaliToDate(nextMonth.year,nextMonth.month,1,0,0,0),rows:CalendarReminderDate[]=[];
-     for(let offset=0;;offset+=1000){
-      const {data,error}=await supabase.from('operational_reminders').select('due_at').eq('organization_id',profile.organization_id).is('deleted_at',null).eq('status','open').gte('due_at',start.toISOString()).lt('due_at',end.toISOString()).order('due_at',{ascending:true}).range(offset,offset+999);
-      if(error)throw error;
-      const batch=(data??[]) as CalendarReminderDate[];rows.push(...batch);if(batch.length<1000)break;
+     const nextMonth=shiftJalaliMonth(calendarMonth,1),start=zonedJalaliToDate(calendarMonth.year,calendarMonth.month,1,0,0,0),end=zonedJalaliToDate(nextMonth.year,nextMonth.month,1,0,0,0);
+     let rows:CalendarReminderDate[]=[];
+     if(usesD1OperationalModules()){
+      const params=new URLSearchParams({start:start.toISOString(),end:end.toISOString()});
+      const payload=await d1OperationalRequest<{rows?:CalendarReminderDate[]}>('/api/reminders/calendar?'+params.toString());
+      rows=payload.rows??[];
+     }else{
+      for(let offset=0;;offset+=1000){
+       const {data,error}=await supabase.from('operational_reminders').select('due_at').eq('organization_id',profile.organization_id).is('deleted_at',null).eq('status','open').gte('due_at',start.toISOString()).lt('due_at',end.toISOString()).order('due_at',{ascending:true}).range(offset,offset+999);
+       if(error)throw error;
+       const batch=(data??[]) as CalendarReminderDate[];rows.push(...batch);if(batch.length<1000)break;
+      }
      }
      await saveOfflineQueryCache(calendarCacheScope,user?.id,profile.organization_id,rows).catch(()=>false);
      return rows;
@@ -740,9 +747,9 @@ const SelectedCalendarDayPanel:React.FC<{selectedKey:string;organizationId:strin
  const valid=Number.isInteger(year)&&month>=1&&month<=12&&day>=1&&day<=31;
  const dayInfo=useMemo(()=>valid?getIranCalendarDayInfo(year,month,day):null,[valid,year,month,day]);
  const range=useMemo(()=>{if(!valid)return null;const start=zonedJalaliToDate(year,month,day,0,0,0);const next=toJalali(addJalaliDays(zonedJalaliToDate(year,month,day,12,0,0),1));return{start,end:zonedJalaliToDate(next.year,next.month,next.day,0,0,0)};},[valid,year,month,day]);
- const query=useQuery<Reminder[]>({queryKey:['reminder-selected-calendar-day',organizationId,selectedKey],enabled:Boolean(organizationId&&range),staleTime:15000,queryFn:async()=>{if(!organizationId||!range)return[];const {data,error}=await supabase.from('operational_reminders').select('*').eq('organization_id',organizationId).is('deleted_at',null).gte('due_at',range.start.toISOString()).lt('due_at',range.end.toISOString()).order('due_at',{ascending:true});if(error)throw error;return (data??[]) as Reminder[];}});
+ const query=useQuery<Reminder[]>({queryKey:['reminder-selected-calendar-day',organizationId,selectedKey],enabled:Boolean(organizationId&&range),staleTime:15000,queryFn:async()=>{if(!organizationId||!range)return[];if(usesD1OperationalModules()){const params=new URLSearchParams({filter:'day',limit:'500',offset:'0',dayStart:range.start.toISOString(),dayEnd:range.end.toISOString()});const payload=await d1OperationalRequest<{rows?:Reminder[]}>('/api/reminders?'+params.toString());return payload.rows??[];}const {data,error}=await supabase.from('operational_reminders').select('*').eq('organization_id',organizationId).is('deleted_at',null).gte('due_at',range.start.toISOString()).lt('due_at',range.end.toISOString()).order('due_at',{ascending:true});if(error)throw error;return (data??[]) as Reminder[];}});
   const linkedIds=useMemo(()=>Array.from(new Set((query.data??[]).map(item=>item.shipment_id).filter((id):id is string=>Boolean(id)))),[query.data]);
-  const dayShipmentLabels=useQuery<Record<string,LinkedShipmentSummary>>({queryKey:['reminder-selected-day-shipments',organizationId,linkedIds.join(',')],enabled:Boolean(organizationId&&linkedIds.length),staleTime:60_000,queryFn:async()=>{if(!organizationId||!linkedIds.length)return{};const {data,error}=await supabase.from('shipments').select('id,display_name,bill_of_lading_no').eq('organization_id',organizationId).in('id',linkedIds);if(error)throw error;return(data??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{const item=row as {id:string;display_name:string|null;bill_of_lading_no:string|null};acc[item.id]={display_name:item.display_name,bill_of_lading_no:item.bill_of_lading_no};return acc;},{});}});
+  const dayShipmentLabels=useQuery<Record<string,LinkedShipmentSummary>>({queryKey:['reminder-selected-day-shipments',organizationId,linkedIds.join(',')],enabled:Boolean(organizationId&&linkedIds.length),staleTime:60_000,queryFn:async()=>{if(!organizationId||!linkedIds.length)return{};if(usesD1OperationalModules()){const params=new URLSearchParams({ids:linkedIds.slice(0,100).join(',')});const payload=await d1OperationalRequest<{items?:Array<{id:string;display_name:string|null;bill_of_lading_no:string|null}>}>('/api/shipments/labels?'+params.toString());return(payload.items??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{acc[row.id]={display_name:row.display_name,bill_of_lading_no:row.bill_of_lading_no};return acc;},{});}const {data,error}=await supabase.from('shipments').select('id,display_name,bill_of_lading_no').eq('organization_id',organizationId).in('id',linkedIds);if(error)throw error;return(data??[]).reduce<Record<string,LinkedShipmentSummary>>((acc,row)=>{const item=row as {id:string;display_name:string|null;bill_of_lading_no:string|null};acc[item.id]={display_name:item.display_name,bill_of_lading_no:item.bill_of_lading_no};return acc;},{});}});
  const displayDate=valid?formatReminderDate(zonedJalaliToDate(year,month,day,12,0,0),language):selectedKey;
  const gregorianDate=valid?toGregorian(year,month,day):null;
  const weekdayLabel:Record<string,string>={Sat:'شنبه',Sun:'یکشنبه',Mon:'دوشنبه',Tue:'سه‌شنبه',Wed:'چهارشنبه',Thu:'پنجشنبه',Fri:'جمعه'};
@@ -758,16 +765,16 @@ const SelectedCalendarDayPanel:React.FC<{selectedKey:string;organizationId:strin
 const ReminderEditor:React.FC<{reminder:Reminder;language:ReminderLanguage;onClose:()=>void;onSaved:()=>void;onPicker:()=>void}>=({reminder,language,onClose,onSaved,onPicker})=>{
  const t=(value:string)=>reminderText(value,language);const {profile}=useAuth();
  const [title,setTitle]=useState(reminder.title),[notes,setNotes]=useState(reminder.notes??''),[priority,setPriority]=useState(reminder.priority),[kind,setKind]=useState(reminder.kind),[visibility,setVisibility]=useState(reminder.visibility),[recurrence,setRecurrence]=useState(reminder.recurrence_rule??''),[offsets,setOffsets]=useState<number[]>(reminder.alarm_offsets_min?.length?reminder.alarm_offsets_min:[0]),[tagText,setTagText]=useState(reminder.tags.join(' ')),[items,setItems]=useState<Array<{id:string;title:string;is_done:boolean}>>([]),[check,setCheck]=useState(''),[saving,setSaving]=useState(false),[formError,setFormError]=useState(''),[checklistBusy,setChecklistBusy]=useState(false),[checklistError,setChecklistError]=useState(''),[assigneeId,setAssigneeId]=useState(reminder.assignee_id??''),[people,setPeople]=useState<Array<{id:string;full_name:string;role:string}>>([]),[entitySearch,setEntitySearch]=useState(''),[entity,setEntity]=useState<ReminderEntitySelection|null>(()=>reminder.entity_type&&reminder.entity_id?{type:reminder.entity_type,id:reminder.entity_id,label:'موجودیت پیوندشده',caseId:reminder.case_id,shipmentId:reminder.shipment_id}:reminder.shipment_id?{type:'shipments',id:reminder.shipment_id,label:'محموله مرتبط',caseId:reminder.case_id,shipmentId:reminder.shipment_id}:reminder.case_id?{type:'cases',id:reminder.case_id,label:'پرونده مرتبط',caseId:reminder.case_id,shipmentId:null}:null),[entityResults,setEntityResults]=useState<ReminderEntitySelection[]>([]),[entityError,setEntityError]=useState(''),[entityCleared,setEntityCleared]=useState(false);
- useEffect(()=>{void (async()=>{const {data}=await supabase.from('profiles').select('id,full_name,role').eq('is_active',true).neq('role','client').order('full_name');setPeople((data??[]) as Array<{id:string;full_name:string;role:string}>);})();if(!reminder.id)return;void (async()=>{const {data}=await supabase.from('reminder_checklist_items').select('id,title,is_done').eq('reminder_id',reminder.id).order('position');setItems((data??[]) as Array<{id:string;title:string;is_done:boolean}>);})();},[reminder.id]);
+ useEffect(()=>{let active=true;void(async()=>{try{if(usesD1OperationalModules()){const people=await d1OperationalRequest<{people?:Array<{id:string;full_name:string|null;role:string}>}>('/api/reminders/assignees');if(active)setPeople((people.people??[]).map(p=>({id:p.id,full_name:p.full_name||'کاربر',role:p.role})));}else{const {data}=await supabase.from('profiles').select('id,full_name,role').eq('is_active',true).neq('role','client').order('full_name');if(active)setPeople((data??[]) as Array<{id:string;full_name:string;role:string}>);}}catch{/* Keep the editor usable if the optional assignee directory is unavailable. */}})();if(!reminder.id)return()=>{active=false;};void(async()=>{try{if(usesD1OperationalModules()){const result=await d1OperationalRequest<{items?:Array<{id:string;title:string;is_done:boolean|number}>}>('/api/reminders/'+encodeURIComponent(reminder.id)+'/checklist');if(active)setItems((result.items??[]).map(item=>({...item,is_done:Boolean(item.is_done)})));}else{const {data}=await supabase.from('reminder_checklist_items').select('id,title,is_done').eq('reminder_id',reminder.id).order('position');if(active)setItems((data??[]) as Array<{id:string;title:string;is_done:boolean}>);}}catch(error){if(active)setChecklistError(errorFa(error));}})();return()=>{active=false;};},[reminder.id]);
  const save=async()=>{
   const titleError=validateReminderTitle(title);
   if(titleError){setFormError(titleError);return;}
   if(!reminder.id){setFormError('یادآور هنوز شناسهٔ ذخیره‌شده ندارد؛ ابتدا آن را ثبت کنید.');return;}
   setSaving(true);setFormError('');
   try{
-   const {data,error}=await supabase.from('operational_reminders').update({title:title.trim(),notes:notes.trim()||null,due_at:reminder.due_at,all_day:reminder.all_day,timezone:reminder.timezone||'Asia/Tehran',priority,kind,visibility,assignee_id:assigneeId||null,entity_type:entity?.type??null,entity_id:entity?.id??null,...(entity?{case_id:entity.type==='cases'?entity.id:(entity.caseId!==undefined?entity.caseId:reminder.case_id),shipment_id:entity.type==='shipments'?entity.id:(entity.shipmentId!==undefined?entity.shipmentId:reminder.shipment_id)}:entityCleared?{case_id:null,shipment_id:null}:{}),alarm_offsets_min:offsets,recurrence_rule:recurrence.trim()?recurrence.trim():null,tags:parseReminderTags(tagText)}).eq('id',reminder.id).select('id').maybeSingle();
-   if(error)throw error;
-   if(!data)throw new Error('یادآور تغییر نکرد');
+   const patch={title:title.trim(),notes:notes.trim()||null,due_at:reminder.due_at,all_day:reminder.all_day,timezone:reminder.timezone||'Asia/Tehran',priority,kind,visibility,assignee_id:assigneeId||null,entity_type:entity?.type??null,entity_id:entity?.id??null,...(entity?{case_id:entity.type==='cases'?entity.id:(entity.caseId!==undefined?entity.caseId:reminder.case_id),shipment_id:entity.type==='shipments'?entity.id:(entity.shipmentId!==undefined?entity.shipmentId:reminder.shipment_id)}:entityCleared?{case_id:null,shipment_id:null}:{}),alarm_offsets_min:offsets,recurrence_rule:recurrence.trim()?recurrence.trim():null,tags:parseReminderTags(tagText)};
+   if(usesD1OperationalModules())await d1OperationalRequest('/api/reminders/'+encodeURIComponent(reminder.id),{method:'PATCH',body:d1JsonBody(patch)});
+   else{const {data,error}=await supabase.from('operational_reminders').update(patch).eq('id',reminder.id).select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('یادآور تغییر نکرد');}
    onSaved();
   }catch(error){setFormError(errorFa(error));}
   finally{setSaving(false);}
@@ -776,10 +783,10 @@ const ReminderEditor:React.FC<{reminder:Reminder;language:ReminderLanguage;onClo
   if(!check.trim()||!reminder.id||checklistBusy)return;
   setChecklistBusy(true);setChecklistError('');
   try{
-   const {data,error}=await supabase.from('reminder_checklist_items').insert({reminder_id:reminder.id,title:check.trim(),position:items.length}).select('id,title,is_done').single();
-   if(error)throw error;
-   if(!data)throw new Error('مورد چک‌لیست ذخیره نشد');
-   setItems(current=>[...current,data as {id:string;title:string;is_done:boolean}]);setCheck('');
+   let created:{id:string;title:string;is_done:boolean};
+   if(usesD1OperationalModules()){const result=await d1OperationalRequest<{item:{id:string;title:string;is_done:boolean|number}}>('/api/reminders/'+encodeURIComponent(reminder.id)+'/checklist',{method:'POST',body:d1JsonBody({title:check.trim()})});created={...result.item,is_done:Boolean(result.item.is_done)};}
+   else{const {data,error}=await supabase.from('reminder_checklist_items').insert({reminder_id:reminder.id,title:check.trim(),position:items.length}).select('id,title,is_done').single();if(error)throw error;if(!data)throw new Error('مورد چک‌لیست ذخیره نشد');created=data as {id:string;title:string;is_done:boolean};}
+   setItems(current=>[...current,created]);setCheck('');
   }catch(error){setChecklistError(errorFa(error));}
   finally{setChecklistBusy(false);}
  };
@@ -788,9 +795,8 @@ const ReminderEditor:React.FC<{reminder:Reminder;language:ReminderLanguage;onClo
   const previous=item.is_done,next=!previous;
   setChecklistBusy(true);setChecklistError('');setItems(current=>current.map(i=>i.id===item.id?{...i,is_done:next}:i));
   try{
-   const {data,error}=await supabase.from('reminder_checklist_items').update({is_done:next}).eq('id',item.id).select('id').maybeSingle();
-   if(error)throw error;
-   if(!data)throw new Error('یادآور تغییر نکرد');
+   if(usesD1OperationalModules())await d1OperationalRequest('/api/reminders/'+encodeURIComponent(reminder.id)+'/checklist/'+encodeURIComponent(item.id),{method:'PATCH',body:d1JsonBody({is_done:next})});
+   else{const {data,error}=await supabase.from('reminder_checklist_items').update({is_done:next}).eq('id',item.id).select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('یادآور تغییر نکرد');}
   }catch(error){setItems(current=>current.map(i=>i.id===item.id?{...i,is_done:previous}:i));setChecklistError(errorFa(error));}
   finally{setChecklistBusy(false);}
  };
@@ -800,9 +806,8 @@ const ReminderEditor:React.FC<{reminder:Reminder;language:ReminderLanguage;onClo
   if(!previousItems.some(item=>item.id===id))return;
   setChecklistBusy(true);setChecklistError('');setItems(current=>current.filter(item=>item.id!==id));
   try{
-   const {data,error}=await supabase.from('reminder_checklist_items').delete().eq('id',id).select('id').maybeSingle();
-   if(error)throw error;
-   if(!data)throw new Error('یادآور تغییر نکرد');
+   if(usesD1OperationalModules())await d1OperationalRequest('/api/reminders/'+encodeURIComponent(reminder.id)+'/checklist/'+encodeURIComponent(id),{method:'DELETE'});
+   else{const {data,error}=await supabase.from('reminder_checklist_items').delete().eq('id',id).select('id').maybeSingle();if(error)throw error;if(!data)throw new Error('یادآور تغییر نکرد');}
   }catch(error){setItems(previousItems);setChecklistError(errorFa(error));}
   finally{setChecklistBusy(false);}
  };
@@ -814,6 +819,11 @@ const ReminderEditor:React.FC<{reminder:Reminder;language:ReminderLanguage;onClo
   if(q.length<2){setEntityResults([]);return;}
   if(!profile?.organization_id){setEntityResults([]);setEntityError('سازمان فعال برای جستجوی موارد مرتبط پیدا نشد.');return;}
   try{
+   if(usesD1OperationalModules()){
+    const payload=await d1OperationalRequest<{items?:Array<{type:ReminderEntityType;id:string;label:string;caseId:string|null;shipmentId:string|null}>}>('/api/reminders/search-entities?q='+encodeURIComponent(q));
+    setEntityResults((payload.items??[]).map(item=>({type:item.type,id:item.id,label:item.label,caseId:item.caseId,shipmentId:item.shipmentId})));
+    return;
+   }
    const org=profile.organization_id,pattern=(fields:string[])=>fields.map(f=>f+'.ilike.%'+q+'%').join(',');
    const [s,c,cd,sd,docs,inv,cl]=await Promise.all([
     supabase.from('shipments').select('id,display_name,bill_of_lading_no,case_id').eq('organization_id',org).or(pattern(['display_name','bill_of_lading_no'])).limit(4),
