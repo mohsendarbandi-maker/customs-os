@@ -48,7 +48,8 @@ function usage() {
   console.log(`Manual legacy import (Node.js 20+, no dependencies)
 
 Required environment variables:
-  GITHUB_TOKEN     Ephemeral GitHub Actions token (contents:read) for source authorization
+  ACTIONS_ID_TOKEN_REQUEST_URL / _TOKEN
+                   GitHub Actions OIDC runner values (provided automatically by id-token:write)
   CF_ACCOUNT_ID    Existing Cloudflare account ID from the production Environment
   CF_API_TOKEN     Existing Cloudflare D1 token (D1 Read + D1 Write)
   D1_DATABASE_ID   Must equal ${EXPECTED_DATABASE_ID}
@@ -71,7 +72,6 @@ function requiredEnv(name) {
 }
 
 function getConfig() {
-  const githubToken = requiredEnv("GITHUB_TOKEN");
   const accountId = requiredEnv("CF_ACCOUNT_ID");
   const apiToken = requiredEnv("CF_API_TOKEN");
   const databaseId = requiredEnv("D1_DATABASE_ID");
@@ -83,7 +83,26 @@ function getConfig() {
     throw new Error(`Refusing to use D1_DATABASE_ID other than the approved target ${EXPECTED_DATABASE_ID}.`);
   }
 
-  return { githubToken, accountId, apiToken, databaseId };
+  return { accountId, apiToken, databaseId };
+}
+
+async function requestGitHubOidcToken() {
+  const requestUrl = new URL(requiredEnv("ACTIONS_ID_TOKEN_REQUEST_URL"));
+  const requestToken = requiredEnv("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
+  requestUrl.searchParams.set("audience", "customs-os-legacy-export");
+
+  const payload = await requestJson(requestUrl, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${requestToken}`,
+    },
+  }, "GitHub Actions OIDC token request");
+
+  if (typeof payload?.value !== "string" || payload.value.split(".").length !== 3) {
+    throw new Error("GitHub Actions did not return a valid OIDC JWT.");
+  }
+  return payload.value;
 }
 
 function sleep(ms) {
@@ -283,7 +302,7 @@ async function fetchSourcePage(table, offset, config) {
     method: "GET",
     headers: {
       Accept: "application/json",
-      "x-github-token": config.githubToken,
+      "x-github-oidc-token": config.exportToken,
     },
   }, `Supabase export ${table} offset=${offset}`, parseJsonLossless);
 
@@ -462,6 +481,8 @@ async function main() {
   const writeEnabled = process.argv.includes("--confirm-write");
 
   const config = getConfig();
+  config.exportToken = await requestGitHubOidcToken();
+  console.log("Source authorization: short-lived GitHub Actions OIDC token (custom audience).");
   console.log(`Target D1 database: ${config.databaseId}`);
   console.log(`Allowlisted tables: ${TABLES.length}`);
   console.log(`Source page size: ${PAGE_SIZE}; D1 batch size: ${INSERT_BATCH_SIZE}`);
