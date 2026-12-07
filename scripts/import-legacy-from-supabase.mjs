@@ -371,4 +371,56 @@ function readCount(payload, table, context) {
   const result = payload?.result?.[0]?.results?.[0];
   const count = result?.count;
   const numericCount = typeof count === "number" ? count : Number(count);
-  if (!Number.isSafeInteger(numeric
+  if (!Number.isSafeInteger(numericCount) || numericCount < 0) {
+    throw new Error(`Could not read D1 COUNT(*) for ${table} (${context}).`);
+  }
+  return numericCount;
+}
+
+async function countD1Rows(sourceTable, config, context = "count") {
+  const target = quoteIdentifier(targetTable(sourceTable));
+  const payload = await callD1({ sql: `SELECT COUNT(*) AS count FROM ${target}` }, config, `D1 ${context} ${sourceTable}`);
+  return readCount(payload, sourceTable, context);
+}
+
+async function insertBatch(sourceTable, rows, config, firstRowNumber) {
+  const batch = rows.map((row) => buildInsert(sourceTable, row));
+  const payload = await callD1({ batch }, config, `D1 insert ${sourceTable} rows ${firstRowNumber}-${firstRowNumber + rows.length - 1}`);
+  if (!Array.isArray(payload?.result) || payload.result.length !== batch.length) {
+    throw new Error(`D1 returned an unexpected batch result for ${sourceTable} rows ${firstRowNumber}-${firstRowNumber + rows.length - 1}.`);
+  }
+  const failedIndex = payload.result.findIndex((item) => item?.success !== true);
+  if (failedIndex !== -1) {
+    throw new Error(`D1 batch statement ${failedIndex + 1}/${batch.length} did not report success for ${sourceTable}.`);
+  }
+}
+
+async function importTable(sourceTable, initialPage, expectedTotal, config) {
+  let offset = 0;
+  let insertedOrIgnored = 0;
+  let buffer = [];
+  const target = targetTable(sourceTable);
+
+  async function consumePage(page) {
+    const expectedRows = Math.min(PAGE_SIZE, expectedTotal - offset);
+    if (page.rows.length !== expectedRows) {
+      throw new Error(`Incomplete page for ${sourceTable} at offset ${offset}: expected ${expectedRows}, received ${page.rows.length}.`);
+    }
+
+    for (const row of page.rows) {
+      buffer.push(row);
+      insertedOrIgnored += 1;
+      if (buffer.length === INSERT_BATCH_SIZE) {
+        const firstRow = insertedOrIgnored - buffer.length + 1;
+        await insertBatch(sourceTable, buffer, config, firstRow);
+        buffer = [];
+        console.log(`  ${target}: processed ${insertedOrIgnored}/${expectedTotal} source rows`);
+      }
+    }
+    offset += page.rows.length;
+  }
+
+  let page = initialPage;
+  while (offset < expectedTotal) {
+    if (offset > 0) {
+      p
