@@ -5,6 +5,7 @@ import {supabase} from '../../lib/supabase';
 import {parseReminder,type Reminder,type ReminderKind,resolveAssignee,resolveLink} from './reminderCore';
 import {JalaliDateTimePicker} from './JalaliDateTimePicker';
 import {formatJalaliDateTime,zonedJalaliToDate,toJalali} from '../../lib/jalali';
+import {usesD1OperationalModules,d1OperationalRequest,d1JsonBody} from './d1Api';
 
 type Props={entityType:'customs_documents'|'shipment_documents'|'documents'|'shipments'|'cases'|'finance_invoices'|'clients';entityId:string;defaultTitle:string};
 export const AddReminderButton:React.FC<Props>=({entityType,entityId,defaultTitle})=>{
@@ -12,9 +13,14 @@ export const AddReminderButton:React.FC<Props>=({entityType,entityId,defaultTitl
  const save=async()=>{if(!user||!profile||!title.trim())return;setSaving(true);try{
   const kind:ReminderKind=entityType==='customs_documents'||entityType==='shipment_documents'||entityType==='documents'?'document':entityType==='finance_invoices'?'finance':entityType==='shipments'?'shipment':'other';
   const uuid=crypto.randomUUID();const parsed=parseReminder(title,due);parsed.dueAt=due;parsed.kind=kind;
-  const {data,error}=await supabase.rpc('create_operational_reminder',{p_payload:{title:parsed.title,due_at:due.toISOString(),priority:parsed.priority,kind,entity_type:entityType,entity_id:entityId,assignee_id:user.id,visibility:'private',all_day:false,timezone:'Asia/Tehran',alarm_offsets_min:[0],client_uuid:uuid}}) as {data:Reminder|null;error:{message:string}|null};
-  if(error)throw new Error(error.message);
-  if(data){void resolveLink(parsed.linkQuery,kind);void resolveAssignee(parsed.assigneeName);}
+  const payload={title:parsed.title,due_at:due.toISOString(),priority:parsed.priority,kind,entity_type:entityType,entity_id:entityId,assignee_id:user.id,visibility:'private',all_day:false,timezone:'Asia/Tehran',alarm_offsets_min:[0],client_uuid:uuid};
+  if(usesD1OperationalModules()){
+   await d1OperationalRequest('/api/reminders',{method:'POST',body:d1JsonBody(payload)});
+  }else{
+   const {data,error}=await supabase.rpc('create_operational_reminder',{p_payload:payload}) as {data:Reminder|null;error:{message:string}|null};
+   if(error)throw new Error(error.message);
+   if(data){void resolveLink(parsed.linkQuery,kind);void resolveAssignee(parsed.assigneeName);}
+  }
   setOpen(false);
  }catch(e){alert(e instanceof Error?e.message:'ثبت یادآور انجام نشد')}finally{setSaving(false);}
  };
