@@ -476,7 +476,7 @@ async function handleLogin(
     return json({ error: 'AUTH_CHALLENGE_UNAVAILABLE' }, 503);
   }
 
-  const profileIsUsable = isUsableAdminCredential(credential);
+  const profileIsUsable = isUsableD1Credential(credential);
   const challengeIsValid = Boolean(
     challenge &&
     challengeConsumed &&
