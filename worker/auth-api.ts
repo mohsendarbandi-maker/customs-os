@@ -139,7 +139,7 @@ async function getAuthenticatedAccount(
 
   const row = await database.prepare(
     'SELECT c.email, p.id, p.organization_id, p.role, p.client_id, p.full_name, p.phone, p.is_active ' +
-    'FROM customs_admin_credentials c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = ? LIMIT 1',
+    'FROM customs_admin_user_credentials c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = ? LIMIT 1',
   ).bind(session.user_id).first<{
     email: string;
     id: string;
@@ -299,7 +299,7 @@ async function handleChallenge(
     credential = await database.prepare(
       'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
       'p.client_id, p.full_name, p.phone, p.is_active ' +
-      'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
+      'FROM customs_admin_user_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
       'WHERE c.email = ? LIMIT 1',
     ).bind(email).first<ProfileCredentialRow>();
   } catch {
@@ -454,7 +454,7 @@ async function handleLogin(
     credential = await database.prepare(
       'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
       'p.client_id, p.full_name, p.phone, p.is_active ' +
-      'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
+      'FROM customs_admin_user_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
       'WHERE c.email = ? LIMIT 1',
     ).bind(email).first<ProfileCredentialRow>();
   } catch {
