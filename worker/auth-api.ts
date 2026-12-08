@@ -138,8 +138,8 @@ async function getAuthenticatedAccount(
   if (!session) return null;
 
   const row = await database.prepare(
-    'SELECT c.email, p.id, p.organization_id, p.role, NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
-    'FROM customs_admin_credentials c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = ? LIMIT 1',
+    'SELECT c.email, p.id, p.organization_id, p.role, p.client_id, p.full_name, p.phone, p.is_active ' +
+    'FROM customs_admin_user_credentials c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = ? LIMIT 1',
   ).bind(session.user_id).first<{
     email: string;
     id: string;
@@ -154,7 +154,7 @@ async function getAuthenticatedAccount(
   if (
     !row?.id ||
     !row.organization_id ||
-    !['owner', 'admin'].includes(row.role) ||
+    !D1_AUTHENTICATABLE_ROLES.has(row.role) ||
     !(row.is_active === true || row.is_active === 1)
   ) return null;
 
@@ -219,12 +219,14 @@ function normalizeEmail(value: unknown): string {
   return typeof value === 'string' ? value.trim().toLowerCase().slice(0, 254) : '';
 }
 
-function isUsableAdminCredential(credential: ProfileCredentialRow | null): boolean {
+const D1_AUTHENTICATABLE_ROLES = new Set(['owner', 'admin', 'broker', 'accountant', 'warehouse', 'client']);
+
+function isUsableD1Credential(credential: ProfileCredentialRow | null): boolean {
   return Boolean(
     credential?.id &&
     credential.organization_id &&
     credential.role &&
-    ['owner', 'admin'].includes(credential.role) &&
+    D1_AUTHENTICATABLE_ROLES.has(credential.role) &&
     (credential.is_active === true || credential.is_active === 1),
   );
 }
@@ -296,15 +298,15 @@ async function handleChallenge(
   try {
     credential = await database.prepare(
       'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
-      'NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
-      'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
+      'p.client_id, p.full_name, p.phone, p.is_active ' +
+      'FROM customs_admin_user_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
       'WHERE c.email = ? LIMIT 1',
     ).bind(email).first<ProfileCredentialRow>();
   } catch {
     return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
   }
 
-  const usableAccount = isUsableAdminCredential(credential);
+  const usableAccount = isUsableD1Credential(credential);
   const parameters = getPasswordChallengeParameters(
     usableAccount ? credential?.verifier : null,
   );
@@ -451,8 +453,8 @@ async function handleLogin(
 
     credential = await database.prepare(
       'SELECT c.email, c.user_id, c.verifier, p.id, p.organization_id, p.role, ' +
-      'NULL AS client_id, p.full_name, NULL AS phone, p.is_active ' +
-      'FROM customs_admin_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
+      'p.client_id, p.full_name, p.phone, p.is_active ' +
+      'FROM customs_admin_user_credentials c LEFT JOIN profiles p ON p.id = c.user_id ' +
       'WHERE c.email = ? LIMIT 1',
     ).bind(email).first<ProfileCredentialRow>();
   } catch {
@@ -474,7 +476,7 @@ async function handleLogin(
     return json({ error: 'AUTH_CHALLENGE_UNAVAILABLE' }, 503);
   }
 
-  const profileIsUsable = isUsableAdminCredential(credential);
+  const profileIsUsable = isUsableD1Credential(credential);
   const challengeIsValid = Boolean(
     challenge &&
     challengeConsumed &&
