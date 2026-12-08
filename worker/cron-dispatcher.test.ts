@@ -85,9 +85,29 @@ describe('Worker Cron dispatcher', () => {
     );
   });
 
-  it('keeps not-yet-ported jobs as explicit no-op stubs', async () => {
+  it('keeps every job disabled by default', async () => {
     const info = vi.fn();
     const handlers = createCronJobStubs({ info });
+    for (const job of [
+      'send-chat-push',
+      'send-reminders',
+      'messenger-outbox-delivery',
+      'telegram-document-archive',
+      'knowledge-ocr-worker',
+      'daily-report',
+    ] as const) await handlers[job]();
+    expect(info).toHaveBeenCalledTimes(6);
+    expect(info).toHaveBeenCalledWith(
+      '[Customs Cron] handler disabled by default:',
+      'telegram-document-archive',
+    );
+  });
+
+  it('runs only an explicitly enabled stub and still performs no external work', async () => {
+    const info = vi.fn();
+    const handlers = createCronJobStubs({ info }, {
+      CRON_TELEGRAM_DOCUMENT_ARCHIVE_ENABLED: 'true',
+    });
     await handlers['telegram-document-archive']();
     expect(info).toHaveBeenCalledWith(
       '[Customs Cron] handler not ported yet:',
