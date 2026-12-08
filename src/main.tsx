@@ -29,41 +29,8 @@ import { registerSW } from 'virtual:pwa-register';
 
 type BoundaryState = { hasError: boolean; message: string };
 
-const CHUNK_LOAD_PATTERN =
-  /dynamically imported module|failed to fetch dynamically imported module|importing a module script failed|loading chunk|chunkloaderror/i;
-
-const recoverFromStaleApp = () => {
-  if (typeof window === 'undefined' || navigator.onLine === false) return;
-
-  let shouldRecover = true;
-  try {
-    const key = 'customs-os-chunk-recovery-at';
-    const previous = Number(sessionStorage.getItem(key) || 0);
-    const now = Date.now();
-    if (previous && now - previous < 120_000) {
-      shouldRecover = false;
-    } else {
-      sessionStorage.setItem(key, String(now));
-    }
-  } catch {
-    // Continue with one recovery attempt when session storage is unavailable.
-  }
-
-  if (!shouldRecover) return;
-
-  void (async () => {
-    try {
-      // Ask the active registration to check for a fresh app shell without
-      // deleting caches or unregistering the worker that supports offline mode.
-      const registrations = await navigator.serviceWorker?.getRegistrations?.();
-      await Promise.all((registrations || []).map((registration) => registration.update().catch(() => undefined)));
-    } catch (error) {
-      console.warn('[Customs OS] Service worker update check failed:', error);
-    }
-
-    // Never reload automatically here: an open form may contain unsaved data.
-    // The error boundary keeps a deliberate, user-triggered refresh action.
-  })();
+const notifyGlobalRecovery = () => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('customs-os:app-fatal-error'));
 };
 
 class AppErrorBoundary extends React.Component<React.PropsWithChildren, BoundaryState> {
@@ -79,10 +46,8 @@ class AppErrorBoundary extends React.Component<React.PropsWithChildren, Boundary
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error('[Customs OS] Unhandled render error:', error, info);
 
-    const message = error instanceof Error ? error.message : String(error);
-    if (CHUNK_LOAD_PATTERN.test(message)) {
-      recoverFromStaleApp();
-    }
+    // The pre-module bootstrap handles chunk failures and startup exceptions.
+    notifyGlobalRecovery();
   }
 
   render() {
