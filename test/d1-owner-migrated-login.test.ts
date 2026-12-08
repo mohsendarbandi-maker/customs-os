@@ -52,6 +52,13 @@ class MigratedOwnerD1 {
       },
       async all<T = Row>(): Promise<{ results: T[] }> { return { results: [] }; },
       async run(): Promise<{ meta?: { changes?: number } }> {
+        if (normalized.startsWith('INSERT INTO customs_admin_sessions')) {
+          self.session = {
+            token_hash: values[0], user_id: values[1], expires_at: values[2],
+            session_id: values[3], revoked_at: null,
+          };
+          return { meta: { changes: 1 } };
+        }
         if (normalized.startsWith('INSERT INTO customs_os_auth_challenges')) {
           self.challenge = {
             challenge_id: values[0], user_id: values[1], email_normalized: values[2],
@@ -104,6 +111,8 @@ describe('owner login after migration 0024', () => {
     expect(migration).not.toMatch(/DROP\\s+TABLE\\s+customs_admin_credentials/i);
     expect(migration).not.toMatch(/(?:UPDATE|DELETE\\s+FROM)\\s+customs_admin_credentials/i);
     expect(migration).not.toMatch(/(?:UPDATE|DELETE\\s+FROM)\\s+customs_admin_sessions/i);
+    expect(migration).toContain('FROM customs_admin_credentials');
+    expect(migration).not.toMatch(/DROP\\s+TABLE\\s+customs_admin_sessions/i);
 
     // Verify the migrated verifier is readable through the same query used by
     // the production challenge/login handlers.
@@ -152,6 +161,20 @@ describe('owner login after migration 0024', () => {
     const login = await loginResponse!.json() as { authenticated?: boolean; user?: { id?: string } };
     expect(login.authenticated).toBe(true);
     expect(login.user?.id).toBe('owner-user-id');
-    expect(loginResponse!.headers.get('set-cookie')).toContain('customs_admin_session=');
+    const setCookie = loginResponse!.headers.get('set-cookie') || '';
+    expect(setCookie).toContain('__Host-customs_os_session=');
+    const cookiePair = setCookie.split(';')[0];
+
+    const sessionResponse = await handleAuthApi(
+      new Request('https://customs.example.test/api/auth/session', {
+        method: 'GET',
+        headers: { cookie: cookiePair },
+      }),
+      db as unknown as AuthD1Database,
+    );
+    expect(sessionResponse?.status).toBe(200);
+    const session = await sessionResponse!.json() as { authenticated?: boolean; user?: { id?: string } };
+    expect(session.authenticated).toBe(true);
+    expect(session.user?.id).toBe('owner-user-id');
   });
 });
