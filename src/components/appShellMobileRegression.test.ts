@@ -16,7 +16,7 @@ describe('safe stale-chunk recovery', () => {
     expect(appSource).not.toContain('__chunk_reload');
     expect(appSource).not.toContain('window.location.replace(url.toString())');
     expect(appSource).not.toContain('customs-os:chunk-retry:');
-    expect(mainSource).toContain('Never reload automatically here');
+    expect(mainSource).toContain('pre-module bootstrap handles chunk failures');
     expect(mainSource).toContain('onClick={() => window.location.reload()}');
   });
 
@@ -56,7 +56,7 @@ describe('single mobile shell navigation regressions', () => {
     const start = shell.indexOf('{!isDesktop && createPortal(<nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs"');
     expect(start).toBeGreaterThan(-1);
     const dock = shell.slice(start, shell.indexOf('</nav>, document.body)}', start));
-    expect(dock.match(/<button\b/g)).toHaveLength(5);
+    expect(dock.match(/<button\\b/g)).toHaveLength(5);
     expect(dock).toContain('خانه');
     expect(dock).toContain('عملیات');
     expect(dock).toContain('یادآورها');
