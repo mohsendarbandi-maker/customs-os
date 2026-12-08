@@ -21,7 +21,7 @@ class MigratedOwnerD1 {
 
   prepare(sql: string) {
     const values: unknown[] = [];
-    const normalized = sql.replace(/\\s+/g, ' ').trim();
+    const normalized = sql.replace(/\s+/g, ' ').trim();
     const self = this;
 
     const statement = {
@@ -105,14 +105,14 @@ describe('owner login after migration 0024', () => {
     });
 
     expect(migration).toMatch(
-      /INSERT OR IGNORE INTO customs_admin_user_credentials\\s*\\(user_id, email, verifier\\)\\s*SELECT user_id, email, verifier\\s*FROM customs_admin_credentials/i,
+      /INSERT OR IGNORE INTO customs_admin_user_credentials\s*\\(user_id, email, verifier\\)\s*SELECT user_id, email, verifier\s*FROM customs_admin_credentials/i,
     );
     expect(db.migratedCredential).toEqual(db.legacyCredential);
-    expect(migration).not.toMatch(/DROP\\s+TABLE\\s+customs_admin_credentials/i);
-    expect(migration).not.toMatch(/(?:UPDATE|DELETE\\s+FROM)\\s+customs_admin_credentials/i);
-    expect(migration).not.toMatch(/(?:UPDATE|DELETE\\s+FROM)\\s+customs_admin_sessions/i);
+    expect(migration).not.toMatch(/DROP\s+TABLE\s+customs_admin_credentials/i);
+    expect(migration).not.toMatch(/(?:UPDATE|DELETE\s+FROM)\s+customs_admin_credentials/i);
+    expect(migration).not.toMatch(/(?:UPDATE|DELETE\s+FROM)\s+customs_admin_sessions/i);
     expect(migration).toContain('FROM customs_admin_credentials');
-    expect(migration).not.toMatch(/DROP\\s+TABLE\\s+customs_admin_sessions/i);
+    expect(migration).not.toMatch(/DROP\s+TABLE\s+customs_admin_sessions/i);
 
     // Verify the migrated verifier is readable through the same query used by
     // the production challenge/login handlers.
