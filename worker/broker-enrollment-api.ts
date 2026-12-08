@@ -135,7 +135,7 @@ async function completeEnrollment(
   const email = normalizeEmail(body.email);
   const verifier = typeof body.verifier === 'string' ? body.verifier : '';
   if (!/^[0-9a-f]{64}$/i.test(code) || email.length < 3 || !email.includes('@') ||
-      !/^pbkdf2-sha256\$[0-9]{5,8}\$[0-9a-f]{32,128}\$[0-9a-f]{64}$/i.test(verifier)) {
+      !/^pbkdf2-sha256\$(?:[1-9][0-9]{4,5}|1000000)\$[0-9a-f]{32}\$[0-9a-f]{64}$/i.test(verifier)) {
     return json({ error: 'INVALID_REQUEST' }, 400);
   }
   if (url.protocol !== 'https:' || !sameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
