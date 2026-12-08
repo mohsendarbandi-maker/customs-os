@@ -966,23 +966,16 @@ async function inbound(c:Conn,chatId:string,msgId:string,media:any,messageText:s
   .eq("organization_id",organizationId).eq("connection_id",connection.id)
   .eq("purpose","file_archive").eq("enabled",true).order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(destinationError||!destination)return bad("FILE_ARCHIVE_DESTINATION_NOT_FOUND",409,req);
- const {data:queuedDocuments,error:queuedError}=await db.from("shipment_documents")
-  .select("id").eq("organization_id",organizationId).eq("telegram_archive_requested",true)
-  .eq("storage_backend","supabase").is("file_asset_id",null).eq("is_archived",false)
+ const {data:rows,error:rowsError}=await db.from("file_manager_files")
+  .select("id,organization_id,folder_id,shipment_id,client_id,shipment_document_id,file_asset_id,original_name,mime_type,size_bytes,document_type,tags,metadata,storage_path,is_archived,created_at")
+  .eq("organization_id",organizationId).eq("is_archived",false).is("file_asset_id",null)
+  .not("storage_path","is",null).filter("metadata->>legacyStorageBackend","eq","supabase")
   .order("created_at",{ascending:true}).limit(200);
- if(queuedError)return bad("LEGACY_ARCHIVE_QUEUE_LOOKUP_FAILED",500,req);
- const queuedDocumentIds=(queuedDocuments||[]).map((row:any)=>String(row.id)).filter(validId);
- const {data:rows,error:rowsError}=queuedDocumentIds.length
-  ?await db.from("file_manager_files")
-   .select("id,organization_id,folder_id,shipment_id,client_id,shipment_document_id,file_asset_id,original_name,mime_type,size_bytes,document_type,tags,metadata,storage_path,is_archived,created_at")
-   .eq("organization_id",organizationId).eq("is_archived",false).is("file_asset_id",null)
-   .in("shipment_document_id",queuedDocumentIds).not("storage_path","is",null)
-   .order("created_at",{ascending:true}).limit(200)
-  :{data:[],error:null};
  if(rowsError)return bad("LEGACY_ARCHIVE_SOURCE_LOOKUP_FAILED",500,req);
  const candidates=(rows||[]).filter((row:any)=>{
   const meta=row.metadata&&typeof row.metadata==="object"?row.metadata:{};
-  return meta.legacyStorageBackend==="supabase"&&
+  const legacyBucket=String(meta.legacyStorageBucket||"customs_documents");
+  return meta.legacyStorageBackend==="supabase"&&legacyBucket==="customs_documents"&&
    !String(row.storage_path||"").startsWith("telegram://")&&
    meta.legacyArchiveStatus!=="archived"&&
    (retryFailed||meta.legacyArchiveStatus!=="failed");
@@ -1005,7 +998,9 @@ async function inbound(c:Conn,chatId:string,msgId:string,media:any,messageText:s
   try{
    const path=String(row.storage_path||"");
    if(!path||path.startsWith("/")||path.includes("..")||path.startsWith("telegram://"))throw new Error("LEGACY_STORAGE_PATH_INVALID");
-   const {data:file,error:fileError}=await db.storage.from("customs_documents").download(path);
+   const legacyBucket=String((row.metadata&&typeof row.metadata==="object"?row.metadata:{}).legacyStorageBucket||"customs_documents");
+   if(legacyBucket!=="customs_documents")throw new Error("LEGACY_STORAGE_BUCKET_UNSUPPORTED");
+   const {data:file,error:fileError}=await db.storage.from(legacyBucket).download(path);
    if(fileError||!file)throw new Error("LEGACY_SOURCE_DOWNLOAD_FAILED");
    const size=Number(file.size||0);
    if(size<=0||size> TG_DOWNLOAD_LIMIT || (Number(row.size_bytes||0)>0&&Number(row.size_bytes)!==size))

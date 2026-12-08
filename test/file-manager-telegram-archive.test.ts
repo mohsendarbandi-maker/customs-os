@@ -157,8 +157,12 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(gateway).toContain('FILE_ARCHIVE_RECONCILIATION_SOURCE_DOCUMENT_MISSING');
     expect(gateway).toContain('SHIPMENT_DOCUMENT_ARCHIVE_UPDATE_FAILED');
     expect(gateway).toContain('shipment_document_id:sourceShipmentDocumentId||null');
-    expect(gateway).toContain('eq("telegram_archive_requested",true)');
-    expect(gateway).toContain('.in("shipment_document_id",queuedDocumentIds)');
+    const legacyProcessorStart = gateway.indexOf('async function processLegacyFileArchive');
+    const legacyProcessorEnd = gateway.indexOf('async function archiveShipmentDocument', legacyProcessorStart);
+    const legacyProcessor = gateway.slice(legacyProcessorStart, legacyProcessorEnd);
+    expect(legacyProcessor).toContain('.filter("metadata->>legacyStorageBackend","eq","supabase")');
+    expect(legacyProcessor).not.toContain('queuedDocumentIds');
+    expect(legacyProcessor).not.toContain('telegram_archive_requested');
     expect(shipmentPage).toMatch(/telegram_archive_requested\s*:\s*true/);
   });
 
