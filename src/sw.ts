@@ -1,22 +1,28 @@
 /// <reference lib="webworker" />
-import {cleanupOutdatedCaches,matchPrecache,precacheAndRoute} from 'workbox-precaching';
+import {clientsClaim} from 'workbox-core';
+import {cleanupOutdatedCaches,createHandlerBoundToURL,matchPrecache,precacheAndRoute} from 'workbox-precaching';
 import {registerRoute,setCatchHandler} from 'workbox-routing';
-import {NetworkFirst} from 'workbox-strategies';
 
 declare const self: ServiceWorkerGlobalScope;
+
+// Activate new builds immediately and let them control open tabs.
+self.skipWaiting();
+clientsClaim();
+
+// Workbox removes obsolete precache revisions after each successful activation.
 cleanupOutdatedCaches();
-// Prefer the network when it is healthy, but do not make every app reopen wait on it.
-// A previously visited route is returned from Cache Storage after a short timeout;
-// fresh HTML replaces it whenever the network responds. API routes are not navigations
-// and remain uncached here, so tenant-specific data and authenticated responses stay private.
-registerRoute(({request,url})=>request.method==='GET'&&request.mode==='navigate'&&!['code','error','error_description','access_token','refresh_token','type'].some(key=>url.searchParams.has(key)),new NetworkFirst({
- // Do not return an old HTML shell just because a mobile connection takes >1s.
- // Old shells can reference fingerprinted JS chunks removed by a newer deployment,
- // which causes "Importing a module script failed". Offline fallback is handled below.
- cacheName:'customs-os-navigation-v8',
- networkTimeoutSeconds:5,
-}));
 precacheAndRoute(self.__WB_MANIFEST);
+
+// Navigations use only the revisioned /index.html entry in the current precache
+// manifest. Never fall back to an independently cached, potentially stale shell.
+// OAuth callback URLs are excluded so their response is handled by the network.
+const navigationHandler = createHandlerBoundToURL('/index.html');
+registerRoute(
+  ({request,url}) => request.method === 'GET' &&
+    request.mode === 'navigate' &&
+    !['code','error','error_description','access_token','refresh_token','type'].some(key => url.searchParams.has(key)),
+  navigationHandler,
+);
 
 const SHARE_DB_NAME='customs-os-share-inbox-v1';
 const SHARE_STORE='incoming';
@@ -53,18 +59,12 @@ self.addEventListener('fetch',(event:FetchEvent)=>{
 
 setCatchHandler(async({request})=>{
  if(request.mode!=='navigate')return Response.error();
- return (await matchPrecache('/index.html'))??(await matchPrecache('/offline.html'))??Response.error();
+ return (await matchPrecache('/index.html')) ?? (await matchPrecache('/offline.html')) ?? Response.error();
 });
-self.addEventListener('install', (event: ExtendableEvent) => {
- event.waitUntil(self.skipWaiting());
-});
-
 self.addEventListener('activate', (event: ExtendableEvent) => {
  event.waitUntil((async () => {
-  await self.clients.claim();
-  const currentNavigationCache = 'customs-os-navigation-v8';
   const oldNavigationCaches = (await caches.keys()).filter((name) =>
-   /^customs-os-navigation-v\d+$/.test(name) && name !== currentNavigationCache
+   /^customs-os-navigation-v\\d+$/.test(name)
   );
   await Promise.all(oldNavigationCaches.map((name) => caches.delete(name)));
  })());
