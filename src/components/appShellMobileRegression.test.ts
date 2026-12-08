@@ -56,7 +56,7 @@ describe('single mobile shell navigation regressions', () => {
     const start = shell.indexOf('{!isDesktop && createPortal(<nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs"');
     expect(start).toBeGreaterThan(-1);
     const dock = shell.slice(start, shell.indexOf('</nav>, document.body)}', start));
-    expect(dock.match(/<button\\b/g)).toHaveLength(5);
+    expect(dock.match(/<button\b/g)).toHaveLength(5);
     expect(dock).toContain('خانه');
     expect(dock).toContain('عملیات');
     expect(dock).toContain('یادآورها');
