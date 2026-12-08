@@ -12,7 +12,7 @@ export const AddReminderButton:React.FC<Props>=({entityType,entityId,defaultTitl
  const {user,profile}=useAuth();const [open,setOpen]=useState(false);const [title,setTitle]=useState(defaultTitle);const [due,setDue]=useState(()=>new Date(Date.now()+3600000));const [picker,setPicker]=useState(false);const [saving,setSaving]=useState(false);
  const save=async()=>{if(!user||!profile||!title.trim())return;setSaving(true);try{
   const kind:ReminderKind=entityType==='customs_documents'||entityType==='shipment_documents'||entityType==='documents'?'document':entityType==='finance_invoices'?'finance':entityType==='shipments'?'shipment':'other';
-  const uuid=crypto.randomUUID();const parsed=parseReminder(title,due);parsed.dueAt=due;parsed.kind=kind;
+  const uuid=typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=typeof crypto!=='undefined'&&crypto.getRandomValues?crypto.getRandomValues(new Uint8Array(1))[0]%16:Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)});const parsed=parseReminder(title,due);parsed.dueAt=due;parsed.kind=kind;
   const payload={title:parsed.title,due_at:due.toISOString(),priority:parsed.priority,kind,entity_type:entityType,entity_id:entityId,assignee_id:user.id,visibility:'private',all_day:false,timezone:'Asia/Tehran',alarm_offsets_min:[0],client_uuid:uuid};
   if(usesD1OperationalModules()){
    await d1OperationalRequest('/api/reminders',{method:'POST',body:d1JsonBody(payload)});
