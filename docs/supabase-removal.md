@@ -83,7 +83,7 @@ These names are source-recovery requirements, not proof that the corresponding f
 4. Migrate frontend callers by feature area to existing or newly added D1 endpoints; replace Realtime with bounded polling.
 5. Port each named Postgres RPC to TypeScript/D1 with authorization, transaction and regression coverage.
 6. Port/recover each Edge Function in the user-specified priority order; remove `/api/edge/*` only after no frontend or webhook caller depends on it.
-7. Recreate required secrets in Worker secret storage. Never copy Supabase Vault values, secret values, or tokens into Git. Generate a new VAPID key pair and require push clients to subscribe again.
+7. Recreate required secrets in Worker secret storage. Never copy Supabase Vault values, secret values, or tokens into Git. Preserve the existing VAPID public/private key pair during migration; do not regenerate keys or force clients to resubscribe.
 8. Verify no runtime Supabase symbols, SDK imports, Supabase host requests, or legacy API paths remain; run `wrangler deploy --dry-run` and authenticated D1 login, shipments, and chat acceptance tests.
 
 ## Current status
@@ -294,3 +294,113 @@ Each path below had at least one match. Category labels correspond to the scanne
 - **Proxy retirement ordering:** immediately changing the legacy catch-all to HTTP 410 would break any remaining frontend or service-worker caller listed above. Complete the corresponding D1 frontend migrations and test them first; then make 410 behavior a separate deployable PR.
 - Open draft PR #340 currently includes a D1-authenticated bridge that still verifies requests through a Supabase Edge Function. It must be redesigned to a Worker-native/D1-only webhook or inbox boundary before that PR can be merged as part of a no-Supabase runtime.
 
+
+
+## Live Supabase and Production D1 correction — 2026-12-08
+
+This section supersedes earlier assumptions in the 2026-12-06 static inventory wherever they conflict. The facts below were supplied from a read-only live Supabase inspection by the project owner on 2026-12-08, and the Production D1 table-name inventory was independently queried read-only on the same date.
+
+### Active pg_cron jobs
+
+All seven listed jobs are active:
+
+| Job | Schedule | Worker target |
+|---|---|---|
+| send-chat-push | `* * * * *` | Every-minute dispatcher |
+| send-reminders | `* * * * *` | Every-minute dispatcher |
+| messenger-gateway delivery outbox | `* * * * *` | Every-minute dispatcher |
+| messenger-gateway Telegram document archive | `* * * * *` | Every-minute dispatcher |
+| knowledge-memory-worker / knowledge-ocr-worker | `* * * * *` | Every-minute dispatcher |
+| messenger-gateway daily report | `0 15 * * *` (18:30 Tehran) | Dedicated daily Worker Cron Trigger |
+| daily report retry | `*/15 * * * *` | Dispatcher due-check every 15 minutes |
+
+`scan-chat-file` has no active pg_cron job. Do not create a scheduled Worker task for it. Preferred Worker schedule is one `* * * * *` trigger dispatching all every-minute work and the 15-minute retry when due, plus a separate `0 15 * * *` daily-report trigger. The live Worker had no Cron Triggers at the time of this audit.
+
+### Storage inventory
+
+All eight live Supabase Storage buckets are private:
+
+| Bucket | Objects | Approx. size | Configured limit |
+|---|---:|---:|---|
+| chat-files | 64 | 69 MB | No bucket size limit |
+| customs_documents | 74 | 137 MB | 50 MiB |
+| customs-knowledge | 31 | 63 MB | Not provided |
+| finance-receipts | 1 | 2.7 MB | 10 MiB |
+| case-documents | 0 | 0 | Not provided |
+| customs-documents | 0 | 0 | Not provided |
+| customs_quarantine | 0 | 0 | 15 MiB |
+| office-documents | 0 | 0 | Not provided |
+
+Do not infer missing bucket limits. Earlier four-bucket inventories described buckets with objects, not the complete Storage bucket list. Preserve source objects until every archive copy is downloaded and verified by SHA-256 and byte size and explicit cleanup approval is obtained.
+
+### Vault secret identifiers and Worker naming scheme
+
+The owner confirms these Vault identifiers are available for transfer by the owner; values must never be copied into Git, D1, logs, or documentation:
+
+- `messenger-telegram-access-<conn>`
+- `messenger-telegram-webhook-<conn>`
+- `messenger-bale-access-<conn>`
+- `messenger-bale-webhook-<conn>`
+- `reminder_vapid_public`
+- `reminder_vapid_private`
+- `knowledge_ocr_worker_secret`
+- Existing per-job cron secrets
+
+Preserve the existing VAPID public/private keys exactly. Do not rotate or regenerate them and do not force push clients to resubscribe.
+
+For multiple connections, use D1 `messenger_connections.secret_ref` and `webhook_secret_ref` as logical identifiers only. Normalize the connection suffix to uppercase alphanumeric/underscore and resolve to Worker Secret bindings using this scheme:
+
+- `messenger-telegram-access-<conn>` → `MESSENGER_TELEGRAM_ACCESS_<CONN>`
+- `messenger-telegram-webhook-<conn>` → `MESSENGER_TELEGRAM_WEBHOOK_<CONN>`
+- `messenger-bale-access-<conn>` → `MESSENGER_BALE_ACCESS_<CONN>`
+- `messenger-bale-webhook-<conn>` → `MESSENGER_BALE_WEBHOOK_<CONN>`
+
+If only one connection exists for a platform, `TELEGRAM_BOT_TOKEN` / `BALE_BOT_TOKEN` and their corresponding webhook-secret bindings are acceptable single-connection aliases. Prefer per-connection names for multi-tenant operation. Worker Secret provisioning is a later owner-controlled step; no secret values were accessed or moved in this documentation audit.
+
+### Realtime publication tables
+
+The live Realtime publication contains exactly these six tables:
+
+- `chat_conversation_members`
+- `chat_message_reactions`
+- `chat_message_receipts`
+- `chat_messages`
+- `operational_reminders`
+- `user_device_sessions`
+
+Polling can replace reminders, message lists, reactions, receipts, and session revocation with bounded delay. Voice signaling, typing, and presence need a separate low-latency transport design if retained; they are not made equivalent merely by polling these six tables.
+
+### Production D1 schema provenance
+
+A read-only query against Production D1 `sqlite_master` returned the following code-referenced schema status, based on the 64 literal table names from the PR #341 scanner artifact:
+
+- 36 code-referenced table names exist in Production D1.
+- 12 of those have a `CREATE TABLE` in the 17 checked-in Cloudflare/D1 migrations.
+- 24 exist in Production D1 but have no matching `CREATE TABLE` in those checked-in migrations.
+- 28 code-referenced table names were not found in Production D1.
+- Imported `legacy_*` tables are not treated as same-name operational replacements.
+
+The full 64-table and 76-code-RPC crosswalk, including D1 status, migration provenance, and Worker route coverage, is in [`docs/supabase-d1-crosswalk.md`](supabase-d1-crosswalk.md). It maps only RPCs statically referenced by code. The live public schema has 159 functions; the authoritative full function-name file is still required before the live RPC inventory can be reconciled. No unprovided RPC names are inferred.
+
+### Single additive D1 reconciliation migration proposal
+
+Proposed future file: `0023_reconcile_production_schema.sql` (current checked-in directory `supabase/migrations-cloudflare/`; use `migrations/cloudflare-d1/` if the migration-directory relocation in PR #342 lands first).
+
+The one migration is intended to contain `CREATE TABLE IF NOT EXISTS` statements for these 24 Production-D1-existing tables whose DDL provenance is missing from checked-in migrations:
+
+`cases`, `chat_conversation_members`, `chat_conversations`, `chat_messages`, `clients`, `customs_accounting_vouchers`, `customs_declarations`, `customs_documents`, `customs_offices`, `file_manager_files`, `file_manager_folders`, `finance_cost_categories`, `finance_cost_items`, `finance_org_settings`, `financial_transactions`, `operational_reminders`, `organizations`, `profiles`, `registration_orders`, `shipment_customs_data`, `shipment_documents`, `shipments`, `shipping_lines`, `vessels`.
+
+Do not author the SQL until the exact Production DDL, indexes, triggers, foreign keys, views, and any FTS definitions are supplied. Do not apply this migration to Production as part of the current read-only task.
+
+### Remaining plan steps (documentation / staging work only)
+
+2. Reconcile all 159 live RPC names and signatures against the 76 code-referenced RPCs after the owner uploads the authoritative list; do not guess missing names.
+3. Receive the exact D1 DDL for the 24 schema-provenance gaps, then prepare one additive `CREATE TABLE IF NOT EXISTS` migration and validate it offline.
+4. Continue feature-by-feature frontend cutover, prioritizing Chat, Finance, declarations, files, and Messenger; require typed API contracts and tenant/role regression tests.
+5. Port each RPC to a Worker handler with matching validation, authorization, transaction semantics, idempotency, and tests; map every SQL write target.
+6. Port active Edge Functions and all seven active scheduled jobs to Worker modules and Cron dispatch. Do not schedule `scan-chat-file` unless separately requested.
+7. Provision owner-supplied Worker Secrets, preserve VAPID keys, move webhook verification to Worker-native handlers, replace Supabase Realtime where required, and complete authenticated/offline acceptance before any production cutover.
+
+### Safety record
+
+This update is documentation only. No Supabase or D1 schema/data, Storage object, Vault secret, pg_cron job, webhook registration, Worker secret, Worker binding, Cron Trigger, or production deployment was changed. The D1 metadata query reported `changed_db=false` and `rows_written=0`.
