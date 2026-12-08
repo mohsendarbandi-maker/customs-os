@@ -1,6 +1,7 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
+import { handleBrokerEnrollmentApi } from './broker-enrollment-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleMaritimeReadApi } from './maritime-read-api';
@@ -317,6 +318,25 @@ export default {
       } catch (error) {
         console.error('[Cloudflare Auth] request failed:', error instanceof Error ? error.message : String(error));
         return json({ error: 'AUTH_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/auth/broker-enrollment' || url.pathname === '/api/auth/broker-enrollment/complete') {
+      if (!env.CUSTOMS_AUTH_DB) return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
+      try {
+        const actor = url.pathname.endsWith('/complete')
+          ? null
+          : await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        const enrollmentResponse = await handleBrokerEnrollmentApi(
+          request,
+          env.CUSTOMS_AUTH_DB,
+          url,
+          actor,
+        );
+        if (enrollmentResponse) return enrollmentResponse;
+      } catch (error) {
+        console.error('[Broker enrollment] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ error: 'BROKER_ENROLLMENT_UNAVAILABLE' }, 503);
       }
     }
 
