@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const diagnosticScript = html.match(/<!-- ES5 startup diagnostics[\\s\\S]*?<script>([\\s\\S]*?)<\\/script>/)?.[1];
+const diagnosticScript = html.match(/<!-- ES5 startup diagnostics[\s\S]*?<script>([\s\S]*?)<\/script>/)?.[1];
 
 function boot(appRendered = false) {
   const listeners = new Map<string, (event?: any) => void>();
@@ -34,7 +34,7 @@ function boot(appRendered = false) {
 describe('pre-React startup diagnostics', () => {
   it('installs dependency-free ES5 error and rejection listeners', () => {
     expect(diagnosticScript).toBeTruthy();
-    expect(diagnosticScript).not.toMatch(/=>|\\b(const|let)\\b|\\?\\./);
+    expect(diagnosticScript).not.toMatch(/=>|\b(const|let)\b|\?\./);
     const page = boot();
     expect(page.listeners.has('error')).toBe(true);
     expect(page.listeners.has('unhandledrejection')).toBe(true);
