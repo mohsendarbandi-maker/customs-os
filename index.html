@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
   <head>
-    <!-- Official Bale Mini App SDK: must load before application scripts. -->
+    <!-- Bale Mini App SDK loads independently; its network must not delay app startup. -->
   <!-- ES5 startup diagnostics: report failures before React renders without auto-reloading. -->
   <script>
     (function () {
@@ -13,7 +13,7 @@
         var target = event && event.target;
         var reason = isRejection && event ? event.reason : null;
         var message = reason && reason.message ? reason.message :
-          (event && event.message ? event.message : '');
+          (reason ? String(reason) : (event && event.message ? event.message : ''));
         var source = event && event.filename ? event.filename : '';
         var line = event && event.lineno ? event.lineno : '';
 
@@ -51,7 +51,7 @@
       });
     })();
   </script>
-    <script defer src="https://tapi.bale.ai/miniapp.js"></script>
+    <script async src="https://tapi.bale.ai/miniapp.js"></script>
     <script>
       // Upgrade insecure entry URLs before the application initializes.
       // Auth/session state is origin-scoped, so production always uses HTTPS.
