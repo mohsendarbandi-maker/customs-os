@@ -95,7 +95,7 @@ async function createEnrollment(
       return json({ error: 'BROKER_PROFILE_NOT_ELIGIBLE' }, 404);
     }
     const existing = await database.prepare(
-      'SELECT user_id FROM customs_admin_credentials WHERE user_id = ? OR email = ? LIMIT 1',
+      'SELECT user_id FROM customs_admin_user_credentials WHERE user_id = ? OR email = ? LIMIT 1',
     ).bind(brokerUserId, email).first<{ user_id: string }>();
     if (existing) return json({ error: 'BROKER_CREDENTIAL_ALREADY_EXISTS' }, 409);
 
@@ -166,7 +166,7 @@ async function completeEnrollment(
       return json({ error: 'BROKER_PROFILE_NOT_ELIGIBLE' }, 403);
     }
     const existing = await database.prepare(
-      'SELECT user_id FROM customs_admin_credentials WHERE user_id = ? OR email = ? LIMIT 1',
+      'SELECT user_id FROM customs_admin_user_credentials WHERE user_id = ? OR email = ? LIMIT 1',
     ).bind(enrollment.broker_user_id, email).first<{ user_id: string }>();
     if (existing) return json({ error: 'BROKER_CREDENTIAL_ALREADY_EXISTS' }, 409);
 
@@ -177,7 +177,7 @@ async function completeEnrollment(
     if (Number(consumed.meta?.changes ?? 0) !== 1) return json({ error: 'ENROLLMENT_ALREADY_USED' }, 409);
 
     const inserted = await database.prepare(
-      'INSERT OR IGNORE INTO customs_admin_credentials (email, user_id, verifier) VALUES (?, ?, ?)',
+      'INSERT OR IGNORE INTO customs_admin_user_credentials (email, user_id, verifier) VALUES (?, ?, ?)',
     ).bind(email, enrollment.broker_user_id, verifier).run();
     if (Number(inserted.meta?.changes ?? 0) !== 1) return json({ error: 'ENROLLMENT_RETRY_REQUIRED' }, 409);
     return json({ enrolled: true });
