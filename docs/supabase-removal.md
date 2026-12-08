@@ -355,7 +355,7 @@ For multiple connections, use D1 `messenger_connections.secret_ref` and `webhook
 - `messenger-bale-access-<conn>` → `MESSENGER_BALE_ACCESS_<CONN>`
 - `messenger-bale-webhook-<conn>` → `MESSENGER_BALE_WEBHOOK_<CONN>`
 
-If only one connection exists for a platform, `TELEGRAM_BOT_TOKEN` / `BALE_BOT_TOKEN` and their corresponding webhook-secret bindings are acceptable single-connection aliases. Prefer per-connection names for multi-tenant operation. Worker Secret provisioning is a later owner-controlled step; no secret values were accessed or moved in this documentation audit.
+If only one connection exists for a platform, `TELEGRAM_BOT_TOKEN` / `BALE_BOT_TOKEN` plus `TELEGRAM_WEBHOOK_SECRET` / `BALE_WEBHOOK_SECRET` are acceptable single-connection aliases. Prefer per-connection names for multi-tenant operation. The earlier live Cloudflare inspection found no Worker Secrets configured; provisioning remains an owner-controlled step. No secret values were accessed or moved in this documentation audit.
 
 ### Realtime publication tables
 
