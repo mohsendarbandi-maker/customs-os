@@ -18,7 +18,13 @@
   ],
   "vars": {
     "SUPABASE_URL": "https://bjngfgiecvihofemptub.supabase.co",
-    "SUPABASE_ANON_KEY": "sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr"
+    "SUPABASE_ANON_KEY": "sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr",
+    "CRON_SEND_CHAT_PUSH_ENABLED": "false",
+    "CRON_SEND_REMINDERS_ENABLED": "false",
+    "CRON_MESSENGER_OUTBOX_DELIVERY_ENABLED": "false",
+    "CRON_TELEGRAM_DOCUMENT_ARCHIVE_ENABLED": "false",
+    "CRON_KNOWLEDGE_OCR_WORKER_ENABLED": "false",
+    "CRON_DAILY_REPORT_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
