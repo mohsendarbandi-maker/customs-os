@@ -55,19 +55,6 @@ setCatchHandler(async({request})=>{
  if(request.mode!=='navigate')return Response.error();
  return (await matchPrecache('/index.html'))??(await matchPrecache('/offline.html'))??Response.error();
 });
-// A stale login bundle can keep posting to the retired Supabase password route.
-// It is safe to activate a waiting update automatically only when every open app
-// window is on a login screen (no operational form or chat draft can be interrupted).
-const AUTH_ENTRY_PATHS = new Set(['/login', '/reminders/login']);
-const isAuthEntryWindow = (client: WindowClient): boolean => {
- try {
-  const url = new URL(client.url);
-  return url.origin === self.location.origin && AUTH_ENTRY_PATHS.has(url.pathname);
- } catch {
-  return false;
- }
-};
-
 self.addEventListener('install', (event: ExtendableEvent) => {
  event.waitUntil(self.skipWaiting());
 });
