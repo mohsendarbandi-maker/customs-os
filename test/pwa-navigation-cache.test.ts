@@ -23,7 +23,7 @@ describe('PWA navigation cache', () => {
     expect(sw).toContain('self.skipWaiting()');
     expect(sw).toContain('clientsClaim()');
     expect(sw).toContain('cleanupOutdatedCaches()');
-    expect(sw).toContain('/^customs-os-navigation-v\\\\d+$/');
+    expect(sw).toContain('/^customs-os-navigation-v\\d+$/');
     expect(sw).toContain('await Promise.all(oldNavigationCaches.map((name) => caches.delete(name)))');
   });
 
