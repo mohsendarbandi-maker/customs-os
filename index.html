@@ -104,6 +104,54 @@
     </style>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased">
+  <!-- Customs OS one-shot recovery runs before the app module, including startup import failures. -->
+  <script>
+    (() => {
+      const recoveryKey = 'customs-os-auto-reload-v1';
+      let reloadStarted = false;
+      const showRecoveryMessage = () => {
+        if (document.getElementById('customs-os-recovery-overlay')) return;
+        const overlay = document.createElement('div');
+        overlay.id = 'customs-os-recovery-overlay';
+        overlay.setAttribute('dir', 'rtl');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;gap:16px;padding:24px;background:#f8fafc;color:#0f172a;font:600 16px Vazirmatn,sans-serif;text-align:center';
+        const message = document.createElement('p');
+        message.textContent = 'بارگذاری برنامه با مشکل روبه‌رو شد. لطفاً صفحه را تازه‌سازی کنید.';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'تازه‌سازی صفحه';
+        button.style.cssText = 'min-height:48px;padding:0 24px;border:0;border-radius:12px;background:#0f4c81;color:#fff;font:700 15px Vazirmatn,sans-serif;cursor:pointer';
+        button.addEventListener('click', () => window.location.reload());
+        overlay.append(message, button);
+        document.body.appendChild(overlay);
+      };
+      const recoverOnce = () => {
+        if (reloadStarted) return;
+        try {
+          if (sessionStorage.getItem(recoveryKey) === '1') {
+            showRecoveryMessage();
+            return;
+          }
+          sessionStorage.setItem(recoveryKey, '1');
+        } catch {
+          // Without a persistent guard, do not risk a reload loop.
+          showRecoveryMessage();
+          return;
+        }
+        reloadStarted = true;
+        window.location.reload();
+      };
+      window.addEventListener('error', (event) => {
+        const target = event.target;
+        const failedAppScript = target instanceof HTMLScriptElement && target.src &&
+          new URL(target.src, window.location.href).origin === window.location.origin;
+        if (event.error || (event.message && target === window) || failedAppScript) recoverOnce();
+      }, true);
+      window.addEventListener('unhandledrejection', recoverOnce);
+      window.addEventListener('customs-os:app-fatal-error', recoverOnce);
+    })();
+  </script>
+
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
