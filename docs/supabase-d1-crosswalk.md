@@ -59,7 +59,7 @@ Snapshot: repository code-reference scan artifact from PR #341 workflow run `476
 | `organization_settings` | no | none in checked-in D1 migrations | not found |
 | `organizations` | yes | none in checked-in D1 migrations | not found (auth profile context only) |
 | `permit_rules` | no | none in checked-in D1 migrations | not found |
-| `permits` | yes | none in checked-in D1 migrations | /api/cases/* (partial case/permit coverage) |
+| `permits` | yes | 0011_case_permits.sql | /api/cases/* (partial case/permit coverage) |
 | `petty_cash_ledger` | no | none in checked-in D1 migrations | not found |
 | `profiles` | yes | none in checked-in D1 migrations | /api/auth/* (profile/session resolution; full CRUD parity unverified) |
 | `push_subscriptions` | no | none in checked-in D1 migrations | not found |
