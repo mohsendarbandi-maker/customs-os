@@ -2,54 +2,56 @@
 <html lang="fa" dir="rtl">
   <head>
     <!-- Official Bale Mini App SDK: must load before application scripts. -->
-  <!-- Customs OS one-shot recovery runs before the app module, including startup import failures. -->
+  <!-- ES5 startup diagnostics: report failures before React renders without auto-reloading. -->
   <script>
-    (() => {
-      const recoveryKey = 'customs-os-auto-reload-v1';
-      let reloadStarted = false;
-      const showRecoveryMessage = () => {
-        if (document.getElementById('customs-os-recovery-overlay')) return;
-        const overlay = document.createElement('div');
-        overlay.id = 'customs-os-recovery-overlay';
-        overlay.setAttribute('dir', 'rtl');
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:grid;place-content:center;gap:16px;padding:24px;background:#f8fafc;color:#0f172a;font:600 16px Vazirmatn,sans-serif;text-align:center';
-        const message = document.createElement('p');
-        message.textContent = 'بارگذاری برنامه با مشکل روبه‌رو شد. لطفاً صفحه را تازه‌سازی کنید.';
-        const button = document.createElement('button');
+    (function () {
+      function showStartupError(event, isRejection) {
+        var root = document.getElementById('root');
+        if (root && root.childNodes && root.childNodes.length) return;
+        if (document.getElementById('customs-os-startup-error')) return;
+
+        var target = event && event.target;
+        var reason = isRejection && event ? event.reason : null;
+        var message = reason && reason.message ? reason.message :
+          (event && event.message ? event.message : '');
+        var source = event && event.filename ? event.filename : '';
+        var line = event && event.lineno ? event.lineno : '';
+
+        if (!source && target) source = target.src || target.href || '';
+        if (!message) message = target ? 'بارگذاری منبع خارجی ناموفق بود' : 'خطای جاوااسکریپت';
+        if (!source) source = 'نامشخص';
+        if (!line) line = 'نامشخص';
+
+        var box = document.createElement('div');
+        box.id = 'customs-os-startup-error';
+        box.setAttribute('dir', 'rtl');
+        box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px;overflow:auto;background:#f8fafc;color:#0f172a;font:16px -apple-system,BlinkMacSystemFont, sans-serif;text-align:right';
+        var title = document.createElement('h2');
+        title.textContent = 'بارگذاری برنامه ناموفق بود';
+        title.style.cssText = 'margin:0;font-size:20px';
+        var details = document.createElement('pre');
+        details.style.cssText = 'white-space:pre-wrap;word-break:break-word;direction:ltr;text-align:left;font:13px monospace;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px';
+        details.textContent = 'Message: ' + message + '\nSource: ' + source + '\nLine: ' + line;
+        var button = document.createElement('button');
         button.type = 'button';
-        button.textContent = 'تازه‌سازی صفحه';
-        button.style.cssText = 'min-height:48px;padding:0 24px;border:0;border-radius:12px;background:#0f4c81;color:#fff;font:700 15px Vazirmatn,sans-serif;cursor:pointer';
-        button.addEventListener('click', () => window.location.reload());
-        overlay.append(message, button);
-        (document.body || document.documentElement).appendChild(overlay);
-      };
-      const recoverOnce = () => {
-        if (reloadStarted) return;
-        try {
-          if (sessionStorage.getItem(recoveryKey) === '1') {
-            showRecoveryMessage();
-            return;
-          }
-          sessionStorage.setItem(recoveryKey, '1');
-        } catch {
-          // Without a persistent guard, do not risk a reload loop.
-          showRecoveryMessage();
-          return;
-        }
-        reloadStarted = true;
-        window.location.reload();
-      };
-      window.addEventListener('error', (event) => {
-        const target = event.target;
-        const failedAppScript = target instanceof HTMLScriptElement && target.src &&
-          new URL(target.src, window.location.href).origin === window.location.origin;
-        if (event.error || (event.message && target === window) || failedAppScript) recoverOnce();
+        button.textContent = 'تازه‌سازی';
+        button.style.cssText = 'min-height:48px;padding:0 24px;border:0;border-radius:12px;background:#0f4c81;color:#fff;font-size:16px;font-weight:700';
+        button.onclick = function () { window.location.reload(); };
+        box.appendChild(title);
+        box.appendChild(details);
+        box.appendChild(button);
+        (document.body || document.documentElement).appendChild(box);
+      }
+
+      window.addEventListener('error', function (event) {
+        showStartupError(event, false);
       }, true);
-      window.addEventListener('unhandledrejection', recoverOnce);
-      window.addEventListener('customs-os:app-fatal-error', recoverOnce);
+      window.addEventListener('unhandledrejection', function (event) {
+        showStartupError(event, true);
+      });
     })();
   </script>
-    <script src="https://tapi.bale.ai/miniapp.js"></script>
+    <script defer src="https://tapi.bale.ai/miniapp.js"></script>
     <script>
       // Upgrade insecure entry URLs before the application initializes.
       // Auth/session state is origin-scoped, so production always uses HTTPS.
