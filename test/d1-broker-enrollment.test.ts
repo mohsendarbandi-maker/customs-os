@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const root = path.resolve(__dirname, '..');
 const api = fs.readFileSync(path.join(root, 'worker/broker-enrollment-api.ts'), 'utf8');
+const page = fs.readFileSync(path.join(root, 'worker/broker-enrollment-api.ts'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'migrations/cloudflare-d1/0024_broker_enrollment.sql'), 'utf8');
 
 describe('D1 broker one-time enrollment', () => {
@@ -32,6 +33,12 @@ describe('D1 broker one-time enrollment', () => {
     expect(api).toContain("hasOwnProperty.call(body, 'password')");
     expect(api).toContain('reserveAttempt');
     expect(api).toContain('Number(row?.attempts ?? 99) <= 10');
+  });
+
+  it('provides a browser enrollment form that derives PBKDF2 locally and sends no plaintext password', () => {
+    expect(page).toContain("deriveBits({name:'PBKDF2',hash:'SHA-256'");
+    expect(page).toContain('body:JSON.stringify({code,email,verifier})');
+    expect(page).not.toContain('JSON.stringify({code,email,password');
   });
 
   it('creates no password and only accepts a PBKDF2 verifier from the broker browser', () => {
