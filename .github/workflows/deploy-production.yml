@@ -355,7 +355,7 @@ jobs:
           const actualRoutes = (config.routes ?? []).map((route) => route.pattern).sort();
           const checks = {
             workerName: config.name === 'customs',
-            entrypoint: config.main === 'worker/index.ts',
+            entrypoint: ['worker/index.ts', 'worker/index-with-cron.ts'].includes(config.main),
             productionRoutes: JSON.stringify(actualRoutes) === JSON.stringify([...expectedRoutes].sort()),
             assetsBinding: config.assets?.binding === 'ASSETS' && config.assets?.directory === './dist',
             noStagingD1Binding: !(config.d1_databases ?? []).some((db) => db.database_name === 'customs-os-migration-staging'),
