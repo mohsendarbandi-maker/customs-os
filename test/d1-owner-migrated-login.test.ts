@@ -105,7 +105,7 @@ describe('owner login after migration 0024', () => {
     });
 
     expect(migration).toMatch(
-      /INSERT OR IGNORE INTO customs_admin_user_credentials\s*\\(user_id, email, verifier\\)\s*SELECT user_id, email, verifier\s*FROM customs_admin_credentials/i,
+      /INSERT OR IGNORE INTO customs_admin_user_credentials\s*\(user_id, email, verifier\)\s*SELECT user_id, email, verifier\s*FROM customs_admin_credentials/i,
     );
     expect(db.migratedCredential).toEqual(db.legacyCredential);
     expect(migration).not.toMatch(/DROP\s+TABLE\s+customs_admin_credentials/i);
