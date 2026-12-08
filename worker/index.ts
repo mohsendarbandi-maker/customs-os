@@ -28,6 +28,8 @@ export interface Env {
   TURN_KEY_ID_V2?: string;
   OPEN_WATERS_API_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
+  /** Shared HMAC secret for the D1-session to Supabase messenger bridge. */
+  MESSENGER_BRIDGE_SECRET?: string;
 }
 
 const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
@@ -41,6 +43,29 @@ const EDGE_FUNCTIONS = new Set([
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 });
+
+async function readRequestBodyLimited(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+  const stream = request.clone().body;
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) { await reader.cancel(); return null; }
+      chunks.push(part.value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* reader may already be released */ }
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
+}
 
 
 type ExternalJson = Record<string, any>;
@@ -839,6 +864,44 @@ export default {
       headers.delete('content-length');
       if (!headers.has('apikey') && env.SUPABASE_ANON_KEY) headers.set('apikey', env.SUPABASE_ANON_KEY);
       headers.set('x-messenger-path', url.pathname);
+
+      // The inbox uses the D1 session when the browser has no Supabase Auth JWT.
+      // Scope this signed bridge to the three owner/admin inbox routes only.
+      const inboxRoute = ['/api/messenger/connections', '/api/messenger/chats', '/api/messenger/messages'].includes(url.pathname);
+      if (url.pathname.startsWith('/api/messenger/') && !headers.has('Authorization')) {
+        if (!inboxRoute || !['GET', 'POST'].includes(request.method)) {
+          return json({ ok: false, error: 'MESSENGER_D1_BRIDGE_ROUTE_FORBIDDEN' }, 403);
+        }
+        if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MESSENGER_D1_AUTH_NOT_CONFIGURED' }, 503);
+        if (!env.MESSENGER_BRIDGE_SECRET || env.MESSENGER_BRIDGE_SECRET.length < 32) {
+          return json({ ok: false, error: 'MESSENGER_D1_BRIDGE_NOT_CONFIGURED' }, 503);
+        }
+        try {
+          const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+          if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+          if (!['owner', 'admin'].includes(profile.role)) return json({ ok: false, error: 'MANAGER_REQUIRED' }, 403);
+          const body = ['GET', 'HEAD'].includes(request.method) ? new Uint8Array() : await readRequestBodyLimited(request, 16 * 1024);
+          if (!body) return json({ ok: false, error: 'MESSENGER_BRIDGE_BODY_TOO_LARGE' }, 413);
+          const bodyDigest = await crypto.subtle.digest('SHA-256', body);
+          const bodyHash = Array.from(new Uint8Array(bodyDigest), byte => byte.toString(16).padStart(2, '0')).join('');
+          const issuedAt = String(Math.floor(Date.now() / 1000));
+          const nonce = crypto.randomUUID();
+          const canonical = [request.method, url.pathname + url.search, profile.id, profile.organization_id, profile.role, issuedAt, nonce, bodyHash].join('\n');
+          const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.MESSENGER_BRIDGE_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+          const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(canonical));
+          const signatureHex = Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, '0')).join('');
+          headers.delete('Authorization');
+          headers.set('x-customs-bridge-user-id', profile.id);
+          headers.set('x-customs-bridge-organization-id', profile.organization_id);
+          headers.set('x-customs-bridge-role', profile.role);
+          headers.set('x-customs-bridge-issued-at', issuedAt);
+          headers.set('x-customs-bridge-nonce', nonce);
+          headers.set('x-customs-bridge-signature', signatureHex);
+        } catch (error) {
+          console.error('[Messenger D1 bridge] signing failed:', error instanceof Error ? error.message : String(error));
+          return json({ ok: false, error: 'MESSENGER_D1_BRIDGE_AUTH_FAILED' }, 401);
+        }
+      }
       try {
         const upstream = await fetch(target, { method: request.method, headers, body: ['GET','HEAD','OPTIONS'].includes(request.method) ? undefined : request.body });
         const responseHeaders = new Headers(upstream.headers);
