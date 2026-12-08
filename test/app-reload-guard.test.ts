@@ -59,6 +59,11 @@ describe('pre-React startup diagnostics', () => {
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 
+  it('loads the third-party Bale SDK asynchronously so it cannot block app startup', () => {
+    expect(html).toContain('<script async src="https://tapi.bale.ai/miniapp.js"></script>');
+    expect(html).not.toContain('<script defer src="https://tapi.bale.ai/miniapp.js"></script>');
+  });
+
   it('identifies a failed external resource and ignores errors after React renders', () => {
     const failedResource = boot();
     failedResource.listeners.get('error')?.({
