@@ -29,7 +29,7 @@ class Statement {
         revoked_at: null,
       } as T;
     }
-    if (this.sql.includes('FROM customs_admin_credentials c JOIN profiles p')) {
+    if (this.sql.includes('FROM customs_admin_user_credentials c JOIN profiles p')) {
       return {
         email: 'owner@example.invalid',
         id: 'test-owner',
