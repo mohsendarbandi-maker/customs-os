@@ -43,7 +43,7 @@ describe('D1 broker one-time enrollment', () => {
 
   it('creates no password and only accepts a PBKDF2 verifier from the broker browser', () => {
     expect(api).toContain('pbkdf2-sha256');
-    expect(api).toContain('INSERT OR IGNORE INTO customs_admin_credentials');
+    expect(api).toContain('INSERT OR IGNORE INTO customs_admin_user_credentials');
     expect(api).not.toContain('password:');
   });
 });
