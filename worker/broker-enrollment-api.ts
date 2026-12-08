@@ -60,7 +60,7 @@ async function reserveAttempt(database: AuthD1Database, ipHash: string, now: str
     'INSERT INTO customs_os_broker_enrollment_attempts (ip_hash, window_started_at, attempts) VALUES (?, ?, 1) ' +
     'ON CONFLICT(ip_hash) DO UPDATE SET ' +
     'attempts = CASE WHEN julianday(window_started_at) <= julianday(?, \'-10 minutes\') THEN 1 ELSE attempts + 1 END, ' +
-    'window_started_at = CASE WHEN window_started_at <= datetime(?, \'-10 minutes\') THEN excluded.window_started_at ELSE window_started_at END',
+    'window_started_at = CASE WHEN julianday(window_started_at) <= julianday(?, \'-10 minutes\') THEN excluded.window_started_at ELSE window_started_at END',
   ).bind(ipHash, now, now, now).run();
   const row = await database.prepare(
     'SELECT attempts FROM customs_os_broker_enrollment_attempts WHERE ip_hash = ?',
