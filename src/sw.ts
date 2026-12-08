@@ -13,7 +13,7 @@ registerRoute(({request,url})=>request.method==='GET'&&request.mode==='navigate'
  // Do not return an old HTML shell just because a mobile connection takes >1s.
  // Old shells can reference fingerprinted JS chunks removed by a newer deployment,
  // which causes "Importing a module script failed". Offline fallback is handled below.
- cacheName:'customs-os-navigation-v7',
+ cacheName:'customs-os-navigation-v8',
  networkTimeoutSeconds:5,
 }));
 precacheAndRoute(self.__WB_MANIFEST);
@@ -69,43 +69,18 @@ const isAuthEntryWindow = (client: WindowClient): boolean => {
 };
 
 self.addEventListener('install', (event: ExtendableEvent) => {
- event.waitUntil((async () => {
-  const windows = await self.clients.matchAll({
-   type: 'window',
-   includeUncontrolled: true,
-  }) as WindowClient[];
-  // On first installation there is no previous active worker or open app
-  // state to interrupt, so activate immediately to make the offline shell
-  // available on the first visit. On updates, preserve the existing safety
-  // rule and wait until all open windows are at an authentication entry page.
-  if (!self.registration.active || windows.every(isAuthEntryWindow)) {
-   await self.skipWaiting();
-  }
- })());
+ event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event: ExtendableEvent) => {
  event.waitUntil((async () => {
   await self.clients.claim();
-  const windows = await self.clients.matchAll({
-   type: 'window',
-   includeUncontrolled: true,
-  }) as WindowClient[];
-  // Reload only login pages after the safe activation so they fetch the new
-  // fingerprinted JavaScript instead of retaining a legacy cached login form.
-  for (const client of windows) {
-   if (isAuthEntryWindow(client)) {
-    await client.navigate(client.url).catch(() => undefined);
-   }
-  }
+  const currentNavigationCache = 'customs-os-navigation-v8';
+  const oldNavigationCaches = (await caches.keys()).filter((name) =>
+   /^customs-os-navigation-v\d+$/.test(name) && name !== currentNavigationCache
+  );
+  await Promise.all(oldNavigationCaches.map((name) => caches.delete(name)));
  })());
-});
-
-// Other application routes still require the explicit in-app update action.
-self.addEventListener('message', (event) => {
- if (event.data && event.data.type === 'SKIP_WAITING') {
-  void self.skipWaiting();
- }
 });
 
 type PushData={title?:string;body?:string;tag?:string;url?:string;icon?:string;badge?:string;requireInteraction?:boolean;actions?:Array<{action:string;title:string;icon?:string}>;data?:Record<string,string>};
