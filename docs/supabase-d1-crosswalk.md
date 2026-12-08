@@ -184,7 +184,6 @@ These 24 same-name tables were present in the Production D1 `sqlite_master` inve
 | `financial_transactions` | not found |
 | `operational_reminders` | /api/reminders/* |
 | `organizations` | not found (auth profile context only) |
-| `permits` | /api/cases/* (partial case/permit coverage) |
 | `profiles` | /api/auth/* (profile/session resolution; full CRUD parity unverified) |
 | `registration_orders` | /api/registration-orders/* |
 | `shipment_customs_data` | /api/shipments/* (exact field parity unverified) |
