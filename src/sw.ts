@@ -64,7 +64,7 @@ setCatchHandler(async({request})=>{
 self.addEventListener('activate', (event: ExtendableEvent) => {
  event.waitUntil((async () => {
   const oldNavigationCaches = (await caches.keys()).filter((name) =>
-   /^customs-os-navigation-v\\d+$/.test(name)
+   /^customs-os-navigation-v\d+$/.test(name)
   );
   await Promise.all(oldNavigationCaches.map((name) => caches.delete(name)));
  })());
