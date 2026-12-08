@@ -8,8 +8,11 @@ const main = fs.readFileSync(path.join(root, 'src/main.tsx'), 'utf8');
 const shell = fs.readFileSync(path.join(root, 'src/components/AppShell.tsx'), 'utf8');
 
 describe('safe PWA version updates', () => {
-  it('does not auto-activate or reload a waiting update while the app is in use', () => {
+  it('keeps the in-app update notice while the worker activates updates immediately', () => {
     expect(main).toContain('onNeedRefresh() {');
+    const sw = fs.readFileSync(path.join(root, 'src/sw.ts'), 'utf8');
+    expect(sw).toContain('event.waitUntil(self.skipWaiting())');
+    expect(sw).toContain('await self.clients.claim()');
     expect(main).toContain("customs-os:pwa-update-ready");
     expect(main).toContain("customs-os:pwa-update-request");
     expect(main).toContain('void updateServiceWorker().catch');
