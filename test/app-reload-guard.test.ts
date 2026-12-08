@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const recoveryScript = html.match(/<!-- Customs OS one-shot recovery[\\s\\S]*?<script>([\\s\\S]*?)<\\/script>/)?.[1];
 
-function boot(storage: Map<string, string>) {
+function boot(storage: Map<string, string>, storageUnavailable = false) {
   const listeners = new Map<string, (event?: any) => void>();
   const appended: any[] = [];
   const reload = vi.fn();
@@ -28,8 +28,8 @@ function boot(storage: Map<string, string>) {
   vm.runInNewContext(recoveryScript ?? '', {
     window, document, HTMLScriptElement, URL,
     sessionStorage: {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
+      getItem: (key: string) => { if (storageUnavailable) throw new Error('storage blocked'); return storage.get(key) ?? null; },
+      setItem: (key: string, value: string) => { if (storageUnavailable) throw new Error('storage blocked'); storage.set(key, value); },
     },
   });
   return { listeners, appended, reload };
@@ -52,8 +52,9 @@ describe('one-shot startup and chunk recovery', () => {
   });
 
   it('does not reload if sessionStorage cannot persist the loop guard', () => {
-    const page = boot(new Map());
+    const page = boot(new Map(), true);
     page.listeners.get('unhandledrejection')?.();
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.appended[0].id).toBe('customs-os-recovery-overlay');
   });
 });
