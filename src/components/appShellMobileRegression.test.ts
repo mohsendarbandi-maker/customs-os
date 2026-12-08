@@ -16,7 +16,7 @@ describe('safe stale-chunk recovery', () => {
     expect(appSource).not.toContain('__chunk_reload');
     expect(appSource).not.toContain('window.location.replace(url.toString())');
     expect(appSource).not.toContain('customs-os:chunk-retry:');
-    expect(mainSource).toContain('Never reload automatically here');
+    expect(mainSource).toContain('pre-module bootstrap handles chunk failures');
     expect(mainSource).toContain('onClick={() => window.location.reload()}');
   });
 

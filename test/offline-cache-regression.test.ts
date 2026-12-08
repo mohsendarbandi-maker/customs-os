@@ -13,32 +13,32 @@ const reminders = read('src/features/reminders/RemindersPage.tsx');
 const auth = read('src/context/AuthContext.tsx');
 
 describe('offline and background-update safety', () => {
-  it('uses versioned network-first navigation fallback with a precached offline shell', () => {
-    const navigationRoute = serviceWorker.indexOf("registerRoute(({request,url})=>request.method==='GET'&&request.mode==='navigate'");
-    const precacheRoute = serviceWorker.indexOf('precacheAndRoute(self.__WB_MANIFEST)');
-    expect(navigationRoute).toBeGreaterThan(-1);
-    expect(serviceWorker).toContain("cacheName:'customs-os-navigation-v7'");
-    expect(serviceWorker).toContain('networkTimeoutSeconds:5');
+  it('serves navigations from the revisioned precache with an offline shell fallback', () => {
+    expect(serviceWorker).toContain("createHandlerBoundToURL('/index.html')");
+    expect(serviceWorker).toContain('precacheAndRoute(self.__WB_MANIFEST)');
+    expect(serviceWorker).toContain('navigationHandler');
+    expect(serviceWorker).not.toContain("cacheName:'customs-os-navigation-v7'");
+    expect(serviceWorker).not.toContain('networkTimeoutSeconds:5');
     expect(serviceWorker).not.toContain("new NetworkOnly()");
-    expect(precacheRoute).toBeGreaterThan(navigationRoute);
     expect(serviceWorker).toContain("matchPrecache('/index.html')");
     expect(serviceWorker).toContain("matchPrecache('/offline.html')");
+    expect(serviceWorker).toContain('cleanupOutdatedCaches()');
   });
 
-  it('never purges service workers or offline caches during boot or chunk recovery', () => {
+  it('never purges service workers or offline caches during boot and reports startup failures', () => {
     expect(startup).not.toContain('customs-os-sw-reset-v3');
     expect(startup).not.toContain('caches.delete');
     expect(runtime).not.toContain('caches.delete');
     expect(runtime).not.toContain('registration.unregister()');
     expect(runtime).toContain('registration.update()');
-    expect(runtime).toContain('navigator.onLine === false');
-    const recovery = runtime.slice(runtime.indexOf('const recoverFromStaleApp'), runtime.indexOf('class AppErrorBoundary'));
-    expect(recovery).not.toContain('window.location.reload()');
-    expect(recovery).not.toContain('window.location.assign(');
+    expect(startup).toContain("window.addEventListener('error'");
+    expect(startup).toContain("window.addEventListener('unhandledrejection'");
+    expect(startup).toContain('customs-os-startup-error');
+    expect(startup).toContain('تازه‌سازی');
     expect(runtime).toContain('تازه‌سازی صفحه');
   });
 
-  it('keeps service-worker updates behind the compact manual toolbar action', () => {
+  it('activates the revisioned app shell and retains the in-app update notice', () => {
     expect(runtime).toContain("customs-os:pwa-update-ready");
     expect(runtime).toContain("customs-os:pwa-update-request");
     expect(runtime).toContain('onNeedRefresh() {');
@@ -49,8 +49,9 @@ describe('offline and background-update safety', () => {
     expect(lifecycle).not.toContain('registerSW(');
     expect(lifecycle).not.toContain('pwa-version-notice');
     expect(lifecycle).not.toContain('setNewVersionAvailable(true)');
-    expect(serviceWorker).toContain("event.data.type === 'SKIP_WAITING'");
-    expect(serviceWorker).not.toContain('self.skipWaiting();\nclientsClaim();');
+    expect(serviceWorker).toContain('self.skipWaiting();');
+    expect(serviceWorker).toContain('clientsClaim();');
+    expect(serviceWorker).not.toContain("event.data.type === 'SKIP_WAITING'");
   });
 
   it('stores query snapshots in a bounded, user-and-organization-scoped IndexedDB store', () => {

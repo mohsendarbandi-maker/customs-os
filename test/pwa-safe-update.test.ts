@@ -6,10 +6,15 @@ const root = path.resolve(__dirname, '..');
 const lifecycle = fs.readFileSync(path.join(root, 'src/features/reminders/PwaLifecycle.tsx'), 'utf8');
 const main = fs.readFileSync(path.join(root, 'src/main.tsx'), 'utf8');
 const shell = fs.readFileSync(path.join(root, 'src/components/AppShell.tsx'), 'utf8');
+const sw = fs.readFileSync(path.join(root, 'src/sw.ts'), 'utf8');
 
 describe('safe PWA version updates', () => {
-  it('does not auto-activate or reload a waiting update while the app is in use', () => {
+  it('keeps the in-app update notice and activates the revisioned worker immediately', () => {
     expect(main).toContain('onNeedRefresh() {');
+    expect(sw).toContain('self.skipWaiting();');
+    expect(sw).toContain('clientsClaim();');
+    expect(sw).toContain('cleanupOutdatedCaches();');
+    expect(sw).toContain("createHandlerBoundToURL('/index.html')");
     expect(main).toContain("customs-os:pwa-update-ready");
     expect(main).toContain("customs-os:pwa-update-request");
     expect(main).toContain('void updateServiceWorker().catch');

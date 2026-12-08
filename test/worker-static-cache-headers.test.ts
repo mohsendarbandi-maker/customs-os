@@ -11,6 +11,13 @@ describe('static asset cache headers', () => {
     expect(worker).toContain("url.pathname.startsWith('/assets/')");
   });
 
+  it('keeps the HTML shell explicitly no-cache in Worker and static asset responses', () => {
+    const headers = fs.readFileSync(path.join(root, 'public/_headers'), 'utf8');
+    expect(worker).toContain("headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')");
+    expect(headers).toContain('/index.html\n  Cache-Control: no-cache, no-store, must-revalidate');
+    expect(headers).toContain('/\n  Cache-Control: no-cache, no-store, must-revalidate');
+  });
+
   it('uses the canonical asset origin only for the dedicated mobile host while preserving its browser URL', () => {
     expect(worker).toContain('const assetBase = new URL(request.url)');
     expect(worker).toContain("url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir'");

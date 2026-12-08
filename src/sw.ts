@@ -1,22 +1,28 @@
 /// <reference lib="webworker" />
-import {cleanupOutdatedCaches,matchPrecache,precacheAndRoute} from 'workbox-precaching';
+import {clientsClaim} from 'workbox-core';
+import {cleanupOutdatedCaches,createHandlerBoundToURL,matchPrecache,precacheAndRoute} from 'workbox-precaching';
 import {registerRoute,setCatchHandler} from 'workbox-routing';
-import {NetworkFirst} from 'workbox-strategies';
 
 declare const self: ServiceWorkerGlobalScope;
+
+// Activate new builds immediately and let them control open tabs.
+self.skipWaiting();
+clientsClaim();
+
+// Workbox removes obsolete precache revisions after each successful activation.
 cleanupOutdatedCaches();
-// Prefer the network when it is healthy, but do not make every app reopen wait on it.
-// A previously visited route is returned from Cache Storage after a short timeout;
-// fresh HTML replaces it whenever the network responds. API routes are not navigations
-// and remain uncached here, so tenant-specific data and authenticated responses stay private.
-registerRoute(({request,url})=>request.method==='GET'&&request.mode==='navigate'&&!['code','error','error_description','access_token','refresh_token','type'].some(key=>url.searchParams.has(key)),new NetworkFirst({
- // Do not return an old HTML shell just because a mobile connection takes >1s.
- // Old shells can reference fingerprinted JS chunks removed by a newer deployment,
- // which causes "Importing a module script failed". Offline fallback is handled below.
- cacheName:'customs-os-navigation-v7',
- networkTimeoutSeconds:5,
-}));
 precacheAndRoute(self.__WB_MANIFEST);
+
+// Navigations use only the revisioned /index.html entry in the current precache
+// manifest. Never fall back to an independently cached, potentially stale shell.
+// OAuth callback URLs are excluded so their response is handled by the network.
+const navigationHandler = createHandlerBoundToURL('/index.html');
+registerRoute(
+  ({request,url}) => request.method === 'GET' &&
+    request.mode === 'navigate' &&
+    !['code','error','error_description','access_token','refresh_token','type'].some(key => url.searchParams.has(key)),
+  navigationHandler,
+);
 
 const SHARE_DB_NAME='customs-os-share-inbox-v1';
 const SHARE_STORE='incoming';
@@ -53,59 +59,15 @@ self.addEventListener('fetch',(event:FetchEvent)=>{
 
 setCatchHandler(async({request})=>{
  if(request.mode!=='navigate')return Response.error();
- return (await matchPrecache('/index.html'))??(await matchPrecache('/offline.html'))??Response.error();
+ return (await matchPrecache('/index.html')) ?? (await matchPrecache('/offline.html')) ?? Response.error();
 });
-// A stale login bundle can keep posting to the retired Supabase password route.
-// It is safe to activate a waiting update automatically only when every open app
-// window is on a login screen (no operational form or chat draft can be interrupted).
-const AUTH_ENTRY_PATHS = new Set(['/login', '/reminders/login']);
-const isAuthEntryWindow = (client: WindowClient): boolean => {
- try {
-  const url = new URL(client.url);
-  return url.origin === self.location.origin && AUTH_ENTRY_PATHS.has(url.pathname);
- } catch {
-  return false;
- }
-};
-
-self.addEventListener('install', (event: ExtendableEvent) => {
- event.waitUntil((async () => {
-  const windows = await self.clients.matchAll({
-   type: 'window',
-   includeUncontrolled: true,
-  }) as WindowClient[];
-  // On first installation there is no previous active worker or open app
-  // state to interrupt, so activate immediately to make the offline shell
-  // available on the first visit. On updates, preserve the existing safety
-  // rule and wait until all open windows are at an authentication entry page.
-  if (!self.registration.active || windows.every(isAuthEntryWindow)) {
-   await self.skipWaiting();
-  }
- })());
-});
-
 self.addEventListener('activate', (event: ExtendableEvent) => {
  event.waitUntil((async () => {
-  await self.clients.claim();
-  const windows = await self.clients.matchAll({
-   type: 'window',
-   includeUncontrolled: true,
-  }) as WindowClient[];
-  // Reload only login pages after the safe activation so they fetch the new
-  // fingerprinted JavaScript instead of retaining a legacy cached login form.
-  for (const client of windows) {
-   if (isAuthEntryWindow(client)) {
-    await client.navigate(client.url).catch(() => undefined);
-   }
-  }
+  const oldNavigationCaches = (await caches.keys()).filter((name) =>
+   /^customs-os-navigation-v\d+$/.test(name)
+  );
+  await Promise.all(oldNavigationCaches.map((name) => caches.delete(name)));
  })());
-});
-
-// Other application routes still require the explicit in-app update action.
-self.addEventListener('message', (event) => {
- if (event.data && event.data.type === 'SKIP_WAITING') {
-  void self.skipWaiting();
- }
 });
 
 type PushData={title?:string;body?:string;tag?:string;url?:string;icon?:string;badge?:string;requireInteraction?:boolean;actions?:Array<{action:string;title:string;icon?:string}>;data?:Record<string,string>};

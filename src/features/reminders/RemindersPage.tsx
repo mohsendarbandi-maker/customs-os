@@ -78,7 +78,7 @@ const speechRestartTimerRef=useRef<number|null>(null);const speechShouldContinue
  // so its text field and submit action remain reachable without scrolling the page.
  useEffect(()=>{
   if(!composerOpen)return;
-  const mobileQuery=window.matchMedia('(max-width: 1023px), (pointer: coarse)');
+  const mobileQuery=typeof window.matchMedia==='function'?window.matchMedia('(max-width: 1023px), (pointer: coarse)'):{matches:false};
   if(!mobileQuery.matches)return;
   const viewport=window.visualViewport;
   const root=document.documentElement;
