@@ -12,6 +12,25 @@ export const CRON_SCHEDULES = {
 export type CronJobName = (typeof CRON_SCHEDULES)[keyof typeof CRON_SCHEDULES][number];
 export type CronJobHandlers = Record<CronJobName, () => Promise<void>>;
 
+export type CronEnvironment = Partial<Record<
+  | 'CRON_SEND_CHAT_PUSH_ENABLED'
+  | 'CRON_SEND_REMINDERS_ENABLED'
+  | 'CRON_MESSENGER_OUTBOX_DELIVERY_ENABLED'
+  | 'CRON_TELEGRAM_DOCUMENT_ARCHIVE_ENABLED'
+  | 'CRON_KNOWLEDGE_OCR_WORKER_ENABLED'
+  | 'CRON_DAILY_REPORT_ENABLED',
+  string
+>>;
+
+const CRON_ENABLED_FLAGS: Record<CronJobName, keyof CronEnvironment> = {
+  'send-chat-push': 'CRON_SEND_CHAT_PUSH_ENABLED',
+  'send-reminders': 'CRON_SEND_REMINDERS_ENABLED',
+  'messenger-outbox-delivery': 'CRON_MESSENGER_OUTBOX_DELIVERY_ENABLED',
+  'telegram-document-archive': 'CRON_TELEGRAM_DOCUMENT_ARCHIVE_ENABLED',
+  'knowledge-ocr-worker': 'CRON_KNOWLEDGE_OCR_WORKER_ENABLED',
+  'daily-report': 'CRON_DAILY_REPORT_ENABLED',
+};
+
 export function getCronJobs(cron: string): readonly CronJobName[] {
   return CRON_SCHEDULES[cron as keyof typeof CRON_SCHEDULES] ?? [];
 }
@@ -39,8 +58,13 @@ export async function dispatchCronSchedule(
  */
 export function createCronJobStubs(
   logger: Pick<Console, 'info'> = console,
+  env: CronEnvironment = {},
 ): CronJobHandlers {
   const notYetPorted = (job: CronJobName) => async () => {
+    if (env[CRON_ENABLED_FLAGS[job]] !== 'true') {
+      logger.info('[Customs Cron] handler disabled by default:', job);
+      return;
+    }
     logger.info('[Customs Cron] handler not ported yet:', job);
   };
 
