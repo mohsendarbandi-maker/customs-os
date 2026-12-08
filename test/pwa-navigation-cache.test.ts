@@ -5,16 +5,17 @@ const sw = fs.readFileSync(path.resolve(__dirname, '../src/sw.ts'), 'utf8');
 describe('PWA navigation cache', () => {
   it('does not persist OAuth callback URLs containing authorization or error parameters', () => {
     expect(sw).toContain("!['code','error','error_description','access_token','refresh_token','type'].some(key=>url.searchParams.has(key))");
-    expect(sw).toContain("cacheName:'customs-os-navigation-v7'");
+    expect(sw).toContain("cacheName:'customs-os-navigation-v8'");
     expect(sw).toContain('networkTimeoutSeconds:5');
   });
-  it('automatically activates only when every open window is on a login screen', () => {
-    expect(sw).toContain("new Set(['/login', '/reminders/login'])");
-    expect(sw).toContain('if (!self.registration.active || windows.every(isAuthEntryWindow))');
-    expect(sw).toContain('!self.registration.active');
-    expect(sw).toContain('await self.skipWaiting()');
-    expect(sw).toContain('await client.navigate(client.url)');
-    expect(sw).toContain("type: 'window'");
+  it('activates every updated worker immediately and removes prior navigation caches', () => {
+    expect(sw).toContain('event.waitUntil(self.skipWaiting())');
+    expect(sw).toContain('await self.clients.claim()');
+    expect(sw).toContain("const currentNavigationCache = 'customs-os-navigation-v8'");
+    expect(sw).toContain('/^customs-os-navigation-v\\\\d+$/');
+    expect(sw).toContain('await Promise.all(oldNavigationCaches.map((name) => caches.delete(name)))');
+    expect(sw).not.toContain('AUTH_ENTRY_PATHS');
+    expect(sw).not.toContain('windows.every(isAuthEntryWindow)');
   });
 
   it('registers the custom injectManifest service worker and keeps updates user-confirmed', () => {
