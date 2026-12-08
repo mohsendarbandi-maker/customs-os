@@ -118,8 +118,8 @@ try {
 
 // vite.config.ts intentionally disables injected registration so we can keep
 // the update prompt under the application's control. Register the custom
-// injectManifest worker explicitly; do not auto-activate a waiting update while
-// a customs form or chat composer may contain unsaved work.
+// injectManifest worker explicitly. The worker activates new builds immediately;
+// the one-shot bootstrap recovery handles any stale chunk still in flight.
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
   let updateServiceWorker: ((reloadPage?: boolean) => Promise<void>) | null = null;
 
@@ -152,6 +152,9 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && import.m
     updateViaCache: 'none',
   }).then((registration) => {
     console.info('[Customs OS] Service worker registered:', registration.scope);
+    void registration.update().catch((error) => {
+      console.warn('[Customs OS] Service worker update check failed:', error);
+    });
     attachPwaUpdateFlow();
   }).catch((error) => {
     console.error('[Customs OS] Direct service worker registration failed; retrying with Workbox:', error);
