@@ -31,7 +31,7 @@ describe('D1 broker one-time enrollment', () => {
   it('never accepts a plaintext password and rate-limits enrollment attempts', () => {
     expect(api).toContain("hasOwnProperty.call(body, 'password')");
     expect(api).toContain('reserveAttempt');
-    expect(api).toContain('attempts <= 10');
+    expect(api).toContain('Number(row?.attempts ?? 99) <= 10');
   });
 
   it('creates no password and only accepts a PBKDF2 verifier from the broker browser', () => {
