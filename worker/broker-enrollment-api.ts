@@ -204,3 +204,45 @@ export async function handleBrokerEnrollmentApi(
   }
   return null;
 }
+
+export function brokerEnrollmentPage(): Response {
+  const html = `<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>فعال‌سازی حساب کارگزار</title>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f1f5f9;color:#0f172a;font:16px system-ui,-apple-system,sans-serif;padding:20px}.card{width:min(100%,440px);background:white;border:1px solid #dbe4ee;border-radius:18px;padding:26px;box-shadow:0 12px 40px #0f172a12}h1{font-size:22px;margin:0 0 8px}p{color:#475569;line-height:1.8}label{display:block;margin:16px 0 6px;font-weight:600}input{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:10px;font:inherit}button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:10px;background:#0f766e;color:white;font:inherit;font-weight:700}button:disabled{opacity:.6}#status{min-height:28px;margin-top:14px;font-size:14px}
+</style></head><body><main class="card"><h1>فعال‌سازی حساب کارگزار</h1><p>برای تکمیل ثبت‌نام، رمز عبور خود را تعیین کنید. رمز فقط در همین مرورگر به کلید امن تبدیل می‌شود و به سرور ارسال نخواهد شد.</p>
+<form id="form"><label for="password">رمز عبور جدید</label><input id="password" type="password" autocomplete="new-password" minlength="12" required><label for="confirm">تکرار رمز عبور</label><input id="confirm" type="password" autocomplete="new-password" minlength="12" required><button id="submit" type="submit">فعال‌سازی حساب</button></form><div id="status" role="status" aria-live="polite"></div></main>
+<script>
+const form=document.getElementById('form'),status=document.getElementById('status'),submit=document.getElementById('submit');
+const params=new URLSearchParams(location.search),code=params.get('code')||'',email=(params.get('email')||'').trim().toLowerCase();
+const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+form.addEventListener('submit',async event=>{
+ event.preventDefault();const password=document.getElementById('password').value,confirm=document.getElementById('confirm').value;
+ if(!/^[0-9a-f]{64}$/i.test(code)||!email.includes('@')){status.textContent='لینک ثبت‌نام معتبر نیست.';return}
+ if(password.length<12){status.textContent='رمز عبور باید حداقل ۱۲ نویسه باشد.';return}
+ if(password!==confirm){status.textContent='تکرار رمز عبور مطابقت ندارد.';return}
+ submit.disabled=true;status.textContent='در حال فعال‌سازی…';
+ try{
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:100000},key,256);
+  const verifier='pbkdf2-sha256$100000$'+hex(salt)+'$'+hex(bits);
+  const response=await fetch('/api/auth/broker-enrollment/complete',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({code,email,verifier})});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error==='ENROLLMENT_INVALID_OR_EXPIRED'?'لینک منقضی شده یا قبلاً استفاده شده است.':result.error==='RATE_LIMITED'?'تعداد تلاش‌ها بیش از حد مجاز است.': 'فعال‌سازی انجام نشد؛ با مدیر سامانه تماس بگیرید.');
+  form.reset();status.textContent='حساب شما فعال شد. اکنون می‌توانید با ایمیل و رمز انتخابی خود وارد شوید.';
+ }catch(error){status.textContent=error instanceof Error?error.message:'خطای ارتباط با سرور.';submit.disabled=false}
+});
+</script></body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store, private',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    },
+  });
+}
