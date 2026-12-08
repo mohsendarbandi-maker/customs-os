@@ -18,7 +18,7 @@ export default {
     context: ExecutionContextLike,
   ): void {
     context.waitUntil(
-      dispatchCronSchedule(controller.cron, createCronJobStubs()),
+      dispatchCronSchedule(controller.cron, createCronJobStubs(console, _env)),
     );
   },
 };
