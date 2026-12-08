@@ -12,7 +12,7 @@ describe('PWA navigation cache', () => {
     expect(sw).toContain('event.waitUntil(self.skipWaiting())');
     expect(sw).toContain('await self.clients.claim()');
     expect(sw).toContain("const currentNavigationCache = 'customs-os-navigation-v8'");
-    expect(sw).toContain('/^customs-os-navigation-v\\\\d+$/');
+    expect(sw).toContain('/^customs-os-navigation-v\\d+$/');
     expect(sw).toContain('await Promise.all(oldNavigationCaches.map((name) => caches.delete(name)))');
     expect(sw).not.toContain('AUTH_ENTRY_PATHS');
     expect(sw).not.toContain('windows.every(isAuthEntryWindow)');
