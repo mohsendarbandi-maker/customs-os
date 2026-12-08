@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const recoveryScript = html.match(/<!-- Customs OS one-shot recovery[\\s\\S]*?<script>([\\s\\S]*?)<\\/script>/)?.[1];
+const recoveryScript = html.match(/<!-- Customs OS one-shot recovery[\s\\S]*?<script>([\s\\S]*?)<\/script>/)?.[1];
 
 function boot(storage: Map<string, string>, storageUnavailable = false) {
   const listeners = new Map<string, (event?: any) => void>();
