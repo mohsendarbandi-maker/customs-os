@@ -1,7 +1,7 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
-import { handleBrokerEnrollmentApi } from './broker-enrollment-api';
+import { brokerEnrollmentPage, handleBrokerEnrollmentApi } from './broker-enrollment-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleMaritimeReadApi } from './maritime-read-api';
@@ -307,6 +307,11 @@ async function serveMaritimeConditions(request: Request): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === '/broker-enrollment') {
+      if (request.method !== 'GET') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
+      return brokerEnrollmentPage();
+    }
 
     // D1 challenge-based admin authentication. This route runs alongside the
     // existing Supabase Auth proxy so legacy modules keep their current sessions.
