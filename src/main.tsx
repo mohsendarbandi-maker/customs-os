@@ -147,19 +147,24 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && import.m
   // when a virtual registration helper cannot resolve its script URL on a
   // custom domain; Workbox then attaches to this same registration and manages
   // prompt-based updates without automatically replacing an open form.
-  void navigator.serviceWorker.register('/sw.js', {
-    scope: '/',
-    updateViaCache: 'none',
-  }).then((registration) => {
-    console.info('[Customs OS] Service worker registered:', registration.scope);
-    void registration.update().catch((error) => {
-      console.warn('[Customs OS] Service worker update check failed:', error);
+  try {
+    void navigator.serviceWorker.register('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    }).then((registration) => {
+      console.info('[Customs OS] Service worker registered:', registration.scope);
+      void registration.update().catch((error) => {
+        console.warn('[Customs OS] Service worker update check failed:', error);
+      });
+      attachPwaUpdateFlow();
+    }).catch((error) => {
+      console.error('[Customs OS] Direct service worker registration failed; retrying with Workbox:', error);
+      attachPwaUpdateFlow();
     });
+  } catch (error) {
+    console.error('[Customs OS] Synchronous service worker registration failed:', error);
     attachPwaUpdateFlow();
-  }).catch((error) => {
-    console.error('[Customs OS] Direct service worker registration failed; retrying with Workbox:', error);
-    attachPwaUpdateFlow();
-  });
+  }
 
   window.addEventListener('customs-os:pwa-update-request', () => {
     window.dispatchEvent(new Event('customs-os:pwa-update-started'));
