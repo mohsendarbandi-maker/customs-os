@@ -27,6 +27,7 @@ describe('PWA navigation cache', () => {
     expect(main).toContain("import { registerSW } from 'virtual:pwa-register'");
     expect(main).toContain("navigator.serviceWorker.register('/sw.js'");
     expect(main).toContain("updateViaCache: 'none'");
+    expect(main).toContain('registration.update()');
     expect(main).toContain('immediate: true');
     expect(main).toContain('onRegisteredSW(scriptUrl, registration)');
     expect(fs.readFileSync(path.resolve(__dirname, '../src/features/reminders/PwaLifecycle.tsx'), 'utf8')).not.toContain("import { registerSW }");
