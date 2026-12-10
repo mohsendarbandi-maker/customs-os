@@ -1,13 +1,13 @@
 import type { FileManagerD1Database, FileManagerApiProfile } from './file-manager-api';
+import { resolveMessengerSecret, type MessengerWorkerEnv } from './messenger-worker-secrets';
 
 const BASE = '/api/file-manager';
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 const TELEGRAM_TIMEOUT_MS = 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-interface UploadEnvironment {
+interface UploadEnvironment extends MessengerWorkerEnv {
   MIGRATION_DB: FileManagerD1Database;
-  TELEGRAM_BOT_TOKEN?: string;
 }
 
 interface ArchiveDestinationRow {
@@ -183,7 +183,7 @@ const resolveDestination = async (db: FileManagerD1Database, organizationId: str
 export const getFileManagerArchiveStatus = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
-  telegramTokenConfigured = true,
+  envOrLegacyToken: UploadEnvironment | boolean = true,
 ): Promise<Response> => {
   if (!profile.is_active || !profile.organization_id) return fail('FORBIDDEN', 403);
   try {
@@ -195,16 +195,26 @@ export const getFileManagerArchiveStatus = async (
       Number(row.distinct_chat_ids) === 1 &&
       Number(row.distinct_connection_ids) === 1 &&
       row.chat_id &&
-      /^-?\d{1,20}$/.test(row.chat_id) &&
+      /^-?\\d{1,20}$/.test(row.chat_id) &&
       row.connection_id &&
       UUID.test(row.connection_id),
     );
-    // Return aggregate status only. Telegram chat/connection identifiers stay
-    // inside the Worker and are never returned to the browser.
+    let tokenConfigured = typeof envOrLegacyToken === 'boolean'
+      ? envOrLegacyToken
+      : Boolean(envOrLegacyToken.TELEGRAM_BOT_TOKEN);
+    if (typeof envOrLegacyToken !== 'boolean' && envOrLegacyToken.MESSENGER_PORT_ENABLED === 'true' && row?.connection_id) {
+      const connection = await db.prepare(
+        'SELECT platform,access_secret_name FROM messenger_worker_connections WHERE id=? AND organization_id=? AND enabled=1 LIMIT 1',
+      ).bind(row.connection_id, profile.organization_id).first<{ platform: string; access_secret_name: string }>();
+      tokenConfigured = Boolean(
+        connection?.platform === 'telegram' &&
+        resolveMessengerSecret(envOrLegacyToken, 'telegram', row.connection_id, 'access', connection.access_secret_name),
+      );
+    }
     return json({
       ok: true,
-      configured: telegramTokenConfigured && configured,
-      telegramTokenConfigured,
+      configured: tokenConfigured && configured,
+      telegramTokenConfigured: tokenConfigured,
       sourceRecords: Number(row?.eligible_records || 0),
       distinctChatIds: Number(row?.distinct_chat_ids || 0),
       distinctConnections: Number(row?.distinct_connection_ids || 0),
@@ -216,7 +226,7 @@ export const getFileManagerArchiveStatus = async (
   }
 };
 
-const completeUploadJob = async (
+export const completeUploadJob = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
   job: UploadJob,
