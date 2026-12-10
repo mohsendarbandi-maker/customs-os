@@ -1,4 +1,4 @@
-import { messengerBotBase, messengerProvider, resolveMessengerSecret, type MessengerPlatform, type MessengerWorkerEnv } from './messenger-worker-secrets';
+import { messengerProvider, resolveMessengerSecret, type MessengerPlatform, type MessengerWorkerEnv } from './messenger-worker-secrets';
 export { resolveMessengerSecret } from './messenger-worker-secrets';
 interface MessengerStatement {
   bind(...values: unknown[]): MessengerStatement;
