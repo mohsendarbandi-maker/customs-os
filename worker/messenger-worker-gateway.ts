@@ -82,7 +82,11 @@ export function resolveMessengerSecret(
   const fallbackName = platform === 'telegram'
     ? (kind === 'access' ? 'TELEGRAM_BOT_TOKEN' : 'TELEGRAM_WEBHOOK_SECRET')
     : (kind === 'access' ? 'BALE_BOT_TOKEN' : 'BALE_WEBHOOK_SECRET');
-  const candidates = [configuredName, generatedName, fallbackName].filter((name): name is string => Boolean(name));
+  const expectedPrefix = 'MESSENGER_' + platform.toUpperCase() + '_' + (kind === 'access' ? 'ACCESS_' : 'WEBHOOK_');
+  const configuredBinding = configuredName && configuredName.startsWith(expectedPrefix) && /^[A-Z0-9_]+$/.test(configuredName)
+    ? configuredName
+    : undefined;
+  const candidates = [configuredBinding, generatedName, fallbackName].filter((name): name is string => Boolean(name));
   for (const name of candidates) {
     const value = Reflect.get(env, name);
     if (typeof value === 'string' && value.trim()) return value.trim();
