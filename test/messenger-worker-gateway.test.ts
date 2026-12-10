@@ -6,7 +6,7 @@ import {
   resolveMessengerSecret,
 } from '../worker/messenger-worker-gateway';
 
-const root = path.resolve(__dirname, '..');
+const root = process.cwd();
 const connectionId = '3096b65e-071f-40a7-8ec8-ae06caacfd6a';
 const suffix = connectionId.replace(/-/g, '_').toUpperCase();
 const accessName = 'MESSENGER_TELEGRAM_ACCESS_' + suffix;
@@ -89,7 +89,7 @@ describe('D1 Telegram/Bale webhook inbox', () => {
     });
     const response = await handleMessengerWorkerWebhook(
       request,
-      db,
+      db as Parameters<typeof handleMessengerWorkerWebhook>[1],
       new URL(request.url),
       { [webhookName]: 'telegram-hook-secret' },
     );
@@ -169,7 +169,7 @@ describe('D1 Telegram/Bale webhook inbox', () => {
     });
     const response = await handleMessengerWorkerWebhook(
       request,
-      baleDb,
+      baleDb as Parameters<typeof handleMessengerWorkerWebhook>[1],
       new URL(request.url),
       { ['MESSENGER_BALE_WEBHOOK_' + suffix]: secret },
     );
