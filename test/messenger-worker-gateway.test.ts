@@ -38,7 +38,7 @@ describe('Messenger Worker secret bindings', () => {
 });
 
 describe('D1 Telegram/Bale webhook inbox', () => {
-  function fakeDatabase(changes = 1) {
+  function fakeDatabase(changes = 1, chatMapping: { id: string; conversation_id: string | null; enabled: number } | null = null) {
     const writes: Array<{ sql: string; values: unknown[] }> = [];
     const connection = {
       id: connectionId,
@@ -58,7 +58,8 @@ describe('D1 Telegram/Bale webhook inbox', () => {
           bind(...args: unknown[]) { values = args; return this; },
           async first() {
             if (sql.includes('FROM messenger_worker_connections')) return connection;
-            if (sql.includes('FROM messenger_worker_chats')) return null;
+            if (sql.includes('FROM messenger_worker_chats')) return chatMapping;
+            if (sql.includes('FROM chat_v2_conversations') && chatMapping?.conversation_id) return { id: chatMapping.conversation_id };
             return null;
           },
           async all() { return { results: [] }; },
@@ -136,6 +137,41 @@ describe('D1 Telegram/Bale webhook inbox', () => {
     expect(await response?.json()).toMatchObject({ ok: true, duplicate: true });
     expect(writes).toHaveLength(1);
     expect(writes[0].sql).toContain('messenger_worker_events');
+  });
+
+
+  it('bridges approved external inbox messages into the matching D1 chat conversation', async () => {
+    const { db, writes } = fakeDatabase(1, {
+      id: 'chat-mapping-1',
+      conversation_id: 'a8e7c4c0-f9c0-4b9d-9f7d-2f9f56f7b813',
+      enabled: 1,
+    });
+    const request = new Request('https://darbandicommercial.ir/webhooks/messenger/telegram/' + connectionId, {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': 'telegram-hook-secret', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        update_id: 90214,
+        message: {
+          message_id: 45,
+          text: 'پیام ورودی به گفتگوی داخلی',
+          chat: { id: -100123456789, type: 'supergroup' },
+          from: { id: 7002, first_name: 'External Contact' },
+        },
+      }),
+    });
+    const response = await handleMessengerWorkerWebhook(
+      request,
+      db as Parameters<typeof handleMessengerWorkerWebhook>[1],
+      new URL(request.url),
+      { [webhookName]: 'telegram-hook-secret' },
+    );
+    expect(response?.status).toBe(200);
+    const bridge = writes.find((write) => write.sql.includes('INSERT OR IGNORE INTO chat_v2_messages'));
+    expect(bridge).toBeTruthy();
+    expect(bridge?.values).toContain('پیام ورودی به گفتگوی داخلی');
+    expect(bridge?.values).toContain('telegram');
+    expect(bridge?.values).toContain('7002');
+    expect(bridge?.values).toContain('External Contact');
   });
 
   it('keeps Bale webhook path-secret authentication and the existing URL shape', async () => {
