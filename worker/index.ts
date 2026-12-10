@@ -448,7 +448,7 @@ export default {
         if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST') {
           return await handleFileManagerUpload(
             request,
-            { MIGRATION_DB: env.CUSTOMS_AUTH_DB, TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN },
+            { ...env, MIGRATION_DB: env.CUSTOMS_AUTH_DB },
             url,
             profile,
           );
