@@ -485,7 +485,7 @@ export async function handleMessengerWorkerApi(
         : { url: webhookUrl });
       return messengerJson({ ok: true, webhookUrl });
     }
-    const upload = path.match(/^\\/api\\/messenger\\/uploads\\/([0-9a-f-]{36})$/i);
+    const upload = path.match(/^\/api\/messenger\/uploads\/([0-9a-f-]{36})$/i);
     if (upload && request.method === 'POST') {
       const connection = await readMessengerConnection(db, upload[1], true);
       if (!connection || connection.organization_id !== profile.organization_id) return messengerFail('CONNECTION_NOT_FOUND', 404);
