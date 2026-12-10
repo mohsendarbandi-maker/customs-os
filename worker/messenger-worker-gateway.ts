@@ -529,3 +529,377 @@ export async function handleMessengerWorkerApi(
     return messengerFail(code === 'CONNECTION_NOT_FOUND' ? code : 'MESSENGER_OPERATION_FAILED', code === 'CONNECTION_NOT_FOUND' ? 404 : 503);
   }
 }
+
+
+type MessengerReportChat = {
+  id: string;
+  organization_id: string;
+  connection_id: string;
+  external_chat_id: string;
+};
+type MessengerOutboxRow = {
+  id: string;
+  organization_id: string;
+  connection_id: string;
+  messenger_chat_id: string;
+  chat_message_id: string;
+  external_chat_id: string;
+  attempt_count: number;
+  status: string;
+};
+const tehranParts = (date: Date) => {
+  const values = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const map = new Map(values.map((part) => [part.type, part.value]));
+  return { year: Number(map.get('year')), month: Number(map.get('month')), day: Number(map.get('day')) };
+};
+function tehranMidnightUtc(dateText: string): string {
+  const [year, month, day] = dateText.split('-').map(Number);
+  const guess = Date.UTC(year, month - 1, day);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(guess));
+  const map = new Map(parts.map((part) => [part.type, part.value]));
+  const zonedAsUtc = Date.UTC(
+    Number(map.get('year')), Number(map.get('month')) - 1, Number(map.get('day')),
+    Number(map.get('hour')), Number(map.get('minute')), Number(map.get('second')),
+  );
+  return new Date(guess - (zonedAsUtc - guess)).toISOString();
+}
+function tehranReportWindow(now = new Date()) {
+  const current = tehranParts(now);
+  const today = String(current.year) + '-' + String(current.month).padStart(2, '0') + '-' + String(current.day).padStart(2, '0');
+  const yesterdayDate = new Date(Date.UTC(current.year, current.month - 1, current.day - 1));
+  const yesterday = String(yesterdayDate.getUTCFullYear()) + '-' +
+    String(yesterdayDate.getUTCMonth() + 1).padStart(2, '0') + '-' +
+    String(yesterdayDate.getUTCDate()).padStart(2, '0');
+  return { today, reportDate: yesterday, start: tehranMidnightUtc(yesterday), end: tehranMidnightUtc(today) };
+}
+const faNumber = (value: unknown) => new Intl.NumberFormat('fa-IR').format(Number(value || 0));
+const reportText = (snapshot: Record<string, unknown>) => {
+  const reportDate = String(snapshot.report_date || '');
+  const dateLabel = reportDate
+    ? new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', dateStyle: 'long' })
+      .format(new Date(tehranMidnightUtc(reportDate)))
+    : 'نامشخص';
+  const lines = [
+    '📊 گزارش روزانه عملیات گمرکی',
+    '📅 تاریخ: ' + dateLabel,
+    '',
+    '📦 شاخص‌های کلی',
+    '• کل محموله‌ها: ' + faNumber(snapshot.total_shipments),
+    '• محموله‌های به‌روزشده: ' + faNumber(snapshot.shipments_updated),
+    '• کل پرونده‌ها: ' + faNumber(snapshot.total_cases),
+    '• پرونده‌های ایجادشده: ' + faNumber(snapshot.cases_created),
+    '• اظهارنامه‌های ایجادشده: ' + faNumber(snapshot.declarations_created),
+    '• محموله‌های در انتظار درب خروج: ' + faNumber(snapshot.ship_pass_pending),
+    '• یادآورهای باز: ' + faNumber(snapshot.open_reminders),
+    '• یادآورهای معوق: ' + faNumber(snapshot.overdue_reminders),
+    '• کارهای تکمیل‌شده: ' + faNumber(snapshot.completed_work_count),
+  ];
+  const latest = Array.isArray(snapshot.latest_shipments) ? snapshot.latest_shipments as Record<string, unknown>[] : [];
+  const completed = Array.isArray(snapshot.completed_work) ? snapshot.completed_work as Record<string, unknown>[] : [];
+  const pending = Array.isArray(snapshot.pending_work) ? snapshot.pending_work as Record<string, unknown>[] : [];
+  const passes = Array.isArray(snapshot.pending_ship_passes) ? snapshot.pending_ship_passes as Record<string, unknown>[] : [];
+  const changes = Array.isArray(snapshot.recent_changes) ? snapshot.recent_changes as Record<string, unknown>[] : [];
+  if (latest.length) {
+    lines.push('', '🚢 آخرین محموله‌های به‌روزشده');
+    for (const item of latest.slice(0, 5)) {
+      const title = messengerCleanText(item.display_name, 90) || messengerCleanText(item.bill_of_lading_no, 50) || 'محموله';
+      const client = messengerCleanText(item.client_name, 70);
+      const status = messengerCleanText(item.current_status, 50);
+      lines.push('• ' + title + (client ? ' — ' + client : '') + (status ? ' | ' + status : ''));
+    }
+  }
+  if (completed.length) {
+    lines.push('', '✅ کارهای تکمیل‌شده');
+    for (const item of completed.slice(0, 5)) {
+      const title = messengerCleanText(item.title, 110) || 'کار تکمیل‌شده';
+      const related = messengerCleanText(item.related_name, 70);
+      lines.push('• ' + title + (related ? ' — ' + related : ''));
+    }
+  }
+  if (pending.length) {
+    lines.push('', '⏳ کارهای باز و پیگیری‌ها');
+    for (const item of pending.slice(0, 5)) {
+      const title = messengerCleanText(item.title, 110) || 'کار باز';
+      const related = messengerCleanText(item.related_name, 70);
+      const due = messengerCleanText(item.due_at, 32);
+      lines.push('• ' + title + (related ? ' — ' + related : '') + (due ? ' | ' + due : ''));
+    }
+  }
+  if (passes.length) {
+    lines.push('', '🚧 در انتظار درب خروج');
+    for (const item of passes.slice(0, 5)) {
+      const title = messengerCleanText(item.display_name, 90) || messengerCleanText(item.bill_of_lading_no, 50) || 'محموله';
+      const client = messengerCleanText(item.client_name, 70);
+      lines.push('• ' + title + (client ? ' — ' + client : ''));
+    }
+  }
+  if (changes.length) {
+    lines.push('', '🕘 تغییرات ثبت‌شده');
+    for (const item of changes.slice(0, 6)) {
+      const title = messengerCleanText(item.shipment_name, 90) || 'پرونده';
+      const detail = messengerCleanText(item.description, 120) ||
+        [item.previous_stage, item.current_stage].filter(Boolean).map(String).join(' ← ');
+      lines.push('• ' + title + (detail ? ': ' + detail : ''));
+    }
+  }
+  if (lines.length <= 15) lines.push('', 'در بازه گزارش فعالیت ثبت‌شده دیگری وجود نداشت.');
+  return lines.join('\n').slice(0, 3900);
+};
+
+async function buildMessengerDailySnapshot(
+  db: MessengerDatabase,
+  organizationId: string,
+  reportDate: string,
+  start: string,
+  end: string,
+): Promise<Record<string, unknown>> {
+  const now = new Date().toISOString();
+  const counts = await db.prepare(
+    "SELECT " +
+    "(SELECT COUNT(*) FROM shipments WHERE organization_id=?) AS total_shipments," +
+    "(SELECT COUNT(*) FROM shipments WHERE organization_id=? AND updated_at>=? AND updated_at<?) AS shipments_updated," +
+    "(SELECT COUNT(*) FROM cases WHERE organization_id=?) AS total_cases," +
+    "(SELECT COUNT(*) FROM cases WHERE organization_id=? AND created_at>=? AND created_at<?) AS cases_created," +
+    "(SELECT COUNT(*) FROM customs_declarations WHERE organization_id=? AND created_at>=? AND created_at<?) AS declarations_created," +
+    "(SELECT COUNT(*) FROM shipments WHERE organization_id=? AND ship_passed IS NOT 1 AND COALESCE(current_status,'')<>'cancelled') AS ship_pass_pending," +
+    "(SELECT COUNT(*) FROM operational_reminders WHERE organization_id=? AND status='open' AND deleted_at IS NULL) AS open_reminders," +
+    "(SELECT COUNT(*) FROM operational_reminders WHERE organization_id=? AND status='open' AND deleted_at IS NULL AND due_at IS NOT NULL AND due_at<?) AS overdue_reminders," +
+    "(SELECT COUNT(*) FROM operational_reminders WHERE organization_id=? AND status IN ('done','completed') AND deleted_at IS NULL AND completed_at>=? AND completed_at<?) AS completed_work_count",
+  ).bind(
+    organizationId,
+    organizationId, start, end,
+    organizationId,
+    organizationId, start, end,
+    organizationId, start, end,
+    organizationId,
+    organizationId,
+    organizationId, now,
+    organizationId, start, end,
+  ).first<Record<string, unknown>>() || {};
+  const latest = await db.prepare(
+    "SELECT COALESCE(NULLIF(TRIM(s.display_name),''),NULLIF(TRIM(s.bill_of_lading_no),''),'محموله') AS display_name," +
+    "s.bill_of_lading_no,s.current_status,s.current_location,s.eta_destination,s.updated_at," +
+    "c.case_number,c.cargo_description,cl.name AS client_name " +
+    "FROM shipments s LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id " +
+    "LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=s.organization_id " +
+    "WHERE s.organization_id=? AND s.updated_at>=? AND s.updated_at<? ORDER BY s.updated_at DESC,s.id LIMIT 8",
+  ).bind(organizationId, start, end).all<Record<string, unknown>>();
+  const completed = await db.prepare(
+    "SELECT r.title,r.description,r.completed_at,r.priority," +
+    "COALESCE(NULLIF(TRIM(s.display_name),''),NULLIF(TRIM(s.bill_of_lading_no),''),NULLIF(TRIM(c.display_name),''),NULLIF(TRIM(c.case_number),'')) AS related_name," +
+    "cl.name AS client_name FROM operational_reminders r " +
+    "LEFT JOIN shipments s ON s.id=r.shipment_id AND s.organization_id=r.organization_id " +
+    "LEFT JOIN cases c ON c.id=COALESCE(r.case_id,s.case_id) AND c.organization_id=r.organization_id " +
+    "LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=r.organization_id " +
+    "WHERE r.organization_id=? AND r.deleted_at IS NULL AND r.status IN ('done','completed') " +
+    "AND r.completed_at>=? AND r.completed_at<? ORDER BY r.completed_at DESC LIMIT 8",
+  ).bind(organizationId, start, end).all<Record<string, unknown>>();
+  const pending = await db.prepare(
+    "SELECT r.title,r.description,r.due_at,r.priority,r.status," +
+    "COALESCE(NULLIF(TRIM(s.display_name),''),NULLIF(TRIM(s.bill_of_lading_no),''),NULLIF(TRIM(c.display_name),''),NULLIF(TRIM(c.case_number),'')) AS related_name," +
+    "cl.name AS client_name FROM operational_reminders r " +
+    "LEFT JOIN shipments s ON s.id=r.shipment_id AND s.organization_id=r.organization_id " +
+    "LEFT JOIN cases c ON c.id=COALESCE(r.case_id,s.case_id) AND c.organization_id=r.organization_id " +
+    "LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=r.organization_id " +
+    "WHERE r.organization_id=? AND r.deleted_at IS NULL AND r.status NOT IN ('done','completed','cancelled','dismissed') " +
+    "ORDER BY CASE WHEN r.due_at IS NOT NULL AND r.due_at<? THEN 0 ELSE 1 END," +
+    "CASE r.priority WHEN 'urgent' THEN 0 WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END," +
+    "r.due_at ASC LIMIT 8",
+  ).bind(organizationId, now).all<Record<string, unknown>>();
+  const passes = await db.prepare(
+    "SELECT COALESCE(NULLIF(TRIM(s.display_name),''),NULLIF(TRIM(s.bill_of_lading_no),''),'محموله') AS display_name," +
+    "s.bill_of_lading_no,s.current_status,s.updated_at,c.case_number,cl.name AS client_name " +
+    "FROM shipments s LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id " +
+    "LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=s.organization_id " +
+    "WHERE s.organization_id=? AND s.ship_passed IS NOT 1 AND COALESCE(s.current_status,'')<>'cancelled' " +
+    "ORDER BY s.updated_at DESC,s.id LIMIT 8",
+  ).bind(organizationId).all<Record<string, unknown>>();
+  const tracking = await db.prepare(
+    "SELECT e.created_at AS occurred_at,'tracking' AS change_type," +
+    "COALESCE(NULLIF(TRIM(s.display_name),''),NULLIF(TRIM(s.bill_of_lading_no),''),'محموله') AS shipment_name," +
+    "cl.name AS client_name,s.bill_of_lading_no,e.notes AS description,e.location AS current_location," +
+    "s.current_status,NULL AS previous_stage,NULL AS current_stage,e.event_code " +
+    "FROM shipment_tracking_events e JOIN shipments s ON s.id=e.shipment_id AND s.organization_id=e.organization_id " +
+    "LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id " +
+    "LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=e.organization_id " +
+    "WHERE e.organization_id=? AND e.created_at>=? AND e.created_at<? ORDER BY e.created_at DESC LIMIT 8",
+  ).bind(organizationId, start, end).all<Record<string, unknown>>();
+  const workflow = await db.prepare(
+    "SELECT w.created_at AS occurred_at,'workflow' AS change_type," +
+    "COALESCE(NULLIF(TRIM(s.display_name),''),NULLIF(TRIM(s.bill_of_lading_no),''),NULLIF(TRIM(c.display_name),''),NULLIF(TRIM(c.case_number),''),'اظهار گمرکی') AS shipment_name," +
+    "cl.name AS client_name,s.bill_of_lading_no,NULL AS description,NULL AS current_location,NULL AS current_status," +
+    "w.previous_stage,w.current_stage,w.event_type AS event_code " +
+    "FROM customs_declaration_workflow_events w LEFT JOIN customs_declarations d ON d.id=w.declaration_id AND d.organization_id=w.organization_id " +
+    "LEFT JOIN shipments s ON s.id=d.shipment_id AND s.organization_id=d.organization_id " +
+    "LEFT JOIN cases c ON c.id=COALESCE(d.case_id,s.case_id) AND c.organization_id=w.organization_id " +
+    "LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=w.organization_id " +
+    "WHERE w.organization_id=? AND w.created_at>=? AND w.created_at<? ORDER BY w.created_at DESC LIMIT 8",
+  ).bind(organizationId, start, end).all<Record<string, unknown>>();
+  const recent = [...tracking.results, ...workflow.results]
+    .sort((left, right) => String(right.occurred_at || '').localeCompare(String(left.occurred_at || '')))
+    .slice(0, 10);
+  return {
+    report_date: reportDate,
+    timezone: 'Asia/Tehran',
+    ...counts,
+    latest_shipments: latest.results,
+    completed_work: completed.results,
+    pending_work: pending.results,
+    pending_ship_passes: passes.results,
+    recent_changes: recent,
+  };
+}
+
+async function claimMessengerReport(
+  db: MessengerDatabase,
+  chat: MessengerReportChat,
+  reportDate: string,
+  mode: 'scheduled' | 'retry',
+): Promise<{ claimed: boolean; snapshot: Record<string, unknown> | null }> {
+  const existing = await db.prepare(
+    'SELECT id,status,attempt_count,report_snapshot,updated_at FROM messenger_worker_report_runs ' +
+    'WHERE messenger_chat_id=? AND report_date=? LIMIT 1',
+  ).bind(chat.id, reportDate).first<Record<string, unknown>>();
+  if (mode === 'retry' && !existing) return { claimed: false, snapshot: null };
+  const now = new Date().toISOString();
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const result = await db.prepare(
+    "INSERT INTO messenger_worker_report_runs " +
+    "(id,organization_id,messenger_chat_id,connection_id,report_date,status,attempt_count,report_snapshot,created_at,updated_at) " +
+    "VALUES (?,?,?,?,?,'sending',1,'{}',?,?) " +
+    "ON CONFLICT(messenger_chat_id,report_date) DO UPDATE SET status='sending'," +
+    "attempt_count=messenger_worker_report_runs.attempt_count+1,error_code=NULL,updated_at=excluded.updated_at " +
+    "WHERE (messenger_worker_report_runs.status='failed' OR " +
+    "(messenger_worker_report_runs.status='sending' AND messenger_worker_report_runs.updated_at<?)) " +
+    "AND messenger_worker_report_runs.attempt_count<12",
+  ).bind(crypto.randomUUID(), chat.organization_id, chat.id, chat.connection_id, reportDate, now, now, staleBefore).run();
+  if (!Number(result.meta?.changes || 0)) return { claimed: false, snapshot: null };
+  let snapshot: Record<string, unknown> | null = null;
+  if (existing?.report_snapshot) {
+    try { snapshot = JSON.parse(String(existing.report_snapshot)) as Record<string, unknown>; } catch { snapshot = null; }
+  }
+  return { claimed: true, snapshot };
+}
+
+async function processMessengerDailyReports(
+  db: MessengerDatabase,
+  env: MessengerWorkerEnv,
+  mode: 'scheduled' | 'retry',
+): Promise<void> {
+  const window = tehranReportWindow();
+  const chats = await db.prepare(
+    "SELECT ch.id,ch.organization_id,ch.connection_id,ch.external_chat_id " +
+    "FROM messenger_worker_chats ch JOIN messenger_worker_connections conn " +
+    "ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
+    "WHERE ch.purpose='daily_report' AND ch.enabled=1 AND conn.enabled=1 " +
+    "ORDER BY ch.created_at,ch.id LIMIT 50",
+  ).all<MessengerReportChat>();
+  for (const chat of chats.results) {
+    const claimed = await claimMessengerReport(db, chat, window.reportDate, mode);
+    if (!claimed.claimed) continue;
+    try {
+      const connection = await readMessengerConnection(db, chat.connection_id, true);
+      if (!connection || connection.organization_id !== chat.organization_id) throw new Error('CONNECTION_NOT_FOUND');
+      const token = await readMessengerToken(env, connection, 'access');
+      const snapshot = claimed.snapshot && Object.keys(claimed.snapshot).length
+        ? claimed.snapshot
+        : await buildMessengerDailySnapshot(db, chat.organization_id, window.reportDate, window.start, window.end);
+      if (!claimed.snapshot || !Object.keys(claimed.snapshot).length) {
+        await db.prepare(
+          "UPDATE messenger_worker_report_runs SET report_snapshot=?,updated_at=? WHERE messenger_chat_id=? AND report_date=? AND status='sending'",
+        ).bind(JSON.stringify(snapshot), new Date().toISOString(), chat.id, window.reportDate).run();
+      }
+      const result = await messengerProvider(token, connection.platform, 'sendMessage', {
+        chat_id: chat.external_chat_id,
+        text: reportText(snapshot),
+        disable_web_page_preview: true,
+      });
+      const providerResult = result.result && typeof result.result === 'object' ? result.result as Record<string, unknown> : {};
+      await db.prepare(
+        "UPDATE messenger_worker_report_runs SET status='sent',external_message_id=?,error_code=NULL,sent_at=?,updated_at=? " +
+        "WHERE messenger_chat_id=? AND report_date=? AND status='sending'",
+      ).bind(
+        String(providerResult.message_id || ''), new Date().toISOString(), new Date().toISOString(),
+        chat.id, window.reportDate,
+      ).run();
+    } catch (error) {
+      const code = error instanceof Error ? error.message.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 96) : 'DAILY_REPORT_FAILED';
+      await db.prepare(
+        "UPDATE messenger_worker_report_runs SET status='failed',error_code=?,updated_at=? " +
+        "WHERE messenger_chat_id=? AND report_date=? AND status='sending'",
+      ).bind(code, new Date().toISOString(), chat.id, window.reportDate).run();
+    }
+  }
+}
+
+async function processMessengerDeliveryOutbox(db: MessengerDatabase, env: MessengerWorkerEnv): Promise<void> {
+  const now = new Date().toISOString();
+  const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const rows = await db.prepare(
+    "SELECT id,organization_id,connection_id,messenger_chat_id,chat_message_id,external_chat_id,attempt_count,status " +
+    "FROM messenger_worker_delivery_outbox WHERE attempt_count<12 AND " +
+    "((status IN ('queued','failed') AND next_attempt_at<=?) OR (status='sending' AND updated_at<?)) " +
+    "ORDER BY created_at,id LIMIT 50",
+  ).bind(now, staleBefore).all<MessengerOutboxRow>();
+  for (const row of rows.results) {
+    const claim = await db.prepare(
+      "UPDATE messenger_worker_delivery_outbox SET status='sending',attempt_count=attempt_count+1," +
+      "last_error_code=CASE WHEN status='sending' THEN 'STALE_DELIVERY_RECOVERED' ELSE NULL END,updated_at=? " +
+      "WHERE id=? AND attempt_count<12 AND ((status IN ('queued','failed') AND next_attempt_at<=?) OR (status='sending' AND updated_at<?))",
+    ).bind(now, row.id, now, staleBefore).run();
+    if (!Number(claim.meta?.changes || 0)) continue;
+    try {
+      const message = await db.prepare(
+        'SELECT body,message_type FROM chat_v2_messages WHERE id=? AND organization_id=? ' +
+        'UNION ALL SELECT body,message_type FROM chat_messages WHERE id=? AND organization_id=? LIMIT 1',
+      ).bind(row.chat_message_id, row.organization_id, row.chat_message_id, row.organization_id)
+        .first<{ body: string | null; message_type: string }>();
+      if (!message || message.message_type !== 'text' || !message.body) {
+        await db.prepare(
+          "UPDATE messenger_worker_delivery_outbox SET status='skipped',last_error_code='MESSAGE_NOT_TEXT_OR_MISSING',updated_at=? WHERE id=? AND status='sending'",
+        ).bind(new Date().toISOString(), row.id).run();
+        continue;
+      }
+      const connection = await readMessengerConnection(db, row.connection_id, true);
+      if (!connection || connection.organization_id !== row.organization_id) throw new Error('CONNECTION_NOT_FOUND');
+      const token = await readMessengerToken(env, connection, 'access');
+      const sent = await messengerProvider(token, connection.platform, 'sendMessage', {
+        chat_id: row.external_chat_id,
+        text: message.body.slice(0, 4000),
+        disable_web_page_preview: true,
+      });
+      const providerResult = sent.result && typeof sent.result === 'object' ? sent.result as Record<string, unknown> : {};
+      await db.prepare(
+        "UPDATE messenger_worker_delivery_outbox SET status='sent',external_message_id=?,last_error_code=NULL,sent_at=?,updated_at=? WHERE id=? AND status='sending'",
+      ).bind(String(providerResult.message_id || ''), new Date().toISOString(), new Date().toISOString(), row.id).run();
+    } catch (error) {
+      const attempt = Number(row.attempt_count || 0) + 1;
+      const delayMinutes = Math.min(60, Math.max(1, 2 ** Math.min(attempt, 6)));
+      const next = new Date(Date.now() + delayMinutes * 60 * 1000).toISOString();
+      const code = error instanceof Error ? error.message.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 96) : 'DELIVERY_FAILED';
+      await db.prepare(
+        "UPDATE messenger_worker_delivery_outbox SET status='failed',last_error_code=?,next_attempt_at=?,updated_at=? WHERE id=? AND status='sending'",
+      ).bind(code, next, new Date().toISOString(), row.id).run();
+    }
+  }
+}
+
+export async function processMessengerWorkerScheduled(
+  db: MessengerDatabase,
+  env: MessengerWorkerEnv,
+  cron: string,
+): Promise<void> {
+  if (env.MESSENGER_PORT_ENABLED !== 'true') return;
+  if (cron === '* * * * *' && env.CRON_MESSENGER_OUTBOX_ENABLED === 'true') {
+    await processMessengerDeliveryOutbox(db, env);
+  }
+  if ((cron === '0 15 * * *' || cron === '*/15 * * * *') &&
+      env.CRON_MESSENGER_DAILY_REPORT_ENABLED === 'true') {
+    await processMessengerDailyReports(db, env, cron === '0 15 * * *' ? 'scheduled' : 'retry');
+  }
+}
