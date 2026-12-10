@@ -230,6 +230,7 @@ export const completeUploadJob = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
   job: UploadJob,
+  messengerPortEnabled = false,
 ) => {
   if (
     job.status !== 'receipt_recorded' ||
@@ -278,6 +279,23 @@ export const completeUploadJob = async (
   try {
     await db.batch([
       db.prepare(
+        'INSERT OR IGNORE INTO file_assets ' +
+        '(id,organization_id,original_name,mime_type,size_bytes,source_platform,created_by,created_at,metadata) ' +
+        "VALUES (?,?,?,?,?,'telegram',?,?,?)",
+      ).bind(
+        job.file_manager_file_id,profile.organization_id,job.original_name,job.mime_type,job.size_bytes,
+        job.created_by,createdAt,JSON.stringify(metadata),
+      ),
+      db.prepare(
+        'INSERT OR IGNORE INTO file_locations ' +
+        '(id,organization_id,file_asset_id,connection_id,external_file_id,external_file_unique_id,external_chat_id,' +
+        'external_message_id,availability_status,metadata,created_at) VALUES (?,?,?,?,?,?,?,?,\'available\',?,?)',
+      ).bind(
+        crypto.randomUUID(),profile.organization_id,job.file_manager_file_id,job.telegram_connection_id,
+        job.telegram_file_id,job.telegram_file_unique_id,job.telegram_chat_id,job.external_message_id,
+        JSON.stringify(metadata),createdAt,
+      ),
+      db.prepare(
         'INSERT OR IGNORE INTO file_manager_files ' +
         '(id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
         'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
@@ -320,6 +338,16 @@ export const completeUploadJob = async (
         'UPDATE file_manager_upload_jobs SET status=\'stored\',error_code=NULL,updated_at=? ' +
         'WHERE id=? AND organization_id=? AND status=\'receipt_recorded\' AND EXISTS (SELECT 1 FROM file_manager_files WHERE id=? AND organization_id=? AND file_asset_id=?)',
       ).bind(createdAt,job.id,profile.organization_id,job.file_manager_file_id,profile.organization_id,job.file_manager_file_id),
+      ...(messengerPortEnabled ? [db.prepare(
+        'INSERT OR IGNORE INTO messenger_worker_messages ' +
+        '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,text_body,' +
+        'file_name,file_mime_type,file_size_bytes,external_file_id,status,payload_summary,created_at,sent_at) ' +
+        "VALUES (?,?,?,?,'outbound','document',?,?,?,?,?,?,?,'sent',?,?,?)",
+      ).bind(
+        crypto.randomUUID(),profile.organization_id,job.telegram_connection_id,job.telegram_chat_id,
+        job.external_message_id,job.document_name,job.original_name,job.mime_type,job.size_bytes,
+        job.telegram_file_id,JSON.stringify(metadata),createdAt,createdAt,
+      )] : []),
       db.prepare(
         'INSERT INTO customs_os_audit_events ' +
         '(id,organization_id,actor_user_id,action,entity_type,entity_id,before_json,after_json,request_id) ' +
@@ -439,7 +467,7 @@ export const handleFileManagerUpload = async (
           sizeBytes:job.size_bytes,folderId:job.folder_id,uploadJobId:job.id,alreadyStored:true,
         });
       }
-      if (job.status === 'receipt_recorded') return completeUploadJob(env.MIGRATION_DB,profile,job);
+      if (job.status === 'receipt_recorded') return completeUploadJob(env.MIGRATION_DB,profile,job,env.MESSENGER_PORT_ENABLED === 'true');
       if (job.status === 'uploading' || job.status === 'reconcile_required') {
         return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
       }
@@ -555,7 +583,7 @@ export const handleFileManagerUpload = async (
     const receipt = await env.MIGRATION_DB.prepare(uploadJobSelect)
       .bind(profile.organization_id,idempotencyKey).first<UploadJob>();
     if (!receipt) return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
-    return completeUploadJob(env.MIGRATION_DB,profile,receipt);
+    return completeUploadJob(env.MIGRATION_DB,profile,receipt,env.MESSENGER_PORT_ENABLED === 'true');
   } catch (error) {
     const code = error instanceof Error ? error.message : String(error);
     return fail(code === 'FILE_UPLOAD_RECONCILIATION_REQUIRED' ? code : 'FILE_MANAGER_UPLOAD_NOT_READY',503);
