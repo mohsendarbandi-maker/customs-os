@@ -57,3 +57,9 @@ export async function messengerProvider(
   }
   return data;
 }
+
+export function messengerFileBase(platform: MessengerPlatform, token: string): string {
+  return platform === 'telegram'
+    ? 'https://api.telegram.org/file/bot' + token + '/'
+    : 'https://tapi.bale.ai/file/bot' + token + '/';
+}
