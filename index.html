@@ -19,7 +19,7 @@
         if (!message) message = target ? 'بارگذاری منبع خارجی ناموفق بود' : 'خطای جاوااسکریپت';
 
         var chunkFailure = /dynamically imported module|failed to fetch dynamically imported module|importing a module script failed|loading chunk|chunkloaderror|chunkloaderror|chunk load|loading css chunk/i.test(message);
-        var appAssetFailure = /\\/assets\\/.*\\.(?:m?js)(?:[?#]|$)/i.test(source);
+        var appAssetFailure = source.indexOf('/assets/') !== -1 && /\\.(?:m?js)(?:[?#]|$)/i.test(source);
         var startupFailure = rootEmpty && !target;
         var recoverable = chunkFailure || appAssetFailure || startupFailure;
 
