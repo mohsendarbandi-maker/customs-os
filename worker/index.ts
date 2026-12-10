@@ -16,7 +16,7 @@ import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleFileManagerApi } from './file-manager-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
-import { handleMessengerWorkerApi, handleMessengerWorkerWebhook } from './messenger-worker-gateway';
+import { handleMessengerWorkerApi, handleMessengerWorkerWebhook, processMessengerWorkerScheduled } from './messenger-worker-gateway';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -497,7 +497,7 @@ export default {
       try {
         const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
-        return await handleChatV2Api(request, env.CUSTOMS_AUTH_DB, url, profile);
+        return await handleChatV2Api(request, env.CUSTOMS_AUTH_DB, url, profile, env);
       } catch (error) {
         console.error('[Chat D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'CHAT_API_UNAVAILABLE' }, 503);
@@ -984,5 +984,17 @@ export default {
       finalHeaders.set('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     }
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers: finalHeaders });
+  },
+  async scheduled(
+    controller: { cron: string },
+    env: Env,
+    context: { waitUntil(promise: Promise<unknown>): void },
+  ) {
+    if (env.MESSENGER_PORT_ENABLED !== 'true' || !env.CUSTOMS_AUTH_DB) return;
+    const task = processMessengerWorkerScheduled(env.CUSTOMS_AUTH_DB, env, controller.cron)
+      .catch((error) => {
+        console.error('[Messenger D1 scheduled job] failed:', error instanceof Error ? error.message : String(error));
+      });
+    context.waitUntil(task);
   },
 };
