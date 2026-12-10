@@ -7,9 +7,7 @@
     (function () {
       function showStartupError(event, isRejection) {
         var root = document.getElementById('root');
-        if (root && root.childNodes && root.childNodes.length) return;
-        if (document.getElementById('customs-os-startup-error')) return;
-
+        var rootEmpty = !root || !root.childNodes || !root.childNodes.length;
         var target = event && event.target;
         var reason = isRejection && event ? event.reason : null;
         var message = reason && reason.message ? reason.message :
@@ -19,6 +17,33 @@
 
         if (!source && target) source = target.src || target.href || '';
         if (!message) message = target ? 'بارگذاری منبع خارجی ناموفق بود' : 'خطای جاوااسکریپت';
+
+        var chunkFailure = /dynamically imported module|failed to fetch dynamically imported module|importing a module script failed|loading chunk|chunkloaderror|chunkloaderror|chunk load|loading css chunk/i.test(message);
+        var appAssetFailure = /\\/assets\\/.*\\.(?:m?js)(?:[?#]|$)/i.test(source);
+        var startupFailure = rootEmpty && !target;
+        var recoverable = chunkFailure || appAssetFailure || startupFailure;
+
+        // A single session-scoped attempt prevents reload loops. If storage is
+        // unavailable, prefer the visible diagnostic over an unguarded reload.
+        if (recoverable && navigator.onLine !== false) {
+          var recoveryKey = 'customs-os-startup-reload-attempted-v1';
+          var mayReload = false;
+          try {
+            if (window.sessionStorage.getItem(recoveryKey) !== '1') {
+              window.sessionStorage.setItem(recoveryKey, '1');
+              mayReload = true;
+            }
+          } catch (storageError) {
+            mayReload = false;
+          }
+          if (mayReload) {
+            window.location.reload();
+            return;
+          }
+        }
+
+        if (!rootEmpty && !chunkFailure && !appAssetFailure) return;
+        if (document.getElementById('customs-os-startup-error')) return;
         if (!source) source = 'نامشخص';
         if (!line) line = 'نامشخص';
 
