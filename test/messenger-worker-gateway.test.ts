@@ -198,7 +198,7 @@ describe('Messenger migration safety and default cutover gate', () => {
 
   it('copies connection/chat metadata only and never copies secret values or drops legacy tables', () => {
     const migration = fs.readFileSync(
-      path.join(root, 'supabase/migrations-cloudflare/0015_messenger_worker_gateway.sql'),
+      path.join(root, 'migrations/cloudflare-d1/0024_messenger_worker_gateway.sql'),
       'utf8',
     );
     expect(migration).toContain('FROM legacy_messenger_connections');
