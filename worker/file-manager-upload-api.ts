@@ -394,10 +394,10 @@ export const handleFileManagerUpload = async (
   if (!sameOrigin(request,url)) return fail('ORIGIN_FORBIDDEN',403);
   if (request.method !== 'POST' || url.pathname !== BASE + '/uploads') return fail('METHOD_NOT_ALLOWED',405);
   if (!['owner','admin','broker','accountant','warehouse','client'].includes(profile.role)) return fail('FILE_ARCHIVE_ROLE_FORBIDDEN',403);
-  if (!env.TELEGRAM_BOT_TOKEN) return fail('TELEGRAM_NOT_CONFIGURED',503);
-
   const folderId = (url.searchParams.get('folder_id') || '').trim();
   const requestedShipmentId = (url.searchParams.get('shipment_id') || '').trim();
+  const requestedConnectionId = (url.searchParams.get('connection_id') || '').trim();
+  const requestedChatId = (url.searchParams.get('chat_id') || '').trim();
   const documentType = normalizeName(url.searchParams.get('document_type') || 'other');
   const requestedDocumentName = (url.searchParams.get('document_name') || '').trim();
   const tags = normalizeTags(url.searchParams.get('tags'));
@@ -442,8 +442,33 @@ export const handleFileManagerUpload = async (
     if (requestedShipmentId && !UUID.test(requestedShipmentId)) return fail('INVALID_SHIPMENT_ID',400);
     const shipmentId = folder.shipment_id || null;
     const clientId = folder.client_id || null;
-    const destination = await resolveDestination(env.MIGRATION_DB,profile.organization_id);
+    let destination = await resolveDestination(env.MIGRATION_DB,profile.organization_id);
+    if (env.MESSENGER_PORT_ENABLED === 'true' && requestedConnectionId && requestedChatId) {
+      if (!UUID.test(requestedConnectionId) || !/^-?\\d{1,20}$/.test(requestedChatId)) {
+        return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
+      }
+      const allowedDestination = await env.MIGRATION_DB.prepare(
+        'SELECT ch.external_chat_id,ch.connection_id FROM messenger_worker_chats ch ' +
+        'JOIN messenger_worker_connections conn ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id ' +
+        'WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose=\'file_archive\' ' +
+        'AND ch.enabled=1 AND conn.enabled=1 AND conn.platform=\'telegram\' LIMIT 1',
+      ).bind(profile.organization_id,requestedConnectionId,requestedChatId)
+        .first<{ external_chat_id: string; connection_id: string }>();
+      if (!allowedDestination) return fail('FILE_ARCHIVE_CHAT_NOT_ALLOWED',403);
+      destination = { chatId: allowedDestination.external_chat_id, connectionId: allowedDestination.connection_id };
+    }
     if (!destination) return fail('FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS',409);
+
+    let telegramToken = env.TELEGRAM_BOT_TOKEN || '';
+    if (env.MESSENGER_PORT_ENABLED === 'true') {
+      const connection = await env.MIGRATION_DB.prepare(
+        'SELECT platform,access_secret_name FROM messenger_worker_connections WHERE id=? AND organization_id=? AND enabled=1 LIMIT 1',
+      ).bind(destination.connectionId,profile.organization_id)
+        .first<{ platform: string; access_secret_name: string }>();
+      if (!connection || connection.platform !== 'telegram') return fail('TELEGRAM_CONNECTION_NOT_CONFIGURED',503);
+      telegramToken = resolveMessengerSecret(env,'telegram',destination.connectionId,'access',connection.access_secret_name) || '';
+    }
+    if (!telegramToken) return fail('TELEGRAM_NOT_CONFIGURED',503);
 
     let job = await env.MIGRATION_DB.prepare(uploadJobSelect)
       .bind(profile.organization_id,idempotencyKey).first<UploadJob>();
@@ -532,12 +557,20 @@ export const handleFileManagerUpload = async (
     const form = new FormData();
     form.set('chat_id',destination.chatId);
     form.set('caption',caption);
+    if (env.MESSENGER_PORT_ENABLED === 'true') {
+      const topic = await env.MIGRATION_DB.prepare(
+        "SELECT topic_id FROM messenger_worker_archive_topics WHERE organization_id=? AND connection_id=? " +
+        "AND external_chat_id=? AND topic_key=? AND status='ready' AND topic_id IS NOT NULL LIMIT 1",
+      ).bind(profile.organization_id,destination.connectionId,destination.chatId,clientId || 'unassigned')
+        .first<{ topic_id: number | null }>();
+      if (topic?.topic_id) form.set('message_thread_id',String(topic.topic_id));
+    }
     form.set('document',new Blob([bytes],{type:mimeType}),originalName);
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(),TELEGRAM_TIMEOUT_MS);
     let response: Response;
     try {
-      response = await fetcher('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendDocument',{
+      response = await fetcher('https://api.telegram.org/bot' + telegramToken + '/sendDocument',{
         method:'POST',body:form,signal:abort.signal,
       });
     } catch {
