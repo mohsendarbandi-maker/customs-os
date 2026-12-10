@@ -167,7 +167,7 @@ async function readMessengerJson(request: Request, limit = 128 * 1024): Promise<
 }
 
 function messengerCleanText(value: unknown, max = 4000): string {
-  return typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : '';
+  return typeof value === 'string' ? value.replaceAll(String.fromCharCode(0), '').trim().slice(0, max) : '';
 }
 
 function messengerMedia(message: Record<string, unknown>): InboundMedia | null {
