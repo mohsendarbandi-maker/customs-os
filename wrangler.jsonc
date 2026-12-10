@@ -12,7 +12,11 @@
   ],
   "vars": {
     "SUPABASE_URL": "https://bjngfgiecvihofemptub.supabase.co",
-    "SUPABASE_ANON_KEY": "sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr"
+    "SUPABASE_ANON_KEY": "sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr",
+    "MESSENGER_PORT_ENABLED": "false",
+    "CRON_MESSENGER_OUTBOX_ENABLED": "false",
+    "CRON_MESSENGER_DAILY_REPORT_ENABLED": "false",
+    "CRON_MESSENGER_ARCHIVE_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
