@@ -233,8 +233,8 @@ async function saveMessengerInbound(
 ): Promise<void> {
   const now = new Date().toISOString();
   const existing = await db.prepare(
-    'SELECT id FROM messenger_worker_chats WHERE connection_id=? AND external_chat_id=?',
-  ).bind(connection.id, chatId).first<{ id: string }>();
+    'SELECT id,conversation_id,enabled FROM messenger_worker_chats WHERE connection_id=? AND external_chat_id=?',
+  ).bind(connection.id, chatId).first<{ id: string; conversation_id: string | null; enabled: number }>();
   if (!existing) {
     await db.prepare(
       'INSERT OR IGNORE INTO messenger_worker_chats ' +
@@ -256,6 +256,28 @@ async function saveMessengerInbound(
     messageId, senderId, senderName, text || null, media?.name || null, media?.mime || null,
     media?.size || null, media?.id || null, 'received', messengerJsonSummary(rawSummary), now,
   ).run();
+
+  const bridgeBody = text || (media ? '📎 فایل دریافت شد: ' + media.name : '');
+  if (existing?.enabled && existing.conversation_id && bridgeBody) {
+    const conversation = await db.prepare(
+      'SELECT id FROM chat_v2_conversations WHERE id=? AND organization_id=? AND deleted_at IS NULL LIMIT 1',
+    ).bind(existing.conversation_id, connection.organization_id).first<{ id: string }>();
+    if (conversation) {
+      await db.prepare(
+        'INSERT OR IGNORE INTO chat_v2_messages ' +
+        '(id,organization_id,conversation_id,sender_id,client_uuid,message_type,body,delivery_status,' +
+        'external_platform,external_connection_id,external_chat_id,external_message_id,external_sender_id,' +
+        "external_sender_name,created_at,updated_at) VALUES (?,?,?,NULL,?,'text',?,'delivered',?,?,?,?,?,?,?,?)",
+      ).bind(
+        crypto.randomUUID(), connection.organization_id, existing.conversation_id, crypto.randomUUID(),
+        bridgeBody.slice(0, 8000), connection.platform, connection.id, chatId, messageId,
+        senderId, senderName, now, now,
+      ).run();
+      await db.prepare(
+        'UPDATE chat_v2_conversations SET updated_at=? WHERE id=? AND organization_id=?',
+      ).bind(now, existing.conversation_id, connection.organization_id).run();
+    }
+  }
 }
 
 async function messengerWebhook(
