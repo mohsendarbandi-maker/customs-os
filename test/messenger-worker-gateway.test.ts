@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   handleMessengerWorkerWebhook,
+  processMessengerWorkerScheduled,
   resolveMessengerSecret,
 } from '../worker/messenger-worker-gateway';
 
@@ -207,5 +208,28 @@ describe('Messenger migration safety and default cutover gate', () => {
     expect(migration).not.toMatch(/\bDROP\s+(TABLE|COLUMN)\b/i);
     expect(migration).not.toContain('secret_ref,');
     expect(migration).not.toContain('webhook_secret_ref,');
+  });
+});
+
+describe('Messenger scheduled job guard', () => {
+  it('does not query D1 unless the port and the specific cron switch are enabled', async () => {
+    const db = {
+      prepare() { throw new Error('D1 must not be queried while the feature is disabled'); },
+    } as Parameters<typeof processMessengerWorkerScheduled>[0];
+    await processMessengerWorkerScheduled(db, {
+      MESSENGER_PORT_ENABLED: 'false',
+      CRON_MESSENGER_OUTBOX_ENABLED: 'true',
+      CRON_MESSENGER_DAILY_REPORT_ENABLED: 'true',
+    }, '* * * * *');
+    await processMessengerWorkerScheduled(db, {
+      MESSENGER_PORT_ENABLED: 'true',
+      CRON_MESSENGER_OUTBOX_ENABLED: 'false',
+      CRON_MESSENGER_DAILY_REPORT_ENABLED: 'false',
+    }, '* * * * *');
+    await processMessengerWorkerScheduled(db, {
+      MESSENGER_PORT_ENABLED: 'true',
+      CRON_MESSENGER_OUTBOX_ENABLED: 'false',
+      CRON_MESSENGER_DAILY_REPORT_ENABLED: 'true',
+    }, '* * * * *');
   });
 });
