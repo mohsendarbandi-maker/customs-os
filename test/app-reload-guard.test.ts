@@ -5,9 +5,9 @@ import vm from 'node:vm';
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const diagnosticScript = html.match(/<!-- ES5 startup diagnostics[\\s\\S]*?<script>([\\s\\S]*?)<\\/script>/)?.[1];
+const diagnosticScript = html.match(/<!-- ES5 startup diagnostics[\s\S]*?<script>([\s\S]*?)<\/script>/)?.[1];
 
-function boot(appRendered = false, storageAvailable = true) {
+function boot(appRendered = false, storageAvailable = true, online = true) {
   const listeners = new Map<string, (event?: any) => void>();
   const appended: any[] = [];
   const values = new Map<string, string>();
@@ -35,14 +35,14 @@ function boot(appRendered = false, storageAvailable = true) {
     location: { reload }, sessionStorage,
     addEventListener: (name: string, callback: (event?: any) => void) => listeners.set(name, callback),
   };
-  vm.runInNewContext(diagnosticScript ?? '', { window, document, navigator: { onLine: true } });
+  vm.runInNewContext(diagnosticScript ?? '', { window, document, navigator: { onLine: online } });
   return { listeners, appended, reload, values };
 }
 
 describe('pre-React startup diagnostics', () => {
   it('installs dependency-free ES5 error and rejection listeners', () => {
     expect(diagnosticScript).toBeTruthy();
-    expect(diagnosticScript).not.toMatch(/=>|\\b(const|let)\\b|\\?\\./);
+    expect(diagnosticScript).not.toMatch(/=>|\b(const|let)\b|\?\./);
     const page = boot();
     expect(page.listeners.has('error')).toBe(true);
     expect(page.listeners.has('unhandledrejection')).toBe(true);
@@ -70,14 +70,15 @@ describe('pre-React startup diagnostics', () => {
   });
 
   it('does not reload when sessionStorage is unavailable or the browser is offline', () => {
-    const noStorage = boot();
+    const noStorage = boot(false, false);
     noStorage.listeners.get('error')?.({ message: 'startup failed', target: null });
     expect(noStorage.reload).not.toHaveBeenCalled();
     expect(noStorage.appended[0].id).toBe('customs-os-startup-error');
 
-    const offline = boot();
+    const offline = boot(false, true, false);
     offline.listeners.get('error')?.({ message: 'startup failed', target: null });
     expect(offline.reload).not.toHaveBeenCalled();
+    expect(offline.appended[0].id).toBe('customs-os-startup-error');
   });
 
   it('does not reload for the optional Bale SDK failure and keeps its async loading', () => {
