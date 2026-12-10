@@ -18,6 +18,9 @@
     "CRON_MESSENGER_DAILY_REPORT_ENABLED": "false",
     "CRON_MESSENGER_ARCHIVE_ENABLED": "false"
   },
+  "triggers": {
+    "crons": ["* * * * *", "0 15 * * *", "*/15 * * * *"]
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
