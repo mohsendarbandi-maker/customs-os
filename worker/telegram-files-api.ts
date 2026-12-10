@@ -1,3 +1,4 @@
+import { resolveMessengerSecret, type MessengerWorkerEnv } from './messenger-worker-secrets';
 export interface TelegramFileD1Statement {
   bind(...values: unknown[]): TelegramFileD1Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -7,9 +8,8 @@ export interface TelegramFileD1Database {
   prepare(sql: string): TelegramFileD1Statement;
 }
 
-export interface TelegramFilesApiEnvironment {
+export interface TelegramFilesApiEnvironment extends MessengerWorkerEnv {
   MIGRATION_DB: TelegramFileD1Database;
-  TELEGRAM_BOT_TOKEN?: string;
 }
 
 export interface TelegramFilesApiProfile {
@@ -25,6 +25,7 @@ interface StoredTelegramFile {
   size_bytes: number | null;
   telegram_file_id: string | null;
   storage_path: string | null;
+  connection_id: string | null;
 }
 
 interface TelegramGetFileResponse {
@@ -115,8 +116,6 @@ export const handleTelegramFileDownload = async (
   if (request.method !== 'GET') return fail('METHOD_NOT_ALLOWED', 405);
   if (!profile.is_active || !profile.organization_id) return fail('FORBIDDEN', 403);
   if (!isSameOrigin(request, url)) return fail('ORIGIN_FORBIDDEN', 403);
-  if (!env.TELEGRAM_BOT_TOKEN) return fail('TELEGRAM_NOT_CONFIGURED', 503);
-
   const id = getFileIdFromPath(url.pathname);
   if (!id) return fail('INVALID_FILE_ID', 400);
 
@@ -125,6 +124,7 @@ export const handleTelegramFileDownload = async (
     stored = await env.MIGRATION_DB.prepare(
       'SELECT f.id, f.original_name, f.mime_type, f.size_bytes, ' +
       "COALESCE(json_extract(f.metadata, '$.telegramFileId'), fl.external_file_id) AS telegram_file_id, " +
+      "COALESCE(fl.connection_id,json_extract(f.metadata, '$.telegramConnectionId')) AS connection_id, " +
       'f.storage_path FROM file_manager_files f ' +
       'LEFT JOIN file_locations fl ON fl.organization_id = f.organization_id ' +
       "AND fl.file_asset_id = COALESCE(f.file_asset_id, json_extract(f.metadata, '$.legacyArchiveFileAssetId')) " +
@@ -137,6 +137,16 @@ export const handleTelegramFileDownload = async (
     return fail('FILE_METADATA_UNAVAILABLE', 503);
   }
   if (!stored) return fail('FILE_NOT_FOUND', 404);
+  let telegramToken = env.TELEGRAM_BOT_TOKEN || '';
+  if (env.MESSENGER_PORT_ENABLED === 'true') {
+    if (!stored.connection_id) return fail('FILE_CONNECTION_MISSING', 409);
+    const connection = await env.MIGRATION_DB.prepare(
+      'SELECT platform,access_secret_name FROM messenger_worker_connections WHERE id=? AND organization_id=? AND enabled=1 LIMIT 1',
+    ).bind(stored.connection_id,profile.organization_id).first<{ platform: string; access_secret_name: string }>();
+    if (!connection || connection.platform !== 'telegram') return fail('FILE_CONNECTION_UNAVAILABLE', 409);
+    telegramToken = resolveMessengerSecret(env,'telegram',stored.connection_id,'access',connection.access_secret_name) || '';
+  }
+  if (!telegramToken) return fail('TELEGRAM_NOT_CONFIGURED', 503);
   if (!stored.telegram_file_id || stored.telegram_file_id.length > 1024 ||
       hasControlCharacters(stored.telegram_file_id)) {
     return fail('TELEGRAM_FILE_ID_MISSING', 409);
@@ -146,7 +156,7 @@ export const handleTelegramFileDownload = async (
     return fail('TELEGRAM_DOWNLOAD_LIMIT_EXCEEDED', 413);
   }
 
-  const apiBase = 'https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN;
+  const apiBase = 'https://api.telegram.org/bot' + telegramToken;
   let lookupResponse: Response;
   try {
     lookupResponse = await fetchWithTimeout(fetcher, apiBase + '/getFile', {
