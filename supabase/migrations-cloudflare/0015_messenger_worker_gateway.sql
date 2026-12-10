@@ -60,7 +60,7 @@ SELECT
   c.id, c.organization_id, c.connection_id, c.external_chat_id,
   COALESCE(c.chat_type, 'unknown'), COALESCE(c.purpose, 'inbox'),
   c.display_name, c.shipment_id, c.conversation_id, c.client_id,
-  c.enabled, c.created_at, COALESCE(c.updated_at, c.created_at)
+  c.enabled, c.created_at, c.created_at
 FROM legacy_messenger_chats c
 JOIN messenger_worker_connections conn
   ON conn.id = c.connection_id AND conn.organization_id = c.organization_id;
