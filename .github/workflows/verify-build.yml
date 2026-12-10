@@ -60,6 +60,9 @@ jobs:
       - name: Verify Cloudflare D1 case exit operations migration with SQLite
         run: python3 scripts/verify-case-exit-d1-migration.py
 
+      - name: Verify Messenger Worker D1 migration with SQLite
+        run: python3 scripts/verify-messenger-worker-d1-migration.py
+
       - name: Inventory remaining Supabase runtime dependencies
         run: npm run audit:cloudflare-deps
 
