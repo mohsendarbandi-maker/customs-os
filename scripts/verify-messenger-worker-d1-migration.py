@@ -4,6 +4,7 @@ import sqlite3
 ROOT = Path(__file__).resolve().parents[1]
 legacy_sql = (ROOT / "migrations/cloudflare-d1/0023_create_legacy_tables.sql").read_text()
 migration_sql = (ROOT / "migrations/cloudflare-d1/0024_messenger_worker_gateway.sql").read_text()
+file_operations_sql = (ROOT / "migrations/cloudflare-d1/0025_messenger_worker_file_operations.sql").read_text()
 
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
@@ -67,6 +68,23 @@ db.execute(
 
 db.executescript(migration_sql)
 db.executescript(migration_sql)
+db.executescript(file_operations_sql)
+db.executescript(file_operations_sql)
+
+db.execute(
+    "INSERT OR IGNORE INTO messenger_worker_file_operations "
+    "(id,organization_id,idempotency_key,operation,destination_connection_id,destination_chat_id,"
+    "status,attempt_count,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    ("file-op-1", org_id, "upload-key-1", "upload", telegram_id, "-100123456789",
+     "receipt_recorded", 1, "owner-user", "2026-01-02T00:00:00.000Z", "2026-01-02T00:00:00.000Z"),
+)
+db.execute(
+    "INSERT OR IGNORE INTO messenger_worker_file_operations "
+    "(id,organization_id,idempotency_key,operation,destination_connection_id,destination_chat_id,"
+    "status,attempt_count,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    ("file-op-duplicate", org_id, "upload-key-1", "upload", telegram_id, "-100123456789",
+     "receipt_recorded", 1, "owner-user", "2026-01-02T00:00:00.000Z", "2026-01-02T00:00:00.000Z"),
+)
 
 connections = db.execute(
     "SELECT id,platform,access_secret_name,webhook_secret_name FROM messenger_worker_connections ORDER BY platform"
@@ -94,9 +112,13 @@ outbox = db.execute(
     "SELECT messenger_chat_id,chat_message_id,status FROM messenger_worker_delivery_outbox"
 ).fetchall()
 assert outbox == [("chat-telegram-1", "internal-message-1", "queued")], outbox
+file_ops = db.execute(
+    "SELECT id,idempotency_key,operation,status FROM messenger_worker_file_operations"
+).fetchall()
+assert file_ops == [("file-op-1", "upload-key-1", "upload", "receipt_recorded")], file_ops
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_connections").fetchone()[0] == 2
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_chats").fetchone()[0] == 1
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_report_runs").fetchone()[0] == 1
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_archive_topics").fetchone()[0] == 1
 
-print("Messenger D1 migration 0024 passed: connections, chats, archive topics, report history and outbox copied idempotently; secret values excluded; legacy rows preserved.")
+print("Messenger D1 migrations 0024-0025 passed: connections, chats, archive topics, report history and outbox copied idempotently; file-operation idempotency verified; secret values excluded; legacy rows preserved.")
