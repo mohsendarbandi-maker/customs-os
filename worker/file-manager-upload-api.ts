@@ -342,7 +342,7 @@ export const completeUploadJob = async (
         'INSERT OR IGNORE INTO messenger_worker_messages ' +
         '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,text_body,' +
         'file_name,file_mime_type,file_size_bytes,external_file_id,status,payload_summary,created_at,sent_at) ' +
-        "VALUES (?,?,?,?,'outbound','document',?,?,?,?,?,?,?,'sent',?,?,?)",
+        "VALUES (?,?,?,?,'outbound','document',?,?,?,?,?,?,'sent',?,?,?)",
       ).bind(
         crypto.randomUUID(),profile.organization_id,job.telegram_connection_id,job.telegram_chat_id,
         job.external_message_id,job.document_name,job.original_name,job.mime_type,job.size_bytes,
