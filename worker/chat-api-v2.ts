@@ -199,7 +199,7 @@ async function listMessages(db:ChatV2Database,u:URL,cid:string,p:ChatV2Profile){
     return json({ok:true,messages:await enrich(db,rows,p),hasMore:rows.length===n});
   }catch{return fail('CHAT_MESSAGES_UNAVAILABLE',503);}
 }
-async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profile){
+async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profile,messengerPortEnabled=false){
   const b=await readObject(r);if(b instanceof Response)return b;
   if(!await member(db,cid,p))return fail('CHAT_CONVERSATION_NOT_FOUND',404);
   const clientUuid=clean(b.p_client_uuid??b.clientUuid,64);
@@ -221,6 +221,16 @@ async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profil
       db.prepare('INSERT INTO chat_v2_messages(id,organization_id,conversation_id,sender_id,client_uuid,message_type,body,reply_to_message_id,forwarded_from_message_id,thread_root_message_id,delivery_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,\'sent\',?,?)').bind(mid,p.organization_id,cid,p.id,clientUuid,'text',body.trim(),reply,forward,thread,at,at),
       db.prepare('UPDATE chat_v2_conversations SET updated_at=? WHERE id=? AND organization_id=?').bind(at,cid,p.organization_id),
     ]);
+    if(messengerPortEnabled){
+      await db.prepare(
+        "INSERT OR IGNORE INTO messenger_worker_delivery_outbox " +
+        "(id,organization_id,connection_id,messenger_chat_id,chat_message_id,external_chat_id,status,attempt_count,next_attempt_at,created_at,updated_at) " +
+        "SELECT lower(hex(randomblob(16))),mc.organization_id,mc.connection_id,mc.id,?,mc.external_chat_id,'queued',0,?,?,? " +
+        "FROM messenger_worker_chats mc JOIN messenger_worker_connections conn ON conn.id=mc.connection_id AND conn.organization_id=mc.organization_id " +
+        "WHERE mc.organization_id=? AND mc.conversation_id=? AND mc.enabled=1 AND conn.enabled=1 " +
+        "AND mc.purpose IN ('inbox','shipment_notifications','shipment')"
+      ).bind(mid,at,at,at,p.organization_id,cid).run();
+    }
     const saved=await messageRow(db,mid,p);
     return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_MESSAGE_NOT_CONFIRMED',500);
   }catch{return fail('CHAT_MESSAGE_CREATE_FAILED',500);}
@@ -420,7 +430,7 @@ async function shareShipment(r:Request,db:ChatV2Database,cid:string,sid:string,p
   const saved=await messageRow(db,mid,p);
   return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_SHIPMENT_UPDATE_FAILED',500);
 }
-export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2Profile):Promise<Response>{
+export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2Profile,env?:{MESSENGER_PORT_ENABLED?:string}):Promise<Response>{
   if(!sameOrigin(r,u))return fail('ORIGIN_FORBIDDEN',403);
   if(!allowed(p))return fail('FORBIDDEN',403);
   const path=u.pathname;
@@ -462,7 +472,7 @@ export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2
     if(action==='members'&&r.method==='POST')return addMember(r,db,cid,p);
     if(action==='read'&&r.method==='POST'){const b=await readObject(r);if(b instanceof Response)return b;return markConversationRead(db,cid,clean(b.messageId??b.message_id,128),p);}
     if(action==='messages'&&r.method==='GET')return listMessages(db,u,cid,p);
-    if(action==='messages'&&r.method==='POST')return sendMessage(r,db,cid,p);
+    if(action==='messages'&&r.method==='POST')return sendMessage(r,db,cid,p,env?.MESSENGER_PORT_ENABLED==='true');
     return fail('METHOD_NOT_ALLOWED',405);
   }
   const msg=path.match(/^\/api\/chat\/v2\/messages\/([^/]+)(?:\/(mentions|delivered|read|played|reactions|pin|star|forward))?$/);
