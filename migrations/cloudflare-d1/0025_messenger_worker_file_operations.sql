@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS messenger_worker_file_operations (
   file_name TEXT,
   mime_type TEXT,
   size_bytes INTEGER,
+  sha256 TEXT,
   status TEXT NOT NULL DEFAULT 'processing'
     CHECK (status IN ('processing','receipt_recorded','succeeded','failed','reconcile_required')),
   attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
