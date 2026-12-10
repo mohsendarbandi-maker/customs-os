@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  handleMessengerWorkerWebhook,
+  resolveMessengerSecret,
+} from '../worker/messenger-worker-gateway';
+
+const root = path.resolve(__dirname, '..');
+const connectionId = '3096b65e-071f-40a7-8ec8-ae06caacfd6a';
+const suffix = connectionId.replace(/-/g, '_').toUpperCase();
+const accessName = 'MESSENGER_TELEGRAM_ACCESS_' + suffix;
+const webhookName = 'MESSENGER_TELEGRAM_WEBHOOK_' + suffix;
+
+describe('Messenger Worker secret bindings', () => {
+  it('resolves per-connection secret names before compatibility fallbacks', () => {
+    const env = {
+      [accessName]: 'per-connection-token',
+      TELEGRAM_BOT_TOKEN: 'legacy-single-token',
+      [webhookName]: 'per-connection-webhook-secret',
+      TELEGRAM_WEBHOOK_SECRET: 'legacy-single-webhook',
+    };
+    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'access')).toBe('per-connection-token');
+    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'webhook', webhookName)).toBe('per-connection-webhook-secret');
+  });
+
+  it('supports the existing single-bot Worker secret names as a fallback', () => {
+    const env = { TELEGRAM_BOT_TOKEN: 'legacy-token', TELEGRAM_WEBHOOK_SECRET: 'legacy-webhook' };
+    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'access')).toBe('legacy-token');
+    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'webhook')).toBe('legacy-webhook');
+  });
+
+  it('does not resolve a token from D1 metadata or a Supabase vault reference', () => {
+    const env = { 'vault:0abf15be-7aef-4cd0-ba15-93afe32eed97': 'must-not-be-used' };
+    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'access', 'vault:0abf15be-7aef-4cd0-ba15-93afe32eed97')).toBeNull();
+  });
+});
+
+describe('D1 Telegram/Bale webhook inbox', () => {
+  function fakeDatabase(changes = 1) {
+    const writes: Array<{ sql: string; values: unknown[] }> = [];
+    const connection = {
+      id: connectionId,
+      organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
+      platform: 'telegram' as const,
+      external_account_id: '8589773074',
+      display_name: 'CustomsOsBot',
+      access_secret_name: accessName,
+      webhook_secret_name: webhookName,
+      config_json: '{}',
+      enabled: 1,
+    };
+    const db = {
+      prepare(sql: string) {
+        let values: unknown[] = [];
+        return {
+          bind(...args: unknown[]) { values = args; return this; },
+          async first() {
+            if (sql.includes('FROM messenger_worker_connections')) return connection;
+            if (sql.includes('FROM messenger_worker_chats')) return null;
+            return null;
+          },
+          async all() { return { results: [] }; },
+          async run() {
+            writes.push({ sql, values });
+            if (sql.includes('INSERT OR IGNORE INTO messenger_worker_events')) return { meta: { changes } };
+            return { meta: { changes: 1 } };
+          },
+        };
+      },
+    };
+    return { db, writes };
+  }
+
+  it('accepts the existing Telegram webhook URL and stores inbound text in the D1 inbox', async () => {
+    const { db, writes } = fakeDatabase();
+    const request = new Request('https://darbandicommercial.ir/webhooks/messenger/telegram/' + connectionId, {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': 'telegram-hook-secret', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        update_id: 90210,
+        message: {
+          message_id: 41,
+          text: 'پیام آزمایشی',
+          chat: { id: -100123456789, type: 'supergroup', title: 'گروه آزمایشی' },
+          from: { id: 7001, first_name: 'Test Sender' },
+        },
+      }),
+    });
+    const response = await handleMessengerWorkerWebhook(
+      request,
+      db,
+      new URL(request.url),
+      { [webhookName]: 'telegram-hook-secret' },
+    );
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toMatchObject({ ok: true, accepted: true });
+    expect(writes.some((write) => write.sql.includes('INSERT OR IGNORE INTO messenger_worker_events'))).toBe(true);
+    expect(writes.some((write) => write.sql.includes('INSERT OR IGNORE INTO messenger_worker_chats'))).toBe(true);
+    const message = writes.find((write) => write.sql.includes('INSERT OR IGNORE INTO messenger_worker_messages'));
+    expect(message?.values).toContain('پیام آزمایشی');
+    expect(message?.values).toContain('7001');
+  });
+
+  it('rejects invalid Telegram webhook secrets before recording the event', async () => {
+    const { db, writes } = fakeDatabase();
+    const request = new Request('https://darbandicommercial.ir/webhooks/messenger/telegram/' + connectionId, {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': 'wrong-secret', 'content-type': 'application/json' },
+      body: JSON.stringify({ update_id: 90211, message: { message_id: 42, text: 'blocked', chat: { id: 123 } } }),
+    });
+    const response = await handleMessengerWorkerWebhook(
+      request,
+      db,
+      new URL(request.url),
+      { [webhookName]: 'telegram-hook-secret' },
+    );
+    expect(response?.status).toBe(403);
+    expect(writes).toHaveLength(0);
+  });
+
+  it('deduplicates replayed provider updates without inserting a second inbox message', async () => {
+    const { db, writes } = fakeDatabase(0);
+    const request = new Request('https://darbandicommercial.ir/webhooks/messenger/telegram/' + connectionId, {
+      method: 'POST',
+      headers: { 'x-telegram-bot-api-secret-token': 'telegram-hook-secret', 'content-type': 'application/json' },
+      body: JSON.stringify({ update_id: 90212, message: { message_id: 43, text: 'duplicate', chat: { id: 123 } } }),
+    });
+    const response = await handleMessengerWorkerWebhook(
+      request,
+      db,
+      new URL(request.url),
+      { [webhookName]: 'telegram-hook-secret' },
+    );
+    expect(await response?.json()).toMatchObject({ ok: true, duplicate: true });
+    expect(writes).toHaveLength(1);
+    expect(writes[0].sql).toContain('messenger_worker_events');
+  });
+
+  it('keeps Bale webhook path-secret authentication and the existing URL shape', async () => {
+    const { db, writes } = fakeDatabase();
+    const baleConnection = {
+      id: connectionId,
+      organization_id: 'ad95fdf1-e0e2-439b-92b0-c20ab07cacdd',
+      platform: 'bale' as const,
+      external_account_id: '1025890643',
+      display_name: 'Custom os',
+      access_secret_name: 'MESSENGER_BALE_ACCESS_' + suffix,
+      webhook_secret_name: 'MESSENGER_BALE_WEBHOOK_' + suffix,
+      config_json: '{}',
+      enabled: 1,
+    };
+    const baleDb = {
+      prepare(sql: string) {
+        let values: unknown[] = [];
+        return {
+          bind(...args: unknown[]) { values = args; return this; },
+          async first() { return sql.includes('FROM messenger_worker_connections') ? baleConnection : null; },
+          async all() { return { results: [] }; },
+          async run() { writes.push({ sql, values }); return { meta: { changes: 1 } }; },
+        };
+      },
+    };
+    const secret = 'bale-path-secret';
+    const request = new Request('https://darbandicommercial.ir/webhooks/messenger/bale/' + connectionId + '/' + secret, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ update_id: 90213, message: { message_id: 44, text: 'سلام', chat: { id: 456, type: 'private' } } }),
+    });
+    const response = await handleMessengerWorkerWebhook(
+      request,
+      baleDb,
+      new URL(request.url),
+      { ['MESSENGER_BALE_WEBHOOK_' + suffix]: secret },
+    );
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toMatchObject({ ok: true, accepted: true });
+  });
+});
+
+describe('Messenger migration safety and default cutover gate', () => {
+  it('keeps the D1 port and all messenger cron switches disabled by default', () => {
+    const wrangler = fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8');
+    expect(wrangler).toContain('"MESSENGER_PORT_ENABLED": "false"');
+    expect(wrangler).toContain('"CRON_MESSENGER_OUTBOX_ENABLED": "false"');
+    expect(wrangler).toContain('"CRON_MESSENGER_DAILY_REPORT_ENABLED": "false"');
+    expect(wrangler).toContain('"CRON_MESSENGER_ARCHIVE_ENABLED": "false"');
+  });
+
+  it('retains the unchanged Supabase gateway fallback when the D1 flag is off', () => {
+    const worker = fs.readFileSync(path.join(root, 'worker/index.ts'), 'utf8');
+    const gate = worker.indexOf("if (env.MESSENGER_PORT_ENABLED === 'true')");
+    const fallback = worker.indexOf("'/functions/v1/messenger-gateway'", gate);
+    expect(gate).toBeGreaterThan(-1);
+    expect(fallback).toBeGreaterThan(gate);
+    expect(worker).toContain("url.pathname.startsWith('/webhooks/messenger/')");
+  });
+
+  it('copies connection/chat metadata only and never copies secret values or drops legacy tables', () => {
+    const migration = fs.readFileSync(
+      path.join(root, 'supabase/migrations-cloudflare/0015_messenger_worker_gateway.sql'),
+      'utf8',
+    );
+    expect(migration).toContain('FROM legacy_messenger_connections');
+    expect(migration).toContain('FROM legacy_messenger_chats');
+    expect(migration).toContain('MESSENGER_');
+    expect(migration).not.toMatch(/\bDROP\s+(TABLE|COLUMN)\b/i);
+    expect(migration).not.toContain('secret_ref,');
+    expect(migration).not.toContain('webhook_secret_ref,');
+  });
+});
