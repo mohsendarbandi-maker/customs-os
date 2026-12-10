@@ -1,3 +1,5 @@
+import { handleFileManagerUpload } from './file-manager-upload-api';
+import type { FileManagerD1Database } from './file-manager-api';
 import { messengerProvider, resolveMessengerSecret, type MessengerPlatform, type MessengerWorkerEnv } from './messenger-worker-secrets';
 export { resolveMessengerSecret } from './messenger-worker-secrets';
 interface MessengerStatement {
@@ -483,7 +485,50 @@ export async function handleMessengerWorkerApi(
         : { url: webhookUrl });
       return messengerJson({ ok: true, webhookUrl });
     }
-    if (path.startsWith('/api/messenger/uploads/') || path.startsWith('/api/messenger/transfers') ||
+    const upload = path.match(/^\\/api\\/messenger\\/uploads\\/([0-9a-f-]{36})$/i);
+    if (upload && request.method === 'POST') {
+      const connection = await readMessengerConnection(db, upload[1], true);
+      if (!connection || connection.organization_id !== profile.organization_id) return messengerFail('CONNECTION_NOT_FOUND', 404);
+      const chatId = messengerCleanText(url.searchParams.get('chatId'), 200);
+      if (!chatId) return messengerFail('CHAT_ID_REQUIRED', 422);
+      const chat = await db.prepare(
+        'SELECT id,purpose,shipment_id,client_id FROM messenger_worker_chats ' +
+        'WHERE organization_id=? AND connection_id=? AND external_chat_id=? AND enabled=1 LIMIT 1',
+      ).bind(profile.organization_id, connection.id, chatId)
+        .first<{ id: string; purpose: string; shipment_id: string | null; client_id: string | null }>();
+      if (!chat || chat.purpose !== 'file_archive') return messengerFail('FILE_ARCHIVE_CHAT_REQUIRED', 422);
+      if (connection.platform !== 'telegram') return messengerFail('FILE_ARCHIVE_REQUIRES_TELEGRAM', 422);
+      let folderId = messengerCleanText(url.searchParams.get('folderId'), 64);
+      if (folderId && !isMessengerUuid(folderId)) return messengerFail('INVALID_FOLDER_ID', 422);
+      if (!folderId) {
+        const folder = chat.shipment_id
+          ? await db.prepare(
+            "SELECT id FROM file_manager_folders WHERE organization_id=? AND shipment_id=? AND folder_type='shipment' LIMIT 1",
+          ).bind(profile.organization_id, chat.shipment_id).first<{ id: string }>()
+          : chat.client_id
+            ? await db.prepare(
+              "SELECT id FROM file_manager_folders WHERE organization_id=? AND client_id=? AND folder_type='client' LIMIT 1",
+            ).bind(profile.organization_id, chat.client_id).first<{ id: string }>()
+            : await db.prepare(
+              "SELECT id FROM file_manager_folders WHERE organization_id=? AND folder_type='root' AND parent_id IS NULL ORDER BY created_at LIMIT 1",
+            ).bind(profile.organization_id).first<{ id: string }>();
+        folderId = folder?.id || '';
+      }
+      if (!folderId) return messengerFail('FILE_ARCHIVE_FOLDER_NOT_CONFIGURED', 409);
+      const archiveUrl = new URL(url.toString());
+      archiveUrl.pathname = '/api/file-manager/uploads';
+      archiveUrl.searchParams.set('folder_id', folderId);
+      archiveUrl.searchParams.set('connection_id', connection.id);
+      archiveUrl.searchParams.set('chat_id', chatId);
+      const archiveRequest = new Request(archiveUrl.toString(), request);
+      return handleFileManagerUpload(
+        archiveRequest,
+        { ...env, MIGRATION_DB: db as unknown as FileManagerD1Database },
+        archiveUrl,
+        profile,
+      );
+    }
+    if (path.startsWith('/api/messenger/transfers') ||
         path.startsWith('/api/messenger/files/') || path.startsWith('/api/messenger/documents/')) {
       return messengerFail('MESSENGER_ARCHIVE_NOT_MIGRATED', 501);
     }
