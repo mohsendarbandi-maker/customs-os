@@ -4,6 +4,7 @@ import sqlite3
 ROOT = Path(__file__).resolve().parents[1]
 legacy_sql = (ROOT / "migrations/cloudflare-d1/0023_create_legacy_tables.sql").read_text()
 migration_sql = (ROOT / "migrations/cloudflare-d1/0024_messenger_worker_gateway.sql").read_text()
+fixed_secret_sql = (ROOT / "migrations/cloudflare-d1/0025_messenger_fixed_worker_secrets.sql").read_text()
 
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
@@ -67,15 +68,17 @@ db.execute(
 
 db.executescript(migration_sql)
 db.executescript(migration_sql)
+db.executescript(fixed_secret_sql)
+db.executescript(fixed_secret_sql)
 
 connections = db.execute(
     "SELECT id,platform,access_secret_name,webhook_secret_name FROM messenger_worker_connections ORDER BY platform"
 ).fetchall()
 assert len(connections) == 2, connections
-assert connections[0][2] == "MESSENGER_BALE_ACCESS_" + bale_id.replace("-", "_").upper(), connections[0]
-assert connections[0][3] == "MESSENGER_BALE_WEBHOOK_" + bale_id.replace("-", "_").upper(), connections[0]
-assert connections[1][2] == "MESSENGER_TELEGRAM_ACCESS_" + telegram_id.replace("-", "_").upper(), connections[1]
-assert connections[1][3] == "MESSENGER_TELEGRAM_WEBHOOK_" + telegram_id.replace("-", "_").upper(), connections[1]
+assert connections[0][2] == "BALE_BOT_TOKEN", connections[0]
+assert connections[0][3] == "BALE_WEBHOOK_SECRET", connections[0]
+assert connections[1][2] == "TELEGRAM_BOT_TOKEN", connections[1]
+assert connections[1][3] == "TELEGRAM_WEBHOOK_SECRET", connections[1]
 assert all("vault:" not in value for row in connections for value in row), connections
 
 chats = db.execute(
@@ -99,4 +102,4 @@ assert db.execute("SELECT COUNT(*) FROM legacy_messenger_chats").fetchone()[0] =
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_report_runs").fetchone()[0] == 1
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_archive_topics").fetchone()[0] == 1
 
-print("Messenger D1 migration 0024 passed: connections, chats, archive topics, report history and outbox copied idempotently; secret values excluded; legacy rows preserved.")
+print("Messenger D1 migrations 0024+0025 passed: connections, chats, archive topics, report history and outbox copied idempotently; fixed Worker secret names mapped; secret values excluded; legacy rows preserved.")

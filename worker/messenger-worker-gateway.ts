@@ -68,30 +68,18 @@ const isMessengerManager = (profile: MessengerProfile) => ['owner', 'admin'].inc
 const isMessengerPlatform = (value: unknown): value is MessengerPlatform => value === 'telegram' || value === 'bale';
 const messengerUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isMessengerUuid = (value: string) => messengerUuid.test(value);
-const messengerSecretSuffix = (connectionId: string) => connectionId.replace(/-/g, '_').toUpperCase();
-
 export function resolveMessengerSecret(
   env: MessengerWorkerEnv,
   platform: MessengerPlatform,
-  connectionId: string,
   kind: 'access' | 'webhook',
-  configuredName?: string,
 ): string | null {
-  const suffix = messengerSecretSuffix(connectionId);
-  const generatedName = 'MESSENGER_' + platform.toUpperCase() + '_' + (kind === 'access' ? 'ACCESS_' : 'WEBHOOK_') + suffix;
-  const fallbackName = platform === 'telegram'
+  // The current deployment has exactly one Telegram bot and one Bale bot.
+  // Never derive a binding name from D1 metadata or read credentials from D1.
+  const bindingName = platform === 'telegram'
     ? (kind === 'access' ? 'TELEGRAM_BOT_TOKEN' : 'TELEGRAM_WEBHOOK_SECRET')
     : (kind === 'access' ? 'BALE_BOT_TOKEN' : 'BALE_WEBHOOK_SECRET');
-  const expectedPrefix = 'MESSENGER_' + platform.toUpperCase() + '_' + (kind === 'access' ? 'ACCESS_' : 'WEBHOOK_');
-  const configuredBinding = configuredName && configuredName.startsWith(expectedPrefix) && /^[A-Z0-9_]+$/.test(configuredName)
-    ? configuredName
-    : undefined;
-  const candidates = [configuredBinding, generatedName, fallbackName].filter((name): name is string => Boolean(name));
-  for (const name of candidates) {
-    const value = Reflect.get(env, name);
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  }
-  return null;
+  const value = Reflect.get(env, bindingName);
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
 function messengerConstantTimeEqual(left: string, right: string): boolean {
@@ -146,13 +134,7 @@ async function readMessengerToken(
   connection: MessengerConnection,
   kind: 'access' | 'webhook',
 ): Promise<string> {
-  const value = resolveMessengerSecret(
-    env,
-    connection.platform,
-    connection.id,
-    kind,
-    kind === 'access' ? connection.access_secret_name : connection.webhook_secret_name,
-  );
+  const value = resolveMessengerSecret(env, connection.platform, kind);
   if (!value) throw new Error(kind === 'access' ? 'MESSENGER_ACCESS_SECRET_MISSING' : 'MESSENGER_WEBHOOK_SECRET_MISSING');
   return value;
 }

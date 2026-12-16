@@ -9,31 +9,36 @@ import {
 
 const root = process.cwd();
 const connectionId = '3096b65e-071f-40a7-8ec8-ae06caacfd6a';
-const suffix = connectionId.replace(/-/g, '_').toUpperCase();
-const accessName = 'MESSENGER_TELEGRAM_ACCESS_' + suffix;
-const webhookName = 'MESSENGER_TELEGRAM_WEBHOOK_' + suffix;
+const accessName = 'TELEGRAM_BOT_TOKEN';
+const webhookName = 'TELEGRAM_WEBHOOK_SECRET';
 
 describe('Messenger Worker secret bindings', () => {
-  it('resolves per-connection secret names before compatibility fallbacks', () => {
+  it('resolves only the approved fixed platform bindings', () => {
     const env = {
-      [accessName]: 'per-connection-token',
-      TELEGRAM_BOT_TOKEN: 'legacy-single-token',
-      [webhookName]: 'per-connection-webhook-secret',
-      TELEGRAM_WEBHOOK_SECRET: 'legacy-single-webhook',
+      TELEGRAM_BOT_TOKEN: 'telegram-fixed-token',
+      TELEGRAM_WEBHOOK_SECRET: 'telegram-fixed-webhook',
+      BALE_BOT_TOKEN: 'bale-fixed-token',
+      BALE_WEBHOOK_SECRET: 'bale-fixed-webhook',
+      VAPID_PUBLIC_KEY: 'reserved-vapid-public',
+      VAPID_PRIVATE_KEY: 'reserved-vapid-private',
+      VAPID_SUBJECT: 'mailto:admin@example.invalid',
+      ['MESSENGER_TELEGRAM_ACCESS_' + connectionId.replace(/-/g, '_').toUpperCase()]: 'must-not-be-used',
     };
-    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'access')).toBe('per-connection-token');
-    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'webhook', webhookName)).toBe('per-connection-webhook-secret');
+    expect(resolveMessengerSecret(env, 'telegram', 'access')).toBe('telegram-fixed-token');
+    expect(resolveMessengerSecret(env, 'telegram', 'webhook')).toBe('telegram-fixed-webhook');
+    expect(resolveMessengerSecret(env, 'bale', 'access')).toBe('bale-fixed-token');
+    expect(resolveMessengerSecret(env, 'bale', 'webhook')).toBe('bale-fixed-webhook');
   });
 
-  it('supports the existing single-bot Worker secret names as a fallback', () => {
-    const env = { TELEGRAM_BOT_TOKEN: 'legacy-token', TELEGRAM_WEBHOOK_SECRET: 'legacy-webhook' };
-    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'access')).toBe('legacy-token');
-    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'webhook')).toBe('legacy-webhook');
-  });
-
-  it('does not resolve a token from D1 metadata or a Supabase vault reference', () => {
-    const env = { 'vault:0abf15be-7aef-4cd0-ba15-93afe32eed97': 'must-not-be-used' };
-    expect(resolveMessengerSecret(env, 'telegram', connectionId, 'access', 'vault:0abf15be-7aef-4cd0-ba15-93afe32eed97')).toBeNull();
+  it('does not resolve credentials from per-connection dynamic bindings or Vault references', () => {
+    const suffix = connectionId.replace(/-/g, '_').toUpperCase();
+    const env = {
+      ['MESSENGER_TELEGRAM_ACCESS_' + suffix]: 'must-not-be-used',
+      ['MESSENGER_TELEGRAM_WEBHOOK_' + suffix]: 'must-not-be-used',
+      'vault:0abf15be-7aef-4cd0-ba15-93afe32eed97': 'must-not-be-used',
+    };
+    expect(resolveMessengerSecret(env, 'telegram', 'access')).toBeNull();
+    expect(resolveMessengerSecret(env, 'telegram', 'webhook')).toBeNull();
   });
 });
 
@@ -182,8 +187,8 @@ describe('D1 Telegram/Bale webhook inbox', () => {
       platform: 'bale' as const,
       external_account_id: '1025890643',
       display_name: 'Custom os',
-      access_secret_name: 'MESSENGER_BALE_ACCESS_' + suffix,
-      webhook_secret_name: 'MESSENGER_BALE_WEBHOOK_' + suffix,
+      access_secret_name: 'BALE_BOT_TOKEN',
+      webhook_secret_name: 'BALE_WEBHOOK_SECRET',
       config_json: '{}',
       enabled: 1,
     };
@@ -208,7 +213,7 @@ describe('D1 Telegram/Bale webhook inbox', () => {
       request,
       baleDb as Parameters<typeof handleMessengerWorkerWebhook>[1],
       new URL(request.url),
-      { ['MESSENGER_BALE_WEBHOOK_' + suffix]: secret },
+      { BALE_WEBHOOK_SECRET: secret },
     );
     expect(response?.status).toBe(200);
     expect(await response?.json()).toMatchObject({ ok: true, accepted: true });
@@ -238,12 +243,21 @@ describe('Messenger migration safety and default cutover gate', () => {
       path.join(root, 'migrations/cloudflare-d1/0024_messenger_worker_gateway.sql'),
       'utf8',
     );
+    const fixedSecretMigration = fs.readFileSync(
+      path.join(root, 'migrations/cloudflare-d1/0025_messenger_fixed_worker_secrets.sql'),
+      'utf8',
+    );
     expect(migration).toContain('FROM legacy_messenger_connections');
     expect(migration).toContain('FROM legacy_messenger_chats');
     expect(migration).toContain('MESSENGER_');
     expect(migration).not.toMatch(/\bDROP\s+(TABLE|COLUMN)\b/i);
     expect(migration).not.toContain('secret_ref,');
     expect(migration).not.toContain('webhook_secret_ref,');
+    expect(fixedSecretMigration).toContain("'TELEGRAM_BOT_TOKEN'");
+    expect(fixedSecretMigration).toContain("'TELEGRAM_WEBHOOK_SECRET'");
+    expect(fixedSecretMigration).toContain("'BALE_BOT_TOKEN'");
+    expect(fixedSecretMigration).toContain("'BALE_WEBHOOK_SECRET'");
+    expect(fixedSecretMigration).not.toMatch(/\\bDROP\\s+(TABLE|COLUMN)\\b/i);
   });
 });
 
