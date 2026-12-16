@@ -443,12 +443,12 @@ export default {
         const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
         if (url.pathname === '/api/file-manager/archive-status' && request.method === 'GET') {
-          return await getFileManagerArchiveStatus(env.CUSTOMS_AUTH_DB, profile, Boolean(env.TELEGRAM_BOT_TOKEN));
+          return await getFileManagerArchiveStatus(env.CUSTOMS_AUTH_DB, profile, { ...env, MIGRATION_DB: env.CUSTOMS_AUTH_DB });
         }
         if (url.pathname === '/api/file-manager/uploads' && request.method === 'POST') {
           return await handleFileManagerUpload(
             request,
-            { MIGRATION_DB: env.CUSTOMS_AUTH_DB, TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN },
+            { ...env, MIGRATION_DB: env.CUSTOMS_AUTH_DB },
             url,
             profile,
           );
@@ -467,7 +467,7 @@ export default {
         if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
         return await handleTelegramFileDownload(
           request,
-          { MIGRATION_DB: env.CUSTOMS_AUTH_DB, TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN },
+          { ...env, MIGRATION_DB: env.CUSTOMS_AUTH_DB },
           url,
           profile,
         );

@@ -261,6 +261,22 @@ describe('Messenger migration safety and default cutover gate', () => {
   });
 });
 
+describe('Messenger file archive migration boundary', () => {
+  it('routes file uploads through the D1 File Manager only on the opt-in messenger route', () => {
+    const gateway = fs.readFileSync(path.join(root, 'worker/messenger-worker-gateway.ts'), 'utf8');
+    expect(gateway).toContain('handleFileManagerUpload(');
+    expect(gateway).toContain("chat.purpose !== 'file_archive'");
+    expect(gateway).toContain("connection.platform !== 'telegram'");
+    expect(gateway).toContain("MESSENGER_ARCHIVE_NOT_MIGRATED");
+  });
+
+  it('uses the resolved fixed Telegram token for the binary download URL', () => {
+    const files = fs.readFileSync(path.join(root, 'worker/telegram-files-api.ts'), 'utf8');
+    expect(files).toContain("'https://api.telegram.org/file/bot' + telegramToken + '/' + encodedPath");
+    expect(files).not.toContain("'https://api.telegram.org/file/bot' + env.TELEGRAM_BOT_TOKEN");
+  });
+});
+
 describe('Messenger scheduled job guard', () => {
   it('does not query D1 unless the port and the specific cron switch are enabled', async () => {
     const db = {
