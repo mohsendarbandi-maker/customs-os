@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   createCronJobStubs,
   dispatchCronSchedule,
@@ -7,6 +9,17 @@ import {
 } from './cron-dispatcher';
 
 describe('Worker Cron dispatcher', () => {
+  it('preserves the underlying Worker scheduled handler when composing the generic dispatcher', () => {
+    const wrapper = readFileSync(resolve(process.cwd(), 'worker/index-with-cron.ts'), 'utf8');
+    expect(wrapper).toContain('workerWithScheduled.scheduled?.(controller, env, context);');
+    expect(wrapper).toContain('dispatchCronSchedule(controller.cron, createCronJobStubs(console, env))');
+  });
+
+  it('includes the Messenger daily-report retry trigger', () => {
+    const wrangler = readFileSync(resolve(process.cwd(), 'wrangler.jsonc'), 'utf8');
+    expect(wrangler).toContain('"*/15 * * * *"');
+  });
+
   it('dispatches the five minute jobs for the every-minute trigger', () => {
     expect(getCronJobs('* * * * *')).toEqual([
       'send-chat-push',
