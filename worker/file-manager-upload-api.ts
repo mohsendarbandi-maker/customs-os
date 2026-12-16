@@ -195,7 +195,7 @@ export const getFileManagerArchiveStatus = async (
       Number(row.distinct_chat_ids) === 1 &&
       Number(row.distinct_connection_ids) === 1 &&
       row.chat_id &&
-      /^-?\\d{1,20}$/.test(row.chat_id) &&
+      /^-?\d{1,20}$/.test(row.chat_id) &&
       row.connection_id &&
       UUID.test(row.connection_id),
     );
@@ -444,7 +444,7 @@ export const handleFileManagerUpload = async (
     const clientId = folder.client_id || null;
     let destination = await resolveDestination(env.MIGRATION_DB,profile.organization_id);
     if (env.MESSENGER_PORT_ENABLED === 'true' && requestedConnectionId && requestedChatId) {
-      if (!UUID.test(requestedConnectionId) || !/^-?\\d{1,20}$/.test(requestedChatId)) {
+      if (!UUID.test(requestedConnectionId) || !/^-?\d{1,20}$/.test(requestedChatId)) {
         return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
       }
       const allowedDestination = await env.MIGRATION_DB.prepare(
