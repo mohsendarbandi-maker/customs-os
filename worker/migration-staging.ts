@@ -781,7 +781,7 @@ export default {
               if (
                 actualRows !== null &&
                 row.verified_at &&
-                /\\bcreated_at\\b/i.test(tableSchemas.get(tableName) || '')
+                /\bcreated_at\b/i.test(tableSchemas.get(tableName) || '')
               ) {
                 const postSnapshotSql =
                   'SELECT COUNT(*) AS row_count FROM ' + identifier +
