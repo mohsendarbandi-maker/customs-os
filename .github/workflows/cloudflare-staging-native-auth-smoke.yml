@@ -1,0 +1,40 @@
+name: Customs OS Staging Native Auth Browser Smoke
+
+on:
+  push:
+    branches:
+      - rebuild/cloudflare-native-auth
+    paths:
+      - ".github/workflows/cloudflare-staging-native-auth-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: customs-os-staging-native-auth-browser-smoke
+  cancel-in-progress: false
+
+jobs:
+  mobile-webkit-auth:
+    name: Verify native D1 login in iPhone WebKit
+    environment:
+      name: Preview – customs-os
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE_URL: https://customs-os-migration-staging.mohsen-darbandi.workers.dev
+      CUSTOMS_ADMIN_PASSWORD: ${{ secrets.CUSTOMS_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Playwright
+        run: npm install --no-save --no-audit --no-fund playwright@1.55.0
+      - name: Install WebKit browser
+        run: npx playwright install --with-deps webkit
+      - name: Verify iPhone-sized WebKit login, session restore, operational authorization and logout
+        run: node scripts/cloudflare-auth-mobile-smoke.mjs
