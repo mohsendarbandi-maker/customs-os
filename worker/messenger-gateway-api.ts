@@ -62,7 +62,7 @@ const attachment = (m: Record<string, any>) => {
   }
   return null;
 };
-async function ensureChannel(db: D1Database, platform: MessengerPlatform, org: string) {
+async function ensureChannel(db: MessengerD1Database, platform: MessengerPlatform, org: string) {
   await db.prepare('INSERT OR IGNORE INTO messenger_channels (id, organization_id, platform, enabled, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)')
     .bind(CHANNELS[platform], org, platform, now(), now()).run();
 }
@@ -207,7 +207,7 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
   }
   return err('ROUTE_NOT_FOUND', 404);
 }
-async function runOutbox(db: D1Database, env: MessengerEnv) {
+async function runOutbox(db: MessengerD1Database, env: MessengerEnv) {
   const rows = await db.prepare(`SELECT id, organization_id, platform, external_chat_id, message_text FROM messenger_delivery_outbox
     WHERE status IN ('pending','retry') AND attempts < 5 ORDER BY created_at LIMIT 25`).all<{
       id: string; organization_id: string; platform: MessengerPlatform; external_chat_id: string; message_text: string;
@@ -229,7 +229,7 @@ async function runOutbox(db: D1Database, env: MessengerEnv) {
     }
   }
 }
-async function runDailyReport(db: D1Database, env: MessengerEnv, org?: string) {
+async function runDailyReport(db: MessengerD1Database, env: MessengerEnv, org?: string) {
   const destinations = await db.prepare(`SELECT organization_id, platform, external_chat_id FROM messenger_chat_routes
     WHERE purpose='daily_report' AND enabled=1 AND (? IS NULL OR organization_id=?)`).bind(org || null, org || null).all<{
       organization_id: string; platform: MessengerPlatform; external_chat_id: string;
