@@ -31,8 +31,8 @@ export const LoginPage: React.FC = () => {
     navigate(from, { replace: true });
   }, [user, needsOnboarding, navigate, location, signOut]);
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleSubmit = async () => {
+    if (loading) return;
     setError(null);
     setLoading(true);
 
@@ -119,7 +119,7 @@ export const LoginPage: React.FC = () => {
           </div>
         )}
 
-        <form onSubmitCapture={(event) => event.preventDefault()} onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={(event) => event.preventDefault()} className="space-y-5">
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-1">
               ایمیل
@@ -131,6 +131,12 @@ export const LoginPage: React.FC = () => {
               className="future-input w-full px-4 py-3 text-left dir-ltr disabled:opacity-60"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.currentTarget.form?.querySelector<HTMLInputElement>('input[type="password"]')?.focus();
+                }
+              }}
               autoCapitalize="none"
               autoComplete="email"
               placeholder="name@company.com"
@@ -148,13 +154,20 @@ export const LoginPage: React.FC = () => {
               className="future-input w-full px-4 py-3 text-left dir-ltr disabled:opacity-60"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void handleSubmit();
+                }
+              }}
               placeholder="••••••••"
               autoComplete="current-password"
             />
           </div>
 
           <button
-            type="submit"
+            type="button"
+            onClick={() => { void handleSubmit(); }}
             disabled={loading}
             className="future-submit w-full font-black py-3.5 disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center"
           >
