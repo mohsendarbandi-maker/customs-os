@@ -86,6 +86,7 @@ def main() -> None:
               'code-hash-conflict', 'owner-user-id', '2026-12-17T10:00:00Z',
               '2026-12-18T10:00:00Z', NULL)
     """)
+    db.commit()  # The enrollment exists before the credential-creation transaction.
     failed_claim_at = '2026-12-17T11:01:00.001Z'
     try:
         with db:
