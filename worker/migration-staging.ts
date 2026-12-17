@@ -783,7 +783,7 @@ export default {
                 row.verified_at &&
                 /\\bcreated_at\\b/i.test(tableSchemas.get(tableName) || '')
               ) {
-                let postSnapshotSql =
+                const postSnapshotSql =
                   'SELECT COUNT(*) AS row_count FROM ' + identifier +
                   ' WHERE created_at IS NOT NULL AND julianday(created_at) > julianday(?)';
                 const postSnapshotStatement = tableName === 'customs_offices'
