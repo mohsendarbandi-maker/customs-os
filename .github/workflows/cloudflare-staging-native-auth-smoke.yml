@@ -1,4 +1,5 @@
 name: Customs OS Staging Native Auth Browser Smoke
+# Triggered independently from the staging deployment's legacy-data parity gate.
 
 on:
   push:
