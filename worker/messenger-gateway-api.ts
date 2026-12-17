@@ -17,6 +17,8 @@ export interface MessengerEnv {
   TELEGRAM_WEBHOOK_SECRET?: string;
   BALE_WEBHOOK_SECRET?: string;
   MESSENGER_PORT_ENABLED?: string;
+  MESSENGER_TELEGRAM_ENABLED?: string;
+  MESSENGER_BALE_ENABLED?: string;
 }
 const CHANNELS: Record<MessengerPlatform, string> = {
   telegram: '00000000-0000-4000-8000-000000000001',
@@ -27,6 +29,24 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const err = (code: string, status = 400) => json({ ok: false, error: code }, status);
 const now = () => new Date().toISOString();
 const isEnabled = (env: MessengerEnv) => env.MESSENGER_PORT_ENABLED === 'true';
+const isPlatformEnabled = (env: MessengerEnv, p: MessengerPlatform) =>
+  isEnabled(env) && (p === 'telegram'
+    ? env.MESSENGER_TELEGRAM_ENABLED === 'true'
+    : env.MESSENGER_BALE_ENABLED === 'true');
+async function telegramWebhookSecret(env: MessengerEnv) {
+  if (env.TELEGRAM_WEBHOOK_SECRET) return env.TELEGRAM_WEBHOOK_SECRET;
+  const token = env.TELEGRAM_BOT_TOKEN;
+  if (!token) return '';
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(token),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('customs-os:telegram-webhook:v1'));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
 const platformToken = (env: MessengerEnv, p: MessengerPlatform) => p === 'telegram' ? env.TELEGRAM_BOT_TOKEN : env.BALE_BOT_TOKEN;
 const platformSecret = (env: MessengerEnv, p: MessengerPlatform) => p === 'telegram' ? env.TELEGRAM_WEBHOOK_SECRET : env.BALE_WEBHOOK_SECRET;
 const apiBase = (p: MessengerPlatform, token: string) => (p === 'telegram' ? 'https://api.telegram.org/bot' : 'https://tapi.bale.ai/bot') + token + '/';
@@ -82,7 +102,8 @@ export async function handleMessengerWebhook(request: Request, env: MessengerEnv
   if (!match) return err('WEBHOOK_NOT_FOUND', 404);
   const platform = match[1].toLowerCase() as MessengerPlatform;
   if (match[2] !== CHANNELS[platform]) return err('CONNECTION_NOT_FOUND', 404);
-  const secret = platformSecret(env, platform);
+  if (!isPlatformEnabled(env, platform)) return err('MESSENGER_PLATFORM_DISABLED', 404);
+  const secret = platform === 'telegram' ? await telegramWebhookSecret(env) : platformSecret(env, platform);
   if (!secret) return err('WEBHOOK_NOT_CONFIGURED', 503);
   if (platform === 'telegram') {
     if (!constantTimeEqual(request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '', secret)) return err('WEBHOOK_AUTH_FAILED', 401);
@@ -132,16 +153,36 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
   const manager = profile.role === 'owner' || profile.role === 'admin';
   if (!manager) return err('MANAGER_REQUIRED', 403);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: noStore });
-  if (url.pathname === '/api/messenger/health' && request.method === 'GET') return json({ ok: true, mode: 'cloudflare-d1', platforms: ['telegram', 'bale'] });
+  if (url.pathname === '/api/messenger/health' && request.method === 'GET') {
+    return json({ ok: true, mode: 'cloudflare-d1', platforms: (['telegram', 'bale'] as const).filter((p) => isPlatformEnabled(env, p)) });
+  }
   if (url.pathname === '/api/messenger/setup' && request.method === 'POST') {
-    for (const platform of ['telegram', 'bale'] as const) {
-      if (!platformToken(env, platform) || !platformSecret(env, platform)) return err(platform.toUpperCase() + '_NOT_CONFIGURED', 503);
+    const enabledPlatforms = (['telegram', 'bale'] as const).filter((p) => isPlatformEnabled(env, p));
+    if (!enabledPlatforms.length) return err('NO_MESSENGER_PLATFORM_ENABLED', 503);
+    const origin = new URL(request.url).origin;
+    const webhooks: Record<string, string> = {};
+    for (const platform of enabledPlatforms) {
+      const token = platformToken(env, platform);
+      if (!token) return err(platform.toUpperCase() + '_BOT_TOKEN_NOT_CONFIGURED', 503);
       await ensureChannel(db, platform, profile.organization_id);
+      if (platform === 'telegram') {
+        const secret = await telegramWebhookSecret(env);
+        const webhook = origin + '/webhooks/messenger/telegram/' + CHANNELS.telegram;
+        await providerCall(platform, token, 'setWebhook', {
+          url: webhook,
+          secret_token: secret,
+          allowed_updates: ['message', 'channel_post', 'edited_message', 'edited_channel_post'],
+        });
+        webhooks.telegram = webhook;
+      } else {
+        const secret = platformSecret(env, platform) || '';
+        if (!/^[A-Za-z0-9_-]{1,256}$/.test(secret)) return err('BALE_WEBHOOK_SECRET_INVALID', 503);
+        const webhook = origin + '/webhooks/messenger/bale/' + CHANNELS.bale + '/' + secret;
+        await providerCall(platform, token, 'setWebhook', { url: webhook });
+        webhooks.bale = webhook;
+      }
     }
-    return json({ ok: true, webhooks: {
-      telegram: '/webhooks/messenger/telegram/' + CHANNELS.telegram,
-      bale: '/webhooks/messenger/bale/' + CHANNELS.bale + '/' + env.BALE_WEBHOOK_SECRET,
-    } });
+    return json({ ok: true, mode: 'cloudflare-d1', webhooks });
   }
   if (url.pathname === '/api/messenger/connections' && request.method === 'GET') {
     const rows = await db.prepare('SELECT id, organization_id, platform, enabled, created_at, updated_at FROM messenger_channels WHERE organization_id = ? ORDER BY platform')
@@ -170,6 +211,7 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
     try { b = await readJson(request, 32 * 1024); } catch { return err('INVALID_JSON', 400); }
     const platform = b.platform as MessengerPlatform;
     if (!['telegram', 'bale'].includes(platform)) return err('INVALID_PLATFORM', 400);
+    if (!isPlatformEnabled(env, platform)) return err('MESSENGER_PLATFORM_DISABLED', 404);
     const chat = clean(b.externalChatId, 200);
     const purpose = clean(b.purpose || 'inbox', 32);
     if (!chat || !['inbox', 'file_archive', 'daily_report'].includes(purpose)) return err('INVALID_CHAT', 400);
@@ -187,6 +229,7 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
     const chat = clean(b.chatId, 200);
     const text = clean(b.text, 4000);
     if (!['telegram', 'bale'].includes(platform) || !chat || !text.trim()) return err('INVALID_MESSAGE', 400);
+    if (!isPlatformEnabled(env, platform)) return err('MESSENGER_PLATFORM_DISABLED', 404);
     const route = await db.prepare('SELECT id FROM messenger_chat_routes WHERE organization_id = ? AND platform = ? AND external_chat_id = ? AND enabled = 1')
       .bind(profile.organization_id, platform, chat).first<{ id: string }>();
     if (!route) return err('CHAT_NOT_ALLOWED', 403);
@@ -213,6 +256,7 @@ async function runOutbox(db: MessengerD1Database, env: MessengerEnv) {
       id: string; organization_id: string; platform: MessengerPlatform; external_chat_id: string; message_text: string;
     }>();
   for (const row of rows.results || []) {
+    if (!isPlatformEnabled(env, row.platform)) continue;
     const claimed = await db.prepare(`UPDATE messenger_delivery_outbox SET status='sending', attempts=attempts+1, updated_at=?
       WHERE id=? AND status IN ('pending','retry')`).bind(now(), row.id).run();
     if (!claimed.meta?.changes) continue;
@@ -236,6 +280,7 @@ async function runDailyReport(db: MessengerD1Database, env: MessengerEnv, org?: 
     }>();
   const day = new Date().toISOString().slice(0, 10);
   for (const dest of destinations.results || []) {
+    if (!isPlatformEnabled(env, dest.platform)) continue;
     const exists = await db.prepare('SELECT id FROM messenger_daily_reports WHERE organization_id=? AND platform=? AND external_chat_id=? AND report_date=?')
       .bind(dest.organization_id, dest.platform, dest.external_chat_id, day).first();
     if (exists) continue;

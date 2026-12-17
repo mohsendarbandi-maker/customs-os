@@ -33,6 +33,8 @@ export interface Env {
   TELEGRAM_WEBHOOK_SECRET?: string;
   BALE_WEBHOOK_SECRET?: string;
   MESSENGER_PORT_ENABLED?: string;
+  MESSENGER_TELEGRAM_ENABLED?: string;
+  MESSENGER_BALE_ENABLED?: string;
 }
 
 const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
@@ -842,7 +844,14 @@ export default {
       }
     }
 
-    if (env.MESSENGER_PORT_ENABLED === 'true' && url.pathname.startsWith('/webhooks/messenger/')) {
+    const messengerWebhookPlatform = url.pathname.startsWith('/webhooks/messenger/telegram/')
+      ? 'telegram'
+      : url.pathname.startsWith('/webhooks/messenger/bale/') ? 'bale' : '';
+    const d1MessengerWebhookEnabled = env.MESSENGER_PORT_ENABLED === 'true' &&
+      (messengerWebhookPlatform === 'telegram'
+        ? env.MESSENGER_TELEGRAM_ENABLED === 'true'
+        : messengerWebhookPlatform === 'bale' && env.MESSENGER_BALE_ENABLED === 'true');
+    if (d1MessengerWebhookEnabled) {
       try {
         return await handleMessengerWebhook(request, env, url);
       } catch (error) {

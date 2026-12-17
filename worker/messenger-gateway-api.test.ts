@@ -25,6 +25,7 @@ const env = (db: FakeD1, overrides: Partial<MessengerEnv> = {}) => ({
   CUSTOMS_AUTH_DB: db as never, MESSENGER_PORT_ENABLED: 'true',
   TELEGRAM_BOT_TOKEN: 'bot-token', BALE_BOT_TOKEN: 'bale-token',
   TELEGRAM_WEBHOOK_SECRET: secret, BALE_WEBHOOK_SECRET: 'bale-secret-0123456789',
+  MESSENGER_TELEGRAM_ENABLED: 'true', MESSENGER_BALE_ENABLED: 'true',
   ...overrides,
 }) as MessengerEnv;
 const update = { update_id: 123, message: { message_id: 9, chat: { id: 1001, type: 'private' }, from: { id: 7, first_name: 'Test' }, text: 'Hello' } };
@@ -49,6 +50,26 @@ describe('D1 messenger gateway webhook', () => {
     expect(response.status).toBe(200);
     expect(db.writes.some(x => x.sql.includes('INSERT OR IGNORE INTO messenger_inbox'))).toBe(true);
     expect(db.writes.some(x => x.sql.includes('INSERT INTO messenger_file_archive'))).toBe(true);
+  });
+  it('keeps Telegram live while Bale is deliberately held back', async () => {
+    const db = new FakeD1();
+    const path = '/webhooks/messenger/telegram/00000000-0000-4000-8000-000000000001';
+    const response = await handleMessengerWebhook(new Request('https://app.test' + path, {
+      method: 'POST',
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify(update),
+    }), env(db, { MESSENGER_BALE_ENABLED: 'false' }), new URL('https://app.test' + path));
+    expect(response.status).toBe(200);
+  });
+  it('rejects Bale D1 webhooks while the Bale platform flag is off', async () => {
+    const db = new FakeD1();
+    const path = '/webhooks/messenger/bale/00000000-0000-4000-8000-000000000002/bale-secret-0123456789';
+    const response = await handleMessengerWebhook(new Request('https://app.test' + path, {
+      method: 'POST',
+      body: JSON.stringify({ update_id: 44, message: update.message }),
+    }), env(db, { MESSENGER_BALE_ENABLED: 'false' }), new URL('https://app.test' + path));
+    expect(response.status).toBe(404);
+    expect(db.writes).toHaveLength(0);
   });
   it('authenticates Bale webhooks using the existing secret-path convention', async () => {
     const db = new FakeD1();

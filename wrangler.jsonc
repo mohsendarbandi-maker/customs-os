@@ -13,7 +13,9 @@
   "vars": {
     "SUPABASE_URL": "https://bjngfgiecvihofemptub.supabase.co",
     "SUPABASE_ANON_KEY": "sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr",
-    "MESSENGER_PORT_ENABLED": "false"
+    "MESSENGER_PORT_ENABLED": "false",
+    "MESSENGER_TELEGRAM_ENABLED": "false",
+    "MESSENGER_BALE_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
