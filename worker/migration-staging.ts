@@ -48,6 +48,18 @@ const COOKIE = 'customs_os_stage_session';
 const ADMIN_EMAIL = 'admin@darbandicommercial.ir';
 const SESSION_HOURS = 12;
 
+export function calculateImportSnapshotParity(
+  actualRows: number,
+  postSnapshotRows: number,
+  referenceRowsExcluded: number,
+) {
+  const snapshotRows = actualRows - postSnapshotRows;
+  return {
+    snapshotRows,
+    parityRows: snapshotRows - referenceRowsExcluded,
+  };
+}
+
 // These two shared customs-office reference rows are intentionally restored by
 // migration 0002 and are not part of the source operational-row snapshot.
 // Their exact IDs and codes are verified before excluding them from import parity.
@@ -697,18 +709,20 @@ export default {
         try {
           const [importRows, tableRows] = await Promise.all([
             env.MIGRATION_DB.prepare(
-              'SELECT table_name, expected_rows, imported_rows, status FROM customs_os_import_table_status WHERE organization_id = ? ORDER BY table_name',
+              'SELECT table_name, expected_rows, imported_rows, status, verified_at FROM customs_os_import_table_status WHERE organization_id = ? ORDER BY table_name',
             ).bind(profile.organization_id).all<{
               table_name: string;
               expected_rows: number;
               imported_rows: number;
               status: string;
+              verified_at: string | null;
             }>(),
             env.MIGRATION_DB.prepare(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-            ).all<{ name: string }>(),
+              "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            ).all<{ name: string; sql: string | null }>(),
           ]);
-          const existingTables = new Set(tableRows.results.map((row) => row.name));
+          const tableSchemas = new Map(tableRows.results.map((row) => [row.name, row.sql || '']));
+          const existingTables = new Set(tableSchemas.keys());
           const results: Array<{
             table: string;
             status: string;
@@ -716,6 +730,8 @@ export default {
             importedRows: number;
             actualRows: number | null;
             referenceRowsExcluded: number;
+            postSnapshotRows: number;
+            snapshotCutoffApplied: boolean;
             parityRows: number | null;
             delta: number | null;
             verified: boolean;
@@ -727,6 +743,7 @@ export default {
           let expectedTotal = 0;
           let actualTotal = 0;
           let physicalActualTotal = 0;
+          let postSnapshotTotal = 0;
           let mismatchedTables = 0;
 
           for (const row of importRows.results) {
@@ -745,6 +762,8 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows: emptySource ? 0 : null,
                 referenceRowsExcluded: 0,
+                postSnapshotRows: 0,
+                snapshotCutoffApplied: false,
                 parityRows: emptySource ? 0 : null,
                 delta: emptySource ? 0 : null,
                 verified: emptySource,
@@ -757,6 +776,33 @@ export default {
                 'SELECT COUNT(*) AS row_count FROM ' + identifier,
               ).first<{ row_count: number }>();
               const actualRows = typeof result?.row_count === 'number' ? result.row_count : null;
+              let postSnapshotRows = 0;
+              let snapshotCutoffApplied = false;
+              if (
+                actualRows !== null &&
+                row.verified_at &&
+                /\\bcreated_at\\b/i.test(tableSchemas.get(tableName) || '')
+              ) {
+                let postSnapshotSql =
+                  'SELECT COUNT(*) AS row_count FROM ' + identifier +
+                  ' WHERE created_at IS NOT NULL AND julianday(created_at) > julianday(?)';
+                const postSnapshotStatement = tableName === 'customs_offices'
+                  ? env.MIGRATION_DB.prepare(
+                    postSnapshotSql + ' AND NOT ((id = ? AND code = ?) OR (id = ? AND code = ?))',
+                  ).bind(
+                    row.verified_at,
+                    CUSTOMS_OFFICE_REFERENCE_ROWS[0].id,
+                    CUSTOMS_OFFICE_REFERENCE_ROWS[0].code,
+                    CUSTOMS_OFFICE_REFERENCE_ROWS[1].id,
+                    CUSTOMS_OFFICE_REFERENCE_ROWS[1].code,
+                  )
+                  : env.MIGRATION_DB.prepare(postSnapshotSql).bind(row.verified_at);
+                const postSnapshotResult = await postSnapshotStatement.first<{ row_count: number }>();
+                postSnapshotRows = typeof postSnapshotResult?.row_count === 'number'
+                  ? postSnapshotResult.row_count
+                  : 0;
+                snapshotCutoffApplied = true;
+              }
               let referenceRowsExcluded = 0;
               let referenceRowsVerified = true;
               if (tableName === 'customs_offices') {
@@ -771,11 +817,15 @@ export default {
                 referenceRowsExcluded = typeof references?.row_count === 'number' ? references.row_count : 0;
                 referenceRowsVerified = referenceRowsExcluded === CUSTOMS_OFFICE_REFERENCE_ROWS.length;
               }
-              const parityRows = actualRows === null ? null : actualRows - referenceRowsExcluded;
+              const snapshotParity = actualRows === null
+                ? null
+                : calculateImportSnapshotParity(actualRows, postSnapshotRows, referenceRowsExcluded);
+              const parityRows = snapshotParity?.parityRows ?? null;
               const delta = parityRows === null ? null : parityRows - row.expected_rows;
               if (actualRows === null || !referenceRowsVerified) failedCounts += 1;
               else {
                 physicalActualTotal += actualRows;
+                postSnapshotTotal += postSnapshotRows;
                 actualTotal += parityRows as number;
                 if (delta !== 0) mismatchedTables += 1;
               }
@@ -786,6 +836,8 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows,
                 referenceRowsExcluded,
+                postSnapshotRows,
+                snapshotCutoffApplied,
                 parityRows,
                 delta,
                 verified: actualRows !== null && referenceRowsVerified,
@@ -799,6 +851,8 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows: null,
                 referenceRowsExcluded: 0,
+                postSnapshotRows: 0,
+                snapshotCutoffApplied: false,
                 parityRows: null,
                 delta: null,
                 verified: false,
@@ -819,6 +873,7 @@ export default {
             expectedTotal,
             actualTotal,
             physicalActualTotal,
+            postSnapshotTotal,
             referenceRowsExcluded: results.reduce((sum, item) => sum + item.referenceRowsExcluded, 0),
             missingTargets,
             missingEmptySourceTables,
