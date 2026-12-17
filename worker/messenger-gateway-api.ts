@@ -4,14 +4,14 @@ interface MessengerD1Statement {
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
   run(): Promise<{ meta?: { changes?: number } }>;
 }
-interface MessengerMessengerD1Database {
+interface MessengerD1Database {
   prepare(sql: string): MessengerD1Statement;
 }
 
 export type MessengerPlatform = 'telegram' | 'bale';
 export type MessengerProfile = { id: string; organization_id: string; role: string; is_active: boolean };
 export interface MessengerEnv {
-  CUSTOMS_AUTH_DB?: D1Database;
+  CUSTOMS_AUTH_DB?: MessengerD1Database;
   TELEGRAM_BOT_TOKEN?: string;
   BALE_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
@@ -114,7 +114,7 @@ export async function handleMessengerWebhook(request: Request, env: MessengerEnv
     .bind(id(), channel.organization_id, platform, CHANNELS[platform], updateId, messageId, chatId,
       clean(message.chat.type || 'unknown', 32), clean(sender.id || '', 120), senderName, text,
       media ? JSON.stringify(media) : null, JSON.stringify(body), now()).run();
-  if (media && insert.meta.changes > 0) {
+  if (media && (insert.meta?.changes || 0) > 0) {
     await db.prepare(`INSERT INTO messenger_file_archive
       (id, organization_id, platform, channel_id, external_chat_id, provider_message_id, provider_file_id, file_unique_id, file_name, mime_type, size_bytes, media_type, metadata_json, archived_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -122,7 +122,7 @@ export async function handleMessengerWebhook(request: Request, env: MessengerEnv
         media.provider_file_id, media.file_unique_id, media.file_name, media.mime_type, media.size_bytes,
         media.media_type, JSON.stringify({ senderName, text }), now()).run();
   }
-  return json({ ok: true, duplicate: insert.meta.changes === 0 });
+  return json({ ok: true, duplicate: (insert.meta?.changes || 0) === 0 });
 }
 export async function handleMessengerApi(request: Request, env: MessengerEnv, url: URL, profile: MessengerProfile): Promise<Response> {
   if (!isEnabled(env)) return err('MESSENGER_PORT_DISABLED', 404);
@@ -142,6 +142,17 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
       telegram: '/webhooks/messenger/telegram/' + CHANNELS.telegram,
       bale: '/webhooks/messenger/bale/' + CHANNELS.bale + '/' + env.BALE_WEBHOOK_SECRET,
     } });
+  }
+  if (url.pathname === '/api/messenger/connections' && request.method === 'GET') {
+    const rows = await db.prepare('SELECT id, organization_id, platform, enabled, created_at, updated_at FROM messenger_channels WHERE organization_id = ? ORDER BY platform')
+      .bind(profile.organization_id).all();
+    return json({ ok: true, connections: rows.results || [] });
+  }
+  if (url.pathname === '/api/messenger/messages' && request.method === 'GET') {
+    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+    const rows = await db.prepare('SELECT id, platform, external_chat_id, chat_type, sender_id, sender_name, message_text, media_json, received_at FROM messenger_inbox WHERE organization_id = ? ORDER BY received_at DESC LIMIT ?')
+      .bind(profile.organization_id, limit).all();
+    return json({ ok: true, messages: rows.results || [] });
   }
   if (url.pathname === '/api/messenger/inbox' && request.method === 'GET') {
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
@@ -204,7 +215,7 @@ async function runOutbox(db: D1Database, env: MessengerEnv) {
   for (const row of rows.results || []) {
     const claimed = await db.prepare(`UPDATE messenger_delivery_outbox SET status='sending', attempts=attempts+1, updated_at=?
       WHERE id=? AND status IN ('pending','retry')`).bind(now(), row.id).run();
-    if (!claimed.meta.changes) continue;
+    if (!claimed.meta?.changes) continue;
     try {
       const token = platformToken(env, row.platform);
       if (!token) throw new Error('BOT_TOKEN_MISSING');
