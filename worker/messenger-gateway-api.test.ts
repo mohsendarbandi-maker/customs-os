@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { handleMessengerWebhook, type MessengerEnv } from './messenger-gateway-api';
 
 class FakeStatement {
