@@ -1,4 +1,12 @@
-import type { D1Database } from '@cloudflare/workers-types';
+interface MessengerD1Statement {
+  bind(...values: unknown[]): MessengerD1Statement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta?: { changes?: number } }>;
+}
+interface MessengerMessengerD1Database {
+  prepare(sql: string): MessengerD1Statement;
+}
 
 export type MessengerPlatform = 'telegram' | 'bale';
 export type MessengerProfile = { id: string; organization_id: string; role: string; is_active: boolean };
