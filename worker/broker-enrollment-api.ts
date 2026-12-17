@@ -170,16 +170,27 @@ async function completeEnrollment(
     ).bind(enrollment.broker_user_id, email).first<{ user_id: string }>();
     if (existing) return json({ error: 'BROKER_CREDENTIAL_ALREADY_EXISTS' }, 409);
 
-    const consumed = await database.prepare(
-      'UPDATE customs_os_broker_enrollments SET consumed_at = ? ' +
-      'WHERE id = ? AND code_hash = ? AND consumed_at IS NULL AND expires_at > ?',
-    ).bind(nowIso, enrollment.id, codeHash, nowIso).run();
-    if (Number(consumed.meta?.changes ?? 0) !== 1) return json({ error: 'ENROLLMENT_ALREADY_USED' }, 409);
-
-    const inserted = await database.prepare(
-      'INSERT OR IGNORE INTO customs_admin_user_credentials (email, user_id, verifier) VALUES (?, ?, ?)',
-    ).bind(email, enrollment.broker_user_id, verifier).run();
-    if (Number(inserted.meta?.changes ?? 0) !== 1) return json({ error: 'ENROLLMENT_RETRY_REQUIRED' }, 409);
+    // Claim and create the credential in one D1 batch. D1 batches are transactional:
+    // a uniqueness failure in the INSERT rolls back the consumed_at update, so the
+    // broker can retry with a valid code instead of being stranded with a burned token.
+    const enrollmentResults = await database.batch([
+      database.prepare(
+        'UPDATE customs_os_broker_enrollments SET consumed_at = ? ' +
+        'WHERE id = ? AND code_hash = ? AND consumed_at IS NULL AND expires_at > ?',
+      ).bind(nowIso, enrollment.id, codeHash, nowIso),
+      database.prepare(
+        'INSERT INTO customs_admin_user_credentials (email, user_id, verifier) ' +
+        'SELECT ?, ?, ? WHERE EXISTS (' +
+        'SELECT 1 FROM customs_os_broker_enrollments ' +
+        'WHERE id = ? AND code_hash = ? AND consumed_at = ?)',
+      ).bind(email, enrollment.broker_user_id, verifier, enrollment.id, codeHash, nowIso),
+    ]);
+    const claimResult = enrollmentResults[0] as { meta?: { changes?: number } } | undefined;
+    const insertResult = enrollmentResults[1] as { meta?: { changes?: number } } | undefined;
+    if (Number(claimResult?.meta?.changes ?? 0) !== 1 ||
+        Number(insertResult?.meta?.changes ?? 0) !== 1) {
+      return json({ error: 'ENROLLMENT_ALREADY_USED' }, 409);
+    }
     return json({ enrolled: true });
   } catch {
     return json({ error: 'BROKER_ENROLLMENT_UNAVAILABLE' }, 503);
