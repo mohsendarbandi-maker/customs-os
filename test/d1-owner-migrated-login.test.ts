@@ -22,14 +22,13 @@ class MigratedOwnerD1 {
   prepare(sql: string) {
     const values: unknown[] = [];
     const normalized = sql.replace(/\s+/g, ' ').trim();
-    const self = this;
 
     const statement = {
       bind(...args: unknown[]) { values.splice(0, values.length, ...args); return statement; },
-      async first<T = Row>(): Promise<T | null> {
+      first: async <T = Row>(): Promise<T | null> => {
         if (normalized.includes('SELECT window_started_at, attempts FROM customs_os_auth_login_attempts')) return null;
         if (/FROM customs_admin_user_credentials c (?:LEFT )?JOIN profiles p/.test(normalized)) {
-          const c = self.migratedCredential;
+          const c = this.migratedCredential;
           return {
             email: c.email, user_id: c.user_id, verifier: c.verifier,
             id: c.user_id, organization_id: 'org-owner', role: 'owner',
@@ -37,30 +36,30 @@ class MigratedOwnerD1 {
           } as T;
         }
         if (normalized.includes('SELECT COUNT(*) AS count FROM customs_os_auth_challenges')) return { count: 0 } as T;
-        if (normalized.includes('FROM customs_os_auth_challenges WHERE challenge_id')) return self.challenge as T | null;
+        if (normalized.includes('FROM customs_os_auth_challenges WHERE challenge_id')) return this.challenge as T | null;
         if (normalized.includes('RETURNING attempts, window_started_at')) {
           return { attempts: 1, window_started_at: values[1] } as T;
         }
         if (normalized.includes('FROM customs_admin_sessions WHERE token_hash')) {
           const hash = values[0];
-          return self.session && self.session.token_hash === hash
-            ? { user_id: self.session.user_id, expires_at: self.session.expires_at,
-                session_id: self.session.session_id, revoked_at: null } as T
+          return this.session && this.session.token_hash === hash
+            ? { user_id: this.session.user_id, expires_at: this.session.expires_at,
+                session_id: this.session.session_id, revoked_at: null } as T
             : null;
         }
         return null;
       },
       async all<T = Row>(): Promise<{ results: T[] }> { return { results: [] }; },
-      async run(): Promise<{ meta?: { changes?: number } }> {
+      run: async (): Promise<{ meta?: { changes?: number } }> => {
         if (normalized.startsWith('INSERT INTO customs_admin_sessions')) {
-          self.session = {
+          this.session = {
             token_hash: values[0], user_id: values[1], expires_at: values[2],
             session_id: values[3], revoked_at: null,
           };
           return { meta: { changes: 1 } };
         }
         if (normalized.startsWith('INSERT INTO customs_os_auth_challenges')) {
-          self.challenge = {
+          this.challenge = {
             challenge_id: values[0], user_id: values[1], email_normalized: values[2],
             challenge_hash: values[3], ip_hash: values[4], created_at: values[5],
             expires_at: values[6], consumed_at: null, purpose: 'login',
@@ -68,10 +67,10 @@ class MigratedOwnerD1 {
           return { meta: { changes: 1 } };
         }
         if (normalized.startsWith('UPDATE customs_os_auth_challenges SET consumed_at')) {
-          if (!self.challenge || self.challenge.challenge_id !== values[1] || self.challenge.consumed_at) {
+          if (!this.challenge || this.challenge.challenge_id !== values[1] || this.challenge.consumed_at) {
             return { meta: { changes: 0 } };
           }
-          self.challenge.consumed_at = values[0];
+          this.challenge.consumed_at = values[0];
           return { meta: { changes: 1 } };
         }
         return { meta: { changes: 1 } };
