@@ -145,6 +145,21 @@ export async function handleMessengerWebhook(request: Request, env: MessengerEnv
       display_name=COALESCE(excluded.display_name, messenger_chat_routes.display_name),
       updated_at=excluded.updated_at`)
     .bind(id(), channel.organization_id, platform, chatId, chatType, displayName, now(), now()).run();
+  const route = await db.prepare('SELECT conversation_id, enabled FROM messenger_chat_routes WHERE organization_id = ? AND platform = ? AND external_chat_id = ?')
+    .bind(channel.organization_id, platform, chatId).first<{ conversation_id: string | null; enabled: number }>();
+  const bridgeBody = text || (media ? '📎 ' + clean(media.file_name || 'فایل دریافتی', 180) : '');
+  if (route?.enabled && route.conversation_id && bridgeBody) {
+    await db.prepare(`INSERT OR IGNORE INTO chat_v2_messages
+      (id, organization_id, conversation_id, sender_id, client_uuid, message_type, body, delivery_status,
+       external_platform, external_connection_id, external_chat_id, external_message_id,
+       external_sender_id, external_sender_name, created_at, updated_at)
+      VALUES (?, ?, ?, NULL, ?, 'text', ?, 'delivered', ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id(), channel.organization_id, route.conversation_id, crypto.randomUUID(), clean(bridgeBody, 8000),
+        platform, CHANNELS[platform], chatId, messageId, clean(sender.id || '', 120),
+        senderName, now(), now()).run();
+    await db.prepare('UPDATE chat_v2_conversations SET updated_at = ? WHERE id = ? AND organization_id = ? AND deleted_at IS NULL')
+      .bind(now(), route.conversation_id, channel.organization_id).run();
+  }
   if (media && (insert.meta?.changes || 0) > 0) {
     await db.prepare(`INSERT INTO messenger_file_archive
       (id, organization_id, platform, channel_id, external_chat_id, provider_message_id, provider_file_id, file_unique_id, file_name, mime_type, size_bytes, media_type, metadata_json, archived_at)
@@ -294,6 +309,14 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
     const chat = clean(b.externalChatId, 200);
     const purpose = clean(b.purpose || 'inbox', 32);
     if (!chat || !['inbox', 'file_archive', 'daily_report', 'shipment_notifications', 'shipment'].includes(purpose)) return err('INVALID_CHAT', 400);
+    const conversationId = clean(b.conversationId || '', 120) || null;
+    if (conversationId) {
+      const conversation = await db.prepare('SELECT id FROM chat_v2_conversations WHERE id = ? AND organization_id = ? AND deleted_at IS NULL')
+        .bind(conversationId, profile.organization_id).first<{ id: string }>();
+      const membership = await db.prepare('SELECT id FROM chat_v2_members WHERE conversation_id = ? AND organization_id = ? AND user_id = ? AND left_at IS NULL AND deleted_at IS NULL')
+        .bind(conversationId, profile.organization_id, profile.id).first<{ id: string }>();
+      if (!conversation || !membership) return err('CONVERSATION_ACCESS_DENIED', 403);
+    }
     await db.prepare(`INSERT INTO messenger_chat_routes
       (id, organization_id, platform, external_chat_id, chat_type, display_name, purpose, conversation_id, enabled, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -301,7 +324,7 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
         chat_type=excluded.chat_type, display_name=excluded.display_name, purpose=excluded.purpose,
         conversation_id=excluded.conversation_id, enabled=excluded.enabled, updated_at=excluded.updated_at`)
       .bind(id(), profile.organization_id, channel.platform, chat, clean(b.chatType || 'unknown', 32),
-        clean(b.displayName || chat, 120), purpose, clean(b.conversationId || '', 120) || null,
+        clean(b.displayName || chat, 120), purpose, conversationId,
         b.enabled === false ? 0 : 1, now(), now()).run();
     return json({ ok: true });
   }

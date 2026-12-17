@@ -95,3 +95,9 @@ CREATE TABLE IF NOT EXISTS messenger_file_archive (
   UNIQUE (platform, provider_file_id)
 );
 CREATE INDEX IF NOT EXISTS idx_messenger_archive_org_date ON messenger_file_archive (organization_id, archived_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_v2_external_message_unique
+  ON chat_v2_messages (organization_id, external_connection_id, external_chat_id, external_message_id)
+  WHERE external_connection_id IS NOT NULL
+    AND external_chat_id IS NOT NULL
+    AND external_message_id IS NOT NULL;
