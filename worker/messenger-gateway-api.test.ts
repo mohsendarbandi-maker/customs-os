@@ -54,6 +54,18 @@ describe('D1 messenger gateway webhook', () => {
     expect(db.writes.some(x => x.sql.includes('INSERT INTO messenger_chat_routes'))).toBe(true);
     expect(db.writes.some(x => x.sql.includes('INSERT INTO messenger_file_archive'))).toBe(true);
   });
+  it('retries file archive completion after an inbox event was already recorded', async () => {
+    const db = new FakeD1();
+    db.duplicate = true;
+    const path = '/webhooks/messenger/telegram/00000000-0000-4000-8000-000000000001';
+    const response = await handleMessengerWebhook(new Request('https://app.test' + path, {
+      method: 'POST',
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify({ ...update, message: { ...update.message, document: { file_id: 'file-retry', file_name: 'retry.pdf', mime_type: 'application/pdf', file_size: 10 } } }),
+    }), env(db), new URL('https://app.test' + path));
+    expect(response.status).toBe(200);
+    expect(db.writes.some(x => x.sql.includes('INSERT OR IGNORE INTO messenger_file_archive'))).toBe(true);
+  });
   it('bridges inbound Telegram text to its mapped D1 internal conversation', async () => {
     const db = new FakeD1();
     db.route = { conversation_id: 'conversation-1', enabled: 1 };

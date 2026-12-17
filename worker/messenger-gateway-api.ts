@@ -160,8 +160,8 @@ export async function handleMessengerWebhook(request: Request, env: MessengerEnv
     await db.prepare('UPDATE chat_v2_conversations SET updated_at = ? WHERE id = ? AND organization_id = ? AND deleted_at IS NULL')
       .bind(now(), route.conversation_id, channel.organization_id).run();
   }
-  if (media && (insert.meta?.changes || 0) > 0) {
-    await db.prepare(`INSERT INTO messenger_file_archive
+  if (media) {
+    await db.prepare(`INSERT OR IGNORE INTO messenger_file_archive
       (id, organization_id, platform, channel_id, external_chat_id, provider_message_id, provider_file_id, file_unique_id, file_name, mime_type, size_bytes, media_type, metadata_json, archived_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id(), channel.organization_id, platform, CHANNELS[platform], chatId, messageId,
