@@ -12,7 +12,8 @@
   ],
   "vars": {
     "SUPABASE_URL": "https://bjngfgiecvihofemptub.supabase.co",
-    "SUPABASE_ANON_KEY": "sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr"
+    "SUPABASE_ANON_KEY": "sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr",
+    "MESSENGER_PORT_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
@@ -44,6 +45,7 @@
     "html_handling": "none",
     "not_found_handling": "single-page-application"
   },
+  "triggers": { "crons": ["*/1 * * * *"] },
   "routes": [
     {
       "pattern": "darbandicommercial.ir",
