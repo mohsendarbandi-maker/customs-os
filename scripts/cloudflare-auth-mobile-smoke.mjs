@@ -16,6 +16,35 @@ try {
     reducedMotion: 'reduce',
   });
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    const key = '__customsAuthNavigationDebug';
+    const record = (event) => {
+      try {
+        const previous = JSON.parse(sessionStorage.getItem(key) || '[]');
+        previous.push({ ...event, at: Date.now() });
+        sessionStorage.setItem(key, JSON.stringify(previous).slice(-12000));
+      } catch { /* diagnostic only */ }
+    };
+    for (const method of ['pushState', 'replaceState']) {
+      const original = history[method].bind(history);
+      history[method] = (...args) => {
+        const target = args[2] == null ? location.href : new URL(String(args[2]), location.href).href;
+        record({ type: method, from: location.pathname, to: new URL(target).pathname });
+        return original(...args);
+      };
+    }
+    addEventListener('popstate', () => record({ type: 'popstate', path: location.pathname }));
+    addEventListener('submit', (event) => {
+      const form = event.target;
+      const detail = {
+        type: 'submit',
+        defaultPreventedAtCapture: event.defaultPrevented,
+        action: form instanceof HTMLFormElement ? form.getAttribute('action') : null,
+        method: form instanceof HTMLFormElement ? form.method : null,
+      };
+      queueMicrotask(() => record({ ...detail, defaultPreventedAfterDispatch: event.defaultPrevented }));
+    }, true);
+  });
   const blockedLegacyRequests = [];
   const nativeAuthRequests = [];
   const nativeAuthResponses = [];
@@ -222,6 +251,10 @@ try {
     return payload.authenticated === true;
   }, null, { timeout: 45_000 });
 
+  const browserNavigationDiagnostics = await page.evaluate(() => {
+    try { return JSON.parse(sessionStorage.getItem('__customsAuthNavigationDebug') || '[]'); }
+    catch { return []; }
+  });
   const browserFormState = await page.evaluate(() => {
     const form = document.querySelector('form');
     const button = form?.querySelector('button[type="submit"]');
@@ -260,6 +293,7 @@ try {
       browserFormState,
       navigationEvents,
       navigationRequests,
+      browserNavigationDiagnostics,
       failedRequests,
       blockedLegacyRequestCount: blockedLegacyRequests.length,
       formValidity,
