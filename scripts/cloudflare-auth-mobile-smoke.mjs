@@ -241,15 +241,35 @@ try {
       submitDisabled: submit?.disabled ?? true,
     };
   });
+  const challengeResponsePromise = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/auth/challenge',
+    { timeout: 20_000 },
+  );
+  const loginResponsePromise = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/auth/login',
+    { timeout: 35_000 },
+  );
   await submitButton.click();
 
+  const challengeResponse = await challengeResponsePromise;
+  if (!challengeResponse.ok()) {
+    const payload = await challengeResponse.json().catch(() => ({}));
+    throw new Error('Native D1 challenge request failed: HTTP ' + challengeResponse.status() +
+      ' ' + String(payload.error || 'unknown_error'));
+  }
+  const loginResponse = await loginResponsePromise;
+  if (!loginResponse.ok()) {
+    const payload = await loginResponse.json().catch(() => ({}));
+    throw new Error('Native D1 login request failed: HTTP ' + loginResponse.status() +
+      ' ' + String(payload.error || 'unknown_error'));
+  }
+
   await page.waitForFunction(async () => {
-    if (window.location.pathname === '/login') return false;
     const response = await fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) return false;
     const payload = await response.json();
     return payload.authenticated === true;
-  }, null, { timeout: 45_000 });
+  }, null, { timeout: 15_000 });
 
   const browserNavigationDiagnostics = await page.evaluate(() => {
     try { return JSON.parse(sessionStorage.getItem('__customsAuthNavigationDebug') || '[]'); }
