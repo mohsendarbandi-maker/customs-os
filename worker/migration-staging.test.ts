@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import stagingWorker from './migration-staging';
+import stagingWorker, { calculateImportSnapshotParity } from './migration-staging';
+
+describe('migration snapshot row-count parity', () => {
+  it('does not treat valid D1 records created after import verification as missing source rows', () => {
+    expect(calculateImportSnapshotParity(19, 1, 0)).toEqual({
+      snapshotRows: 18,
+      parityRows: 18,
+    });
+  });
+
+  it('still detects a missing imported row after excluding post-snapshot additions', () => {
+    expect(calculateImportSnapshotParity(18, 1, 0)).toEqual({
+      snapshotRows: 17,
+      parityRows: 17,
+    });
+  });
+
+  it('excludes separately verified reference rows from the imported snapshot count', () => {
+    expect(calculateImportSnapshotParity(20, 1, 2)).toEqual({
+      snapshotRows: 19,
+      parityRows: 17,
+    });
+  });
+});
 
 const health = async (password?: string) => {
   const response = await stagingWorker.fetch(
