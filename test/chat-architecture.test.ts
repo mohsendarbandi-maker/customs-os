@@ -86,13 +86,16 @@ describe('chat architecture invariants',()=>{
     expect(integration).toContain('conversationId:conversationId||null');
   });
 
-  it('requires routed messenger destinations to link to a canonical conversation',()=>{
-    const migration=read('supabase/migrations/20261018203000_messenger_routed_destination_requires_conversation.sql');
+  it('allows standalone bot inboxes while keeping shipment routes linked to canonical conversations',()=>{
+    const original=read('supabase/migrations/20261018203000_messenger_routed_destination_requires_conversation.sql');
+    const migration=read('supabase/migrations/20261206120000_messenger_inbox_optional_internal_conversation.sql');
     const gateway=read('supabase/functions/messenger-gateway/index.ts');
     const integration=read('src/pages/MessengerIntegrationsPage.tsx');
-    expect(migration).toContain("purpose not in ('inbox','shipment_notifications','shipment')");
-    expect(migration).toContain('conversation_id is not null');
-    expect(gateway).toContain('["inbox","shipment_notifications","shipment"].includes(purpose)');
+    expect(original).toContain("purpose not in ('inbox','shipment_notifications','shipment')");
+    expect(original).toContain('conversation_id is not null');
+    expect(migration).toContain('drop constraint if exists messenger_chat_conversation_required_for_routed_purposes');
+    expect(migration).toContain("purpose not in ('shipment_notifications','shipment')");
+    expect(gateway).toContain('if(["shipment_notifications","shipment"].includes(purpose)&&!validId(conversationId||""))');
     expect(integration).toContain('required={['+'"inbox","shipment_notifications","shipment"'+'].includes(purpose)}');
     expect(integration).toContain('(["inbox","shipment_notifications","shipment"].includes(purpose)&&!conversationId)');
   });

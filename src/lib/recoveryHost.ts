@@ -11,6 +11,9 @@ export const isCloudflareD1AuthHost = (): boolean => {
     'mobile.darbandicommercial.ir',
     'chat.darbandicommercial.ir',
     'reminders.darbandicommercial.ir',
+    // The production Worker hostname is also a first-party D1 application origin.
+    // Without this exact host, legacy pages fall through to direct Supabase queries.
+    'customs.mohsen-darbandi.workers.dev',
   ].includes(hostname);
 };
 

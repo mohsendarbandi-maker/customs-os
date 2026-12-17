@@ -53,18 +53,29 @@ export const ShipmentShowcasePage: React.FC = () => {
     setError('');
     try {
       if (isCloudflareD1AuthHost()) {
-        const [shipmentResponse, reminderResponse] = await Promise.all([
-          fetch('/api/shipments?limit=200', { credentials: 'same-origin', cache: 'no-store' }),
-          fetch('/api/reminders?filter=all&limit=500', { credentials: 'same-origin', cache: 'no-store' }),
+        const [shipmentResult, reminderResult] = await Promise.allSettled([
+          fetch('/api/shipments?limit=200', { credentials: 'same-origin', cache: 'no-store' })
+            .then(async response => ({
+              response,
+              payload: await response.json() as { ok?: boolean; error?: string; items?: Shipment[] },
+            })),
+          fetch('/api/reminders?filter=all&limit=500', { credentials: 'same-origin', cache: 'no-store' })
+            .then(async response => ({
+              response,
+              payload: await response.json() as { ok?: boolean; error?: string; rows?: Reminder[] },
+            })),
         ]);
-        const [shipmentPayload, reminderPayload] = await Promise.all([
-          shipmentResponse.json() as Promise<{ ok?: boolean; error?: string; items?: Shipment[] }>,
-          reminderResponse.json() as Promise<{ ok?: boolean; error?: string; rows?: Reminder[] }>,
-        ]);
-        if (!shipmentResponse.ok || !shipmentPayload.ok) throw new Error(shipmentPayload.error || 'دریافت محموله‌ها از D1 ناموفق بود.');
-        if (!reminderResponse.ok || !reminderPayload.ok) throw new Error(reminderPayload.error || 'دریافت پیگیری‌ها از D1 ناموفق بود.');
-        setShipments(shipmentPayload.items || []);
-        setReminders(reminderPayload.rows || []);
+        if (shipmentResult.status === 'rejected') throw shipmentResult.reason;
+        if (!shipmentResult.value.response.ok || !shipmentResult.value.payload.ok) {
+          throw new Error(shipmentResult.value.payload.error || 'دریافت محموله‌ها از D1 ناموفق بود.');
+        }
+        setShipments(shipmentResult.value.payload.items || []);
+        if (reminderResult.status === 'fulfilled' && reminderResult.value.response.ok && reminderResult.value.payload.ok) {
+          setReminders(reminderResult.value.payload.rows || []);
+        } else {
+          setReminders([]);
+          setError('محموله‌ها بارگذاری شدند؛ دریافت یادآورهای مرتبط موقتاً ناموفق بود.');
+        }
       } else {
         const [shipmentResult, reminderResult] = await Promise.all([
           supabase.from('shipments')
@@ -75,9 +86,13 @@ export const ShipmentShowcasePage: React.FC = () => {
             .eq('organization_id', org).is('deleted_at', null).order('due_at', { ascending: true }).limit(1000),
         ]);
         if (shipmentResult.error) throw shipmentResult.error;
-        if (reminderResult.error) throw reminderResult.error;
         setShipments((shipmentResult.data || []) as Shipment[]);
-        setReminders((reminderResult.data || []) as Reminder[]);
+        if (reminderResult.error) {
+          setReminders([]);
+          setError('محموله‌ها بارگذاری شدند؛ دریافت یادآورهای مرتبط موقتاً ناموفق بود.');
+        } else {
+          setReminders((reminderResult.data || []) as Reminder[]);
+        }
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'بارگذاری ویترین محموله ناموفق بود.');
