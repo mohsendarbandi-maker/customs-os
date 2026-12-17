@@ -16,6 +16,7 @@ import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleFileManagerApi } from './file-manager-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
+import { handleMessengerApi, handleMessengerWebhook, runMessengerScheduled } from './messenger-gateway-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -28,6 +29,10 @@ export interface Env {
   TURN_KEY_ID_V2?: string;
   OPEN_WATERS_API_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
+  BALE_BOT_TOKEN?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+  BALE_WEBHOOK_SECRET?: string;
+  MESSENGER_PORT_ENABLED?: string;
 }
 
 const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
@@ -304,6 +309,13 @@ async function serveMaritimeConditions(request: Request): Promise<Response> {
 }
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (env.MESSENGER_PORT_ENABLED === 'true') {
+      ctx.waitUntil(runMessengerScheduled(env).catch((error) => {
+        console.error('[Messenger D1 scheduled] run failed:', error instanceof Error ? error.message : String(error));
+      }));
+    }
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
@@ -827,6 +839,28 @@ export default {
       } catch (error) {
         console.error('[WebRTC] ICE endpoint failed:', error);
         return json({ error: 'سرویس ارتباط صوتی در دسترس نیست.' }, 503);
+      }
+    }
+
+    if (env.MESSENGER_PORT_ENABLED === 'true' && url.pathname.startsWith('/webhooks/messenger/')) {
+      try {
+        return await handleMessengerWebhook(request, env, url);
+      } catch (error) {
+        console.error('[Messenger D1 webhook] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'MESSENGER_WEBHOOK_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (env.MESSENGER_PORT_ENABLED === 'true' && url.pathname.startsWith('/api/messenger/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MESSENGER_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleMessengerApi(request, env, url, profile);
+      } catch (error) {
+        console.error('[Messenger D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'MESSENGER_API_UNAVAILABLE' }, 503);
       }
     }
 
