@@ -41,9 +41,15 @@ describe('D1 broker one-time enrollment', () => {
     expect(page).not.toContain('JSON.stringify({code,email,password');
   });
 
+  it('claims the code and inserts credentials in one transactional D1 batch', () => {
+    expect(api).toContain('const enrollmentResults = await database.batch([');
+    expect(api).toContain('INSERT INTO customs_admin_user_credentials (email, user_id, verifier)');
+    expect(api).toContain('WHERE id = ? AND code_hash = ? AND consumed_at = ?');
+    expect(api).not.toContain('INSERT OR IGNORE INTO customs_admin_user_credentials');
+  });
+
   it('creates no password and only accepts a PBKDF2 verifier from the broker browser', () => {
     expect(api).toContain('pbkdf2-sha256');
-    expect(api).toContain('INSERT OR IGNORE INTO customs_admin_user_credentials');
     expect(api).not.toContain('password:');
   });
 });
