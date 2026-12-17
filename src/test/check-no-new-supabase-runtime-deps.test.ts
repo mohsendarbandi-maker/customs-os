@@ -23,11 +23,20 @@ describe('Supabase runtime regression guard', () => {
     expect(findRegressions(files, () => base, () => head)).toEqual([
       expect.objectContaining({
         file: 'src/features/orders/api.ts',
-        pattern: 'Supabase client calls',
+        pattern: 'Supabase table queries',
         baseline: 0,
         current: 1,
         added: 1,
       }),
+    ]);
+  });
+
+  it('blocks a new RPC even when a table query was removed in the same file', () => {
+    const base = "const rows = await supabase.from('orders').select('*');";
+    const head = "const result = await supabase.rpc('get_orders');";
+    const result = findRegressions(['src/features/orders/api.ts'], () => base, () => head);
+    expect(result).toEqual([
+      expect.objectContaining({ pattern: 'Supabase RPC calls', baseline: 0, current: 1, added: 1 }),
     ]);
   });
 
