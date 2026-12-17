@@ -186,14 +186,70 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
   }
   if (url.pathname === '/api/messenger/connections' && request.method === 'GET') {
     const rows = await db.prepare('SELECT id, organization_id, platform, enabled, created_at, updated_at FROM messenger_channels WHERE organization_id = ? ORDER BY platform')
-      .bind(profile.organization_id).all();
-    return json({ ok: true, connections: rows.results || [] });
+      .bind(profile.organization_id).all<{ id: string; organization_id: string; platform: MessengerPlatform; enabled: number; created_at: string; updated_at: string }>();
+    return json({ ok: true, connections: (rows.results || []).map((row) => ({
+      id: row.id,
+      platform: row.platform,
+      display_name: row.platform === 'telegram' ? 'ربات تلگرام' : 'ربات بله',
+      external_account_id: '',
+      enabled: row.enabled === 1,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    })) });
+  }
+  const connectionTest = url.pathname.match(/^\\/api\\/messenger\\/connections\\/([0-9a-f-]{36})\\/test$/i);
+  if (connectionTest && request.method === 'POST') {
+    const channel = await db.prepare('SELECT platform FROM messenger_channels WHERE id = ? AND organization_id = ? AND enabled = 1')
+      .bind(connectionTest[1], profile.organization_id).first<{ platform: MessengerPlatform }>();
+    if (!channel || !isPlatformEnabled(env, channel.platform)) return err('CONNECTION_NOT_FOUND', 404);
+    const token = platformToken(env, channel.platform);
+    if (!token) return err('BOT_TOKEN_MISSING', 503);
+    const account = await providerCall(channel.platform, token, 'getMe', {});
+    return json({ ok: true, account: { id: String((account as any)?.id || ''), username: (account as any)?.username || null } });
+  }
+  const webhookRegistration = url.pathname.match(/^\\/api\\/messenger\\/connections\\/([0-9a-f-]{36})\\/register-webhook$/i);
+  if (webhookRegistration && request.method === 'POST') {
+    const channel = await db.prepare('SELECT platform FROM messenger_channels WHERE id = ? AND organization_id = ? AND enabled = 1')
+      .bind(webhookRegistration[1], profile.organization_id).first<{ platform: MessengerPlatform }>();
+    if (!channel || !isPlatformEnabled(env, channel.platform)) return err('CONNECTION_NOT_FOUND', 404);
+    const token = platformToken(env, channel.platform);
+    if (!token) return err('BOT_TOKEN_MISSING', 503);
+    let webhookUrl: string;
+    if (channel.platform === 'telegram') {
+      webhookUrl = new URL('/webhooks/messenger/telegram/' + CHANNELS.telegram, request.url).toString();
+      await providerCall(channel.platform, token, 'setWebhook', {
+        url: webhookUrl,
+        secret_token: await telegramWebhookSecret(env),
+        allowed_updates: ['message', 'channel_post', 'edited_message', 'edited_channel_post'],
+      });
+    } else {
+      const secret = platformSecret(env, channel.platform) || '';
+      if (!/^[A-Za-z0-9_-]{1,256}$/.test(secret)) return err('BALE_WEBHOOK_SECRET_INVALID', 503);
+      webhookUrl = new URL('/webhooks/messenger/bale/' + CHANNELS.bale + '/' + secret, request.url).toString();
+      await providerCall(channel.platform, token, 'setWebhook', { url: webhookUrl });
+    }
+    return json({ ok: true, webhookUrl });
   }
   if (url.pathname === '/api/messenger/messages' && request.method === 'GET') {
-    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
-    const rows = await db.prepare('SELECT id, platform, external_chat_id, chat_type, sender_id, sender_name, message_text, media_json, received_at FROM messenger_inbox WHERE organization_id = ? ORDER BY received_at DESC LIMIT ?')
-      .bind(profile.organization_id, limit).all();
-    return json({ ok: true, messages: rows.results || [] });
+    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 100)));
+    const inbound = await db.prepare(`SELECT id, channel_id AS connection_id, 'inbound' AS direction,
+      CASE WHEN media_json IS NULL THEN 'text' ELSE 'file' END AS message_type,
+      provider_message_id AS external_message_id, external_chat_id, 'received' AS status,
+      json_object('text', message_text, 'media', media_json, 'sender', sender_name) AS payload_summary,
+      received_at AS created_at, NULL AS file_asset_id
+      FROM messenger_inbox WHERE organization_id = ? ORDER BY received_at DESC LIMIT ?`)
+      .bind(profile.organization_id, limit).all<Record<string, any>>();
+    const outbound = await db.prepare(`SELECT o.id, c.id AS connection_id, 'outbound' AS direction, 'text' AS message_type,
+      o.provider_message_id AS external_message_id, o.external_chat_id, o.status,
+      json_object('text', o.message_text, 'error', o.error_code) AS payload_summary,
+      o.created_at, NULL AS file_asset_id
+      FROM messenger_delivery_outbox o
+      JOIN messenger_channels c ON c.organization_id = o.organization_id AND c.platform = o.platform
+      WHERE o.organization_id = ? ORDER BY o.created_at DESC LIMIT ?`)
+      .bind(profile.organization_id, limit).all<Record<string, any>>();
+    const messages = [...(inbound.results || []), ...(outbound.results || [])]
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, limit);
+    return json({ ok: true, messages });
   }
   if (url.pathname === '/api/messenger/inbox' && request.method === 'GET') {
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
@@ -202,7 +258,11 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
     return json({ ok: true, messages: rows.results || [] });
   }
   if (url.pathname === '/api/messenger/chats' && request.method === 'GET') {
-    const rows = await db.prepare('SELECT id, platform, external_chat_id, display_name, purpose, enabled, updated_at FROM messenger_chat_routes WHERE organization_id = ? ORDER BY updated_at DESC')
+    const rows = await db.prepare(`SELECT r.id, c.id AS connection_id, r.external_chat_id, r.chat_type, r.display_name,
+      r.purpose, r.enabled, r.conversation_id, r.updated_at
+      FROM messenger_chat_routes r
+      JOIN messenger_channels c ON c.organization_id = r.organization_id AND c.platform = r.platform
+      WHERE r.organization_id = ? ORDER BY r.updated_at DESC`)
       .bind(profile.organization_id).all();
     return json({ ok: true, chats: rows.results || [] });
   }
@@ -212,26 +272,36 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
     const platform = b.platform as MessengerPlatform;
     if (!['telegram', 'bale'].includes(platform)) return err('INVALID_PLATFORM', 400);
     if (!isPlatformEnabled(env, platform)) return err('MESSENGER_PLATFORM_DISABLED', 404);
+    const connectionId = clean(b.connectionId, 64);
+    const channel = await db.prepare('SELECT platform FROM messenger_channels WHERE id = ? AND organization_id = ? AND enabled = 1')
+      .bind(connectionId, profile.organization_id).first<{ platform: MessengerPlatform }>();
+    if (!channel || !isPlatformEnabled(env, channel.platform)) return err('CONNECTION_NOT_FOUND', 404);
     const chat = clean(b.externalChatId, 200);
     const purpose = clean(b.purpose || 'inbox', 32);
-    if (!chat || !['inbox', 'file_archive', 'daily_report'].includes(purpose)) return err('INVALID_CHAT', 400);
-    await ensureChannel(db, platform, profile.organization_id);
-    await db.prepare(`INSERT INTO messenger_chat_routes (id, organization_id, platform, external_chat_id, display_name, purpose, enabled, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(organization_id, platform, external_chat_id) DO UPDATE SET display_name=excluded.display_name, purpose=excluded.purpose, enabled=excluded.enabled, updated_at=excluded.updated_at`)
-      .bind(id(), profile.organization_id, platform, chat, clean(b.displayName || chat, 120), purpose, b.enabled === false ? 0 : 1, now(), now()).run();
+    if (!chat || !['inbox', 'file_archive', 'daily_report', 'shipment_notifications', 'shipment'].includes(purpose)) return err('INVALID_CHAT', 400);
+    await db.prepare(`INSERT INTO messenger_chat_routes
+      (id, organization_id, platform, external_chat_id, chat_type, display_name, purpose, conversation_id, enabled, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(organization_id, platform, external_chat_id) DO UPDATE SET
+        chat_type=excluded.chat_type, display_name=excluded.display_name, purpose=excluded.purpose,
+        conversation_id=excluded.conversation_id, enabled=excluded.enabled, updated_at=excluded.updated_at`)
+      .bind(id(), profile.organization_id, channel.platform, chat, clean(b.chatType || 'unknown', 32),
+        clean(b.displayName || chat, 120), purpose, clean(b.conversationId || '', 120) || null,
+        b.enabled === false ? 0 : 1, now(), now()).run();
     return json({ ok: true });
   }
   if (url.pathname === '/api/messenger/messages' && request.method === 'POST') {
     let b: Record<string, any>;
     try { b = await readJson(request, 32 * 1024); } catch { return err('INVALID_JSON', 400); }
-    const platform = b.platform as MessengerPlatform;
+    const connectionId = clean(b.connectionId, 64);
     const chat = clean(b.chatId, 200);
     const text = clean(b.text, 4000);
-    if (!['telegram', 'bale'].includes(platform) || !chat || !text.trim()) return err('INVALID_MESSAGE', 400);
-    if (!isPlatformEnabled(env, platform)) return err('MESSENGER_PLATFORM_DISABLED', 404);
+    if (!connectionId || !chat || !text.trim()) return err('INVALID_MESSAGE', 400);
+    const channel = await db.prepare('SELECT platform FROM messenger_channels WHERE id = ? AND organization_id = ? AND enabled = 1')
+      .bind(connectionId, profile.organization_id).first<{ platform: MessengerPlatform }>();
+    if (!channel || !isPlatformEnabled(env, channel.platform)) return err('MESSENGER_PLATFORM_DISABLED', 404);
     const route = await db.prepare('SELECT id FROM messenger_chat_routes WHERE organization_id = ? AND platform = ? AND external_chat_id = ? AND enabled = 1')
-      .bind(profile.organization_id, platform, chat).first<{ id: string }>();
+      .bind(profile.organization_id, channel.platform, chat).first<{ id: string }>();
     if (!route) return err('CHAT_NOT_ALLOWED', 403);
     const messageId = id();
     await db.prepare(`INSERT INTO messenger_delivery_outbox (id, organization_id, platform, external_chat_id, message_text, status, attempts, created_at, updated_at)
