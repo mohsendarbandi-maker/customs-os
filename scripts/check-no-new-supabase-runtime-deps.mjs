@@ -1,25 +1,23 @@
 #!/usr/bin/env node
 /**
  * Prevent new Supabase runtime dependencies in changed frontend/Worker source.
- *
  * Existing callsites remain temporarily allowlisted by their count on the PR
- * base. This guard does not claim that the baseline is migrated or that
- * production traffic is zero; it only prevents regressions while migration
- * proceeds incrementally.
+ * base. This is a regression guard, not proof of zero production traffic.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SOURCE_ROOTS = ['src/', 'worker/'];
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const IGNORED_SUFFIXES = ['.test.', '.spec.'];
 
 export const SUPABASE_RUNTIME_PATTERNS = [
-  { name: 'Supabase SDK import', regex: /from\\s*['"]@supabase\\/supabase-js['"]/g },
-  { name: 'Supabase client calls', regex: /\\b(?:supabase|baseClient)\\s*\\.\\s*(?:from|rpc|channel|auth|functions|storage)\\b/g },
-  { name: 'Supabase environment variables', regex: /\\b(?:VITE_)?SUPABASE_(?:URL|ANON_KEY|SECRET_KEY)\\b/g },
-  { name: 'Supabase project URLs', regex: /https?:\\/\\/[a-z0-9-]+\\.supabase\\.co/gi },
+  { name: 'Supabase SDK import', regex: /from\s*['"]@supabase\/supabase-js['"]/g },
+  { name: 'Supabase client calls', regex: /\b(?:supabase|baseClient)\s*\.\s*(?:from|rpc|channel|auth|functions|storage)\b/g },
+  { name: 'Supabase environment variables', regex: /\b(?:VITE_)?SUPABASE_(?:URL|ANON_KEY|SECRET_KEY)\b/g },
+  { name: 'Supabase project URLs', regex: /https?:\/\/[a-z0-9-]+\.supabase\.co/gi },
 ];
 
 export function isRuntimeSource(file) {
@@ -59,7 +57,7 @@ function main() {
   }
   const base = 'origin/' + baseRef;
   const files = git(['diff', '--name-only', '--diff-filter=ACMR', base + '...HEAD'])
-    .split('\\n').filter(Boolean);
+    .split('\n').filter(Boolean);
   const regressions = findRegressions(
     files,
     file => {
@@ -69,15 +67,15 @@ function main() {
   );
 
   if (regressions.length) {
-    process.stderr.write('New Supabase runtime references are not allowed in changed source files:\\n');
+    process.stderr.write('New Supabase runtime references are not allowed in changed source files:\n');
     for (const item of regressions) {
-      process.stderr.write('- ' + item.file + ': ' + item.pattern + ' (base ' + item.baseline + ', PR ' + item.current + ')\\n');
+      process.stderr.write('- ' + item.file + ': ' + item.pattern + ' (base ' + item.baseline + ', PR ' + item.current + ')\n');
     }
-    process.stderr.write('Port the caller to Worker/D1 or document a narrowly reviewed exception before adding it.\\n');
+    process.stderr.write('Port the caller to Worker/D1 or document a narrowly reviewed exception before adding it.\n');
     process.exitCode = 1;
     return;
   }
-  process.stdout.write('No new Supabase runtime references in changed frontend/Worker source. Existing baseline callsites remain tracked separately.\\n');
+  process.stdout.write('No new Supabase runtime references in changed frontend/Worker source. Existing baseline callsites remain tracked separately.\n');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
