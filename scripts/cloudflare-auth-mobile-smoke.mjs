@@ -22,9 +22,15 @@ try {
   const authRequestEvents = [];
   const authRequestLifecycle = [];
   const navigationEvents = [];
+  const navigationRequests = [];
   const pageErrors = [];
   const failedRequests = [];
   const consoleErrors = [];
+  page.on('request', (request) => {
+    if (!request.isNavigationRequest()) return;
+    const url = new URL(request.url());
+    navigationRequests.push({ path: url.pathname, method: request.method(), at: Date.now() });
+  });
   page.on('framenavigated', (frame) => {
     if (frame !== page.mainFrame()) return;
     try {
@@ -253,6 +259,7 @@ try {
       authRequestLifecycle,
       browserFormState,
       navigationEvents,
+      navigationRequests,
       failedRequests,
       blockedLegacyRequestCount: blockedLegacyRequests.length,
       formValidity,
@@ -335,6 +342,7 @@ try {
     loginFormVisible: true,
     nativeD1Login: true,
     postLoginPath: destination,
+    navigationRequests,
     passwordResetRequired,
     passwordResetGateVerified: !passwordResetRequired || destination === '/settings/security',
     operationsApiStatus: operationsStatus,
