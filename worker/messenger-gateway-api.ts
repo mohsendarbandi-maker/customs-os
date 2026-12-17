@@ -197,20 +197,25 @@ export async function handleMessengerApi(request: Request, env: MessengerEnv, ur
       updated_at: row.updated_at,
     })) });
   }
-  const connectionTest = url.pathname.match(/^\\/api\\/messenger\\/connections\\/([0-9a-f-]{36})\\/test$/i);
-  if (connectionTest && request.method === 'POST') {
+  const connectionActionParts = url.pathname.startsWith('/api/messenger/connections/')
+    ? url.pathname.slice('/api/messenger/connections/'.length).split('/')
+    : [];
+  const connectionTestId = connectionActionParts.length === 2 && connectionActionParts[1] === 'test' &&
+    /^[0-9a-f-]{36}$/i.test(connectionActionParts[0]) ? connectionActionParts[0] : null;
+  if (connectionTestId && request.method === 'POST') {
     const channel = await db.prepare('SELECT platform FROM messenger_channels WHERE id = ? AND organization_id = ? AND enabled = 1')
-      .bind(connectionTest[1], profile.organization_id).first<{ platform: MessengerPlatform }>();
+      .bind(connectionTestId, profile.organization_id).first<{ platform: MessengerPlatform }>();
     if (!channel || !isPlatformEnabled(env, channel.platform)) return err('CONNECTION_NOT_FOUND', 404);
     const token = platformToken(env, channel.platform);
     if (!token) return err('BOT_TOKEN_MISSING', 503);
     const account = await providerCall(channel.platform, token, 'getMe', {});
     return json({ ok: true, account: { id: String((account as any)?.id || ''), username: (account as any)?.username || null } });
   }
-  const webhookRegistration = url.pathname.match(/^\\/api\\/messenger\\/connections\\/([0-9a-f-]{36})\\/register-webhook$/i);
-  if (webhookRegistration && request.method === 'POST') {
+  const webhookRegistrationId = connectionActionParts.length === 2 && connectionActionParts[1] === 'register-webhook' &&
+    /^[0-9a-f-]{36}$/i.test(connectionActionParts[0]) ? connectionActionParts[0] : null;
+  if (webhookRegistrationId && request.method === 'POST') {
     const channel = await db.prepare('SELECT platform FROM messenger_channels WHERE id = ? AND organization_id = ? AND enabled = 1')
-      .bind(webhookRegistration[1], profile.organization_id).first<{ platform: MessengerPlatform }>();
+      .bind(webhookRegistrationId, profile.organization_id).first<{ platform: MessengerPlatform }>();
     if (!channel || !isPlatformEnabled(env, channel.platform)) return err('CONNECTION_NOT_FOUND', 404);
     const token = platformToken(env, channel.platform);
     if (!token) return err('BOT_TOKEN_MISSING', 503);

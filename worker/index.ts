@@ -860,12 +860,17 @@ export default {
       }
     }
 
+    const messengerConnectionAction = url.pathname.startsWith('/api/messenger/connections/')
+      ? url.pathname.slice('/api/messenger/connections/'.length).split('/')
+      : [];
+    const d1MessengerConnectionAction = messengerConnectionAction.length === 2 &&
+      /^[0-9a-f-]{36}$/i.test(messengerConnectionAction[0]) &&
+      (messengerConnectionAction[1] === 'test' || messengerConnectionAction[1] === 'register-webhook');
     const d1MessengerApiPath = [
       '/api/messenger/health', '/api/messenger/setup', '/api/messenger/connections',
       '/api/messenger/chats', '/api/messenger/messages', '/api/messenger/inbox',
       '/api/messenger/files', '/api/messenger/reports/daily',
-    ].includes(url.pathname) ||
-      /^\\/api\\/messenger\\/connections\\/[0-9a-f-]{36}\\/(?:test|register-webhook)$/i.test(url.pathname);
+    ].includes(url.pathname) || d1MessengerConnectionAction;
     if (env.MESSENGER_PORT_ENABLED === 'true' && d1MessengerApiPath) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MESSENGER_D1_NOT_CONFIGURED' }, 503);
