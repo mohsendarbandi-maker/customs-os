@@ -6,6 +6,9 @@ on:
       - rebuild/cloudflare-native-auth
     paths:
       - ".github/workflows/cloudflare-staging-native-auth-smoke.yml"
+      - "src/pages/LoginPage.tsx"
+      - "src/lib/cloudflareAuthClient.ts"
+      - "scripts/cloudflare-auth-mobile-smoke.mjs"
   workflow_dispatch:
 
 permissions:
