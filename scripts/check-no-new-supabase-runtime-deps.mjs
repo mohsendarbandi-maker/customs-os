@@ -15,7 +15,12 @@ const IGNORED_SUFFIXES = ['.test.', '.spec.'];
 
 export const SUPABASE_RUNTIME_PATTERNS = [
   { name: 'Supabase SDK import', regex: /from\s*['"]@supabase\/supabase-js['"]/g },
-  { name: 'Supabase client calls', regex: /\b(?:supabase|baseClient)\s*\.\s*(?:from|rpc|channel|auth|functions|storage)\b/g },
+  { name: 'Supabase table queries', regex: /\b(?:supabase|baseClient)\s*\.\s*from\b/g },
+  { name: 'Supabase RPC calls', regex: /\b(?:supabase|baseClient)\s*\.\s*rpc\b/g },
+  { name: 'Supabase Realtime channels', regex: /\b(?:supabase|baseClient)\s*\.\s*channel\b/g },
+  { name: 'Supabase Auth access', regex: /\b(?:supabase|baseClient)\s*\.\s*auth\b/g },
+  { name: 'Supabase Edge Function calls', regex: /\b(?:supabase|baseClient)\s*\.\s*functions\b/g },
+  { name: 'Supabase Storage calls', regex: /\b(?:supabase|baseClient)\s*\.\s*storage\b/g },
   { name: 'Supabase environment variables', regex: /\b(?:VITE_)?SUPABASE_(?:URL|ANON_KEY|SECRET_KEY)\b/g },
   { name: 'Supabase project URLs', regex: /https?:\/\/[a-z0-9-]+\.supabase\.co/gi },
 ];
