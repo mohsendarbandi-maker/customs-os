@@ -52,7 +52,7 @@ describe('D1 messenger gateway webhook', () => {
     expect(response.status).toBe(200);
     expect(db.writes.some(x => x.sql.includes('INSERT OR IGNORE INTO messenger_inbox'))).toBe(true);
     expect(db.writes.some(x => x.sql.includes('INSERT INTO messenger_chat_routes'))).toBe(true);
-    expect(db.writes.some(x => x.sql.includes('INSERT INTO messenger_file_archive'))).toBe(true);
+    expect(db.writes.some(x => x.sql.includes('INSERT OR IGNORE INTO messenger_file_archive'))).toBe(true);
   });
   it('retries file archive completion after an inbox event was already recorded', async () => {
     const db = new FakeD1();
