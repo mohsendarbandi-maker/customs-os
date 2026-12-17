@@ -51,6 +51,9 @@ jobs:
 
       - name: Unit tests
         run: npm test
+      - name: Verify Cloudflare D1 role-aware auth migration with SQLite
+        run: python3 scripts/verify-d1-auth-credentials-migration.py
+
       - name: Verify Cloudflare D1 case permits migration with SQLite
         run: python3 scripts/verify-case-permits-d1-migration.py
 
