@@ -2,6 +2,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { attachSupabaseClient, rpcWithOfflineQueue, startOfflineQueue, readOfflineQueryCache, saveOfflineQueryCache } from './offlineQueue';
 import { authSessionStorage } from './authStorage';
 import { createAuthRefreshResilientFetch } from './supabaseAuthFetch';
+import { isCloudflareD1AuthHost } from './recoveryHost';
+import { shouldCreateLegacySupabaseClient } from './supabaseClientMode';
 
 const env = (import.meta as any).env;
 const configuredSupabaseUrl = env.VITE_SUPABASE_URL as string;
@@ -183,37 +185,60 @@ try {
   }
 } catch {}
 
-const baseClient = createClient(supabaseUrl, supabaseAnonKey, {
-  global: { fetch: cachedRestFetch },
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-    flowType: 'pkce',
-    storageKey: SUPABASE_AUTH_STORAGE_KEY,
-    storage: authSessionStorage,
-  },
+// The production mobile/desktop hosts now authenticate through the Worker + D1.
+// Do not instantiate the legacy Supabase SDK on those hosts: the public build
+// intentionally has no Supabase anon key, and importing this module must never
+// prevent the D1 application shell from starting.
+const usesCloudflareD1 = isCloudflareD1AuthHost();
+const hasLegacySupabaseConfig = shouldCreateLegacySupabaseClient({
+  usesCloudflareD1,
+  url: supabaseUrl,
+  anonKey: supabaseAnonKey,
 });
-// Keep the read-cache identity synchronized from Auth events. This avoids
-// calling getSession() once per database read and reduces refresh-token races.
-baseClient.auth.onAuthStateChange((_event, currentSession) => {
-  authIdentityReady = true;
-  cachedAuthIdentity = currentSession?.user?.id && currentSession.access_token
-    ? { userId: currentSession.user.id, accessToken: currentSession.access_token }
-    : null;
-  restCacheScopes.clear();
-});
-attachSupabaseClient(baseClient);
-if (typeof window !== 'undefined') startOfflineQueue();
 
-// Keep the existing Supabase API unchanged while transparently queueing only
-// replay-safe workflow RPCs when the browser is offline or loses the connection.
-export const supabase = new Proxy(baseClient as SupabaseClient, {
+const baseClient = hasLegacySupabaseConfig
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      global: { fetch: cachedRestFetch },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce',
+        storageKey: SUPABASE_AUTH_STORAGE_KEY,
+        storage: authSessionStorage,
+      },
+    })
+  : null;
+
+if (baseClient) {
+  // Keep the read-cache identity synchronized from Auth events. This avoids
+  // calling getSession() once per database read and reduces refresh-token races.
+  baseClient.auth.onAuthStateChange((_event, currentSession) => {
+    authIdentityReady = true;
+    cachedAuthIdentity = currentSession?.user?.id && currentSession.access_token
+      ? { userId: currentSession.user.id, accessToken: currentSession.access_token }
+      : null;
+    restCacheScopes.clear();
+  });
+  attachSupabaseClient(baseClient);
+  if (typeof window !== 'undefined') startOfflineQueue();
+}
+
+// Keep the legacy Supabase API shape for unmigrated modules, but fail only when
+// one of those modules actually tries to use it. The app shell and D1-native
+// authentication can therefore boot without any Supabase build-time secret.
+export const supabase = new Proxy({} as SupabaseClient, {
   get(target, property, receiver) {
+    if (!baseClient) {
+      const message = usesCloudflareD1
+        ? 'این بخش هنوز به سرویس قدیمی Supabase وابسته است و باید به Cloudflare Worker/D1 منتقل شود.'
+        : 'تنظیمات Supabase برای این محیط کامل نیست؛ VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY لازم‌اند.';
+      throw new Error(message);
+    }
     if (property === 'rpc') {
       return (functionName: string, args?: Record<string, unknown>) =>
         rpcWithOfflineQueue(functionName, args || {});
     }
-    return Reflect.get(target, property, receiver);
+    return Reflect.get(baseClient, property, baseClient);
   },
 });
