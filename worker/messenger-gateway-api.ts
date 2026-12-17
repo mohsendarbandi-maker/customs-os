@@ -129,12 +129,22 @@ export async function handleMessengerWebhook(request: Request, env: MessengerEnv
   const sender = message.from || {};
   const senderName = clean([sender.first_name, sender.last_name].filter(Boolean).join(' ') || sender.username || sender.id || 'Unknown', 180);
   const media = attachment(message);
+  const chatType = clean(message.chat.type || 'unknown', 32);
+  const displayName = clean(message.chat.title || senderName || chatId, 120);
   const insert = await db.prepare(`INSERT OR IGNORE INTO messenger_inbox
     (id, organization_id, platform, channel_id, provider_update_id, provider_message_id, external_chat_id, chat_type, sender_id, sender_name, message_text, media_json, raw_json, received_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(id(), channel.organization_id, platform, CHANNELS[platform], updateId, messageId, chatId,
-      clean(message.chat.type || 'unknown', 32), clean(sender.id || '', 120), senderName, text,
+      chatType, clean(sender.id || '', 120), senderName, text,
       media ? JSON.stringify(media) : null, JSON.stringify(body), now()).run();
+  await db.prepare(`INSERT INTO messenger_chat_routes
+    (id, organization_id, platform, external_chat_id, chat_type, display_name, purpose, conversation_id, enabled, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'inbox', NULL, 1, ?, ?)
+    ON CONFLICT(organization_id, platform, external_chat_id) DO UPDATE SET
+      chat_type=excluded.chat_type,
+      display_name=COALESCE(excluded.display_name, messenger_chat_routes.display_name),
+      updated_at=excluded.updated_at`)
+    .bind(id(), channel.organization_id, platform, chatId, chatType, displayName, now(), now()).run();
   if (media && (insert.meta?.changes || 0) > 0) {
     await db.prepare(`INSERT INTO messenger_file_archive
       (id, organization_id, platform, channel_id, external_chat_id, provider_message_id, provider_file_id, file_unique_id, file_name, mime_type, size_bytes, media_type, metadata_json, archived_at)

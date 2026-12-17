@@ -27,6 +27,7 @@ export const MessengerIntegrationsPage:React.FC=()=>{
  const transfer=async(e?:React.FormEvent)=>{e?.preventDefault();if(!transferConnectionId||!transferChatId||!lastAssetId)return;if(activeChat?.connection_id===transferConnectionId){setError("برای انتقال فایل، اتصال مقصد باید با اتصال مبدأ متفاوت باشد.");return;}setBusy(true);setError("");try{await api("/api/messenger/transfers",{method:"POST",headers:{"Idempotency-Key":crypto.randomUUID()},body:JSON.stringify({fileAssetId:lastAssetId,destinationConnectionId:transferConnectionId,destinationChatId:transferChatId})});setNotice("درخواست انتقال فایل ثبت شد.");}catch(e){setError(e instanceof Error?e.message:"انتقال ناموفق بود");}finally{setBusy(false);}};
  const transferChats=chats.filter(c=>c.connection_id===transferConnectionId&&c.enabled);
  return <main dir="rtl" className="mx-auto w-full max-w-5xl space-y-4 p-3 sm:p-4 md:p-6">
+ {gatewayMode&&<div className="rounded-xl border app-border bg-[var(--surface)] p-3 text-xs leading-6">در نسخهٔ D1، دریافت پیام‌ها و ثبت مشخصات فایل‌های ورودی در آرشیو فعال است. ارسال و انتقال فایل از داخل سایت در مرحلهٔ بعدی مهاجرت می‌شود.</div>}
  <header className="flex items-center justify-between gap-3 rounded-2xl border app-border bg-[var(--surface)] p-4">
   <div className="flex min-w-0 items-center gap-3">
    <button type="button" onClick={()=>nav("/settings")} className="shrink-0 rounded-xl border app-border p-2" aria-label="بازگشت به تنظیمات"><ArrowLeft size={18}/></button>
@@ -151,7 +152,7 @@ export const MessengerIntegrationsPage:React.FC=()=>{
   </form>
  </details>
 
- <details className="group overflow-hidden rounded-2xl border app-border bg-[var(--surface)]">
+ <details hidden={gatewayMode} className="group overflow-hidden rounded-2xl border app-border bg-[var(--surface)]">
   <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 [&::-webkit-details-marker]:hidden">
    <div className="flex min-w-0 items-center gap-3"><span className="rounded-xl bg-[var(--surface-2)] p-2"><UploadCloud size={18}/></span><div><h2 className="font-bold">۵. ارسال و انتقال فایل</h2><p className="mt-1 text-xs app-muted">انتخاب مقصد از فهرست‌های کشویی</p></div></div>
    <ChevronDown size={18} className="shrink-0 transition-transform group-open:rotate-180"/>

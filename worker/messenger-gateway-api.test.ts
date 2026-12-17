@@ -49,6 +49,7 @@ describe('D1 messenger gateway webhook', () => {
     const response = await handleMessengerWebhook(new Request('https://app.test' + path, { method: 'POST', headers: { 'X-Telegram-Bot-Api-Secret-Token': secret }, body: JSON.stringify({ ...update, message: { ...update.message, document: { file_id: 'file-1', file_unique_id: 'unique-1', file_name: 'invoice.pdf', mime_type: 'application/pdf', file_size: 10 } } }) }), env(db), new URL('https://app.test' + path));
     expect(response.status).toBe(200);
     expect(db.writes.some(x => x.sql.includes('INSERT OR IGNORE INTO messenger_inbox'))).toBe(true);
+    expect(db.writes.some(x => x.sql.includes('INSERT INTO messenger_chat_routes'))).toBe(true);
     expect(db.writes.some(x => x.sql.includes('INSERT INTO messenger_file_archive'))).toBe(true);
   });
   it('keeps Telegram live while Bale is deliberately held back', async () => {
