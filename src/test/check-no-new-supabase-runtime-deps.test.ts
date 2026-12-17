@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findRegressions, isRuntimeSource } from './check-no-new-supabase-runtime-deps.mjs';
+import { findRegressions, isRuntimeSource } from '../../scripts/check-no-new-supabase-runtime-deps.mjs';
 
 describe('Supabase runtime regression guard', () => {
   it('scans frontend and Worker runtime source but not tests or documentation', () => {
@@ -12,14 +12,14 @@ describe('Supabase runtime regression guard', () => {
   it('allows existing baseline callsites when their count does not increase', () => {
     const files = ['src/lib/data.ts'];
     const base = "const rows = await supabase.from('orders').select('*');";
-    const head = base + '\\n// unrelated formatting change';
+    const head = base + '\n// unrelated formatting change';
     expect(findRegressions(files, () => base, () => head)).toEqual([]);
   });
 
   it('blocks a newly added Supabase query call', () => {
     const files = ['src/features/orders/api.ts'];
     const base = 'export const ready = true;';
-    const head = base + "\\nconst rows = await supabase.from('orders').select('*');";
+    const head = base + "\nconst rows = await supabase.from('orders').select('*');";
     expect(findRegressions(files, () => base, () => head)).toEqual([
       expect.objectContaining({
         file: 'src/features/orders/api.ts',
@@ -37,7 +37,7 @@ describe('Supabase runtime regression guard', () => {
       "import { createClient } from '@supabase/supabase-js';",
       'const key = import.meta.env.VITE_SUPABASE_ANON_KEY;',
       'const url = "https://example.supabase.co";',
-    ].join('\\n');
+    ].join('\n');
     const result = findRegressions(['worker/new-route.ts'], () => base, () => head);
     expect(result.map(item => item.pattern)).toEqual([
       'Supabase SDK import',
