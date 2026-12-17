@@ -30,7 +30,7 @@ const isEnabled = (env: MessengerEnv) => env.MESSENGER_PORT_ENABLED === 'true';
 const platformToken = (env: MessengerEnv, p: MessengerPlatform) => p === 'telegram' ? env.TELEGRAM_BOT_TOKEN : env.BALE_BOT_TOKEN;
 const platformSecret = (env: MessengerEnv, p: MessengerPlatform) => p === 'telegram' ? env.TELEGRAM_WEBHOOK_SECRET : env.BALE_WEBHOOK_SECRET;
 const apiBase = (p: MessengerPlatform, token: string) => (p === 'telegram' ? 'https://api.telegram.org/bot' : 'https://tapi.bale.ai/bot') + token + '/';
-const clean = (v: unknown, max = 4000) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').slice(0, max);
+const clean = (v: unknown, max = 4000) => Array.from(String(v ?? '')).filter((ch) => { const code = ch.charCodeAt(0); return code >= 32 && code !== 127; }).join('').slice(0, max);
 const constantTimeEqual = (a: string, b: string) => {
   if (a.length !== b.length) return false;
   let diff = 0;
