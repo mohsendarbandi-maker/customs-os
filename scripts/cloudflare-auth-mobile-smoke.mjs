@@ -168,7 +168,7 @@ try {
   }
   const emailInput = page.locator('form input[type="email"]');
   const passwordInput = page.locator('form input[type="password"]');
-  const submitButton = page.locator('form button[type="submit"]');
+  const submitButton = page.locator('form button[type="button"]');
 
   const layout = await page.evaluate(() => {
     const rect = (selector) => {
@@ -182,7 +182,7 @@ try {
       card: rect('.future-auth-card'),
       email: rect('form input[type="email"]'),
       password: rect('form input[type="password"]'),
-      submit: rect('form button[type="submit"]'),
+      submit: rect('form button[type="button"]'),
     };
   });
 
@@ -231,7 +231,7 @@ try {
     const form = document.querySelector('form');
     const emailField = form?.querySelector('input[type="email"]');
     const passwordField = form?.querySelector('input[type="password"]');
-    const submit = form?.querySelector('button[type="submit"]');
+    const submit = form?.querySelector('button[type="button"]');
     return {
       formValid: form?.checkValidity() ?? false,
       emailValid: emailField?.validity.valid ?? false,
@@ -257,7 +257,7 @@ try {
   });
   const browserFormState = await page.evaluate(() => {
     const form = document.querySelector('form');
-    const button = form?.querySelector('button[type="submit"]');
+    const button = form?.querySelector('button[type="button"]');
     const alert = document.querySelector('[role="alert"]');
     return {
       path: window.location.pathname,
