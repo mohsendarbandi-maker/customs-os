@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { fileManagerUpload } = vi.hoisted(() => ({ fileManagerUpload: vi.fn() }));
+vi.mock('../worker/file-manager-upload-api', () => ({ handleFileManagerUpload: fileManagerUpload }));
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  handleMessengerWorkerApi,
   handleMessengerWorkerWebhook,
   processMessengerWorkerScheduled,
   resolveMessengerSecret,
@@ -333,5 +337,193 @@ describe('Messenger Telegram file archive bridge', () => {
     expect(secrets).not.toContain('console.log(');
     expect(secrets).not.toContain('console.info(');
     expect(secrets).not.toContain('console.debug(');
+  });
+});
+
+
+describe('Messenger Telegram archive runtime authorization', () => {
+  const profile = {
+    id: 'user-owner-1',
+    organization_id: 'org-primary',
+    role: 'owner',
+    is_active: true,
+  };
+  const connection = {
+    id: connectionId,
+    organization_id: 'org-primary',
+    platform: 'telegram',
+    external_account_id: 'bot-1',
+    display_name: 'Telegram archive bot',
+    access_secret_name: 'TELEGRAM_BOT_TOKEN',
+    webhook_secret_name: 'TELEGRAM_WEBHOOK_SECRET',
+    config_json: '{}',
+    enabled: 1,
+  };
+  const chat = {
+    id: 'chat-row-1',
+    purpose: 'file_archive',
+    shipment_id: 'shipment-1',
+    client_id: 'client-1',
+  };
+  const folder = { id: 'folder-shipment-1' };
+
+  const makeDb = (overrides: {
+    connection?: typeof connection | null;
+    chat?: typeof chat | null;
+    folder?: typeof folder | null;
+  } = {}) => {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const db = {
+      prepare(sql: string) {
+        const statement = {
+          values: [] as unknown[],
+          bind(...values: unknown[]) { this.values = values; return this; },
+          async first() {
+            calls.push({ sql, values: this.values });
+            if (sql.includes('FROM messenger_worker_connections')) return overrides.connection === undefined ? connection : overrides.connection;
+            if (sql.includes('FROM messenger_worker_chats')) return overrides.chat === undefined ? chat : overrides.chat;
+            if (sql.includes('FROM file_manager_folders')) return overrides.folder === undefined ? folder : overrides.folder;
+            return null;
+          },
+          async all() { calls.push({ sql, values: this.values }); return { results: [] }; },
+          async run() { calls.push({ sql, values: this.values }); return { meta: { changes: 1 } }; },
+        };
+        return statement;
+      },
+    };
+    return { db: db as unknown as Parameters<typeof handleMessengerWorkerApi>[1], calls };
+  };
+
+  const makeRequest = (options: {
+    connection?: string;
+    chatId?: string;
+    folderId?: string;
+    origin?: string;
+  } = {}) => {
+    const url = new URL('https://customs.example/api/messenger/uploads/' + (options.connection || connectionId));
+    url.searchParams.set('chatId', options.chatId || '-100123456');
+    url.searchParams.set('folderId', options.folderId || '4e4c2c24-8a72-4d27-8fa4-8a1234567890');
+    return new Request(url.toString(), {
+      method: 'POST',
+      headers: { origin: options.origin || url.origin, 'content-type': 'application/octet-stream' },
+      body: new Uint8Array([1, 2, 3]),
+    });
+  };
+
+  beforeEach(() => {
+    fileManagerUpload.mockReset();
+    fileManagerUpload.mockResolvedValue(new Response(JSON.stringify({ ok: true, accepted: true }), {
+      status: 202,
+      headers: { 'content-type': 'application/json' },
+    }));
+  });
+
+  it('rejects a connection owned by a different organization before reading chat or folder records', async () => {
+    const { db, calls } = makeDb({ connection: { ...connection, organization_id: 'another-org' } });
+    const request = makeRequest();
+    const response = await handleMessengerWorkerApi(
+      request, db, new URL(request.url), profile,
+      { MESSENGER_PORT_ENABLED: 'true', TELEGRAM_BOT_TOKEN: 'test-token' },
+    );
+
+    expect(response?.status).toBe(404);
+    expect(await response?.json()).toMatchObject({ ok: false, error: 'CONNECTION_NOT_FOUND' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].sql).toContain('FROM messenger_worker_connections');
+    expect(calls[0].values).toEqual([connectionId]);
+    expect(fileManagerUpload).not.toHaveBeenCalled();
+  });
+
+  it('rejects Bale connections without querying an archive chat', async () => {
+    const { db, calls } = makeDb({ connection: { ...connection, platform: 'bale' } });
+    const request = makeRequest();
+    const response = await handleMessengerWorkerApi(
+      request, db, new URL(request.url), profile,
+      { MESSENGER_PORT_ENABLED: 'true', TELEGRAM_BOT_TOKEN: 'test-token' },
+    );
+
+    expect(response?.status).toBe(422);
+    expect(await response?.json()).toMatchObject({ error: 'FILE_ARCHIVE_REQUIRES_TELEGRAM' });
+    expect(calls).toHaveLength(1);
+    expect(fileManagerUpload).not.toHaveBeenCalled();
+  });
+
+  it('rejects a same-organization chat that is not explicitly mapped as file_archive', async () => {
+    const { db, calls } = makeDb({ chat: { ...chat, purpose: 'inbox' } });
+    const request = makeRequest();
+    const response = await handleMessengerWorkerApi(
+      request, db, new URL(request.url), profile,
+      { MESSENGER_PORT_ENABLED: 'true', TELEGRAM_BOT_TOKEN: 'test-token' },
+    );
+
+    expect(response?.status).toBe(403);
+    expect(await response?.json()).toMatchObject({ error: 'FILE_ARCHIVE_CHAT_REQUIRED' });
+    expect(calls).toHaveLength(2);
+    expect(calls[1].values).toEqual([profile.organization_id, connectionId, '-100123456']);
+    expect(fileManagerUpload).not.toHaveBeenCalled();
+  });
+
+  it('requires the folder to resolve in the chat shipment scope before forwarding', async () => {
+    const { db, calls } = makeDb({ folder: null });
+    const request = makeRequest();
+    const response = await handleMessengerWorkerApi(
+      request, db, new URL(request.url), profile,
+      { MESSENGER_PORT_ENABLED: 'true', TELEGRAM_BOT_TOKEN: 'test-token' },
+    );
+
+    expect(response?.status).toBe(409);
+    expect(await response?.json()).toMatchObject({ error: 'FILE_ARCHIVE_FOLDER_NOT_CONFIGURED' });
+    expect(calls).toHaveLength(3);
+    expect(calls[2].sql).toContain('shipment_id=?');
+    expect(calls[2].values).toEqual([profile.organization_id, '4e4c2c24-8a72-4d27-8fa4-8a1234567890', chat.shipment_id]);
+    expect(fileManagerUpload).not.toHaveBeenCalled();
+  });
+
+  it('forwards an authorized archive upload to File Manager with the exact scoped destination', async () => {
+    const { db, calls } = makeDb();
+    const request = makeRequest();
+    const response = await handleMessengerWorkerApi(
+      request, db, new URL(request.url), profile,
+      {
+        MESSENGER_PORT_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: 'fixed-telegram-worker-secret',
+      },
+    );
+
+    expect(response?.status).toBe(202);
+    expect(await response?.json()).toMatchObject({ ok: true, accepted: true });
+    expect(calls).toHaveLength(3);
+    expect(calls[2].sql).toContain('shipment_id=?');
+    expect(calls[2].values).toEqual([profile.organization_id, '4e4c2c24-8a72-4d27-8fa4-8a1234567890', chat.shipment_id]);
+    expect(fileManagerUpload).toHaveBeenCalledTimes(1);
+    const [forwardedRequest, forwardedEnv, forwardedUrl, forwardedProfile] = fileManagerUpload.mock.calls[0];
+    expect(forwardedRequest.url).toContain('/api/file-manager/uploads?');
+    expect(forwardedUrl.pathname).toBe('/api/file-manager/uploads');
+    expect(forwardedUrl.searchParams.get('folder_id')).toBe(folder.id);
+    expect(forwardedUrl.searchParams.get('connection_id')).toBe(connectionId);
+    expect(forwardedUrl.searchParams.get('chat_id')).toBe('-100123456');
+    expect(forwardedEnv.MIGRATION_DB).toBe(db);
+    expect(forwardedEnv.MESSENGER_PORT_ENABLED).toBe('true');
+    expect(forwardedProfile).toBe(profile);
+  });
+
+  it('rejects cross-origin and non-manager uploads before querying D1', async () => {
+    const { db, calls } = makeDb();
+    const crossOrigin = makeRequest({ origin: 'https://attacker.example' });
+    const crossOriginResponse = await handleMessengerWorkerApi(
+      crossOrigin, db, new URL(crossOrigin.url), profile,
+      { MESSENGER_PORT_ENABLED: 'true' },
+    );
+    expect(crossOriginResponse?.status).toBe(403);
+
+    const nonManager = { ...profile, role: 'client' };
+    const request = makeRequest();
+    const roleResponse = await handleMessengerWorkerApi(
+      request, db, new URL(request.url), nonManager,
+      { MESSENGER_PORT_ENABLED: 'true' },
+    );
+    expect(roleResponse?.status).toBe(403);
+    expect(calls).toHaveLength(0);
+    expect(fileManagerUpload).not.toHaveBeenCalled();
   });
 });
