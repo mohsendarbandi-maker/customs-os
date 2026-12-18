@@ -507,7 +507,7 @@ export async function handleMessengerWorkerApi(
         : { url: webhookUrl });
       return messengerJson({ ok: true, webhookUrl });
     }
-    const upload = path.match(/^\\/api\\/messenger\\/uploads\\/([0-9a-f-]{36})$/i);
+    const upload = path.match(/^\/api\/messenger\/uploads\/([0-9a-f-]{36})$/i);
     if (upload && request.method === 'POST') {
       const connection = await readMessengerConnection(db, upload[1], true);
       if (!connection || connection.organization_id !== profile.organization_id) {
@@ -515,7 +515,7 @@ export async function handleMessengerWorkerApi(
       }
       if (connection.platform !== 'telegram') return messengerFail('FILE_ARCHIVE_REQUIRES_TELEGRAM', 422);
       const chatId = messengerCleanText(url.searchParams.get('chatId'), 200);
-      if (!chatId || !/^-?\\d{1,20}$/.test(chatId)) return messengerFail('CHAT_ID_INVALID', 422);
+      if (!chatId || !/^-?\d{1,20}$/.test(chatId)) return messengerFail('CHAT_ID_INVALID', 422);
       const chat = await db.prepare(
         'SELECT id,purpose,shipment_id,client_id FROM messenger_worker_chats ' +
         'WHERE organization_id=? AND connection_id=? AND external_chat_id=? AND enabled=1 LIMIT 1',
