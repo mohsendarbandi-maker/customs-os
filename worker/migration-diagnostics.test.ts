@@ -19,28 +19,28 @@ describe('isProductionTrafficHost', () => {
 });
 
 describe('calculateImportedTableRowParity', () => {
-  it('reports an exact imported baseline without post-import rows', () => {
+  it('reports an exact imported baseline without rows beyond the imported baseline', () => {
     expect(calculateImportedTableRowParity({
       expectedRows: 18,
       importedRows: 18,
       actualRows: 18,
       referenceRowsExcluded: 0,
     })).toEqual({
-      postImportRows: 0,
+      rowsBeyondImportedBaseline: 0,
       parityRows: 18,
       delta: 0,
       importCountMatches: true,
     });
   });
 
-  it('preserves and separately reports D1 rows added after the import', () => {
+  it('preserves and separately reports D1 rows added beyond the recorded import count', () => {
     expect(calculateImportedTableRowParity({
       expectedRows: 18,
       importedRows: 18,
       actualRows: 19,
       referenceRowsExcluded: 0,
     })).toEqual({
-      postImportRows: 1,
+      rowsBeyondImportedBaseline: 1,
       parityRows: 18,
       delta: 0,
       importCountMatches: true,
@@ -54,21 +54,21 @@ describe('calculateImportedTableRowParity', () => {
       actualRows: 18,
       referenceRowsExcluded: 0,
     })).toEqual({
-      postImportRows: 1,
+      rowsBeyondImportedBaseline: 1,
       parityRows: 17,
       delta: -1,
       importCountMatches: false,
     });
   });
 
-  it('excludes verified reference rows before separating post-import rows', () => {
+  it('excludes verified reference rows before separating rows beyond the imported baseline', () => {
     expect(calculateImportedTableRowParity({
       expectedRows: 18,
       importedRows: 18,
       actualRows: 21,
       referenceRowsExcluded: 2,
     })).toEqual({
-      postImportRows: 1,
+      rowsBeyondImportedBaseline: 1,
       parityRows: 18,
       delta: 0,
       importCountMatches: true,
