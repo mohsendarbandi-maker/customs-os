@@ -217,20 +217,21 @@ async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profil
     if(reply&&!await db.prepare('SELECT id FROM chat_v2_messages WHERE id=? AND organization_id=? AND conversation_id=? AND deleted_at IS NULL LIMIT 1').bind(reply,p.organization_id,cid).first<{id:string}>())return fail('CHAT_REPLY_NOT_FOUND',404);
     if(forward&&!await messageRow(db,forward,p))return fail('CHAT_FORWARD_SOURCE_NOT_FOUND',404);
     const at=now(),mid=newId();
-    await db.batch([
-      db.prepare('INSERT INTO chat_v2_messages(id,organization_id,conversation_id,sender_id,client_uuid,message_type,body,reply_to_message_id,forwarded_from_message_id,thread_root_message_id,delivery_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,\'sent\',?,?)').bind(mid,p.organization_id,cid,p.id,clientUuid,'text',body.trim(),reply,forward,thread,at,at),
+    const statements=[
+      db.prepare('INSERT INTO chat_v2_messages(id,organization_id,conversation_id,sender_id,client_uuid,message_type,body,reply_to_message_id,forwarded_from_message_id,thread_root_message_id,delivery_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,\\'sent\\',?,?)').bind(mid,p.organization_id,cid,p.id,clientUuid,'text',body.trim(),reply,forward,thread,at,at),
       db.prepare('UPDATE chat_v2_conversations SET updated_at=? WHERE id=? AND organization_id=?').bind(at,cid,p.organization_id),
-    ]);
+    ];
     if(messengerPortEnabled){
-      await db.prepare(
+      statements.push(db.prepare(
         "INSERT OR IGNORE INTO messenger_worker_delivery_outbox " +
         "(id,organization_id,connection_id,messenger_chat_id,chat_message_id,external_chat_id,status,attempt_count,next_attempt_at,created_at,updated_at) " +
         "SELECT lower(hex(randomblob(16))),mc.organization_id,mc.connection_id,mc.id,?,mc.external_chat_id,'queued',0,?,?,? " +
         "FROM messenger_worker_chats mc JOIN messenger_worker_connections conn ON conn.id=mc.connection_id AND conn.organization_id=mc.organization_id " +
         "WHERE mc.organization_id=? AND mc.conversation_id=? AND mc.enabled=1 AND conn.enabled=1 " +
         "AND mc.purpose IN ('inbox','shipment_notifications','shipment')"
-      ).bind(mid,at,at,at,p.organization_id,cid).run();
+      ).bind(mid,at,at,at,p.organization_id,cid));
     }
+    await db.batch(statements);
     const saved=await messageRow(db,mid,p);
     return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_MESSAGE_NOT_CONFIRMED',500);
   }catch{return fail('CHAT_MESSAGE_CREATE_FAILED',500);}
