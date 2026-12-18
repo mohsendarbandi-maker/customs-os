@@ -35,8 +35,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        # For pull_request events, checkout the PR merge ref so checks cover
-        # the actual proposed changes rather than a fixed legacy branch.
+        with:
+          fetch-depth: 0
+        # Fetch full history so the runtime regression guard can compare this PR
+        # with the exact merge base of its target branch.
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -62,6 +64,9 @@ jobs:
 
       - name: Inventory remaining Supabase runtime dependencies
         run: npm run audit:cloudflare-deps
+
+      - name: Prevent new Supabase runtime dependencies
+        run: node scripts/check-no-new-supabase-runtime-deps.mjs
 
       - name: Install PostgreSQL client
         run: |
