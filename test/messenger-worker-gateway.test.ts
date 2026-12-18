@@ -289,14 +289,14 @@ describe('Messenger Telegram file archive bridge', () => {
     const gateway = fs.readFileSync(path.join(root, 'worker/messenger-worker-gateway.ts'), 'utf8');
     expect(gateway).toContain("chat.purpose !== 'file_archive'");
     expect(gateway).toContain("connection.platform !== 'telegram'");
-    expect(gateway).toContain("conn.platform='telegram'");
-    expect(gateway).toContain("WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive'");
     expect(gateway).toContain('handleFileManagerUpload(');
     expect(gateway).toContain('FILE_ARCHIVE_FOLDER_NOT_CONFIGURED');
   });
 
   it('requires an explicit approved connection and chat when the D1 Messenger port is enabled', () => {
     const fileManager = fs.readFileSync(path.join(root, 'worker/file-manager-upload-api.ts'), 'utf8');
+    expect(fileManager).toContain("conn.platform='telegram'");
+    expect(fileManager).toContain("WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive'");
     expect(fileManager).toContain('requestedConnectionId');
     expect(fileManager).toContain('requestedChatId');
     expect(fileManager).toContain('FILE_ARCHIVE_DESTINATION_INVALID');
