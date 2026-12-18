@@ -561,13 +561,12 @@ export default {
         try {
           const [importRows, tableRows] = await Promise.all([
             env.MIGRATION_DB.prepare(
-              'SELECT table_name, expected_rows, imported_rows, status, verified_at FROM customs_os_import_table_status WHERE organization_id = ? ORDER BY table_name',
+              'SELECT table_name, expected_rows, imported_rows, status FROM customs_os_import_table_status WHERE organization_id = ? ORDER BY table_name',
             ).bind(profile.organization_id).all<{
               table_name: string;
               expected_rows: number;
               imported_rows: number;
               status: string;
-              verified_at: string | null;
             }>(),
             env.MIGRATION_DB.prepare(
               "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -581,7 +580,7 @@ export default {
             importedRows: number;
             actualRows: number | null;
             referenceRowsExcluded: number;
-            postImportRows: number;
+            rowsBeyondImportedBaseline: number;
             parityRows: number | null;
             delta: number | null;
             verified: boolean;
@@ -611,7 +610,7 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows: emptySource ? 0 : null,
                 referenceRowsExcluded: 0,
-                postImportRows: 0,
+                rowsBeyondImportedBaseline: 0,
                 parityRows: emptySource ? 0 : null,
                 delta: emptySource ? 0 : null,
                 verified: emptySource,
@@ -645,7 +644,7 @@ export default {
                 referenceRowsExcluded,
               });
               const parityRows = parity?.parityRows ?? null;
-              const postImportRows = parity?.postImportRows ?? 0;
+              const rowsBeyondImportedBaseline = parity?.rowsBeyondImportedBaseline ?? 0;
               const delta = parity?.delta ?? null;
               if (actualRows === null || !referenceRowsVerified) failedCounts += 1;
               else {
@@ -660,7 +659,7 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows,
                 referenceRowsExcluded,
-                postImportRows,
+                rowsBeyondImportedBaseline,
                 parityRows,
                 delta,
                 verified: actualRows !== null && referenceRowsVerified &&
@@ -675,7 +674,7 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows: null,
                 referenceRowsExcluded: 0,
-                postImportRows: 0,
+                rowsBeyondImportedBaseline: 0,
                 parityRows: null,
                 delta: null,
                 verified: false,
@@ -697,7 +696,7 @@ export default {
             actualTotal,
             physicalActualTotal,
             referenceRowsExcluded: results.reduce((sum, item) => sum + item.referenceRowsExcluded, 0),
-            postImportRowsTotal: results.reduce((sum, item) => sum + item.postImportRows, 0),
+            rowsBeyondImportedBaselineTotal: results.reduce((sum, item) => sum + item.rowsBeyondImportedBaseline, 0),
             missingTargets,
             missingEmptySourceTables,
             missingRequiredTargets,
