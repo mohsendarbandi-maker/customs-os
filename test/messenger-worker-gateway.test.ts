@@ -283,3 +283,52 @@ describe('Messenger scheduled job guard', () => {
     }, '* * * * *');
   });
 });
+
+describe('Messenger Telegram file archive bridge', () => {
+  it('restricts archive uploads to enabled same-organization Telegram file_archive chats', () => {
+    const gateway = fs.readFileSync(path.join(root, 'worker/messenger-worker-gateway.ts'), 'utf8');
+    expect(gateway).toContain("chat.purpose !== 'file_archive'");
+    expect(gateway).toContain("connection.platform !== 'telegram'");
+    expect(gateway).toContain("conn.platform='telegram'");
+    expect(gateway).toContain("WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive'");
+    expect(gateway).toContain('handleFileManagerUpload(');
+    expect(gateway).toContain('FILE_ARCHIVE_FOLDER_NOT_CONFIGURED');
+  });
+
+  it('requires an explicit approved connection and chat when the D1 Messenger port is enabled', () => {
+    const fileManager = fs.readFileSync(path.join(root, 'worker/file-manager-upload-api.ts'), 'utf8');
+    expect(fileManager).toContain('requestedConnectionId');
+    expect(fileManager).toContain('requestedChatId');
+    expect(fileManager).toContain('FILE_ARCHIVE_DESTINATION_INVALID');
+    expect(fileManager).toContain('resolveMessengerSecret(env,\'telegram\',\'access\')');
+    expect(fileManager).toContain("WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive'");
+    expect(fileManager).toContain("if (messengerPortEnabled)");
+  });
+
+  it('records remote file asset/location metadata and the outgoing Messenger document in D1', () => {
+    const fileManager = fs.readFileSync(path.join(root, 'worker/file-manager-upload-api.ts'), 'utf8');
+    expect(fileManager).toContain('INSERT OR IGNORE INTO file_assets');
+    expect(fileManager).toContain('INSERT OR IGNORE INTO file_locations');
+    expect(fileManager).toContain('INSERT OR IGNORE INTO messenger_worker_messages');
+    expect(fileManager).toContain('completeUploadJob(env.MIGRATION_DB,profile,receipt,messengerPortEnabled)');
+    expect(fileManager).not.toMatch(/\\bDROP\\s+(TABLE|COLUMN)\\b/i);
+  });
+
+  it('resolves a Telegram download token by the stored connection when the D1 port is enabled', () => {
+    const files = fs.readFileSync(path.join(root, 'worker/telegram-files-api.ts'), 'utf8');
+    expect(files).toContain('COALESCE(fl.connection_id,json_extract(f.metadata');
+    expect(files).toContain("resolveMessengerSecret(env,'telegram','access')");
+    expect(files).toContain("'https://api.telegram.org/file/bot' + telegramToken + '/' + encodedPath");
+    expect(files).not.toContain("'https://api.telegram.org/file/bot' + env.TELEGRAM_BOT_TOKEN");
+  });
+
+  it('passes fixed Worker bindings without exposing them to browser-facing APIs', () => {
+    const worker = fs.readFileSync(path.join(root, 'worker/index.ts'), 'utf8');
+    expect(worker).toContain("getFileManagerArchiveStatus(env.CUSTOMS_AUTH_DB, profile, { ...env, MIGRATION_DB: env.CUSTOMS_AUTH_DB })");
+    expect(worker).toContain("{ ...env, MIGRATION_DB: env.CUSTOMS_AUTH_DB }");
+    const secrets = fs.readFileSync(path.join(root, 'worker/messenger-worker-secrets.ts'), 'utf8');
+    expect(secrets).toContain("'TELEGRAM_BOT_TOKEN'");
+    expect(secrets).toContain("'BALE_BOT_TOKEN'");
+    expect(secrets).not.toMatch(/console\\.(log|info|debug)\\(.*(?:TOKEN|SECRET)/i);
+  });
+});
