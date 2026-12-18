@@ -1,13 +1,13 @@
 import type { FileManagerD1Database, FileManagerApiProfile } from './file-manager-api';
+import { resolveMessengerSecret, type MessengerWorkerEnv } from './messenger-worker-secrets';
 
 const BASE = '/api/file-manager';
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
 const TELEGRAM_TIMEOUT_MS = 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-interface UploadEnvironment {
+interface UploadEnvironment extends MessengerWorkerEnv {
   MIGRATION_DB: FileManagerD1Database;
-  TELEGRAM_BOT_TOKEN?: string;
 }
 
 interface ArchiveDestinationRow {
@@ -183,10 +183,41 @@ const resolveDestination = async (db: FileManagerD1Database, organizationId: str
 export const getFileManagerArchiveStatus = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
-  telegramTokenConfigured = true,
+  envOrLegacyToken: UploadEnvironment | boolean = true,
 ): Promise<Response> => {
   if (!profile.is_active || !profile.organization_id) return fail('FORBIDDEN', 403);
   try {
+    if (typeof envOrLegacyToken !== 'boolean' && envOrLegacyToken.MESSENGER_PORT_ENABLED === 'true') {
+      const row = await db.prepare(
+        "SELECT COUNT(*) AS eligible_records, COUNT(DISTINCT ch.external_chat_id) AS distinct_chat_ids, " +
+        "COUNT(DISTINCT ch.connection_id) AS distinct_connection_ids, MIN(ch.external_chat_id) AS chat_id, " +
+        "MIN(ch.connection_id) AS connection_id FROM messenger_worker_chats ch " +
+        "JOIN messenger_worker_connections conn ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
+        "WHERE ch.organization_id=? AND ch.purpose='file_archive' AND ch.enabled=1 AND conn.enabled=1 AND conn.platform='telegram'",
+      ).bind(profile.organization_id).first<ArchiveDestinationRow>();
+      const tokenConfigured = Boolean(resolveMessengerSecret(envOrLegacyToken, 'telegram', 'access'));
+      const configured = Boolean(
+        row &&
+        Number(row.eligible_records) > 0 &&
+        Number(row.distinct_chat_ids) === 1 &&
+        Number(row.distinct_connection_ids) === 1 &&
+        row.chat_id && /^-?\d{1,20}$/.test(row.chat_id) &&
+        row.connection_id && UUID.test(row.connection_id),
+      );
+      return json({
+        ok: true,
+        configured: tokenConfigured && configured,
+        telegramTokenConfigured: tokenConfigured,
+        sourceRecords: Number(row?.eligible_records || 0),
+        distinctChatIds: Number(row?.distinct_chat_ids || 0),
+        distinctConnections: Number(row?.distinct_connection_ids || 0),
+        maxUploadBytes: MAX_ARCHIVE_BYTES,
+        binaryStorage: 'telegram',
+      });
+    }
+    const telegramTokenConfigured = typeof envOrLegacyToken === 'boolean'
+      ? envOrLegacyToken
+      : Boolean(envOrLegacyToken.TELEGRAM_BOT_TOKEN);
     const row = await db.prepare(archiveDestinationSql)
       .bind(profile.organization_id).first<ArchiveDestinationRow>();
     const configured = Boolean(
@@ -199,8 +230,6 @@ export const getFileManagerArchiveStatus = async (
       row.connection_id &&
       UUID.test(row.connection_id),
     );
-    // Return aggregate status only. Telegram chat/connection identifiers stay
-    // inside the Worker and are never returned to the browser.
     return json({
       ok: true,
       configured: telegramTokenConfigured && configured,
@@ -216,10 +245,11 @@ export const getFileManagerArchiveStatus = async (
   }
 };
 
-const completeUploadJob = async (
+export const completeUploadJob = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
   job: UploadJob,
+  messengerPortEnabled = false,
 ) => {
   if (
     job.status !== 'receipt_recorded' ||
@@ -268,6 +298,23 @@ const completeUploadJob = async (
   try {
     await db.batch([
       db.prepare(
+        'INSERT OR IGNORE INTO file_assets ' +
+        '(id,organization_id,original_name,mime_type,size_bytes,source_platform,created_by,created_at,metadata) ' +
+        "VALUES (?,?,?,?,?,'telegram',?,?,?)",
+      ).bind(
+        job.file_manager_file_id,profile.organization_id,job.original_name,job.mime_type,job.size_bytes,
+        job.created_by,createdAt,JSON.stringify(metadata),
+      ),
+      db.prepare(
+        'INSERT OR IGNORE INTO file_locations ' +
+        '(id,organization_id,file_asset_id,connection_id,external_file_id,external_file_unique_id,external_chat_id,' +
+        "external_message_id,availability_status,metadata,created_at) VALUES (?,?,?,?,?,?,?,?, 'available',?,?)",
+      ).bind(
+        crypto.randomUUID(),profile.organization_id,job.file_manager_file_id,job.telegram_connection_id,
+        job.telegram_file_id,job.telegram_file_unique_id,job.telegram_chat_id,job.external_message_id,
+        JSON.stringify(metadata),createdAt,
+      ),
+      db.prepare(
         'INSERT OR IGNORE INTO file_manager_files ' +
         '(id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,size_bytes,' +
         'external_message_id,document_type,tags,metadata,shipment_document_id,customs_document_id,' +
@@ -310,6 +357,16 @@ const completeUploadJob = async (
         'UPDATE file_manager_upload_jobs SET status=\'stored\',error_code=NULL,updated_at=? ' +
         'WHERE id=? AND organization_id=? AND status=\'receipt_recorded\' AND EXISTS (SELECT 1 FROM file_manager_files WHERE id=? AND organization_id=? AND file_asset_id=?)',
       ).bind(createdAt,job.id,profile.organization_id,job.file_manager_file_id,profile.organization_id,job.file_manager_file_id),
+      ...(messengerPortEnabled ? [db.prepare(
+        'INSERT OR IGNORE INTO messenger_worker_messages ' +
+        '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,text_body,' +
+        'file_name,file_mime_type,file_size_bytes,external_file_id,status,payload_summary,created_at,sent_at) ' +
+        "VALUES (?,?,?,?,'outbound','document',?,?,?,?,?,?,'sent',?,?,?)",
+      ).bind(
+        crypto.randomUUID(),profile.organization_id,job.telegram_connection_id,job.telegram_chat_id,
+        job.external_message_id,job.document_name,job.original_name,job.mime_type,job.size_bytes,
+        job.telegram_file_id,JSON.stringify(metadata),createdAt,createdAt,
+      )] : []),
       db.prepare(
         'INSERT INTO customs_os_audit_events ' +
         '(id,organization_id,actor_user_id,action,entity_type,entity_id,before_json,after_json,request_id) ' +
@@ -356,9 +413,10 @@ export const handleFileManagerUpload = async (
   if (!sameOrigin(request,url)) return fail('ORIGIN_FORBIDDEN',403);
   if (request.method !== 'POST' || url.pathname !== BASE + '/uploads') return fail('METHOD_NOT_ALLOWED',405);
   if (!['owner','admin','broker','accountant','warehouse','client'].includes(profile.role)) return fail('FILE_ARCHIVE_ROLE_FORBIDDEN',403);
-  if (!env.TELEGRAM_BOT_TOKEN) return fail('TELEGRAM_NOT_CONFIGURED',503);
-
+  const messengerPortEnabled = env.MESSENGER_PORT_ENABLED === 'true';
   const folderId = (url.searchParams.get('folder_id') || '').trim();
+  const requestedConnectionId = (url.searchParams.get('connection_id') || '').trim();
+  const requestedChatId = (url.searchParams.get('chat_id') || '').trim();
   const requestedShipmentId = (url.searchParams.get('shipment_id') || '').trim();
   const documentType = normalizeName(url.searchParams.get('document_type') || 'other');
   const requestedDocumentName = (url.searchParams.get('document_name') || '').trim();
@@ -404,8 +462,27 @@ export const handleFileManagerUpload = async (
     if (requestedShipmentId && !UUID.test(requestedShipmentId)) return fail('INVALID_SHIPMENT_ID',400);
     const shipmentId = folder.shipment_id || null;
     const clientId = folder.client_id || null;
-    const destination = await resolveDestination(env.MIGRATION_DB,profile.organization_id);
+    let destination: { chatId: string; connectionId: string } | null = null;
+    let telegramToken = env.TELEGRAM_BOT_TOKEN || '';
+    if (messengerPortEnabled) {
+      if (!UUID.test(requestedConnectionId) || !/^-?\d{1,20}$/.test(requestedChatId)) {
+        return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
+      }
+      const allowedDestination = await env.MIGRATION_DB.prepare(
+        "SELECT ch.external_chat_id,ch.connection_id FROM messenger_worker_chats ch " +
+        "JOIN messenger_worker_connections conn ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
+        "WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive' " +
+        "AND ch.enabled=1 AND conn.enabled=1 AND conn.platform='telegram' LIMIT 1",
+      ).bind(profile.organization_id,requestedConnectionId,requestedChatId)
+        .first<{ external_chat_id: string; connection_id: string }>();
+      if (!allowedDestination) return fail('FILE_ARCHIVE_CHAT_NOT_ALLOWED',403);
+      destination = { chatId: allowedDestination.external_chat_id, connectionId: allowedDestination.connection_id };
+      telegramToken = resolveMessengerSecret(env,'telegram','access') || '';
+    } else {
+      destination = await resolveDestination(env.MIGRATION_DB,profile.organization_id);
+    }
     if (!destination) return fail('FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS',409);
+    if (!telegramToken) return fail('TELEGRAM_NOT_CONFIGURED',503);
 
     let job = await env.MIGRATION_DB.prepare(uploadJobSelect)
       .bind(profile.organization_id,idempotencyKey).first<UploadJob>();
@@ -429,7 +506,7 @@ export const handleFileManagerUpload = async (
           sizeBytes:job.size_bytes,folderId:job.folder_id,uploadJobId:job.id,alreadyStored:true,
         });
       }
-      if (job.status === 'receipt_recorded') return completeUploadJob(env.MIGRATION_DB,profile,job);
+      if (job.status === 'receipt_recorded') return completeUploadJob(env.MIGRATION_DB,profile,job,messengerPortEnabled);
       if (job.status === 'uploading' || job.status === 'reconcile_required') {
         return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
       }
@@ -494,12 +571,20 @@ export const handleFileManagerUpload = async (
     const form = new FormData();
     form.set('chat_id',destination.chatId);
     form.set('caption',caption);
+    if (messengerPortEnabled) {
+      const topic = await env.MIGRATION_DB.prepare(
+        "SELECT topic_id FROM messenger_worker_archive_topics WHERE organization_id=? AND connection_id=? " +
+        "AND external_chat_id=? AND topic_key=? AND status='ready' AND topic_id IS NOT NULL LIMIT 1",
+      ).bind(profile.organization_id,destination.connectionId,destination.chatId,clientId || 'unassigned')
+        .first<{ topic_id: number | null }>();
+      if (topic?.topic_id) form.set('message_thread_id',String(topic.topic_id));
+    }
     form.set('document',new Blob([bytes],{type:mimeType}),originalName);
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(),TELEGRAM_TIMEOUT_MS);
     let response: Response;
     try {
-      response = await fetcher('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendDocument',{
+      response = await fetcher('https://api.telegram.org/bot' + telegramToken + '/sendDocument',{
         method:'POST',body:form,signal:abort.signal,
       });
     } catch {
@@ -545,7 +630,7 @@ export const handleFileManagerUpload = async (
     const receipt = await env.MIGRATION_DB.prepare(uploadJobSelect)
       .bind(profile.organization_id,idempotencyKey).first<UploadJob>();
     if (!receipt) return fail('FILE_UPLOAD_RECONCILIATION_REQUIRED',409);
-    return completeUploadJob(env.MIGRATION_DB,profile,receipt);
+    return completeUploadJob(env.MIGRATION_DB,profile,receipt,messengerPortEnabled);
   } catch (error) {
     const code = error instanceof Error ? error.message : String(error);
     return fail(code === 'FILE_UPLOAD_RECONCILIATION_REQUIRED' ? code : 'FILE_MANAGER_UPLOAD_NOT_READY',503);
