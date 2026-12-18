@@ -218,7 +218,7 @@ async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profil
     if(forward&&!await messageRow(db,forward,p))return fail('CHAT_FORWARD_SOURCE_NOT_FOUND',404);
     const at=now(),mid=newId();
     const statements=[
-      db.prepare('INSERT INTO chat_v2_messages(id,organization_id,conversation_id,sender_id,client_uuid,message_type,body,reply_to_message_id,forwarded_from_message_id,thread_root_message_id,delivery_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,\\'sent\\',?,?)').bind(mid,p.organization_id,cid,p.id,clientUuid,'text',body.trim(),reply,forward,thread,at,at),
+      db.prepare('INSERT INTO chat_v2_messages(id,organization_id,conversation_id,sender_id,client_uuid,message_type,body,reply_to_message_id,forwarded_from_message_id,thread_root_message_id,delivery_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,\'sent\',?,?)').bind(mid,p.organization_id,cid,p.id,clientUuid,'text',body.trim(),reply,forward,thread,at,at),
       db.prepare('UPDATE chat_v2_conversations SET updated_at=? WHERE id=? AND organization_id=?').bind(at,cid,p.organization_id),
     ];
     if(messengerPortEnabled){
