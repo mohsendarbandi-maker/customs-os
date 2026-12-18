@@ -311,7 +311,8 @@ describe('Messenger Telegram file archive bridge', () => {
     expect(fileManager).toContain('INSERT OR IGNORE INTO file_locations');
     expect(fileManager).toContain('INSERT OR IGNORE INTO messenger_worker_messages');
     expect(fileManager).toContain('completeUploadJob(env.MIGRATION_DB,profile,receipt,messengerPortEnabled)');
-    expect(fileManager).not.toMatch(/\\bDROP\\s+(TABLE|COLUMN)\\b/i);
+    expect(fileManager.toUpperCase()).not.toContain('DROP TABLE');
+    expect(fileManager.toUpperCase()).not.toContain('DROP COLUMN');
   });
 
   it('resolves a Telegram download token by the stored connection when the D1 port is enabled', () => {
@@ -329,6 +330,8 @@ describe('Messenger Telegram file archive bridge', () => {
     const secrets = fs.readFileSync(path.join(root, 'worker/messenger-worker-secrets.ts'), 'utf8');
     expect(secrets).toContain("'TELEGRAM_BOT_TOKEN'");
     expect(secrets).toContain("'BALE_BOT_TOKEN'");
-    expect(secrets).not.toMatch(/console\\.(log|info|debug)\\(.*(?:TOKEN|SECRET)/i);
+    expect(secrets).not.toContain('console.log(');
+    expect(secrets).not.toContain('console.info(');
+    expect(secrets).not.toContain('console.debug(');
   });
 });
