@@ -47,16 +47,16 @@ export interface ImportedTableRowParityInput {
 }
 
 export interface ImportedTableRowParityResult {
-  postImportRows: number;
+  rowsBeyondImportedBaseline: number;
   parityRows: number;
   delta: number;
   importCountMatches: boolean;
 }
 
 /**
- * Separates rows added to D1 after the initial import from the imported
- * baseline. This preserves post-import business writes and prevents them
- * from being misreported as missing/duplicated source-import rows.
+ * Separates physical D1 rows beyond the recorded import count from the imported
+ * baseline. This preserves additional D1 writes and prevents them from being
+ * misreported as part of the source-import row count.
  *
  * The import counter must still equal the manifest expectation; a mismatch
  * remains a failed parity gate even when physical row counts happen to match.
@@ -68,11 +68,11 @@ export const calculateImportedTableRowParity = ({
   referenceRowsExcluded,
 }: ImportedTableRowParityInput): ImportedTableRowParityResult => {
   const sourceComparableRows = Math.max(0, actualRows - referenceRowsExcluded);
-  const postImportRows = Math.max(0, sourceComparableRows - importedRows);
-  const parityRows = sourceComparableRows - postImportRows;
+  const rowsBeyondImportedBaseline = Math.max(0, sourceComparableRows - importedRows);
+  const parityRows = sourceComparableRows - rowsBeyondImportedBaseline;
 
   return {
-    postImportRows,
+    rowsBeyondImportedBaseline,
     parityRows,
     delta: parityRows - expectedRows,
     importCountMatches: importedRows === expectedRows,
