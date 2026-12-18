@@ -1,4 +1,4 @@
-import { isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
+import { calculateImportedTableRowParity, isMigrationIntegrityHealthy, isMigrationParityHealthy, isProductionTrafficHost } from './migration-diagnostics';
 import { handleClientsApi } from './clients-api';
 import { handleCasesApi } from './cases-api';
 import { handleCustomsDeclarationWorkflowApi } from './customs-declaration-workflow-api';
@@ -561,12 +561,13 @@ export default {
         try {
           const [importRows, tableRows] = await Promise.all([
             env.MIGRATION_DB.prepare(
-              'SELECT table_name, expected_rows, imported_rows, status FROM customs_os_import_table_status WHERE organization_id = ? ORDER BY table_name',
+              'SELECT table_name, expected_rows, imported_rows, status, verified_at FROM customs_os_import_table_status WHERE organization_id = ? ORDER BY table_name',
             ).bind(profile.organization_id).all<{
               table_name: string;
               expected_rows: number;
               imported_rows: number;
               status: string;
+              verified_at: string | null;
             }>(),
             env.MIGRATION_DB.prepare(
               "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -580,6 +581,7 @@ export default {
             importedRows: number;
             actualRows: number | null;
             referenceRowsExcluded: number;
+            postImportRows: number;
             parityRows: number | null;
             delta: number | null;
             verified: boolean;
@@ -609,6 +611,7 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows: emptySource ? 0 : null,
                 referenceRowsExcluded: 0,
+                postImportRows: 0,
                 parityRows: emptySource ? 0 : null,
                 delta: emptySource ? 0 : null,
                 verified: emptySource,
@@ -635,13 +638,20 @@ export default {
                 referenceRowsExcluded = typeof references?.row_count === 'number' ? references.row_count : 0;
                 referenceRowsVerified = referenceRowsExcluded === CUSTOMS_OFFICE_REFERENCE_ROWS.length;
               }
-              const parityRows = actualRows === null ? null : actualRows - referenceRowsExcluded;
-              const delta = parityRows === null ? null : parityRows - row.expected_rows;
+              const parity = actualRows === null ? null : calculateImportedTableRowParity({
+                expectedRows: row.expected_rows,
+                importedRows: row.imported_rows,
+                actualRows,
+                referenceRowsExcluded,
+              });
+              const parityRows = parity?.parityRows ?? null;
+              const postImportRows = parity?.postImportRows ?? 0;
+              const delta = parity?.delta ?? null;
               if (actualRows === null || !referenceRowsVerified) failedCounts += 1;
               else {
                 physicalActualTotal += actualRows;
                 actualTotal += parityRows as number;
-                if (delta !== 0) mismatchedTables += 1;
+                if (delta !== 0 || !parity?.importCountMatches) mismatchedTables += 1;
               }
               results.push({
                 table: tableName,
@@ -650,9 +660,11 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows,
                 referenceRowsExcluded,
+                postImportRows,
                 parityRows,
                 delta,
-                verified: actualRows !== null && referenceRowsVerified,
+                verified: actualRows !== null && referenceRowsVerified &&
+                  parity?.importCountMatches === true,
               });
             } catch {
               failedCounts += 1;
@@ -663,6 +675,7 @@ export default {
                 importedRows: row.imported_rows,
                 actualRows: null,
                 referenceRowsExcluded: 0,
+                postImportRows: 0,
                 parityRows: null,
                 delta: null,
                 verified: false,
@@ -684,6 +697,7 @@ export default {
             actualTotal,
             physicalActualTotal,
             referenceRowsExcluded: results.reduce((sum, item) => sum + item.referenceRowsExcluded, 0),
+            postImportRowsTotal: results.reduce((sum, item) => sum + item.postImportRows, 0),
             missingTargets,
             missingEmptySourceTables,
             missingRequiredTargets,
