@@ -478,7 +478,7 @@ export const handleFileManagerUpload = async (
       if (!allowedDestination) return fail('FILE_ARCHIVE_CHAT_NOT_ALLOWED',403);
       if (
         (allowedDestination.shipment_id && allowedDestination.shipment_id !== folder.shipment_id) ||
-        (!allowedDestination.shipment_id && allowedDestination.client_id && allowedDestination.client_id !== folder.client_id) ||
+        (allowedDestination.client_id && allowedDestination.client_id !== folder.client_id) ||
         (!allowedDestination.shipment_id && !allowedDestination.client_id && (folder.folder_type !== 'root' || folder.shipment_id || folder.client_id))
       ) return fail('FILE_ARCHIVE_FOLDER_SCOPE_MISMATCH',403);
       destination = { chatId: allowedDestination.external_chat_id, connectionId: allowedDestination.connection_id };
@@ -505,6 +505,9 @@ export const handleFileManagerUpload = async (
         job.tags !== JSON.stringify(tags) ||
         job.operation_sections !== JSON.stringify(operationSections)
       ) return fail('IDEMPOTENCY_KEY_REUSE_MISMATCH',409);
+      if (messengerPortEnabled && (job.telegram_connection_id !== destination.connectionId || job.telegram_chat_id !== destination.chatId)) {
+        return fail('IDEMPOTENCY_KEY_REUSE_MISMATCH',409);
+      }
       if (job.status === 'stored') {
         return json({
           ok:true,fileAssetId:job.file_manager_file_id,externalMessageId:job.external_message_id,
