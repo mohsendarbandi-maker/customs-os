@@ -469,13 +469,18 @@ export const handleFileManagerUpload = async (
         return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
       }
       const allowedDestination = await env.MIGRATION_DB.prepare(
-        "SELECT ch.external_chat_id,ch.connection_id FROM messenger_worker_chats ch " +
+        "SELECT ch.external_chat_id,ch.connection_id,ch.shipment_id,ch.client_id FROM messenger_worker_chats ch " +
         "JOIN messenger_worker_connections conn ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
         "WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive' " +
         "AND ch.enabled=1 AND conn.enabled=1 AND conn.platform='telegram' LIMIT 1",
       ).bind(profile.organization_id,requestedConnectionId,requestedChatId)
-        .first<{ external_chat_id: string; connection_id: string }>();
+        .first<{ external_chat_id: string; connection_id: string; shipment_id: string | null; client_id: string | null }>();
       if (!allowedDestination) return fail('FILE_ARCHIVE_CHAT_NOT_ALLOWED',403);
+      if (
+        (allowedDestination.shipment_id && allowedDestination.shipment_id !== folder.shipment_id) ||
+        (!allowedDestination.shipment_id && allowedDestination.client_id && allowedDestination.client_id !== folder.client_id) ||
+        (!allowedDestination.shipment_id && !allowedDestination.client_id && (folder.folder_type !== 'root' || folder.shipment_id || folder.client_id))
+      ) return fail('FILE_ARCHIVE_FOLDER_SCOPE_MISMATCH',403);
       destination = { chatId: allowedDestination.external_chat_id, connectionId: allowedDestination.connection_id };
       telegramToken = resolveMessengerSecret(env,'telegram','access') || '';
     } else {
