@@ -391,7 +391,7 @@ describe('Messenger Telegram archive runtime authorization', () => {
         return statement;
       },
     };
-    return { db: db as Parameters<typeof handleMessengerWorkerApi>[1], calls };
+    return { db: db as unknown as Parameters<typeof handleMessengerWorkerApi>[1], calls };
   };
 
   const makeRequest = (options: {
@@ -402,7 +402,7 @@ describe('Messenger Telegram archive runtime authorization', () => {
   } = {}) => {
     const url = new URL('https://customs.example/api/messenger/uploads/' + (options.connection || connectionId));
     url.searchParams.set('chatId', options.chatId || '-100123456');
-    url.searchParams.set('folderId', options.folderId || 'folder-0001-0000-4000-8000-000000000001');
+    url.searchParams.set('folderId', options.folderId || '4e4c2c24-8a72-4d27-8fa4-8a1234567890');
     return new Request(url.toString(), {
       method: 'POST',
       headers: { origin: options.origin || url.origin, 'content-type': 'application/octet-stream' },
@@ -475,7 +475,7 @@ describe('Messenger Telegram archive runtime authorization', () => {
     expect(await response?.json()).toMatchObject({ error: 'FILE_ARCHIVE_FOLDER_NOT_CONFIGURED' });
     expect(calls).toHaveLength(3);
     expect(calls[2].sql).toContain('shipment_id=?');
-    expect(calls[2].values).toEqual([profile.organization_id, 'folder-0001-0000-4000-8000-000000000001', chat.shipment_id]);
+    expect(calls[2].values).toEqual([profile.organization_id, '4e4c2c24-8a72-4d27-8fa4-8a1234567890', chat.shipment_id]);
     expect(fileManagerUpload).not.toHaveBeenCalled();
   });
 
@@ -494,7 +494,7 @@ describe('Messenger Telegram archive runtime authorization', () => {
     expect(await response?.json()).toMatchObject({ ok: true, accepted: true });
     expect(calls).toHaveLength(3);
     expect(calls[2].sql).toContain('shipment_id=?');
-    expect(calls[2].values).toEqual([profile.organization_id, 'folder-0001-0000-4000-8000-000000000001', chat.shipment_id]);
+    expect(calls[2].values).toEqual([profile.organization_id, '4e4c2c24-8a72-4d27-8fa4-8a1234567890', chat.shipment_id]);
     expect(fileManagerUpload).toHaveBeenCalledTimes(1);
     const [forwardedRequest, forwardedEnv, forwardedUrl, forwardedProfile] = fileManagerUpload.mock.calls[0];
     expect(forwardedRequest.url).toContain('/api/file-manager/uploads?');
