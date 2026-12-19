@@ -25,7 +25,6 @@ const inferType=(name:string)=>{const n=name.toLowerCase();if(/proforma|pro form
 const fileName=(d:Doc)=>String(d.original_name||d.display_name||d.storage_path?.split('/').pop()||'سند بدون نام').replace(/^[0-9a-f-]{36}-/i,'');
 const label=(type:string|null)=>TYPES.find(x=>x.v===type)?.l||'سند';
 const isImage=(d:Doc)=>/^image\//i.test(d.mime_type||'')||/\.(jpe?g|png|webp)$/i.test(fileName(d));
-const isPdf=(d:Doc)=>/application\/pdf/i.test(d.mime_type||'')||/\.pdf$/i.test(fileName(d));
 const sizeText=(n:number|null)=>!n?'':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
 const numberText=(v:string)=>normalizeDocumentExtractionDigits(v).replace(/[٬,\s]/g,'').trim();
 const jsonRequest=async<T=any>(path:string,init:RequestInit={}):Promise<T>=>{
@@ -42,7 +41,6 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  const[shipments,setShipments]=useState<Shipment[]>([]);
  const[shipmentId,setShipmentId]=useState(requestedId);
  const[docs,setDocs]=useState<Doc[]>([]);
- const[offices,setOffices]=useState<Office[]>([]);
  const[q,setQ]=useState('');
  const[type,setType]=useState('');
  const[busy,setBusy]=useState(false);
@@ -87,7 +85,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  },[requestedId]);
 
  const loadDocs=useCallback(async(id:string)=>{
-  if(!id){setDocs([]);setOffices([]);return}
+  if(!id){setDocs([]);return}
   const seq=++selectedRequest.current;setBusy(true);setError('');
   try{
    const result=await jsonRequest<any>('/api/pre-declaration/'+encodeURIComponent(id));
@@ -103,7 +101,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
     folder_id:d.folder_id||null,created_at:d.created_at||'',telegram_archive_requested:d.telegram_archive_requested===true,
    })).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
    setDocs(nextDocs);
-   const officeRows=(result.offices||[]) as Office[];setOffices(officeRows);
+   const officeRows=(result.offices||[]) as Office[];
    const officeId=result.shipment?.customs_office_id||result.saved?.customs_office_id||null;
    const office=officeRows.find(o=>o.id===officeId);
    setShipments(previous=>previous.map(s=>s.id===id?{...s,customs_office_id:officeId,customs_office_label:office? `\${office.code} · \${office.name} — \${office.city}`:'گمرک هنوز انتخاب نشده',customs_regime_label:REGIMES[result.shipment?.case_customs_regime||result.saved?.customs_regime]||'رویه انتخاب نشده',cargo_description:result.saved?.cargo_description||result.shipment?.cargo_description||s.cargo_description}:s));
