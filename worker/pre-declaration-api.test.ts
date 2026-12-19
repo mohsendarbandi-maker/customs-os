@@ -14,6 +14,7 @@ class FakeD1 implements PreDeclarationD1Database {
  shipment={id:'shipment-1',organization_id:'org-1',client_id:'client-1',registration_order_id:'order-1',customs_office_id:'office-1',case_id:'case-1',shipping_line:'Carrier',bill_of_lading_no:'BL-1',cargo_count:20,cargo_count_unit:'رول',net_weight_kg:1000,gross_weight_kg:1050,current_status:'in_transit',display_name:'محموله تست',case_registration_order_no:'RO-1',client_name:'صاحب کالا'};
  order={id:'order-1',client_id:'client-1',order_number:'RO-1',order_date:'1405/01/01',currency:'USD',value_amount:10000,net_weight_kg:1000,gross_weight_kg:1050,bank_name:'Bank',bank_branch:'Branch',bank_branch_code:'001',payment_instrument_code:'LC-1',is_closed:0};
  office={id:'office-1',code:'20100',name:'گمرک انزلی',city:'بندر انزلی',is_active:1,organization_id:null};
+ officeExists=true;
  prepared:string[]=[];
  prepare(sql:string){this.prepared.push(sql);return new Statement(sql,this)}
  async batch(statements:PreDeclarationD1Statement[]){for(const s of statements as Statement[])this.statements.push(s.sql);return []}
@@ -22,7 +23,7 @@ class FakeD1 implements PreDeclarationD1Database {
   if(sql.includes('FROM registration_orders WHERE id=?'))return this.order as T;
   if(sql.includes('FROM registration_orders WHERE organization_id=?'))return this.order as T;
   if(sql.includes('FROM shipments WHERE id=?'))return {id:'shipment-1',case_id:'case-1'} as T;
-  if(sql.includes('FROM customs_offices WHERE id=?'))return this.office as T;
+  if(sql.includes('FROM customs_offices WHERE id=?'))return (this.officeExists?this.office:null) as T|null;
   if(sql.includes('FROM shipment_customs_data'))return null;
   if(sql.includes('FROM clients'))return {name:'صاحب کالا'} as T;
   return null;
@@ -65,7 +66,7 @@ describe('pre-declaration D1 API',()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
   const cross=await handlePreDeclarationApi(request('POST',url.pathname,{customsOfficeId:'office-1',customsRegime:'import_definitive'},'https://evil.example'),db,url,profile);
   expect(cross.status).toBe(403);
-  db.first=async <T,>(sql:string)=>sql.includes('FROM customs_offices WHERE id=?')?null:null;
+  db.officeExists=false;
   const invalid=await handlePreDeclarationApi(request('POST',url.pathname,{customsOfficeId:'missing',customsRegime:'import_definitive'}),db,url,profile);
   expect(invalid.status).toBe(404);
  });
