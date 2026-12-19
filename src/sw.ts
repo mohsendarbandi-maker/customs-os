@@ -2,6 +2,7 @@
 import {clientsClaim} from 'workbox-core';
 import {cleanupOutdatedCaches,createHandlerBoundToURL,matchPrecache,precacheAndRoute} from 'workbox-precaching';
 import {registerRoute,setCatchHandler} from 'workbox-routing';
+import {CacheFirst} from 'workbox-strategies';
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -12,6 +13,15 @@ clientsClaim();
 // Workbox removes obsolete precache revisions after each successful activation.
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
+
+// Keep the self-hosted OCR engine and trained data available after first use.
+// The cache is limited to this fixed set of same-origin /ocr assets.
+registerRoute(
+  ({request,url}) => request.method === 'GET' &&
+    url.origin === self.location.origin &&
+    url.pathname.startsWith('/ocr/'),
+  new CacheFirst({cacheName:'customs-os-ocr-v1'}),
+);
 
 // Navigations use only the revisioned /index.html entry in the current precache
 // manifest. Never fall back to an independently cached, potentially stale shell.
