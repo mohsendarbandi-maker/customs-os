@@ -290,7 +290,8 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     const text = await response.text();
     const body = JSON.parse(text) as Record<string,unknown>;
     expect(response.status).toBe(200);
-    expect(body.configured).toBe(true);
+    expect(body.configured, text).toBe(true);
+    expect(body.telegramTokenConfigured).toBe(true);
     expect(body.sourceRecords).toBe(84);
     expect(db.firstQueries[0]?.sql).toContain('FROM legacy_messenger_chats');
     expect(text).not.toContain('-1001234567890');
