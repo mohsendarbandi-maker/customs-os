@@ -21,16 +21,8 @@ export function normalizeDocumentText(value: string, maxChars = 26_000): string 
 type Progress = (message: string) => void;
 export type DocumentTextExtractionOptions = { forceOcr?: boolean };
 
-const OCR_ASSET_NAMES = [
+const OCR_BOOTSTRAP_ASSETS = [
   'worker.min.js',
-  'tesseract-core.wasm.js',
-  'tesseract-core.wasm',
-  'tesseract-core-simd.wasm.js',
-  'tesseract-core-simd.wasm',
-  'tesseract-core-lstm.wasm.js',
-  'tesseract-core-lstm.wasm',
-  'tesseract-core-simd-lstm.wasm.js',
-  'tesseract-core-simd-lstm.wasm',
   'fas.traineddata.gz',
   'eng.traineddata.gz',
 ] as const;
@@ -46,24 +38,20 @@ let ocrAssetsCheck: Promise<void> | null = null;
 export async function verifyLocalOcrAssets(): Promise<void> {
   if (!ocrAssetsCheck) {
     ocrAssetsCheck = (async () => {
-      for (const name of OCR_ASSET_NAMES) {
+      for (const name of OCR_BOOTSTRAP_ASSETS) {
         const url = new URL('/ocr/' + name, window.location.origin).toString();
-        let response = await fetch(url, {
-          method: 'HEAD',
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
-
-        if (response.status === 405 || response.status === 501) {
+        let response: Response;
+        try {
+          // GET is intentional: the Workbox CacheFirst /ocr route stores the
+          // worker and language models for repeat/offline extraction. HEAD
+          // would bypass that GET-only runtime cache on every page reload.
           response = await fetch(url, {
             method: 'GET',
-            headers: { Range: 'bytes=0-0' },
             credentials: 'same-origin',
-            cache: 'no-store',
           });
-          await response.body?.cancel().catch(() => undefined);
+        } catch {
+          throw new Error('فایل OCR روی سایت در دسترس نیست: /ocr/' + name + '. اتصال اینترنت را بررسی کنید؛ فایل‌ها در اولین اجرای موفق برای استفاده‌های بعدی ذخیره می‌شوند.');
         }
-
         if (!response.ok) {
           throw new Error('فایل OCR روی سایت پیدا نشد: /ocr/' + name + ' (HTTP ' + response.status + '). نسخهٔ برنامه را تازه‌سازی کنید و دوباره تلاش کنید.');
         }
@@ -71,7 +59,10 @@ export async function verifyLocalOcrAssets(): Promise<void> {
         if (contentType.includes('text/html')) {
           throw new Error('به‌جای فایل OCR، صفحهٔ وب دریافت شد: /ocr/' + name + '. فایل‌های OCR در نسخهٔ سایت کامل منتشر نشده‌اند.');
         }
-        await response.body?.cancel().catch(() => undefined);
+        const bytes = await response.arrayBuffer();
+        if (bytes.byteLength < 1024) {
+          throw new Error('فایل OCR ناقص یا خالی است: /ocr/' + name + '. صفحه را تازه‌سازی کنید و دوباره تلاش کنید.');
+        }
       }
     })().catch((error) => {
       ocrAssetsCheck = null;
