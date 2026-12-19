@@ -15,10 +15,8 @@ const customsRegimes=[['import_definitive','واردات قطعی'],['export_def
 type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;size_bytes?:number;storage_backend?:string;file_asset_id?:string|null;folder_id?:string|null;source:'shipment_documents'|'customs_documents'};
 const fields:[string,string][]=[['vesselType','نوع کشتی'],['regNumber','شماره ثبت سفارش'],['regDate','تاریخ ثبت سفارش'],['packageCount','تعداد'],['warehouseReceiptNo','شماره قبض انبار'],['warehouseReceiptDate','تاریخ قبض انبار'],['cargoDescription','شرح کالا'],['originCountry','کشور مبدا'],['transactionCountry','کشور طرف معامله'],['deliveryTerm','شرایط تحویل'],['invoiceAmount','مبلغ کل فاکتور'],['invoiceCurrency','ارز'],['dutyRate','ماخذ حقوق ورودی'],['tariffCode','کد تعرفه کالا'],['netWeight','وزن خالص'],['grossWeight','وزن ناخالص'],['billOfLading','شماره بارنامه'],['sataCode','کد ساتا این محموله'],['insuranceIrr','بیمه (ریال)']];
 const blank:V=Object.fromEntries(fields.map(([k])=>[k,'']));
-const normalize=(x:any)=>String(x??'').trim();
 const digits=(s:string)=>s.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const weightKg=(x:any)=>{const s=digits(String(x??'')).replace(/,/g,'').replace(/٬/g,'').trim();const m=s.match(/(-?\d+(?:\.\d+)?)\s*(MT|M\/T|TONNES?|TON|T|تن|کیلوگرم|کیلو|KG|KGS|G|GRAMS?|گرم)?/i);if(!m)return '';const n=Number(m[1]);if(!Number.isFinite(n))return '';const u=String(m[2]||'').toUpperCase();return String(Math.round(/^(MT|M\/T|TONNES?|TON|T|تن)$/.test(u)?n*1000:/^(G|GRAMS?|گرم)$/.test(u)?n/1000:n))};
-const num=(x:string)=>{const n=Number(digits(x).replace(/[٬,]/g,''));return Number.isFinite(n)?n:null};
 
 const jalaliFormatter=new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn',{year:'numeric',month:'numeric',day:'numeric'});
 type JalaliParts={year:number;month:number;day:number};
