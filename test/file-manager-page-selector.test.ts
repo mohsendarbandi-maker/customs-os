@@ -31,6 +31,7 @@ describe('File Manager direct PDF page selection', () => {
 
   it('keeps the original File Manager folder sync path separate from page selection', () => {
     expect(page).toContain('picked.map(file=>createPendingFileDraft(file))');
+    expect(page).toContain('transferredFiles.map(file=>createPendingFileDraft(file))');
     expect(page).toContain("file.name}");
   });
 });
