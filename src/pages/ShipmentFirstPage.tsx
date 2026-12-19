@@ -314,7 +314,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      id:item.id,name:item.name,displayName:item.displayName,documentType:item.documentType,
      tags:item.tags,operationSections:item.operationSections,mimeType:item.mimeType,
      sizeBytes:item.sizeBytes,pageCount:item.pageCount,storagePath:item.storagePath,
-     uploadedBy:item.uploadedBy,extractedFields:item.extractedFields,
+     uploadedBy:item.uploadedBy,extractedFields:item.extractedFields,pageSelection:item.pageSelection,
     }));
     formDraft.saveDraftNow();
     const transferId=await createAppFileTransfer(pendingDocuments.map(item=>item.file),'pdf-studio',{
@@ -365,9 +365,11 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      uploadStatus:isEdited||!item.storagePath?'uploading':'ready',
      uploadedBy:String(item.uploadedBy||profile.id),
      extractedFields:item.extractedFields&&typeof item.extractedFields==='object'?item.extractedFields as Record<string,string>:undefined,
+     pageSelection:!isEdited&&Array.isArray(item.pageSelection)?(()=>{try{return validatePdfPageSelection(item.pageSelection,pageCount)}catch{return undefined}})():undefined,
     });
    }
    setPendingDocuments(restored);
+   setPageSelectorDocumentId('');setPageSelectorPages([]);setPageSelectorError('');
    setSelectedBillOfLadingId(restored.some(item=>item.id===selectedId)?selectedId:'');
    const edited=restored.find(item=>item.id===editedDocumentId)!;
    setPreviewBillOfLadingId(edited.id);setPreviewBillOfLadingUrl(edited.previewUrl);
