@@ -1,6 +1,7 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
+import { handleWebRtcIceApi } from './webrtc-ice-api';
 import { brokerEnrollmentPage, handleBrokerEnrollmentApi } from './broker-enrollment-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handleRemindersApi } from './reminders-api';
@@ -822,58 +823,7 @@ export default {
       }
     }
     if (url.pathname === '/api/webrtc/ice') {
-      if (request.method !== 'GET') {
-        return request.method === 'OPTIONS' ? new Response(null, { status: 204 }) : json({ error: 'Method not allowed' }, 405);
-      }
-
-      const authorization = request.headers.get('Authorization') || request.headers.get('authorization') || '';
-      const apikey = request.headers.get('apikey') || '';
-      if (!authorization || !apikey) return json({ error: 'احراز هویت تماس انجام نشد.' }, 401);
-
-      try {
-        const authCheck = await fetch(env.SUPABASE_URL.replace(/\/$/, '') + '/auth/v1/user', {
-          headers: { Authorization: authorization, apikey },
-        });
-        if (!authCheck.ok) return json({ error: 'نشست کاربر معتبر نیست.' }, 401);
-
-        const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
-          { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
-        ];
-
-        let turnAvailable = false;
-
-        if (env.TURN_API_TOKEN_V2 && env.TURN_KEY_ID_V2) {
-          const turnResponse = await fetch(
-            'https://rtc.live.cloudflare.com/v1/turn/keys/' + encodeURIComponent(env.TURN_KEY_ID_V2) + '/credentials/generate-ice-servers',
-            {
-              method: 'POST',
-              headers: {
-                Authorization: 'Bearer ' + env.TURN_API_TOKEN_V2,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({ ttl: 3600 }),
-            },
-          );
-          if (turnResponse.ok) {
-            const turnData = await turnResponse.json() as { iceServers?: Array<{ urls: string | string[]; username?: string; credential?: string }> };
-            if (Array.isArray(turnData.iceServers)) {
-              iceServers.push(...turnData.iceServers);
-              turnAvailable = turnData.iceServers.length > 0;
-            }
-          } else {
-            const detail = await turnResponse.text().catch(() => '');
-            console.error('[WebRTC] TURN credential generation failed:', turnResponse.status, detail.slice(0, 500));
-          }
-        }
-
-        return new Response(JSON.stringify({ iceServers, turn_available: turnAvailable, expires_in: 3600 }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-        });
-      } catch (error) {
-        console.error('[WebRTC] ICE endpoint failed:', error);
-        return json({ error: 'سرویس ارتباط صوتی در دسترس نیست.' }, 503);
-      }
+      return await handleWebRtcIceApi(request, url, env);
     }
 
     if (url.pathname.startsWith('/api/messenger/') || url.pathname.startsWith('/webhooks/messenger/')) {
