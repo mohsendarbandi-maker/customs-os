@@ -48,7 +48,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  const[uploading,setUploading]=useState(false);
  const[error,setError]=useState('');
  const[message,setMessage]=useState('');
- const[inputFiles,setInputFiles]=useState<File[]>([]);
+
  const[tagInput,setTagInput]=useState('');
  const[selected,setSelected]=useState<Doc|null>(null);
  const[previewUrl,setPreviewUrl]=useState('');
@@ -60,6 +60,8 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  const[metadataForm,setMetadataForm]=useState({document_type:'',document_number:'',issue_date:'',issue_date_shamsi:'',invoice_amount:'',invoice_currency:''});
  const[inputRef]=useState(()=>React.createRef<HTMLInputElement>());
  const selectedRequest=useRef(0);
+ const selectedShipmentRef=useRef(shipmentId);
+ selectedShipmentRef.current=shipmentId;
  const tags=useMemo(()=>[...new Set(tagInput.split(',').map(x=>x.trim()).filter(Boolean))].slice(0,20),[tagInput]);
  const current=shipments.find(x=>x.id===shipmentId)||null;
  const filtered=useMemo(()=>docs.filter(d=>{const n=fileName(d),t=d.document_type||inferType(n);return(!type||t===type)&&(!q||\`\${n} \${label(t)}\`.toLocaleLowerCase().includes(q.toLocaleLowerCase()))}),[docs,q,type]);
@@ -76,12 +78,12 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
    }
    const rows:Shipment[]=items.map(x=>({id:String(x.id),case_id:x.case_id||null,bill_of_lading_no:x.bill_of_lading_no||null,vessel_name:x.vessel_name||'',quantity:x.cargo_count==null?null:Number(x.cargo_count),quantity_unit:x.cargo_count_unit||'',cargo_owner:x.client_name||'',cargo_description:x.cargo_description||'',display_name:x.display_name||'محموله',customs_office_id:x.customs_office_id||null,customs_office_label:'در حال دریافت اطلاعات گمرکی…',customs_regime_label:REGIMES[x.customs_regime]||'رویه انتخاب نشده'}));
    setShipments(rows);
-   const chosen=rows.some(x=>x.id===shipmentId)?shipmentId:requestedId&&rows.some(x=>x.id===requestedId)?requestedId:rows[0]?.id||'';
-   if(chosen!==shipmentId)setShipmentId(chosen);
+   const chosen=rows.some(x=>x.id===selectedShipmentRef.current)?selectedShipmentRef.current:requestedId&&rows.some(x=>x.id===requestedId)?requestedId:rows[0]?.id||'';
+   if(chosen!==selectedShipmentRef.current)setShipmentId(chosen);
    if(!chosen)setMessage('هیچ محموله‌ای برای این سازمان ثبت نشده است.');
   }catch(e){setError(e instanceof Error?e.message:'دریافت محموله‌ها از D1 ناموفق بود.')}
   finally{setBusy(false)}
- },[requestedId,shipmentId]);
+ },[requestedId]);
 
  const loadDocs=useCallback(async(id:string)=>{
   if(!id){setDocs([]);setOffices([]);return}
@@ -107,7 +109,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
   }catch(e){if(seq===selectedRequest.current)setError(e instanceof Error?e.message:'دریافت اسناد محموله از D1 ناموفق بود.')}
   finally{if(seq===selectedRequest.current)setBusy(false)}
  },[]);
- useEffect(()=>{void loadShipments()},[]);
+ useEffect(()=>{void loadShipments()},[loadShipments]);
  useEffect(()=>{if(shipmentId){setParams(p=>{const next=new URLSearchParams(p);next.set('shipmentId',shipmentId);return next},{replace:true});void loadDocs(shipmentId)}else setDocs([])},[shipmentId,loadDocs,setParams]);
  useEffect(()=>()=>{if(previewUrl)URL.revokeObjectURL(previewUrl)},[previewUrl]);
 
@@ -134,7 +136,6 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
    }
    await loadDocs(current.id);
    setMessage(completed+' فایل در D1 ثبت و در آرشیو تلگرام ذخیره شد.'+(failures.length?' موارد ناموفق: '+failures.join('؛ '):''));
-   setInputFiles([]);
   }catch(e){setError(e instanceof Error?e.message:'آپلود فایل ناموفق بود.')}
   finally{setUploading(false)}
  };
@@ -214,7 +215,6 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
      <input ref={inputRef} hidden type="file" multiple accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';if(files.length)void upload(files)}}/>
     </div>
     <label className="mt-3 block"><span className="mb-1 block text-xs font-bold app-muted">برچسب‌های اسناد (اختیاری)</span><input value={tagInput} onChange={e=>setTagInput(e.target.value)} disabled={uploading} placeholder="بارنامه، فاکتور، قبض انبار، گواهی مبدأ" className="w-full rounded-xl border app-border bg-[var(--surface)] px-3 py-2 text-sm"/></label>
-    {inputFiles.length>0&&<div className="mt-3 flex flex-wrap justify-between gap-2 rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs">{inputFiles.length} فایل انتخاب شده: {inputFiles.map(x=>x.name).join('، ')}</div><div className="flex gap-2"><button onClick={()=>void upload(inputFiles)} disabled={uploading} className="rounded-lg bg-[var(--primary)] text-white px-3 py-2 text-xs">تلاش دوباره</button><button onClick={()=>setInputFiles([])} className="rounded-lg border app-border px-3 py-2 text-xs">لغو</button></div></div>}
     {current&&<div className="mt-4 grid grid-cols-2 md:grid-cols-5 gap-2 text-sm"><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">نام محموله</span><b>{current.display_name}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">صاحب کالا</span><b>{current.cargo_owner||'—'}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">تعداد</span><b>{current.quantity??'—'} {current.quantity_unit}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">کشتی</span><b>{current.vessel_name||'—'}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">مدارک پایه ناقص</span><b className={missing.length?'text-amber-600':'text-emerald-600'}>{missing.length?missing.length+' مورد':'کامل'}</b></div></div>}
    </section>
    {current&&<section className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4"><div className="font-black text-sm">وضعیت مدارک پایه</div><div className="text-xs mt-1">{missing.length?missing.map(label).join('، '):'همه مدارک پایه ثبت شده‌اند'}.</div><div className="text-[11px] app-muted mt-1">این هشدار است و آپلود سند را اجباری نمی‌کند.</div></section>}
