@@ -53,13 +53,13 @@ describe('pre-declaration D1 API',()=>{
  it('saves customs data and synchronizes the shipment and case office in one D1 batch',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
   const response=await handlePreDeclarationApi(request('POST',url.pathname,{
-   customsOfficeId:'office-1',customsRegime:'import_definitive',
+   customsOfficeId:'office-1',customsRegime:'import_definitive',registrationOrderId:'order-1',
    values:{warehouseReceiptNo:'WH-1',packageCount:'20',netWeight:'1000',grossWeight:'1050',sataCode:'SATA-1'},
    needed:'گواهی مبدأ',sourceMethod:'manual',
   }),db,url,profile);
   expect(response.status).toBe(200);
   expect(db.statements.some(sql=>sql.includes('INSERT INTO shipment_customs_data'))).toBe(true);
-  expect(db.statements.some(sql=>sql.includes('UPDATE shipments SET customs_office_id'))).toBe(true);
+  expect(db.statements.some(sql=>sql.includes('UPDATE shipments SET customs_office_id')&&sql.includes('registration_order_id=COALESCE'))).toBe(true);
   expect(db.statements.some(sql=>sql.includes('UPDATE cases SET customs_office_id'))).toBe(true);
  });
  it('rejects cross-origin writes and invalid customs offices',async()=>{
