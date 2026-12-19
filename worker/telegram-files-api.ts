@@ -187,8 +187,8 @@ export const handleTelegramFileDownload = async (
     try {
       lookupResponse = await lookupRequests[attempt]();
       if (lookupResponse.ok || (lookupResponse.status >= 400 && lookupResponse.status < 500)) break;
+      lookupFailureType = 'Http' + lookupResponse.status;
       lookupResponse = null;
-      lookupFailureType = 'Http' + (lookupResponse?.status || '5xx');
     } catch (error) {
       lookupFailureType = error instanceof Error ? error.name : 'UnknownError';
       lookupWasTimeout = lookupFailureType === 'AbortError';
