@@ -417,6 +417,36 @@ const deleteEmptyFolder = async (
   return json({ok:true,deleted:true,id});
 };
 
+type PdfPageSelectionMetadata = {
+  pageNumber: number;
+  label: string;
+  rotation: number;
+  order: number;
+};
+
+const normalizePdfPageSelection = (value: unknown): PdfPageSelectionMetadata[] | null => {
+  if (!Array.isArray(value) || value.length > 500) return null;
+  const pages: PdfPageSelectionMetadata[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const candidate = entry as Record<string, unknown>;
+    const pageNumber = Number(candidate.pageNumber);
+    const order = Number(candidate.order);
+    const rotation = Number(candidate.rotation ?? 0);
+    const label = typeof candidate.label === 'string'
+      ? candidate.label.normalize('NFKC').trim().slice(0, 120)
+      : '';
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000) return null;
+    if (!Number.isSafeInteger(order) || order < 0 || order >= 500) return null;
+    if (![0, 90, 180, 270].includes(rotation) || !label) return null;
+    pages.push({ pageNumber, label, rotation, order });
+  }
+  const pageNumbers = new Set(pages.map(page => page.pageNumber));
+  const orders = new Set(pages.map(page => page.order));
+  if (pageNumbers.size !== pages.length || orders.size !== pages.length) return null;
+  return pages.sort((a, b) => a.order - b.order);
+};
+
 const updateFileMetadata = async (
   db: FileManagerD1Database,
   request: Request,
@@ -439,6 +469,12 @@ const updateFileMetadata = async (
     const name = cleanFolderName(body.document_name);
     if (!name) return fail('INVALID_DOCUMENT_NAME',400);
     metadata.documentName = name;
+  }
+  if (body.page_selection !== undefined) {
+    const pageSelection = normalizePdfPageSelection(body.page_selection);
+    if (!pageSelection) return fail('INVALID_PDF_PAGE_SELECTION',400);
+    if (pageSelection.length) metadata.pageSelection = pageSelection;
+    else delete metadata.pageSelection;
   }
   metadata.documentType = documentType;
   metadata.customsOperationSections = operationSections;
