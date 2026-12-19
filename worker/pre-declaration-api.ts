@@ -48,7 +48,7 @@ const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,
   db.prepare('SELECT id,shipment_id,document_name,original_file_name,storage_path,mime_type,file_size_bytes AS size_bytes,storage_backend,file_asset_id,folder_id,created_at,extraction_status,extraction_error FROM shipment_documents WHERE shipment_id=? AND organization_id=? AND COALESCE(is_archived,0)=0 ORDER BY created_at ASC').bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
   db.prepare('SELECT id,shipment_id,display_name,original_name,storage_path,mime_type,size_bytes,storage_backend,file_asset_id,folder_id,created_at,extraction AS extraction_json FROM customs_documents WHERE shipment_id=? AND organization_id=? AND COALESCE(is_archived,0)=0 ORDER BY created_at ASC').bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
   db.prepare('SELECT * FROM shipment_customs_data WHERE shipment_id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<Record<string,unknown>>(),
-  db.prepare('SELECT id,code,name,city,is_active,organization_id FROM customs_offices WHERE is_active=1 OR id=? ORDER BY name').bind(shipment.customs_office_id||'').all<Record<string,unknown>>(),
+  db.prepare('SELECT id,code,name,city,is_active,organization_id FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?) AND (is_active=1 OR id=?) ORDER BY name').bind(profile.organization_id,shipment.customs_office_id||'').all<Record<string,unknown>>(),
   selectOrder(db,profile.organization_id,shipment,orderNumber),
  ]);
  const canonicalDocs=canonical.results.map(d=>({...d,document_name:d.document_name||d.original_file_name||'سند',original_file_name:d.original_file_name||d.document_name||'سند',source:'shipment_documents'}));
@@ -64,7 +64,7 @@ const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDec
  const regime=normalize(body.customsRegime,50);
  if(!officeId)return fail('CUSTOMS_OFFICE_REQUIRED',422);
  if(!regime||!REGIMES.has(regime))return fail('INVALID_CUSTOMS_REGIME',422);
- const office=await db.prepare('SELECT id FROM customs_offices WHERE id=? AND is_active=1 LIMIT 1').bind(officeId).first<{id:string}>();
+ const office=await db.prepare('SELECT id FROM customs_offices WHERE id=? AND is_active=1 AND (organization_id IS NULL OR organization_id=?) LIMIT 1').bind(officeId,profile.organization_id).first<{id:string}>();
  if(!office)return fail('CUSTOMS_OFFICE_NOT_FOUND',404);
  const raw=body.values&&typeof body.values==='object'&&!Array.isArray(body.values)?body.values as Record<string,unknown>:{};
  const text=(key:string,max=1000)=>normalize(raw[key],max);
