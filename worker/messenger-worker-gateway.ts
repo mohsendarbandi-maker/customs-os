@@ -199,8 +199,8 @@ async function saveMessengerInbound(
 ): Promise<void> {
   const now = new Date().toISOString();
   const existing = await db.prepare(
-    'SELECT id,conversation_id,enabled FROM messenger_worker_chats WHERE connection_id=? AND external_chat_id=?',
-  ).bind(connection.id, chatId).first<{ id: string; conversation_id: string | null; enabled: number }>();
+    'SELECT id,conversation_id,enabled,purpose FROM messenger_worker_chats WHERE connection_id=? AND external_chat_id=?',
+  ).bind(connection.id, chatId).first<{ id: string; conversation_id: string | null; enabled: number; purpose: string }>();
   if (!existing) {
     await db.prepare(
       'INSERT OR IGNORE INTO messenger_worker_chats ' +
@@ -224,7 +224,7 @@ async function saveMessengerInbound(
   ).run();
 
   const bridgeBody = text || (media ? '📎 فایل دریافت شد: ' + media.name : '');
-  if (existing?.enabled && existing.conversation_id && bridgeBody) {
+  if (existing?.enabled && existing.purpose === 'inbox' && existing.conversation_id && bridgeBody) {
     const conversation = await db.prepare(
       'SELECT id FROM chat_v2_conversations WHERE id=? AND organization_id=? AND deleted_at IS NULL LIMIT 1',
     ).bind(existing.conversation_id, connection.organization_id).first<{ id: string }>();
@@ -932,21 +932,22 @@ async function processMessengerDailyReports(
   }
 }
 
-async function processMessengerDeliveryOutbox(db: MessengerDatabase, env: MessengerWorkerEnv): Promise<void> {
+export async function processMessengerDeliveryOutbox(db: MessengerDatabase, env: MessengerWorkerEnv, onlyMessageId?: string): Promise<void> {
   const now = new Date().toISOString();
   const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
   const rows = await db.prepare(
     "SELECT id,organization_id,connection_id,messenger_chat_id,chat_message_id,external_chat_id,attempt_count,status " +
     "FROM messenger_worker_delivery_outbox WHERE attempt_count<12 AND " +
     "((status IN ('queued','failed') AND next_attempt_at<=?) OR (status='sending' AND updated_at<?)) " +
-    "ORDER BY created_at,id LIMIT 50",
-  ).bind(now, staleBefore).all<MessengerOutboxRow>();
+    "AND (? IS NULL OR chat_message_id=?) ORDER BY created_at,id LIMIT 50",
+  ).bind(now, staleBefore, onlyMessageId || null, onlyMessageId || null).all<MessengerOutboxRow>();
   for (const row of rows.results) {
     const claim = await db.prepare(
       "UPDATE messenger_worker_delivery_outbox SET status='sending',attempt_count=attempt_count+1," +
       "last_error_code=CASE WHEN status='sending' THEN 'STALE_DELIVERY_RECOVERED' ELSE NULL END,updated_at=? " +
-      "WHERE id=? AND attempt_count<12 AND ((status IN ('queued','failed') AND next_attempt_at<=?) OR (status='sending' AND updated_at<?))",
-    ).bind(now, row.id, now, staleBefore).run();
+      "WHERE id=? AND attempt_count<12 AND ((status IN ('queued','failed') AND next_attempt_at<=?) OR (status='sending' AND updated_at<?)) " +
+      "AND (? IS NULL OR chat_message_id=?)",
+    ).bind(now, row.id, now, staleBefore, onlyMessageId || null, onlyMessageId || null).run();
     if (!Number(claim.meta?.changes || 0)) continue;
     try {
       const message = await db.prepare(

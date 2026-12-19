@@ -1,3 +1,5 @@
+import { processMessengerDeliveryOutbox } from './messenger-worker-gateway';
+import type { MessengerWorkerEnv } from './messenger-worker-secrets';
 export interface ChatV2Statement {
   bind(...values: unknown[]): ChatV2Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -109,7 +111,8 @@ async function listConversations(db:ChatV2Database,p:ChatV2Profile){
       '(SELECT COUNT(*) FROM chat_v2_messages x WHERE x.conversation_id=c.id AND x.organization_id=c.organization_id AND x.deleted_at IS NULL AND x.sender_id<>? AND (m.last_read_at IS NULL OR x.created_at>m.last_read_at) AND NOT EXISTS(SELECT 1 FROM chat_v2_user_states us WHERE us.message_id=x.id AND us.user_id=? AND us.deleted_at IS NOT NULL)) AS unread_count,'+
       '(SELECT p.id FROM chat_v2_members z LEFT JOIN profiles p ON p.id=z.user_id AND p.organization_id=z.organization_id WHERE z.conversation_id=c.id AND z.organization_id=c.organization_id AND z.user_id<>? AND z.left_at IS NULL AND z.deleted_at IS NULL LIMIT 1) AS display_user_id,'+
       '(SELECT p.full_name FROM chat_v2_members z LEFT JOIN profiles p ON p.id=z.user_id AND p.organization_id=z.organization_id WHERE z.conversation_id=c.id AND z.organization_id=c.organization_id AND z.user_id<>? AND z.left_at IS NULL AND z.deleted_at IS NULL LIMIT 1) AS display_name,'+
-      '(SELECT p.phone FROM chat_v2_members z LEFT JOIN profiles p ON p.id=z.user_id AND p.organization_id=z.organization_id WHERE z.conversation_id=c.id AND z.organization_id=c.organization_id AND z.user_id<>? AND z.left_at IS NULL AND z.deleted_at IS NULL LIMIT 1) AS display_phone '+
+      '(SELECT p.phone FROM chat_v2_members z LEFT JOIN profiles p ON p.id=z.user_id AND p.organization_id=z.organization_id WHERE z.conversation_id=c.id AND z.organization_id=c.organization_id AND z.user_id<>? AND z.left_at IS NULL AND z.deleted_at IS NULL LIMIT 1) AS display_phone,'+
+      '(SELECT conn.platform FROM messenger_worker_chats mc JOIN messenger_worker_connections conn ON conn.id=mc.connection_id AND conn.organization_id=mc.organization_id WHERE mc.organization_id=c.organization_id AND mc.conversation_id=c.id AND mc.enabled=1 AND mc.purpose=\'inbox\' AND conn.enabled=1 ORDER BY mc.updated_at DESC LIMIT 1) AS external_platform '+
       'FROM chat_v2_conversations c JOIN chat_v2_members m ON m.conversation_id=c.id AND m.organization_id=c.organization_id '+
       'WHERE c.organization_id=? AND c.deleted_at IS NULL AND c.hierarchy_kind=\'regular\' AND m.user_id=? AND m.left_at IS NULL AND m.deleted_at IS NULL ORDER BY COALESCE(last_message_created_at,c.updated_at) DESC,c.id DESC LIMIT 100',
     ).bind(p.id,p.id,p.id,p.id,p.id,p.id,p.id,p.organization_id,p.id).all<Obj>();
@@ -199,7 +202,8 @@ async function listMessages(db:ChatV2Database,u:URL,cid:string,p:ChatV2Profile){
     return json({ok:true,messages:await enrich(db,rows,p),hasMore:rows.length===n});
   }catch{return fail('CHAT_MESSAGES_UNAVAILABLE',503);}
 }
-async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profile,messengerPortEnabled=false){
+async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profile,env?:MessengerWorkerEnv){
+  const messengerPortEnabled=env?.MESSENGER_PORT_ENABLED==='true';
   const b=await readObject(r);if(b instanceof Response)return b;
   if(!await member(db,cid,p))return fail('CHAT_CONVERSATION_NOT_FOUND',404);
   const clientUuid=clean(b.p_client_uuid??b.clientUuid,64);
@@ -228,10 +232,13 @@ async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profil
         "SELECT lower(hex(randomblob(16))),mc.organization_id,mc.connection_id,mc.id,?,mc.external_chat_id,'queued',0,?,?,? " +
         "FROM messenger_worker_chats mc JOIN messenger_worker_connections conn ON conn.id=mc.connection_id AND conn.organization_id=mc.organization_id " +
         "WHERE mc.organization_id=? AND mc.conversation_id=? AND mc.enabled=1 AND conn.enabled=1 " +
-        "AND mc.purpose IN ('inbox','shipment_notifications','shipment')"
+        "AND mc.purpose='inbox'"
       ).bind(mid,at,at,at,p.organization_id,cid));
     }
     await db.batch(statements);
+    // Deliver mapped Telegram/Bale conversations immediately from the website chat.
+    // The durable outbox remains the retry source if the provider is temporarily unavailable.
+    if(messengerPortEnabled&&env) await processMessengerDeliveryOutbox(db,env,mid).catch(()=>undefined);
     const saved=await messageRow(db,mid,p);
     return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_MESSAGE_NOT_CONFIRMED',500);
   }catch{return fail('CHAT_MESSAGE_CREATE_FAILED',500);}
@@ -431,7 +438,7 @@ async function shareShipment(r:Request,db:ChatV2Database,cid:string,sid:string,p
   const saved=await messageRow(db,mid,p);
   return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_SHIPMENT_UPDATE_FAILED',500);
 }
-export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2Profile,env?:{MESSENGER_PORT_ENABLED?:string}):Promise<Response>{
+export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2Profile,env?:MessengerWorkerEnv):Promise<Response>{
   if(!sameOrigin(r,u))return fail('ORIGIN_FORBIDDEN',403);
   if(!allowed(p))return fail('FORBIDDEN',403);
   const path=u.pathname;
@@ -473,7 +480,7 @@ export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2
     if(action==='members'&&r.method==='POST')return addMember(r,db,cid,p);
     if(action==='read'&&r.method==='POST'){const b=await readObject(r);if(b instanceof Response)return b;return markConversationRead(db,cid,clean(b.messageId??b.message_id,128),p);}
     if(action==='messages'&&r.method==='GET')return listMessages(db,u,cid,p);
-    if(action==='messages'&&r.method==='POST')return sendMessage(r,db,cid,p,env?.MESSENGER_PORT_ENABLED==='true');
+    if(action==='messages'&&r.method==='POST')return sendMessage(r,db,cid,p,env);
     return fail('METHOD_NOT_ALLOWED',405);
   }
   const msg=path.match(/^\/api\/chat\/v2\/messages\/([^/]+)(?:\/(mentions|delivered|read|played|reactions|pin|star|forward))?$/);
