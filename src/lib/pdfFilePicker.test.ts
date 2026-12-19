@@ -29,4 +29,11 @@ describe('shared PDF file picker', () => {
     expect(renamePickerFile(file, 'invoice.pdf')).toBe(file);
     expect(renamePickerFile(file, 'custom-name').name).toBe('custom-name.pdf');
   });
+  it('preserves webkitRelativePath when a directory item is renamed', () => {
+    const file = new File(['source'], 'invoice.pdf', { type: 'application/pdf' }) as File & { webkitRelativePath?: string };
+    Object.defineProperty(file, 'webkitRelativePath', { configurable: true, value: 'Vendor/Shipment/invoice.pdf' });
+    const renamed = renamePickerFile(file, 'invoice-scanned') as File & { webkitRelativePath?: string };
+    expect(renamed.name).toBe('invoice-scanned.pdf');
+    expect(renamed.webkitRelativePath).toBe('Vendor/Shipment/invoice.pdf');
+  });
 });
