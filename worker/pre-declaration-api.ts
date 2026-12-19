@@ -91,7 +91,7 @@ const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,
 };
 const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{
  if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('PRE_DECLARATION_WRITE_FORBIDDEN',403);
- const shipment=await db.prepare('SELECT s.id,s.case_id,s.registration_order_id,COALESCE(s.client_id,c.client_id) AS client_id FROM shipments s LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id WHERE s.id=? AND s.organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<{id:string;case_id:string|null;registration_order_id:string|null;client_id:string|null}>();
+ const shipment=await db.prepare('SELECT id,case_id FROM shipments WHERE id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<{id:string;case_id:string|null}>();
  if(!shipment)return fail('SHIPMENT_NOT_FOUND',404);
  const officeId=normalize(body.customsOfficeId,128);
  const regime=normalize(body.customsRegime,50);
@@ -99,14 +99,7 @@ const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDec
  if(!regime||!REGIMES.has(regime))return fail('INVALID_CUSTOMS_REGIME',422);
  const office=await db.prepare('SELECT id FROM customs_offices WHERE id=? AND is_active=1 AND (organization_id IS NULL OR organization_id=?) LIMIT 1').bind(officeId,profile.organization_id).first<{id:string}>();
  if(!office)return fail('CUSTOMS_OFFICE_NOT_FOUND',404);
- const registrationOrderId=normalize(body.registrationOrderId,128);
- if(registrationOrderId){
-  const order=await db.prepare('SELECT id,client_id,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1').bind(registrationOrderId,profile.organization_id).first<{id:string;client_id:string|null;is_closed:number|boolean|null}>();
-  if(!order)return fail('REGISTRATION_ORDER_NOT_FOUND',404);
-  if(order.is_closed)return fail('REGISTRATION_ORDER_CLOSED',409);
-  if(order.client_id&&shipment.client_id&&order.client_id!==shipment.client_id)return fail('REGISTRATION_ORDER_CLIENT_MISMATCH',409);
-  if(shipment.registration_order_id&&shipment.registration_order_id!==registrationOrderId)return fail('SHIPMENT_ALREADY_LINKED_TO_DIFFERENT_ORDER',409);
- }
+
  const raw=body.values&&typeof body.values==='object'&&!Array.isArray(body.values)?body.values as Record<string,unknown>:{};
  const text=(key:string,max=1000)=>normalize(raw[key],max);
  const numeric=(key:string)=>parseNumber(raw[key]);
@@ -126,9 +119,9 @@ const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDec
  const updates=columns.filter(k=>k!=='customs_office_id'&&k!=='customs_regime').map(k=>k+'=excluded.'+k).join(',');
  const insert=db.prepare('INSERT INTO shipment_customs_data (shipment_id,organization_id,'+columns.join(',')+',created_by,created_at,updated_at) VALUES ('+Array(2+columns.length+3).fill('?').join(',')+') ON CONFLICT(shipment_id) DO UPDATE SET '+updates+',customs_office_id=excluded.customs_office_id,customs_regime=excluded.customs_regime,updated_at=excluded.updated_at')
   .bind(shipmentId,profile.organization_id,...columns.map(k=>(values as Record<string,unknown>)[k]),profile.id,now,now);
- const statements=[insert,db.prepare('UPDATE shipments SET customs_office_id=?,registration_order_id=COALESCE(?,registration_order_id),updated_at=? WHERE id=? AND organization_id=?').bind(officeId,registrationOrderId,now,shipmentId,profile.organization_id)];
+ const statements=[insert,db.prepare('UPDATE shipments SET customs_office_id=?,updated_at=? WHERE id=? AND organization_id=?').bind(officeId,now,shipmentId,profile.organization_id)];
  if(shipment.case_id)statements.push(db.prepare('UPDATE cases SET customs_office_id=?,customs_regime=?,updated_at=? WHERE id=? AND organization_id=?').bind(officeId,regime,now,shipment.case_id,profile.organization_id));
- statements.push(db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'update','shipment_customs_data',shipmentId,JSON.stringify({...values,shipment_id:shipmentId,registration_order_id:registrationOrderId||shipment.registration_order_id||null}),request.headers.get('cf-ray')||crypto.randomUUID()));
+ statements.push(db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'update','shipment_customs_data',shipmentId,JSON.stringify({...values,shipment_id:shipmentId}),request.headers.get('cf-ray')||crypto.randomUUID()));
  await db.batch(statements);
  return json({ok:true,saved:true});
 };
