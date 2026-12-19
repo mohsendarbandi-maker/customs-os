@@ -53,6 +53,8 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  const[type,setType]=useState('');
  const[busy,setBusy]=useState(false);
  const[uploading,setUploading]=useState(false);
+ const[stagedUploads,setStagedUploads]=useState<StagedCustomsDocumentUpload[]>([]);
+ const[pageSelectorOpenId,setPageSelectorOpenId]=useState('');
  const[error,setError]=useState('');
  const[message,setMessage]=useState('');
 
