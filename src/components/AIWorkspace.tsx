@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, CheckCircle2, FileText, Loader2, Paperclip, Send, Sparkles, X } from 'lucide-react';
 import { generateWithCloudflareAi, type CloudflareAiFormField } from '../lib/cloudflareAi';
+import { FilePicker, type FilePickerHandle } from './FilePicker';
+import { AI_WORKSPACE_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
 
 type Message = { id: string; role: 'user' | 'assistant'; text: string };
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -146,6 +148,7 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const filePickerRef = useRef<FilePickerHandle | null>(null);
 
   useEffect(() => {
     if (open && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -362,9 +365,13 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
                 </label>
               )}
               <div className="ai-chat-composer">
-                <input ref={fileInputRef} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" className="hidden"
-                  onChange={event => { selectFile(event.target.files?.[0] || null); event.currentTarget.value = ''; }} />
-                <button type="button" className="ai-composer-icon" onClick={() => fileInputRef.current?.click()} disabled={busy} aria-label="پیوست PDF یا تصویر"><Paperclip size={17} /></button>
+                {AI_WORKSPACE_PICKER_ENABLED ? (
+                  <FilePicker ref={filePickerRef} accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" multiple={false} allowPageSelection initialOutputMode="original" onFilesSelected={(files) => selectFile(files[0] || null)}/>
+                ) : (
+                  <input ref={fileInputRef} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" className="hidden"
+                    onChange={event => { selectFile(event.target.files?.[0] || null); event.currentTarget.value = ''; }} />
+                )}
+                <button type="button" className="ai-composer-icon" onClick={() => AI_WORKSPACE_PICKER_ENABLED ? filePickerRef.current?.open() : fileInputRef.current?.click()} disabled={busy} aria-label="پیوست PDF یا تصویر"><Paperclip size={17} /></button>
                 <textarea className="ai-chat-input" rows={1} value={query} onChange={event => setQuery(event.target.value)}
                   onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send('chat'); } }}
                   placeholder="پیام خود را بنویسید…" aria-label="متن پیام به دستیار" />
