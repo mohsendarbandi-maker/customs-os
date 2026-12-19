@@ -114,7 +114,7 @@ describe('Cloudflare Telegram file recovery', () => {
     db.row = stored;
     let lookupCalls = 0;
     const fetcher: typeof fetch = async (input) => {
-      if (String(input).endsWith('/getFile')) {
+      if (String(input).includes('/getFile')) {
         lookupCalls += 1;
         throw new TypeError('network unavailable');
       }
@@ -131,7 +131,7 @@ describe('Cloudflare Telegram file recovery', () => {
       retryable: true,
       stage: 'telegram_get_file',
     });
-    expect(lookupCalls).toBe(2);
+    expect(lookupCalls).toBe(4);
   });
 
   it('does not query D1 for cross-origin download requests', async () => {
