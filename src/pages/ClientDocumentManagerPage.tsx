@@ -3,7 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
 import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
 import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
-import { buildPdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
+import { buildPdfPageSelection, validatePdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
 import {ArrowRight,Download,FileText,Loader2,Trash2,Upload} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {supabase} from '../lib/supabase';
@@ -24,6 +24,15 @@ export const ClientDocumentManagerPage:React.FC=()=>{const[clients,setClients]=u
  useEffect(()=>{void loadClients().catch(e=>setError(e.message))},[]);useEffect(()=>{void loadDocs(selected).catch(e=>setError(e.message))},[selected]);
  const upload=async(files:File[],customName='')=>{
   if(!files.length||!selected)return;
+  if(isCloudflareD1AuthHost()&&PDF_PAGE_SELECTOR_UPLOADS_ENABLED){
+   const staged=files.map(file=>({id:crypto.randomUUID(),clientId:selected,file,pages:[],pageLoading:false,documentName:files.length===1&&customName?customName:file.name,tags:uploadTags} satisfies StagedClientDocument));
+   setStagedClientDocuments(previous=>[...previous,...staged]);
+   setPendingFiles([]);
+   setDocumentName('');
+   setError('');
+   setMessage(staged.length+' فایل برای انتخاب صفحات مربوط آماده شد؛ فایل اصلی پس از تأیید کامل و بدون تغییر آرشیو خواهد شد.');
+   return;
+  }
   setBusy(true);setError('');setMessage('');
   let completed=0;
   try{
@@ -62,6 +71,93 @@ export const ClientDocumentManagerPage:React.FC=()=>{const[clients,setClients]=u
   }catch(e:any){await loadDocs(selected);setError(e?.message||'آپلود در آرشیو تلگرام ناموفق بود');if(completed)setMessage(`${completed} مدرک ذخیره شد؛ فایل‌های باقی‌مانده در صف هستند.`)}
   finally{setBusy(false)}
 };
+
+ const openClientDocumentPageSelector=async(id:string)=>{
+  const staged=stagedClientDocuments.find(item=>item.id===id);
+  if(!staged||!isPdfFile(staged.file)||busy)return;
+  if(pageSelectorOpenId===id){setPageSelectorOpenId('');return}
+  setPageSelectorOpenId(id);
+  if(staged.pages.length)return;
+  setStagedClientDocuments(previous=>previous.map(item=>item.id===id?{...item,pageLoading:true,pageError:undefined}:item));
+  let pdf:Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']>|null=null;
+  try{
+   pdf=await pdfjsLib.getDocument({data:new Uint8Array(await staged.file.arrayBuffer())}).promise;
+   const pages:PdfPageSelectorItem[]=[];
+   for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
+    const page=await pdf.getPage(pageNumber);
+    const originalViewport=page.getViewport({scale:1});
+    const scale=Math.min(0.32,380/Math.max(originalViewport.width,originalViewport.height));
+    const viewport=page.getViewport({scale});
+    const canvas=globalThis.document.createElement('canvas');
+    canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+    const context=canvas.getContext('2d');
+    if(!context)throw new Error('امکان ساخت پیش‌نمایش صفحات PDF وجود ندارد.');
+    await page.render({canvasContext:context,viewport}).promise;
+    pages.push({id:id+'-page-'+pageNumber,documentId:id,pageIndex:pageNumber-1,thumbnail:canvas.toDataURL('image/jpeg',0.72),rotation:0,selected:false,label:'صفحه '+pageNumber});
+    canvas.width=1;canvas.height=1;
+   }
+   setStagedClientDocuments(previous=>previous.map(item=>item.id===id?{...item,pages,pageLoading:false}:item));
+  }catch(error){
+   setStagedClientDocuments(previous=>previous.map(item=>item.id===id?{...item,pageLoading:false,pageError:error instanceof Error?error.message:'آماده‌سازی صفحات PDF ناموفق بود.'}:item));
+  }finally{if(pdf)await pdf.destroy()}
+ };
+ const updateClientStagedPage=(stageId:string,pageId:string,patch:Partial<PdfPageSelectorItem>)=>{
+  setStagedClientDocuments(previous=>previous.map(item=>item.id===stageId?{...item,pageSelection:undefined,pages:item.pages.map(page=>page.id===pageId?{...page,...patch}:page)}:item));
+ };
+ const moveClientStagedPage=(stageId:string,index:number,offset:-1|1)=>{
+  const stage=stagedClientDocuments.find(item=>item.id===stageId);if(!stage)return;
+  const target=index+offset;if(target<0||target>=stage.pages.length)return;
+  setStagedClientDocuments(previous=>previous.map(item=>item.id===stageId?{...item,pageSelection:undefined,pages:(()=>{const next=[...item.pages];const [page]=next.splice(index,1);next.splice(target,0,page);return next})()}:item));
+ };
+ const reorderClientStagedPage=(stageId:string,sourceIndex:number,targetIndex:number)=>{
+  const stage=stagedClientDocuments.find(item=>item.id===stageId);if(!stage||sourceIndex<0||targetIndex<0||sourceIndex>=stage.pages.length||targetIndex>=stage.pages.length||sourceIndex===targetIndex)return;
+  setStagedClientDocuments(previous=>previous.map(item=>item.id===stageId?{...item,pageSelection:undefined,pages:(()=>{const next=[...item.pages];const [page]=next.splice(sourceIndex,1);next.splice(targetIndex,0,page);return next})()}:item));
+ };
+ const saveClientStagedPageSelection=(stageId:string)=>{
+  const stage=stagedClientDocuments.find(item=>item.id===stageId);if(!stage)return;
+  const selection=buildPdfPageSelection(stage.pages);
+  if(!selection.length){setStagedClientDocuments(previous=>previous.map(item=>item.id===stageId?{...item,pageError:'حداقل یک صفحه مرتبط را انتخاب کنید.'}:item));return}
+  if(selection.length>500){setStagedClientDocuments(previous=>previous.map(item=>item.id===stageId?{...item,pageError:'برای هر بخش حداکثر ۵۰۰ صفحه قابل انتخاب است.'}:item));return}
+  setStagedClientDocuments(previous=>previous.map(item=>item.id===stageId?{...item,pageSelection:selection,pageError:undefined}:item));
+  setPageSelectorOpenId('');
+ };
+ const uploadStagedClientDocuments=async()=>{
+  if(!stagedClientDocuments.length||!selected||busy)return;
+  const wrongClient=stagedClientDocuments.find(item=>item.clientId!==selected);
+  if(wrongClient){setError('شرکت انتخاب‌شده تغییر کرده است. فایل‌های آماده‌شده را لغو و برای شرکت صحیح دوباره انتخاب کنید.');return}
+  const missingSelection=stagedClientDocuments.find(item=>isPdfFile(item.file)&&!item.pageSelection?.length);
+  if(missingSelection){setError('برای فایل PDF «'+missingSelection.file.name+'» ابتدا صفحات مربوط به مدارک صاحب کالا را انتخاب و ثبت کنید.');setPageSelectorOpenId(missingSelection.id);return}
+  setBusy(true);setError('');setMessage('در حال آرشیو فایل‌های اصلی و ثبت صفحات مرتبط در متادیتا…');
+  let completed=0;const failures:string[]=[];const remaining:StagedClientDocument[]=[];
+  try{
+   const folders=await listCloudflareFileManagerFolders();
+   const folder=folders.folders.find(item=>item.client_id===selected&&item.folder_type==='client');
+   if(!folder)throw new Error('پوشه اصلی صاحب کالا در فایل‌منیجر پیدا نشد.');
+   for(const staged of stagedClientDocuments){
+    try{
+     const file=staged.file;
+     if(!/\.(pdf|jpe?g|png)$/i.test(file.name))throw new Error('فقط PDF/JPG/PNG قابل آپلود است.');
+     if(file.size<=0||file.size>FILE_ARCHIVE_MAX_BYTES)throw new Error('حجم هر فایل برای آرشیو تلگرام باید بین ۱ بایت تا ۲۰ مگابایت باشد.');
+     const documentType='TECHNICAL_SPEC_CATALOG';
+     const input={folderId:folder.id,documentType,documentName:staged.documentName||file.name,tags:staged.tags,operationSections:[] as string[]};
+     const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(file,input);
+     const archived=await uploadCloudflareFileManagerFile(file,{...input,idempotencyKey});
+     if(staged.pageSelection?.length)await saveCloudflareFileManagerPageSelection(archived.fileAssetId,'client-documents',staged.pageSelection);
+     completed++;
+    }catch(error){
+     const reason=error instanceof Error?error.message:'آپلود ناموفق بود';
+     failures.push(staged.file.name+': '+reason);
+     remaining.push({...staged,pageError:reason});
+    }
+   }
+   setStagedClientDocuments(remaining);setPageSelectorOpenId('');
+   await loadDocs(selected);
+   setTagInput('');
+   setMessage(completed+' فایل اصلی با تمام صفحات در فایل‌منیجر و آرشیو تلگرام حفظ شد؛ '+completed+' مدرک شرکت ثبت شد.'+(failures.length?' موارد نیازمند تلاش مجدد: '+failures.join('؛ '):''));
+  }catch(error){setError(error instanceof Error?error.message:'آپلود مدارک شرکت ناموفق بود.')}
+  finally{setBusy(false)}
+ };
+
  const download=async(d:Doc)=>{
   if(isCloudflareD1AuthHost()&&d.storage_backend==='telegram'&&d.file_asset_id){
    try{
