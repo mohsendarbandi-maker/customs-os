@@ -1,6 +1,5 @@
 import React,{useEffect,useState} from 'react';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
 import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
 import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
 import { buildPdfPageSelection, validatePdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
@@ -11,6 +10,7 @@ import {createTelegramArchiveIdempotencyKey,downloadTelegramArchivedFile,FILE_AR
 import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
 import { cloudflareClientsApi } from '../lib/cloudflareClients';
 import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile, downloadCloudflareFileManagerFile, saveCloudflareFileManagerPageSelection } from '../lib/cloudflareFileManager';
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
 
 type Client={id:string;name:string;national_id:string|null};type Doc={id:string;original_name:string;display_name:string|null;storage_path:string;mime_type:string|null;size_bytes:number|null;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;is_archived?:boolean;created_at:string;client_document_page_selection?:string|null;pageSelection?:PdfPageSelectionEntry[]};
 type StagedClientDocument={id:string;clientId:string;file:File;pages:PdfPageSelectorItem[];pageSelection?:PdfPageSelectionEntry[];pageLoading:boolean;pageError?:string;documentName:string;tags:string[]};
