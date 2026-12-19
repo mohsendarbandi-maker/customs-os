@@ -158,18 +158,30 @@ export const handleTelegramFileDownload = async (
   }
 
   const apiBase = 'https://api.telegram.org/bot' + telegramToken;
-  let lookupResponse: Response;
-  try {
-    lookupResponse = await fetchWithTimeout(fetcher, apiBase + '/getFile', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: new URLSearchParams({ file_id: stored.telegram_file_id }),
-      cache: 'no-store',
-      redirect: 'error',
-    });
-  } catch {
-    return fail('TELEGRAM_LOOKUP_UNAVAILABLE', 502);
+  let lookupResponse: Response | null = null;
+  let lookupWasTimeout = false;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      lookupResponse = await fetchWithTimeout(fetcher, apiBase + '/getFile', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: new URLSearchParams({ file_id: stored.telegram_file_id }),
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (lookupResponse.ok || (lookupResponse.status >= 400 && lookupResponse.status < 500)) break;
+    } catch (error) {
+      lookupWasTimeout = error instanceof Error && error.name === 'AbortError';
+      lookupResponse = null;
+    }
+    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 350));
   }
+  if (!lookupResponse) return json({
+    ok: false,
+    error: lookupWasTimeout ? 'TELEGRAM_LOOKUP_TIMEOUT' : 'TELEGRAM_LOOKUP_UNAVAILABLE',
+    retryable: true,
+    stage: 'telegram_get_file',
+  }, 502);
   if (!lookupResponse.ok) return fail('TELEGRAM_LOOKUP_FAILED', 502);
 
   let lookup: TelegramGetFileResponse;
