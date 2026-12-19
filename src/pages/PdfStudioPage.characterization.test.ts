@@ -26,6 +26,8 @@ describe('PDF Studio page-selection characterization', () => {
     expect(selectorSource).toMatch(/aria-pressed=\{page\.selected\}/);
     expect(selectorSource).toMatch(/onToggleSelection\(page\.id\)/);
     expect(selectorSource).toMatch(/onReorderPage\(sourceIndex, targetIndex\)/);
+    expect(selectorSource).toMatch(/onDragStart=\{\(event\) => event\.dataTransfer\.setData\('text\/page-index', String\(index\)\)\}/);
+    expect(selectorSource).toMatch(/onDrop=\{\(event\) => handleDrop\(event, index\)\}/);
     expect(selectorSource).toMatch(/onMovePage\(index, -1\)/);
     expect(selectorSource).toMatch(/onMovePage\(index, 1\)/);
     expect(selectorSource).toContain("style={{ transform: 'rotate(' + page.rotation + 'deg)' }}");
@@ -35,6 +37,7 @@ describe('PDF Studio page-selection characterization', () => {
     expect(studioSource).toMatch(/page\.id === id \? \{ \.\.\.page, selected: !page\.selected \} : page/);
     expect(studioSource).toMatch(/const selectAll = \(\) => setPages\(\(previous\) => previous\.map\(\(page\) => \(\{ \.\.\.page, selected: true \}\)\)\)/);
     expect(studioSource).toMatch(/const clearSelection = \(\) => setPages\(\(previous\) => previous\.map\(\(page\) => \(\{ \.\.\.page, selected: false \}\)\)\)/);
+    expect(studioSource).toMatch(/page\.selected \? \{ \.\.\.page, rotation: \(page\.rotation \+ 90\) % 360 \} : page/);
   });
 
   it('recognizes bill-of-lading labels from Persian, English and the BL abbreviation', () => {
