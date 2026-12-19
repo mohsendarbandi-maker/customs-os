@@ -213,6 +213,143 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.queries.every((query) => query.values[2] === 'client-a' && query.values[3] === 'client-a')).toBe(true);
   });
 
+  it('stores selected PDF pages in existing File Manager metadata and keeps the Telegram asset reference', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: { 'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }] } } };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const pageSelection = [
+      { pageNumber: 3, label: 'بارنامه', rotation: 90, order: 0 },
+      { pageNumber: 1, label: 'صفحه اول', rotation: 0, order: 1 },
+    ];
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ page_selection_context: 'shipment-registration', page_selection: pageSelection }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { ok: boolean; file?: FileRow };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.file?.metadata).toEqual({
+      source: 'telegram',
+      telegramFileId: 'tg-file-a',
+      documentType: 'bill_of_lading',
+      customsOperationSections: [],
+      pageSelections: {
+        'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }],
+        'shipment-registration': pageSelection,
+      },
+    });
+    expect(body.file?.file_asset_id).toBe('asset-a');
+    expect(body.file?.storage_path).toBe('telegram://archive-a/message-a');
+    expect(db.batches).toHaveLength(1);
+    expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET document_type=?,tags=?,metadata=?,operation_sections=?');
+    expect(db.batches[0][0].sql).not.toContain('DELETE FROM');
+    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelections['shipment-registration']).toEqual(pageSelection);
+    expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
+  });
+
+  it('rejects invalid page-selection metadata without writing to D1', async () => {
+    const db = new FakeD1();
+    db.file = storedFile;
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({
+          page_selection_context: 'shipment-registration',
+          page_selection: [{ pageNumber: 1, label: 'صفحه', rotation: 45, order: 0 }],
+        }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(400);
+    expect(body.error).toBe('INVALID_PDF_PAGE_SELECTION');
+    expect(db.batches).toHaveLength(0);
+  });
+
+  it('accepts a bounded 500-page selection payload through the File Manager metadata API', async () => {
+    const db = new FakeD1();
+    db.file = storedFile;
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const pageSelection = Array.from({ length: 500 }, (_, index) => ({
+      pageNumber: index + 1,
+      label: 'صفحه ' + (index + 1) + ' — ' + 'الف'.repeat(80),
+      rotation: 0,
+      order: index,
+    }));
+    const raw = JSON.stringify({ page_selection_context: 'shipment-registration', page_selection: pageSelection });
+    expect(new TextEncoder().encode(raw).byteLength).toBeGreaterThan(32 * 1024);
+    expect(new TextEncoder().encode(raw).byteLength).toBeLessThan(512 * 1024);
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: raw,
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { ok: boolean; file?: FileRow };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(((body.file?.metadata as Record<string, unknown>)?.pageSelections as Record<string, unknown>)['shipment-registration']).toHaveLength(500);
+  });
+
+  it('rejects unknown page-selection contexts without changing existing associations', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, metadata: { pageSelections: { 'shipment-registration': [{ pageNumber: 1, label: 'بارنامه', rotation: 0, order: 0 }] } } };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({
+          page_selection_context: 'unknown-section',
+          page_selection: [{ pageNumber: 2, label: 'صفحه دوم', rotation: 0, order: 0 }],
+        }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(400);
+    expect(body.error).toBe('INVALID_PDF_PAGE_SELECTION_CONTEXT');
+    expect(db.batches).toHaveLength(0);
+  });
+
+  it('rejects selected-page metadata for non-PDF files without writing to D1', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, mime_type: 'image/jpeg' };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({
+          page_selection: [{ pageNumber: 1, label: 'صفحه', rotation: 0, order: 0 }],
+        }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(400);
+    expect(body.error).toBe('PDF_PAGE_SELECTION_REQUIRES_PDF');
+    expect(db.batches).toHaveLength(0);
+  });
+
   it('archives a file without deleting its Telegram asset and records an audit event', async () => {
     const db = new FakeD1();
     db.file = storedFile;

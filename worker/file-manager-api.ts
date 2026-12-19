@@ -125,11 +125,15 @@ const canModifyStructure = (profile: FileManagerApiProfile) =>
 const canEditFiles = (profile: FileManagerApiProfile) =>
   EDIT_ROLES.has(profile.role);
 
+const FILE_MANAGER_JSON_BODY_MAX_BYTES = 512 * 1024;
+
 const readBody = async (request: Request): Promise<Record<string, unknown> | null> => {
-  const length = Number(request.headers.get('content-length') || 0);
-  if (length > 32 * 1024) return null;
+  const declaredLength = Number(request.headers.get('content-length') || 0);
+  if (declaredLength > FILE_MANAGER_JSON_BODY_MAX_BYTES) return null;
   try {
-    const body = await request.json() as unknown;
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > FILE_MANAGER_JSON_BODY_MAX_BYTES) return null;
+    const body = JSON.parse(raw) as unknown;
     return body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
   } catch {
     return null;
@@ -417,6 +421,38 @@ const deleteEmptyFolder = async (
   return json({ok:true,deleted:true,id});
 };
 
+type PdfPageSelectionMetadata = {
+  pageNumber: number;
+  label: string;
+  rotation: number;
+  order: number;
+};
+
+const normalizePdfPageSelection = (value: unknown): PdfPageSelectionMetadata[] | null => {
+  if (!Array.isArray(value) || value.length > 500) return null;
+  const pages: PdfPageSelectionMetadata[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const candidate = entry as Record<string, unknown>;
+    const pageNumber = Number(candidate.pageNumber);
+    const order = Number(candidate.order);
+    const rotation = Number(candidate.rotation ?? 0);
+    const label = typeof candidate.label === 'string'
+      ? candidate.label.normalize('NFKC').trim().slice(0, 120)
+      : '';
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000) return null;
+    if (!Number.isSafeInteger(order) || order < 0 || order >= 500) return null;
+    if (![0, 90, 180, 270].includes(rotation) || !label) return null;
+    pages.push({ pageNumber, label, rotation, order });
+  }
+  const pageNumbers = new Set(pages.map(page => page.pageNumber));
+  const orders = new Set(pages.map(page => page.order));
+  if (pageNumbers.size !== pages.length || orders.size !== pages.length) return null;
+  return pages.sort((a, b) => a.order - b.order);
+};
+
+const PDF_PAGE_SELECTION_CONTEXTS = new Set(['shipment-registration']);
+
 const updateFileMetadata = async (
   db: FileManagerD1Database,
   request: Request,
@@ -434,11 +470,29 @@ const updateFileMetadata = async (
   const operationSections = body.operation_sections === undefined ? parseArray(before.operation_sections) :
     Array.isArray(body.operation_sections) ? [...new Set(body.operation_sections.map(String).filter(s=>SECTIONS.has(s)))].slice(0,20) : null;
   if (!tags || !operationSections) return fail('INVALID_FILE_METADATA',400);
+  if (body.page_selection !== undefined && before.mime_type.toLowerCase() !== 'application/pdf') {
+    return fail('PDF_PAGE_SELECTION_REQUIRES_PDF',400);
+  }
   const metadata = parseObject(before.metadata);
   if (body.document_name !== undefined) {
     const name = cleanFolderName(body.document_name);
     if (!name) return fail('INVALID_DOCUMENT_NAME',400);
     metadata.documentName = name;
+  }
+  if (body.page_selection !== undefined) {
+    const pageSelectionContext = typeof body.page_selection_context === 'string'
+      ? body.page_selection_context.trim()
+      : '';
+    if (!PDF_PAGE_SELECTION_CONTEXTS.has(pageSelectionContext)) {
+      return fail('INVALID_PDF_PAGE_SELECTION_CONTEXT',400);
+    }
+    const pageSelection = normalizePdfPageSelection(body.page_selection);
+    if (!pageSelection) return fail('INVALID_PDF_PAGE_SELECTION',400);
+    const pageSelections = parseObject(metadata.pageSelections);
+    if (pageSelection.length) pageSelections[pageSelectionContext] = pageSelection;
+    else delete pageSelections[pageSelectionContext];
+    if (Object.keys(pageSelections).length) metadata.pageSelections = pageSelections;
+    else delete metadata.pageSelections;
   }
   metadata.documentType = documentType;
   metadata.customsOperationSections = operationSections;

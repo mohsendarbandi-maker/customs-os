@@ -9,6 +9,9 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc=workerUrl;
 import{useAuth}from'../context/AuthContext';
 import{isCloudflareD1AuthHost}from'../lib/recoveryHost';
+import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
+import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
+import { buildPdfPageSelection, createSelectedPdfBytes, type PdfPageSelectionEntry, validatePdfPageSelection } from '../lib/pdfPageSelection';
 import { useAutosavedDraft, formDraftKey } from '../hooks/useAutosavedDraft';
 import { FormDraftIndicator } from '../components/FormDraftIndicator';
 import{buildShipmentDisplayName}from'../lib/displayNames';
@@ -16,7 +19,7 @@ import {ShipmentStageCosts} from '../features/finance/ShipmentStageCosts';
 import {AddReminderButton} from '../features/reminders/AddReminderButton';
 import { downloadTelegramArchivedFile, FILE_ARCHIVE_MAX_BYTES, getDefaultShipmentUploadFolder } from '../lib/fileManager';
 import { safeStorageFilename } from '../lib/safeStorageFilename';
-import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
+import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile, saveCloudflareFileManagerPageSelection } from '../lib/cloudflareFileManager';
 
 type Vessel={id:string;name:string;imo_number?:string|null;flag_code?:string|null;shipping_line_id?:string|null};type ShippingLine={id:string;name:string;name_fa?:string|null};type RegistrationOrderOption={id:string;order_number:string;client_id:string|null;is_closed:boolean;currency:string|null;value_amount:number|null;net_weight_kg:number|null;case_id:string|null};type ShipmentCaseRef={id:string;registration_order_no:string|null};
 type Office={id:string;code:string;name:string;city:string;is_active:boolean};type Row={id:string;registration_order_id:string|null;client_id:string|null;vessel_id:string|null;customs_office_id:string|null;shipping_line:string|null;bill_of_lading_no:string|null;bill_of_lading_year:number|null;voyage_no:string|null;origin_port:string|null;destination_port:string|null;cargo_count:number|null;cargo_count_unit:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;current_status:string;current_location:string|null;display_name:string|null;case_id:string|null;transport_documents_status:'not_ready'|'ready';release_invoice_payment_status:'unpaid'|'paid';ship_passed:boolean;ship_passed_at:string|null;ship_passed_by:string|null};
@@ -32,7 +35,7 @@ const SHIPMENT_OPERATION_SECTIONS=[
  ['evaluation','ارزیابی'],['expertise','کارشناسی و مجوزها'],['cashier','صندوق'],
  ['loading_permit','مجوز بارگیری'],['exit','درب خروج'],['port_charges','عوارض بندری'],
 ] as const;
-type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>};
+type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>;pageSelection?:PdfPageSelectionEntry[]};
 const empty:Form={ownerId:'',registrationOrderId:'',shippingLine:'',billOfLading:'',year:String(new Date().getFullYear()),voyage:'',vessel:'',imo:'',flag:'',originPort:'',destinationPort:'',count:'',unit:'رول',net:'',gross:'',status:'draft',location:'',transportDocumentsStatus:'not_ready',releaseInvoicePaymentStatus:'unpaid'};
 const digits=(v:string)=>v.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const num=(v:string)=>{const n=Number(digits(v).replace(/[٬,]/g,''));return Number.isFinite(n)?n:null};
@@ -62,6 +65,7 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[selected,setSelected]=useState(''),[form,setForm]=useState<Form>(empty),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[message,setMessage]=useState('');
   const[duplicateShipment,setDuplicateShipment]=useState<Row|null>(null);
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
+ const[pageSelectorDocumentId,setPageSelectorDocumentId]=useState(''),[pageSelectorPages,setPageSelectorPages]=useState<PdfPageSelectorItem[]>([]),[pageSelectorBusy,setPageSelectorBusy]=useState(false),[pageSelectorError,setPageSelectorError]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
   const formDraft=useAutosavedDraft(
@@ -205,6 +209,104 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
  const retryStagedShipmentDocument=(document:PendingShipmentDocument)=>{
   void storePendingShipmentDocument(document);
  };
+ const openShipmentDocumentPageSelector = async (pendingDocument: PendingShipmentDocument) => {
+  if (!PDF_PAGE_SELECTOR_UPLOADS_ENABLED || !isCloudflareD1AuthHost() || pendingDocument.mimeType !== 'application/pdf') return;
+  if (pageSelectorDocumentId === pendingDocument.id) {
+   setPageSelectorDocumentId('');
+   setPageSelectorPages([]);
+   setPageSelectorError('');
+   return;
+  }
+  setPageSelectorDocumentId(pendingDocument.id);
+  setPageSelectorPages([]);
+  setPageSelectorError('');
+  setPageSelectorBusy(true);
+  let pdf: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']> | null = null;
+  try {
+   pdf = await pdfjsLib.getDocument({data:new Uint8Array(await pendingDocument.file.arrayBuffer())}).promise;
+   const nextPages: PdfPageSelectorItem[] = [];
+   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    const page = await pdf.getPage(pageNumber);
+    const originalViewport = page.getViewport({scale:1});
+    const scale = Math.min(0.32, 380 / Math.max(originalViewport.width, originalViewport.height));
+    const viewport = page.getViewport({scale});
+    const canvas = globalThis.document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(viewport.width));
+    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحات PDF وجود ندارد.');
+    await page.render({canvasContext:context,viewport}).promise;
+    const saved = pendingDocument.pageSelection?.find(item => item.pageNumber === pageNumber);
+    nextPages.push({
+     id:pendingDocument.id+'-page-'+pageNumber,
+     documentId:pendingDocument.id,
+     pageIndex:pageNumber-1,
+     thumbnail:canvas.toDataURL('image/jpeg',0.72),
+     rotation:saved?.rotation||0,
+     selected:!!saved,
+     label:saved?.label||'صفحه '+pageNumber,
+    });
+    canvas.width=1;canvas.height=1;
+   }
+   setPendingDocuments(previous=>previous.map(item=>item.id===pendingDocument.id?{...item,pageCount:pdf!.numPages}:item));
+   setPageSelectorPages(nextPages);
+  } catch (error) {
+   setPageSelectorError(error instanceof Error ? error.message : 'آماده‌سازی پیش‌نمایش صفحات PDF ناموفق بود.');
+  } finally {
+   if(pdf) await pdf.destroy();
+   setPageSelectorBusy(false);
+  }
+ };
+ const updateShipmentPageSelectorItem = (id: string, patch: Partial<PdfPageSelectorItem>) => {
+  setPageSelectorPages(previous=>previous.map(page=>page.id===id?{...page,...patch}:page));
+ };
+ const moveShipmentPageSelectorPage = (index: number, offset: -1 | 1) => {
+  const target=index+offset;
+  if(target<0||target>=pageSelectorPages.length)return;
+  setPageSelectorPages(previous=>{
+   const next=[...previous];
+   const [item]=next.splice(index,1);
+   next.splice(target,0,item);
+   return next;
+  });
+ };
+ const reorderShipmentPageSelectorPage = (sourceIndex:number,targetIndex:number) => {
+  if(sourceIndex<0||sourceIndex>=pageSelectorPages.length||targetIndex<0||targetIndex>=pageSelectorPages.length||sourceIndex===targetIndex)return;
+  setPageSelectorPages(previous=>{
+   const next=[...previous];
+   const [item]=next.splice(sourceIndex,1);
+   next.splice(targetIndex,0,item);
+   return next;
+  });
+ };
+ const saveShipmentPageSelection = () => {
+  const documentId=pageSelectorDocumentId;
+  if(!documentId)return;
+  const selection=buildPdfPageSelection(pageSelectorPages);
+  if(selection.length>500){
+   setPageSelectorError('برای هر بخش حداکثر ۵۰۰ صفحه قابل انتخاب است؛ PDF اصلی بدون محدودیت محتوایی در فایل‌منیجر باقی می‌ماند.');
+   return;
+  }
+  setPendingDocuments(previous=>previous.map(item=>item.id===documentId
+   ? {...item,pageSelection:selection.length?selection:undefined}
+   : item));
+  setPageSelectorDocumentId('');
+  setPageSelectorPages([]);
+  setPageSelectorError('');
+  setMessage(selection.length
+   ? selection.length+' صفحه به این بخش مرتبط شد؛ فایل اصلی با همه صفحات در فایل‌منیجر و آرشیو تلگرام حفظ می‌شود.'
+   : 'انتخاب صفحات پاک شد؛ همه صفحات فایل اصلی همچنان در فایل‌منیجر حفظ می‌شوند.');
+ };
+ const rotateShipmentSelectedPages = () => {
+  setPageSelectorPages(previous=>previous.map(page=>page.selected
+   ? {...page,rotation:(page.rotation+90)%360}
+   : page));
+ };
+ const cancelShipmentPageSelection = () => {
+  setPageSelectorDocumentId('');
+  setPageSelectorPages([]);
+  setPageSelectorError('');
+ };
  const previewPendingBillOfLading=async(document:PendingShipmentDocument)=>{
   if(document.mimeType==='application/pdf'){
    if(pendingDocuments.some(item=>item.uploadStatus==='uploading')){
@@ -216,7 +318,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      id:item.id,name:item.name,displayName:item.displayName,documentType:item.documentType,
      tags:item.tags,operationSections:item.operationSections,mimeType:item.mimeType,
      sizeBytes:item.sizeBytes,pageCount:item.pageCount,storagePath:item.storagePath,
-     uploadedBy:item.uploadedBy,extractedFields:item.extractedFields,
+     uploadedBy:item.uploadedBy,extractedFields:item.extractedFields,pageSelection:item.pageSelection,
     }));
     formDraft.saveDraftNow();
     const transferId=await createAppFileTransfer(pendingDocuments.map(item=>item.file),'pdf-studio',{
@@ -267,9 +369,11 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      uploadStatus:isEdited||!item.storagePath?'uploading':'ready',
      uploadedBy:String(item.uploadedBy||profile.id),
      extractedFields:item.extractedFields&&typeof item.extractedFields==='object'?item.extractedFields as Record<string,string>:undefined,
+     pageSelection:!isEdited&&Array.isArray(item.pageSelection)?(()=>{try{return validatePdfPageSelection(item.pageSelection,pageCount)}catch{return undefined}})():undefined,
     });
    }
    setPendingDocuments(restored);
+   setPageSelectorDocumentId('');setPageSelectorPages([]);setPageSelectorError('');
    setSelectedBillOfLadingId(restored.some(item=>item.id===selectedId)?selectedId:'');
    const edited=restored.find(item=>item.id===editedDocumentId)!;
    setPreviewBillOfLadingId(edited.id);setPreviewBillOfLadingUrl(edited.previewUrl);
@@ -284,17 +388,40 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
  const extractSelectedBillOfLading=async()=>{
    const document=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
    if(!document){setMessage('ابتدا فایل بارنامه را انتخاب کن.');return;}
+   if(PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.mimeType==='application/pdf'&&!document.pageSelection?.length){
+    setMessage('برای استخراج اطلاعات در این حالت، ابتدا صفحات مربوط به این بخش را انتخاب و ثبت کن. فایل کامل بدون تغییر در فایل‌منیجر باقی می‌ماند.');
+    return;
+   }
    setExtractingBillOfLadingId(document.id);
    setMessage(document.sizeBytes<=LOCAL_AI_DOCUMENT_LIMIT?'بارنامه مستقیماً از فایل انتخاب‌شده در مرورگر برای استخراج فرستاده می‌شود؛ ذخیره سایت هم مستقل ادامه دارد...':'فایل بزرگ است؛ پس از تکمیل ذخیره امن سایت، استخراج از نسخه ذخیره‌شده انجام می‌شود...');
    try{
-    const localDocumentData=document.sizeBytes<=LOCAL_AI_DOCUMENT_LIMIT?await fileToBase64(document.file):'';
+    const selectedPdfBytes=document.pageSelection?.length
+     ?await createSelectedPdfBytes(document.file,document.pageSelection)
+     :null;
+    let selectedPdfFile:File|null=null;
+    if(selectedPdfBytes){
+     const outputBuffer=new ArrayBuffer(selectedPdfBytes.byteLength);
+     new Uint8Array(outputBuffer).set(selectedPdfBytes);
+     const safeBase=document.name.replace(/\.pdf$/i,'').replace(/[\\/:*?"<>|]/g,'_').slice(0,100)||'bill-of-lading';
+     selectedPdfFile=new File([outputBuffer],safeBase+'-selected-pages.pdf',{type:'application/pdf'});
+    }
+    const extractionFile=selectedPdfFile||document.file;
+    const localDocumentData=extractionFile.size<=LOCAL_AI_DOCUMENT_LIMIT?await fileToBase64(extractionFile):'';
+    if(document.pageSelection?.length&&!localDocumentData){
+     throw new Error('حجم صفحات انتخاب‌شده هنوز بیش از ۴ مگابایت است؛ تعداد صفحات کمتری را انتخاب کنید. فایل اصلی بدون تغییر در فایل‌منیجر باقی می‌ماند.');
+    }
     if(!localDocumentData&&(document.uploadStatus!=='ready'||!document.storagePath))throw new Error('فایل بیش از ۴ مگابایت است؛ ابتدا صبر کن ذخیره امن سایت کامل شود.');
+    const selectedOriginalPageNumbers=document.pageSelection?.map(page=>page.pageNumber)||[];
     const {data,error}=await invokeEdgeFunction('ai-assistant',{body:{
-     query:'از تمام صفحات فایل بارنامه انتخاب‌شده اطلاعات واقعی موردنیاز برای ثبت محموله دریایی را استخراج کن. هیچ داده‌ای را حدس نزن. اگر فیلدی در سند وجود ندارد، مقدار آن را خالی برگردان. اعداد و شناسه‌ها را دقیقاً مطابق سند حفظ کن.',
+     query:document.pageSelection?.length
+      ?'فقط صفحات انتخاب‌شده از فایل بارنامه را برای ثبت محموله دریایی تحلیل کن. صفحات انتخابی از فایل اصلی کپی شده‌اند؛ هیچ داده‌ای را حدس نزن و مقادیر را دقیق مطابق سند برگردان.'
+      :'از تمام صفحات فایل بارنامه انتخاب‌شده اطلاعات واقعی موردنیاز برای ثبت محموله دریایی را استخراج کن. هیچ داده‌ای را حدس نزن. اگر فیلدی در سند وجود ندارد، مقدار آن را خالی برگردان. اعداد و شناسه‌ها را دقیقاً مطابق سند حفظ کن.',
      extract_fields:true,shipment_extract:true,
       ...(localDocumentData?{document_data:localDocumentData}:{document_storage_path:document.storagePath}),
-     document_mime_type:document.mimeType,document_size_bytes:document.sizeBytes,
-     page_context:'ثبت محموله جدید - استخراج از فایل انتخاب‌شده در مرورگر و نسخه امن Storage'
+     document_mime_type:'application/pdf',document_size_bytes:extractionFile.size,
+     page_context:document.pageSelection?.length
+      ?'ثبت محموله جدید - صفحات اصلی انتخاب‌شده: '+document.pageSelection.map(page=>page.pageNumber+' ('+page.label+')').join('، ')
+      :'ثبت محموله جدید - استخراج از فایل انتخاب‌شده در مرورگر و نسخه امن Storage'
     }});
     if(error)throw error;
     const raw=String(data?.answer||'').replace(/^\`\`\`(?:json)?/i,'').replace(/\`\`\`$/,'').trim();
@@ -374,10 +501,13 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
         folderId:uploadFolder.id,shipmentId,documentType:staged.documentType,documentName,
         tags:staged.tags,operationSections:staged.operationSections,
        });
-       await uploadCloudflareFileManagerFile(staged.file,{
+       const archivedFile=await uploadCloudflareFileManagerFile(staged.file,{
         folderId:uploadFolder.id,shipmentId,documentType:staged.documentType,documentName,
         tags:staged.tags,operationSections:staged.operationSections,idempotencyKey,
        });
+       if(staged.pageSelection?.length){
+        await saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId,'shipment-registration',staged.pageSelection);
+       }
        linked++;completedIds.push(staged.id);
       }catch(uploadError:any){failed.push(staged.name+': '+(uploadError?.message||'آرشیو فایل ناموفق بود.'));}
      }
@@ -606,6 +736,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       </div>
       <div className="flex flex-wrap items-center gap-2">
        <button type="button" onClick={()=>setSelectedBillOfLadingId(document.id)} className={`rounded-lg px-3 py-2 text-xs font-bold ${selectedBillOfLadingId===document.id?'bg-[var(--primary)] text-white':'border app-border'}`}>{selectedBillOfLadingId===document.id?'بارنامه انتخاب‌شده':'انتخاب به‌عنوان بارنامه'}</button>
+       {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.mimeType==='application/pdf'&&<button type="button" disabled={pageSelectorBusy} onClick={()=>void openShipmentDocumentPageSelector(document)} className="rounded-lg border border-blue-500/40 px-3 py-2 text-xs font-bold text-blue-600 dark:text-blue-300 disabled:opacity-40">{pageSelectorDocumentId===document.id?'بستن انتخاب صفحات':document.pageSelection?.length?'صفحات مرتبط ('+document.pageSelection.length+')':'انتخاب صفحات مربوط'}</button>}
        <button type="button" disabled={document.mimeType==='application/pdf'&&pendingDocuments.some(item=>item.uploadStatus==='uploading')} onClick={()=>void previewPendingBillOfLading(document)} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40"><Eye size={14} className="inline ml-1"/>{document.mimeType==='application/pdf'?'ویرایش در PDF Studio':'نمایش'}</button>
       </div>
      </div>
@@ -615,6 +746,33 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      </div>
      <label className="mt-2 block text-xs"><span className="mb-1 block app-muted">برچسب‌های همین فایل</span><input value={document.tags.join(', ')} onChange={e=>setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{...item,tags:[...new Set(e.target.value.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20)}:item))} placeholder="فاکتور، قبض انبار، بیمه…" className="w-full rounded-lg border app-border bg-[var(--surface-2)] px-3 py-2 text-sm"/></label>
      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-2">{SHIPMENT_OPERATION_SECTIONS.map(([value,label])=><label key={value} className="inline-flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={document.operationSections.includes(value)} onChange={e=>setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{...item,operationSections:e.target.checked?[...new Set([...item.operationSections,value])]:item.operationSections.filter(section=>section!==value)}:item))}/>{label}</label>)}</div>
+     {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.pageSelection?.length>0&&<div className="mt-2 rounded-lg bg-blue-500/5 px-3 py-2 text-[11px] text-blue-700 dark:text-blue-300">صفحات مرتبط با این بخش: {document.pageSelection.map(page=>page.pageNumber).join('، ')} · فایل اصلی بدون حذف صفحات در فایل‌منیجر باقی می‌ماند.</div>}
+     {pageSelectorDocumentId===document.id&&<div className="mt-4 space-y-3 rounded-xl border border-blue-500/30 bg-[var(--surface-2)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+       <div><b className="text-sm">انتخاب صفحات مربوط به ثبت محموله</b><p className="mt-1 text-[11px] app-muted">فقط ارتباط صفحات با این بخش ثبت می‌شود؛ PDF اصلی با تمام صفحات بدون تغییر آرشیو خواهد شد.</p></div>
+       {pageSelectorBusy&&<span className="inline-flex items-center gap-2 text-xs text-blue-600"><Loader2 size={15} className="animate-spin"/>در حال آماده‌سازی پیش‌نمایش...</span>}
+      </div>
+      {pageSelectorError&&<div role="alert" className="rounded-lg bg-rose-500/10 p-2 text-xs text-rose-600">{pageSelectorError}</div>}
+      {!pageSelectorBusy&&!pageSelectorError&&pageSelectorPages.length>0&&<PdfPageSelector
+       pages={pageSelectorPages}
+       documents={[{id:document.id,file:document.file}]}
+       onToggleSelection={(id)=>setPageSelectorPages(previous=>previous.map(page=>page.id===id?{...page,selected:!page.selected}:page))}
+       onChangeLabel={(id,label)=>updateShipmentPageSelectorItem(id,{label})}
+       onMovePage={moveShipmentPageSelectorPage}
+       onReorderPage={reorderShipmentPageSelectorPage}
+       onRequestAddFiles={()=>shipmentFileInput.current?.click()}
+      />}
+      <div className="flex flex-wrap items-center gap-2">
+       <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>setPageSelectorPages(previous=>previous.map(page=>({...page,selected:true})))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انتخاب همه</button>
+       <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>setPageSelectorPages(previous=>previous.map(page=>({...page,selected:false})))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">پاک‌کردن انتخاب</button>
+       <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.some(page=>page.selected)} onClick={rotateShipmentSelectedPages} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجه صفحات انتخاب‌شده</button>
+       <span className="text-xs app-muted">انتخاب فعلی: {pageSelectorPages.filter(page=>page.selected).length} صفحه</span>
+       <div className="mr-auto flex gap-2">
+        <button type="button" disabled={pageSelectorBusy} onClick={cancelShipmentPageSelection} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انصراف</button>
+        <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={saveShipmentPageSelection} className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">ثبت صفحات مرتبط</button>
+       </div>
+      </div>
+     </div>}
      <div className="text-[10px] app-muted mt-1">نام فایل اصلی برای حفظ سابقه تغییر نمی‌کند: {document.name}</div>
      {document.uploadStatus==='failed'&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-600"><span>{document.uploadError||'ذخیره فایل ناموفق بود.'}</span><button type="button" onClick={()=>retryStagedShipmentDocument(document)} className="rounded-lg border border-rose-500/30 px-3 py-1.5 font-bold">تلاش دوباره برای ذخیره فایل</button></div>}{document.uploadStatus==='ready'&&<div className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">نسخه امن فایل ذخیره شد؛ با ثبت محموله، همین سند به محموله متصل و برای آرشیو تلگرام صف می‌شود.</div>}{document.extractedFields&&<div className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">اطلاعات این سند با AI استخراج شده و برای اتصال به محموله آماده است.</div>}
      {previewBillOfLadingId===document.id&&document.mimeType!=="application/pdf"&&<img alt={document.name} src={previewBillOfLadingUrl||document.previewUrl} className="mt-3 max-h-[420px] w-full rounded-xl border app-border bg-white object-contain"/>}

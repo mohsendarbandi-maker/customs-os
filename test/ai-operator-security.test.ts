@@ -148,7 +148,8 @@ describe('AI Operator security invariants',()=>{
      expect(shipment).toContain('document_storage_path:document.storagePath');
      expect(shipment).toContain('telegram_archive_requested:true');
      expect(shipment).toContain('getDefaultShipmentUploadFolder(selected)');
-    expect(shipment).toContain('fileToBase64(document.file)');
+    expect(shipment).toContain('const extractionFile=selectedPdfFile||document.file');
+    expect(shipment).toContain('fileToBase64(extractionFile)');
     expect(shipment).toContain('document_data:localDocumentData');
     expect(shipment).toContain('LOCAL_AI_DOCUMENT_LIMIT=4*1024*1024');
      expect(shipment).toContain("storage_path:staged.storagePath!,storage_backend:'supabase'");
