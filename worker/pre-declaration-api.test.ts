@@ -5,9 +5,9 @@ class Statement implements PreDeclarationD1Statement {
  values:unknown[]=[];
  constructor(readonly sql:string,readonly db:FakeD1){}
  bind(...values:unknown[]){this.values=values;return this}
- first<T=Record<string,unknown>>(){return this.db.first<T>(this.sql,this.values)}
- all<T=Record<string,unknown>>(){return this.db.all<T>(this.sql,this.values)}
- run(){return this.db.run(this.sql,this.values)}
+ async first<T=Record<string,unknown>>(){return this.db.first<T>(this.sql,this.values)}
+ async all<T=Record<string,unknown>>(){return this.db.all<T>(this.sql,this.values)}
+ async run(){return this.db.run(this.sql,this.values)}
 }
 class FakeD1 implements PreDeclarationD1Database {
  statements:string[]=[];
