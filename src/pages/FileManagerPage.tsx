@@ -19,6 +19,7 @@ import {
   downloadCloudflareFileManagerFile,
   getCloudflareFileManagerArchiveStatus,
   uploadCloudflareFileManagerFile,
+  saveCloudflareFileManagerPageSelection,
 } from '../lib/cloudflareFileManager';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -44,6 +45,12 @@ import {
   requestSyncDirectoryPermission,
   saveSyncDirectoryHandle,
 } from '../lib/fileManagerSync';
+
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
+import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
+import { buildPdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
 
 type FolderRow = {
   id: string;
@@ -88,8 +95,9 @@ const FILE_DOCUMENT_TYPES = [
   ['INSPECTION_CERTIFICATE','گواهی بازرسی'],['INSURANCE_POLICY','بیمه‌نامه'],['SATA_PAYMENT_DOC','مدرک ساتا'],
   ['TECHNICAL_SPEC_CATALOG','کاتالوگ فنی'],['POWER_OF_ATTORNEY','وکالت‌نامه'],['CUSTOMS_DECLARATION_PRINT','اظهارنامه گمرکی'],
 ] as const;
-type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[]};
-const createPendingFileDraft=(file:File):PendingFileDraft=>({id:crypto.randomUUID(),file,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[]});
+type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[];directUpload?:boolean;pageSelection?:PdfPageSelectionEntry[]};
+const createPendingFileDraft=(file:File,directUpload=false):PendingFileDraft=>({id:crypto.randomUUID(),file,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[],directUpload});
+const isPdfDraftFile=(file:File)=>String(file.type||'').toLowerCase()==='application/pdf'||/\.pdf$/i.test(file.name);
 
 type SearchHit = {
   entity_type: string;
@@ -142,6 +150,9 @@ export const FileManagerPage: React.FC = () => {
   const [selectedFolderId, setSelectedFolderId] = useState(params.get('folderId') || '');
   const [files, setFiles] = useState<FileRow[]>([]);
   const [pendingFiles, setPendingFiles] = useState<PendingFileDraft[]>([]);
+  const [activePageDraftId, setActivePageDraftId] = useState('');
+  const [pageSelectorPages, setPageSelectorPages] = useState<PdfPageSelectorItem[]>([]);
+  const [pageSelectorBusy, setPageSelectorBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
