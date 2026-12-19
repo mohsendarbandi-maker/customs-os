@@ -3,6 +3,7 @@ import{Download,Eye,FileSearch,FileText,Image as ImageIcon,Loader2,RefreshCw,Sea
 import{useSearchParams}from'react-router-dom';
 import{AddReminderButton}from'../features/reminders/AddReminderButton';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
 import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
 import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
 import { buildPdfPageSelection, createSelectedPdfBytes, validatePdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
