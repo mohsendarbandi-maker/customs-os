@@ -213,9 +213,9 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.queries.every((query) => query.values[2] === 'client-a' && query.values[3] === 'client-a')).toBe(true);
   });
 
-  it('stores selected PDF pages in existing File Manager metadata and keeps the Telegram asset reference', async () => {
+  it('stores customs document page associations without overwriting shipment registration or other contexts', async () => {
     const db = new FakeD1();
-    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: { 'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }] } } };
+    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: { 'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }], 'shipment-registration': [{ pageNumber: 2, label: 'ثبت اولیه', rotation: 0, order: 0 }] } } };
     const url = new URL('https://staging.example/api/file-manager/files/file-a');
     const pageSelection = [
       { pageNumber: 3, label: 'بارنامه', rotation: 90, order: 0 },
@@ -225,7 +225,7 @@ describe('Cloudflare D1 File Manager API', () => {
       new Request(url, {
         method: 'PATCH',
         headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
-        body: JSON.stringify({ page_selection_context: 'shipment-registration', page_selection: pageSelection }),
+        body: JSON.stringify({ page_selection_context: 'customs-document-manager', page_selection: pageSelection }),
       }),
       db,
       url,
@@ -241,7 +241,8 @@ describe('Cloudflare D1 File Manager API', () => {
       customsOperationSections: [],
       pageSelections: {
         'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }],
-        'shipment-registration': pageSelection,
+        'shipment-registration': [{ pageNumber: 2, label: 'ثبت اولیه', rotation: 0, order: 0 }],
+        'customs-document-manager': pageSelection,
       },
     });
     expect(body.file?.file_asset_id).toBe('asset-a');
@@ -249,7 +250,7 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.batches).toHaveLength(1);
     expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET document_type=?,tags=?,metadata=?,operation_sections=?');
     expect(db.batches[0][0].sql).not.toContain('DELETE FROM');
-    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelections['shipment-registration']).toEqual(pageSelection);
+    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelections['customs-document-manager']).toEqual(pageSelection);
     expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
   });
 

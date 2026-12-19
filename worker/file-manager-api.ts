@@ -451,7 +451,7 @@ const normalizePdfPageSelection = (value: unknown): PdfPageSelectionMetadata[] |
   return pages.sort((a, b) => a.order - b.order);
 };
 
-const PDF_PAGE_SELECTION_CONTEXTS = new Set(['shipment-registration']);
+const PDF_PAGE_SELECTION_CONTEXTS = new Set(['shipment-registration','customs-document-manager']);
 
 const updateFileMetadata = async (
   db: FileManagerD1Database,
