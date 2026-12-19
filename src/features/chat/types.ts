@@ -11,6 +11,7 @@ export type ChatConversation = {
   display_name?: string | null;
   display_phone?: string | null;
   display_user_id?: string | null;
+  external_platform?: 'telegram' | 'bale' | string | null;
   hierarchy_kind?: 'regular' | 'owner_group' | 'shipment_group';
   parent_conversation_id?: string | null;
   cargo_owner_id?: string | null;
