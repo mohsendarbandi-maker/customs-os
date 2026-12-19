@@ -239,7 +239,7 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(gateway).toContain('kottajNumber');
     expect(migration).toContain('update public.file_manager_files\n  set client_id = v_client');
     expect(migration).toContain('update public.customs_documents\n  set client_id = v_client');
-    expect(preDeclarationApi).toContain('COALESCE(is_archived,0)=0');
+    expect(preDeclarationApi).toContain('COALESCE(d.is_archived,0)=0');
     expect(documentPage).toContain(".eq('is_archived', false)");
   });
 
