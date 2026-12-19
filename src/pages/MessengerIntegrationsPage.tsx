@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from "react";
 import {ArrowLeft,RefreshCw,Send,Plug,UploadCloud,CheckCircle2,ShieldAlert,ChevronDown,MessageSquare,FileArchive,Settings2,HelpCircle} from "lucide-react";
 import {useNavigate} from "react-router-dom";
+import {supabase} from "../lib/supabase";
 import {isCloudflareD1AuthHost} from "../lib/recoveryHost";
 import {listConversations} from "../features/chat/api";
 import type {ChatConversation} from "../features/chat/types";
