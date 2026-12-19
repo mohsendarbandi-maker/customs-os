@@ -520,17 +520,24 @@ export async function handleMessengerWorkerApi(
     if (test && request.method === 'POST') {
       const connection = await readMessengerConnection(db, test[1], false);
       if (!connection || connection.organization_id !== profile.organization_id) return messengerFail('CONNECTION_NOT_FOUND', 404);
-      const token = await readMessengerToken(env, connection, 'access');
-      const info = await messengerProvider(token, connection.platform, 'getMe');
-      const account = info.result && typeof info.result === 'object' ? info.result as Record<string, unknown> : {};
-      return messengerJson({
-        ok: true,
-        account: {
-          id: String(account.id || ''),
-          username: account.username || null,
-          firstName: account.first_name || null,
-        },
-      });
+      let token: string;
+      try { token = await readMessengerToken(env, connection, 'access'); }
+      catch { return messengerFail('ACCESS_SECRET_NOT_CONFIGURED', 503); }
+      try {
+        const info = await messengerProvider(token, connection.platform, 'getMe');
+        const account = info.result && typeof info.result === 'object' ? info.result as Record<string, unknown> : {};
+        return messengerJson({
+          ok: true,
+          account: {
+            id: String(account.id || ''),
+            username: account.username || null,
+            firstName: account.first_name || null,
+          },
+        });
+      } catch (error) {
+        const providerError = error instanceof Error ? error.message : 'BOT_TEST_FAILED';
+        return messengerJson({ ok: false, error: 'BOT_CONNECTION_TEST_FAILED', providerError }, 502);
+      }
     }
     const register = path.match(/^\/api\/messenger\/connections\/([0-9a-f-]{36})\/register-webhook$/i);
     if (register && request.method === 'POST') {
