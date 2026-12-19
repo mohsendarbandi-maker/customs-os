@@ -109,6 +109,32 @@ describe('Cloudflare Telegram file recovery', () => {
     expect(db.queries[0].values).toEqual(['org-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a']);
   });
 
+  it('falls back to Telegram GET getFile when the POST transport fails', async () => {
+    const db = new FakeD1();
+    db.row = stored;
+    const methods: string[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('/getFile')) {
+        methods.push(String(init?.method || 'GET'));
+        if (init?.method === 'POST') throw new TypeError('network unavailable');
+        return new Response(JSON.stringify({
+          ok: true, result: { file_path: 'documents/file_a.pdf', file_size: 4 },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200, headers: { 'content-length': '4' },
+      });
+    };
+    const response = await handleTelegramFileDownload(
+      request(), { MIGRATION_DB: db, TELEGRAM_BOT_TOKEN: 'test-token' },
+      new URL('https://staging.example/api/files/file-a/download'), profile, fetcher,
+    );
+    expect(response.status).toBe(200);
+    expect(methods).toEqual(['POST', 'GET']);
+    expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual([1, 2, 3, 4]);
+  });
+
   it('retries a transient Telegram getFile network failure and returns a stage-specific error', async () => {
     const db = new FakeD1();
     db.row = stored;
