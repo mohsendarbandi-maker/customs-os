@@ -163,23 +163,24 @@ const legacyArchiveDestinationSql =
   'WHERE ch.organization_id=? AND ch.purpose=\'file_archive\' AND ch.enabled=1 ' +
   'AND conn.enabled=1 AND conn.platform=\'telegram\'';
 
-const resolveDestination = async (db: FileManagerD1Database, organizationId: string) => {
-  const destination = await db.prepare(legacyArchiveDestinationSql)
-    .bind(organizationId).first<ArchiveDestinationRow>();
+const validateArchiveDestination = (row: ArchiveDestinationRow | null) => {
   if (
-    !destination ||
-    Number(destination.eligible_records) < 1 ||
-    Number(destination.distinct_chat_ids) !== 1 ||
-    Number(destination.distinct_connection_ids) !== 1 ||
-    !destination.chat_id ||
-    !/^-?\d{1,20}$/.test(destination.chat_id) ||
-    !destination.connection_id ||
-    !UUID.test(destination.connection_id)
+    !row ||
+    Number(row.eligible_records) < 1 ||
+    Number(row.distinct_chat_ids) !== 1 ||
+    Number(row.distinct_connection_ids) !== 1 ||
+    !row.chat_id ||
+    !/^-?\d{1,20}$/.test(row.chat_id) ||
+    !row.connection_id ||
+    !UUID.test(row.connection_id)
   ) return null;
-  return {
-    chatId: destination.chat_id,
-    connectionId: destination.connection_id,
-  };
+  return { chatId: row.chat_id, connectionId: row.connection_id };
+};
+
+const resolveDestination = async (db: FileManagerD1Database, organizationId: string) => {
+  const row = await db.prepare(legacyArchiveDestinationSql)
+    .bind(organizationId).first<ArchiveDestinationRow>();
+  return validateArchiveDestination(row);
 };
 
 export const getFileManagerArchiveStatus = async (
@@ -198,14 +199,7 @@ export const getFileManagerArchiveStatus = async (
         "WHERE ch.organization_id=? AND ch.purpose='file_archive' AND ch.enabled=1 AND conn.enabled=1 AND conn.platform='telegram'",
       ).bind(profile.organization_id).first<ArchiveDestinationRow>();
       const tokenConfigured = Boolean(resolveMessengerSecret(envOrLegacyToken, 'telegram', 'access'));
-      const configured = Boolean(
-        row &&
-        Number(row.eligible_records) > 0 &&
-        Number(row.distinct_chat_ids) === 1 &&
-        Number(row.distinct_connection_ids) === 1 &&
-        row.chat_id && /^-?\d{1,20}$/.test(row.chat_id) &&
-        row.connection_id && UUID.test(row.connection_id),
-      );
+      const configured = Boolean(validateArchiveDestination(row));
       return json({
         ok: true,
         configured: tokenConfigured && configured,
@@ -222,16 +216,7 @@ export const getFileManagerArchiveStatus = async (
       : Boolean(envOrLegacyToken.TELEGRAM_BOT_TOKEN);
     const row = await db.prepare(legacyArchiveDestinationSql)
       .bind(profile.organization_id).first<ArchiveDestinationRow>();
-    const configured = Boolean(
-      row &&
-      Number(row.eligible_records) > 0 &&
-      Number(row.distinct_chat_ids) === 1 &&
-      Number(row.distinct_connection_ids) === 1 &&
-      row.chat_id &&
-      /^-?\\d{1,20}$/.test(row.chat_id) &&
-      row.connection_id &&
-      UUID.test(row.connection_id),
-    );
+    const configured = Boolean(validateArchiveDestination(row));;
     return json({
       ok: true,
       configured: telegramTokenConfigured && configured,
