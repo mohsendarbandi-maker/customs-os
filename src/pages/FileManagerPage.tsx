@@ -537,6 +537,15 @@ export const FileManagerPage: React.FC = () => {
 
   const archiveFiles = async () => {
     if (!pendingFiles.length) return;
+    const pageSelectionEnabled = isCloudflareD1AuthHost() && PDF_PAGE_SELECTOR_UPLOADS_ENABLED;
+    const missingPageSelection = pageSelectionEnabled
+      ? pendingFiles.find(draft => draft.directUpload && isPdfDraftFile(draft.file) && !draft.pageSelection?.length)
+      : undefined;
+    if (missingPageSelection) {
+      setError('برای PDF «' + missingPageSelection.file.name + '» ابتدا صفحات مربوط را انتخاب و ثبت کنید. آپلود مسیرهای همگام‌سازی پوشه ویندوز بدون تغییر باقی می‌ماند.');
+      void openFileManagerPageSelector(missingPageSelection.id);
+      return;
+    }
     setUploading(true); setError(''); setMessage('');
     let completed = 0; let attemptingFile = '';
     const cloudflareStaging = isCloudflareD1AuthHost();
@@ -560,7 +569,8 @@ export const FileManagerPage: React.FC = () => {
         const displayName = windowsName(draft.displayName.trim() || file.name);
         attemptingFile = displayName;
         setProgress('در حال بهینه‌سازی فایل: ' + displayName);
-        const optimized = await optimizeFileForUpload(file);
+        const keepOriginalPdf = pageSelectionEnabled && draft.directUpload === true && isPdfDraftFile(file);
+        const optimized = keepOriginalPdf ? { file, optimized: false, savedPercent: 0 } : await optimizeFileForUpload(file);
         const fileToUpload = optimized.file;
         if (fileToUpload.size > FILE_ARCHIVE_MAX_BYTES) {
           throw new Error(`فایل «${displayName}» پس از بهینه‌سازی هنوز بیشتر از ۲۰ مگابایت است؛ مقصد فعلی آرشیو تلگرام این محدودیت را دارد.`);
@@ -591,7 +601,7 @@ export const FileManagerPage: React.FC = () => {
           ? `حجم فایل ${optimized.savedPercent}٪ کاهش یافت؛ در حال ذخیره مستقل: ${displayName}`
           : 'در حال ذخیره مستقل در تلگرام: ' + displayName);
         if (cloudflareStaging) {
-          await uploadCloudflareFileManagerFile(fileToUpload, {
+          const archivedFile = await uploadCloudflareFileManagerFile(fileToUpload, {
             folderId: parent.id,
             ...(parent.shipment_id ? { shipmentId: parent.shipment_id } : {}),
             documentType,
@@ -600,6 +610,9 @@ export const FileManagerPage: React.FC = () => {
             operationSections: draft.operationSections,
             idempotencyKey,
           });
+          if (keepOriginalPdf && draft.pageSelection?.length) {
+            await saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId, 'file-manager', draft.pageSelection);
+          }
         } else {
           const archived = await uploadTelegramArchivedFile(fileToUpload, {
             folderId: parent.id,
