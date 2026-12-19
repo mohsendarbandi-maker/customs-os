@@ -5,6 +5,7 @@ import path from 'node:path';
 const source=fs.readFileSync(path.resolve(__dirname,'../src/pages/PreDeclarationPage.tsx'),'utf8');
 const api=fs.readFileSync(path.resolve(__dirname,'../worker/pre-declaration-api.ts'),'utf8');
 const extraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarationLocalExtraction.ts'),'utf8');
+const textExtraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/documentTextExtraction.ts'),'utf8');
 const documentsPage=fs.readFileSync(path.resolve(__dirname,'../src/pages/CustomsDocumentManagerPage.tsx'),'utf8');
 
 describe('stage 2 document extraction on Cloudflare D1',()=>{
@@ -32,6 +33,11 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).toContain('parsePreDeclarationDocumentText(documentText)');
   expect(source).not.toContain('ai-assistant');
   expect(source).not.toContain('supabase.storage');
+ });
+ it('uses Tesseract.js default worker/core/language resources rather than missing /ocr files',()=>{
+  expect(textExtraction).toContain("createWorker('fas+eng', 1)");
+  expect(textExtraction).not.toContain("'/ocr/worker.min.js'");
+  expect(textExtraction).not.toContain("new URL('/ocr'");
  });
  it('persists extraction status and field rows in D1 for both canonical and legacy documents',()=>{
   expect(source).toContain("status:'processing'");
