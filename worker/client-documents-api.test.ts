@@ -19,7 +19,7 @@ class FakeD1 implements ClientDocumentsDatabase {
   values: unknown[][] = [];
   prepare(sql: string) { this.statements.push(sql); return new FakeStatement(sql, this); }
   first<T>(sql: string, values: unknown[]): T | null {
-    if (sql.includes('FROM clients')) return { id: String(values[0]) } as T;
+    if (sql.includes('FROM clients')) return { id: String(values[0]) } as unknown as T;
     throw new Error('Unexpected query: ' + sql);
   }
   all<T>(sql: string, values: unknown[]) {
@@ -31,7 +31,7 @@ class FakeD1 implements ClientDocumentsDatabase {
         original_name: 'catalog.pdf',
         file_asset_id: 'asset-1',
         client_document_page_selection: '[{"pageNumber":2,"label":"کاتالوگ","rotation":0,"order":0}]',
-      }] as T[],
+      }] as unknown as T[],
     };
   }
   run() { return 1; }
