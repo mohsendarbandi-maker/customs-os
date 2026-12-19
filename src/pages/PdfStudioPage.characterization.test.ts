@@ -49,7 +49,7 @@ describe('PDF Studio page-selection characterization', () => {
 
   it('opens the editor from shipment registration and returns the edited document to the operations route', () => {
     expect(shipmentSource).toMatch(/createAppFileTransfer\(pendingDocuments\.map\(item=>item\.file\),\s*'pdf-studio'/);
-    expect(shipmentSource).toMatch(/returnTo:'shipment',primaryDocumentId:document\.id,selectedBillOfLadingId/);
+    expect(shipmentSource).toMatch(/setSelectedBillOfLadingId\(previous=>previous\|\|id\)/);\n    expect(shipmentSource).toMatch(/returnTo:'shipment',primaryDocumentId:document\.id,selectedBillOfLadingId/);
     expect(shipmentSource).toMatch(/navigate\('\/pdf-studio\?fileTransfer='/);
     expect(studioSource).toMatch(/navigate\('\/operations\?shipmentFileTransfer='/);
     expect(appSource).toMatch(/<Route path="\/pdf-studio"[\s\S]*?<PdfStudioPage\/>/);
