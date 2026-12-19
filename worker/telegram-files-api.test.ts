@@ -109,6 +109,28 @@ describe('Cloudflare Telegram file recovery', () => {
     expect(db.queries[0].values).toEqual(['org-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a']);
   });
 
+  it('falls back to the GET form of Telegram getFile when the POST lookup fails', async () => {
+    const db = new FakeD1();
+    db.row = stored;
+    const fetcher: typeof fetch = async (input, init) => {
+      if (String(input).includes('/getFile') && init?.method === 'POST') {
+        throw new TypeError('POST route unavailable');
+      }
+      if (String(input).includes('/getFile?file_id=')) {
+        return new Response(JSON.stringify({ ok: true, result: { file_path: 'documents/fallback.pdf', file_size: 4 } }));
+      }
+      if (String(input).includes('/file/bot')) return new Response(new Uint8Array([1,2,3,4]));
+      return new Response('unexpected', { status: 500 });
+    };
+    const response = await handleTelegramFileDownload(
+      request(), { MIGRATION_DB: db, TELEGRAM_BOT_TOKEN: 'test-token' },
+      new URL('https://staging.example/api/files/file-a/download'), profile, fetcher,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-file-source')).toBe('telegram');
+    expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual([1,2,3,4]);
+  });
+
   it('retries a transient Telegram getFile network failure and returns a stage-specific error', async () => {
     const db = new FakeD1();
     db.row = stored;
