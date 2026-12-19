@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const read = (file: string) => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
 const studio = read('src/pages/PdfStudioPage.tsx');
+const selector = read('src/components/PdfPageSelector.tsx');
 const shipment = read('src/pages/ShipmentFirstPage.tsx');
 const transfer = read('src/lib/appFileTransfer.ts');
 
@@ -17,9 +18,11 @@ describe('Shipment registration and PDF Studio hand-off', () => {
   });
 
   it('keeps the existing PDF Studio page editor capabilities available to shipment documents', () => {
-    expect(studio).toContain('page.thumbnail');
-    expect(studio).toContain('onDropPage');
-    expect(studio).toContain('movePage(index, -1)');
+    expect(selector).toContain('page.thumbnail');
+    expect(selector).toContain('handleDrop(event, index)');
+    expect(selector).toContain('onMovePage(index, -1)');
+    expect(selector).toContain('onMovePage(index, 1)');
+    expect(studio).toContain('reorderPage');
     expect(studio).toContain('rotateSelected');
     expect(studio).toContain('removeSelected');
     expect(studio).toContain('const createPdfBytes = async');
