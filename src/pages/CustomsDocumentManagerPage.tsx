@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import{Download,Eye,FileSearch,FileText,Image as ImageIcon,Loader2,RefreshCw,Search,Upload,X,Check,ShieldCheck}from'lucide-react';
 import{useSearchParams}from'react-router-dom';
+import{AddReminderButton}from'../features/reminders/AddReminderButton';
 import PdfDocumentViewer from'../components/PdfDocumentViewer';
 import{downloadCloudflareFileManagerFile,listCloudflareFileManagerFolders,createCloudflareFileManagerUploadIdempotencyKey,uploadCloudflareFileManagerFile}from'../lib/cloudflareFileManager';
 import{extractDocumentText}from'../lib/documentTextExtraction';
@@ -226,6 +227,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
     <button onClick={()=>void preview(d)} className="w-full text-right" disabled={!d.file_asset_id}><div className="h-28 rounded-xl bg-[var(--surface-2)] flex items-center justify-center">{isImage(d)?<ImageIcon size={46}/>:<FileText size={46}/>}</div><div className="mt-3 font-bold text-sm break-all">{fileName(d)}</div><div className="text-xs app-muted mt-1">{label(d.document_type||inferType(fileName(d)))} · {sizeText(d.size_bytes)||'—'}</div><div className="text-[11px] mt-1">{hasArchive(d)?<span className="text-emerald-600">آرشیو تلگرام آماده است</span>:<span className="text-amber-600">در انتظار تکمیل آرشیو</span>}</div></button>
     {(d.document_number||d.issue_date||d.issue_date_shamsi||d.invoice_amount!=null)&&<div className="mt-2 rounded-lg bg-[var(--surface-2)] p-2 text-[11px] app-muted">{d.document_number&&<div>شماره: <b dir="ltr">{d.document_number}</b></div>}{(d.issue_date_shamsi||d.issue_date)&&<div>تاریخ: <b dir="ltr">{d.issue_date_shamsi||d.issue_date}</b></div>}{d.invoice_amount!=null&&<div>مبلغ: <b dir="ltr">{d.invoice_amount} {d.invoice_currency||''}</b></div>}</div>}
     <button type="button" className="mt-2 w-full rounded-lg border app-border px-2 py-1.5 text-xs" onClick={()=>beginMetadata(d)}>ویرایش مشخصات سند</button>
+    <div className="mt-2"><AddReminderButton entityType={d.source} entityId={d.id} defaultTitle={'پیگیری سند '+fileName(d)}/></div>
     <div className="flex gap-1 mt-2"><button className="icon-btn flex-1" onClick={()=>void preview(d)} title="نمایش" disabled={!d.file_asset_id}><Eye size={15}/></button><button className="icon-btn flex-1" onClick={()=>void extractFields(d)} title="استخراج اطلاعات" disabled={!d.file_asset_id||Boolean(extracting)}><FileSearch size={15}/></button><button className="icon-btn flex-1" onClick={()=>void download(d)} title="دانلود" disabled={!d.file_asset_id}><Download size={15}/></button></div>
     {d.source==='customs_documents'&&<div className="flex gap-1 mt-2"><button onClick={()=>void markStatus(d,'approved')} disabled={busy} className="flex-1 rounded-lg border border-emerald-500/40 px-2 py-1.5 text-[11px] text-emerald-600"><Check size={13} className="inline ml-1"/>تأیید</button><button onClick={()=>void markStatus(d,'rejected')} disabled={busy} className="flex-1 rounded-lg border border-red-500/40 px-2 py-1.5 text-[11px] text-red-600">رد</button></div>}
    </article>)}</section>}
