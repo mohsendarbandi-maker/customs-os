@@ -932,7 +932,7 @@ async function processMessengerDailyReports(
   }
 }
 
-async function processMessengerDeliveryOutbox(db: MessengerDatabase, env: MessengerWorkerEnv): Promise<void> {
+export async function processMessengerDeliveryOutbox(db: MessengerDatabase, env: MessengerWorkerEnv): Promise<void> {
   const now = new Date().toISOString();
   const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
   const rows = await db.prepare(
