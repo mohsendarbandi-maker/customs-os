@@ -237,7 +237,7 @@ async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profil
     await db.batch(statements);
     // Deliver mapped Telegram/Bale conversations immediately from the website chat.
     // The durable outbox remains the retry source if the provider is temporarily unavailable.
-    if(messengerPortEnabled&&env) await processMessengerDeliveryOutbox(db,env).catch(()=>undefined);
+    if(messengerPortEnabled&&env) await processMessengerDeliveryOutbox(db,env,mid).catch(()=>undefined);
     const saved=await messageRow(db,mid,p);
     return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_MESSAGE_NOT_CONFIRMED',500);
   }catch{return fail('CHAT_MESSAGE_CREATE_FAILED',500);}
