@@ -296,7 +296,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
     new Uint8Array(selectedBuffer).set(selectedBytes);
     extractionFile=new File([selectedBuffer],file.name.replace(/\.pdf$/i,'')+'-selected-pages.pdf',{type:'application/pdf'});
    }
-   const text=await extractDocumentText(extractionFile,setExtractProgress);
+   const text=await extractDocumentText(extractionFile,setExtractProgress,d.pageSelection?.length||40);
    const originalPage=(extractedPage:number)=>d.pageSelection?.[extractedPage-1]?.pageNumber||extractedPage;
    const parsed=parsePreDeclarationDocumentText(text);
    const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,page:originalPage(row.page||1),label:fieldLabels[row.key]||row.key,sourceText:''}));
