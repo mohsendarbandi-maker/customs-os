@@ -126,6 +126,15 @@ describe('Cloudflare D1 customs offices API', () => {
     expect(db.offices).toHaveLength(0);
   });
 
+  it('deletes an unused office only after the reference guard succeeds', async () => {
+    const db = new FakeD1();
+    db.offices.push({ id: 'unused', organization_id: null, code: '99999', name: 'گمرک آزمایشی', city: 'شهر', is_active: true, created_at: '2026-01-01' });
+    const url = new URL('https://customs.example/api/customs-offices/unused');
+    const response = await handleCustomsOfficesApi(makeRequest('DELETE', url.pathname), db, url, profile);
+    expect(response.status).toBe(204);
+    expect(db.offices).toHaveLength(0);
+  });
+
   it('blocks deletion of offices referenced by operational records or file folders', async () => {
     const db = new FakeD1();
     db.offices.push({ id: 'used', organization_id: null, code: '20100', name: 'انزلی', city: 'انزلی', is_active: true, created_at: '2026-01-01' });
