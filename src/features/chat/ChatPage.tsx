@@ -20,6 +20,7 @@ import{parseRealtimeMessage,parseRealtimeReaction,parseRealtimeRead,parseRealtim
 import{useVoiceCall}from'./voiceCall';
 import{VoiceCallPanel}from'./VoiceCallPanel';
 import{ChatSettingsPanel}from'./ChatSettingsPanel';
+import{TelegramInboxPanel}from'./TelegramInboxPanel';
 
 type Person={id:string;full_name:string;phone:string|null;role:string};
 type ChatFolder='all'|'coworkers'|'groups'|'owners'|'shipments'|'unread';
@@ -113,7 +114,7 @@ export const ChatPage:React.FC=()=>{
    const next=new URLSearchParams(searchParams);next.delete('fileTransfer');setSearchParams(next,{replace:true});
   });
  },[incomingFileTransferId,searchParams,setSearchParams]);
- const[recording,setRecording]=useState(false);const[ocrBusy,setOcrBusy]=useState(false);const[pushReady,setPushReady]=useState(false);const[pushBusy,setPushBusy]=useState(false);const[settingsOpen,setSettingsOpen]=useState(false);
+ const[telegramInboxOpen,setTelegramInboxOpen]=useState(false);const[recording,setRecording]=useState(false);const[ocrBusy,setOcrBusy]=useState(false);const[pushReady,setPushReady]=useState(false);const[pushBusy,setPushBusy]=useState(false);const[settingsOpen,setSettingsOpen]=useState(false);
  const[menu,setMenu]=useState<string|null>(null);const[menuPosition,setMenuPosition]=useState<{top:number;left:number;width:number}|null>(null);const[directoryOpen,setDirectoryOpen]=useState(false);const[directoryMode,setDirectoryMode]=useState<ChatDirectoryMode>('members');
  const[folder,setFolder]=useState<ChatFolder>('all');const[newMessageCount,setNewMessageCount]=useState(0);
  const[olderLoading,setOlderLoading]=useState(false);const[hasOlder,setHasOlder]=useState(true);
@@ -652,6 +653,7 @@ export const ChatPage:React.FC=()=>{
      {selectedId?<ArrowRight size={18}/>:<ChatBrandLogo size={34}/>}<span><b>چت سازمانی</b><small>{selectedId?'گفتگو':'مرکز ارتباطات داخلی Customs OS'}</small></span>
     </button>
     <div className="chat-app-header-status"><span className={"chat-app-status-dot "+(online?'is-online':'is-offline')}/><span>{realtimeState==='offline'?'آفلاین':realtimeState==='syncing'?'همگام‌سازی…':realtimeState==='connecting'?'در حال اتصال…':realtimeState==='degraded'?'اتصال ناپایدار':'آنلاین'}</span></div>
+    <button type="button" className="chat-header-action is-primary" onClick={()=>setTelegramInboxOpen(true)} title="پیام‌های تلگرام"><span>تلگرام</span></button>
     {!selectedId&&<div className="hidden md:flex items-center gap-2 min-w-0 text-right"><div className="h-9 w-9 rounded-full bg-[var(--primary)] text-white grid place-items-center font-black">{(profile?.full_name||'ک').slice(0,1)}</div><div className="min-w-0"><b className="block text-xs truncate">{profile?.full_name||'کاربر'}</b><span className="block text-[10px] app-muted truncate">{profile?.role||''}</span></div></div>}
    </div>
   </header>
@@ -762,6 +764,7 @@ export const ChatPage:React.FC=()=>{
   </section>}
 
   <ChatFeatureBoundary><ChatSettingsPanel open={settingsOpen} onClose={()=>setSettingsOpen(false)}/></ChatFeatureBoundary>
+  <ChatFeatureBoundary><TelegramInboxPanel open={telegramInboxOpen} onClose={()=>setTelegramInboxOpen(false)}/></ChatFeatureBoundary>
   <ChatFeatureBoundary><VoiceCallPanel controller={voice}/></ChatFeatureBoundary>
 
   <ChatDirectoryPanel
