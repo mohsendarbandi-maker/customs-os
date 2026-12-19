@@ -10,7 +10,7 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
  it('uses the D1 session API for shipment, office, document and registration-order bootstrap',()=>{
   expect(source).toContain('/api/pre-declaration/');
   expect(source).toContain('registrationOrderId:registrationOrder?.id||null');
-  expect(source).toContain('this stage');
+  expect(source).toContain('Cloudflare D1');
   expect(source).not.toContain("from '../lib/supabase'");
   expect(source).not.toContain('supabase.');
   expect(api).toContain('FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?)');
