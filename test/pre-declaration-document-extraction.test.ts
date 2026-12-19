@@ -34,10 +34,10 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).not.toContain('ai-assistant');
   expect(source).not.toContain('supabase.storage');
  });
- it('uses Tesseract.js default worker/core/language resources rather than missing /ocr files',()=>{
-  expect(textExtraction).toContain("createWorker('fas+eng', 1)");
-  expect(textExtraction).not.toContain("'/ocr/worker.min.js'");
-  expect(textExtraction).not.toContain("new URL('/ocr'");
+ it('uses self-hosted Persian/English OCR assets prepared by pretest and prebuild',()=>{
+  expect(textExtraction).toContain("new URL('/ocr/worker.min.js', window.location.origin)");
+  expect(textExtraction).toContain('langPath: ocrAssetBase');
+  expect(textExtraction).toContain('corePath: ocrAssetBase');
  });
  it('persists extraction status and field rows in D1 for both canonical and legacy documents',()=>{
   expect(source).toContain("status:'processing'");
