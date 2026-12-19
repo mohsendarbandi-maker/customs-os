@@ -15,7 +15,7 @@ import{extractProformaInvoiceIdentity,normalizeDocumentExtractionDigits}from'../
 
 type Shipment={id:string;case_id:string|null;bill_of_lading_no:string|null;vessel_name:string;quantity:number|null;quantity_unit:string;cargo_owner:string;cargo_description:string;display_name:string;customs_office_id:string|null;customs_office_label:string;customs_regime_label:string};
 type Doc={id:string;shipment_id:string|null;document_type:string|null;document_number:string|null;issue_date:string|null;issue_date_shamsi:string|null;invoice_amount:number|null;invoice_currency:string|null;original_name:string;display_name:string|null;storage_path:string|null;mime_type:string|null;size_bytes:number|null;status:string;source: 'shipment_documents' | 'customs_documents';storage_backend:string;file_asset_id:string|null;folder_id:string|null;created_at:string;telegram_archive_requested?:boolean;pageSelection?:PdfPageSelectionEntry[]};
-type StagedCustomsDocumentUpload={id:string;file:File;pages:PdfPageSelectorItem[];pageSelection?:PdfPageSelectionEntry[];pageLoading:boolean;pageError?:string};
+type StagedCustomsDocumentUpload={id:string;shipmentId:string;file:File;pages:PdfPageSelectorItem[];pageSelection?:PdfPageSelectionEntry[];pageLoading:boolean;pageError?:string};
 type ExtractedField={key:string;label:string;value:string;page:number;source:string;confidence:number};
 type Office={id:string;code:string;name:string;city:string;is_active:boolean};
 const TYPES:{v:string;l:string}[]=[
@@ -153,7 +153,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  const upload=async(files:File[])=>{
   if(!files.length||!current)return;
   if(PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()){
-   const staged=files.map(file=>({id:crypto.randomUUID(),file,pages:[],pageLoading:false} satisfies StagedCustomsDocumentUpload));
+   const staged=files.map(file=>({id:crypto.randomUUID(),shipmentId:current.id,file,pages:[],pageLoading:false} satisfies StagedCustomsDocumentUpload));
    setStagedUploads(previous=>[...previous,...staged]);
    setMessage(staged.length+' فایل برای انتخاب صفحات مربوط آماده شد. PDF اصلی بعد از تأیید کامل و بدون تغییر آرشیو می‌شود.');
    setError('');
@@ -212,6 +212,8 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  };
  const uploadStagedFiles=async()=>{
   if(!stagedUploads.length||!current)return;
+  const wrongShipment=stagedUploads.find(item=>item.shipmentId!==current.id);
+  if(wrongShipment){setError('محمولهٔ انتخاب‌شده تغییر کرده است. فایل‌های آماده‌شده را لغو و برای محمولهٔ صحیح دوباره انتخاب کنید.');return}
   const unselected=stagedUploads.find(item=>isPdfUploadFile(item.file)&&!item.pageSelection?.length);
   if(unselected){setError('برای فایل PDF «'+unselected.file.name+'» ابتدا صفحات مربوط به این بخش را انتخاب و ثبت کنید.');setPageSelectorOpenId(unselected.id);return}
   setUploading(true);setError('');setMessage('در حال آرشیو فایل‌های اصلی و ثبت صفحات مرتبط در متادیتا…');
