@@ -209,6 +209,100 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
  const retryStagedShipmentDocument=(document:PendingShipmentDocument)=>{
   void storePendingShipmentDocument(document);
  };
+ const openShipmentDocumentPageSelector = async (pendingDocument: PendingShipmentDocument) => {
+  if (!PDF_PAGE_SELECTOR_UPLOADS_ENABLED || !isCloudflareD1AuthHost() || pendingDocument.mimeType !== 'application/pdf') return;
+  if (pageSelectorDocumentId === pendingDocument.id) {
+   setPageSelectorDocumentId('');
+   setPageSelectorPages([]);
+   setPageSelectorError('');
+   return;
+  }
+  setPageSelectorDocumentId(pendingDocument.id);
+  setPageSelectorPages([]);
+  setPageSelectorError('');
+  setPageSelectorBusy(true);
+  let pdf: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']> | null = null;
+  try {
+   pdf = await pdfjsLib.getDocument({data:new Uint8Array(await pendingDocument.file.arrayBuffer())}).promise;
+   const nextPages: PdfPageSelectorItem[] = [];
+   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    const page = await pdf.getPage(pageNumber);
+    const originalViewport = page.getViewport({scale:1});
+    const scale = Math.min(0.32, 380 / Math.max(originalViewport.width, originalViewport.height));
+    const viewport = page.getViewport({scale});
+    const canvas = globalThis.document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(viewport.width));
+    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحات PDF وجود ندارد.');
+    await page.render({canvasContext:context,viewport}).promise;
+    const saved = pendingDocument.pageSelection?.find(item => item.pageNumber === pageNumber);
+    nextPages.push({
+     id:pendingDocument.id+'-page-'+pageNumber,
+     documentId:pendingDocument.id,
+     pageIndex:pageNumber-1,
+     thumbnail:canvas.toDataURL('image/jpeg',0.72),
+     rotation:saved?.rotation||0,
+     selected:!!saved,
+     label:saved?.label||'صفحه '+pageNumber,
+    });
+    canvas.width=1;canvas.height=1;
+   }
+   setPendingDocuments(previous=>previous.map(item=>item.id===pendingDocument.id?{...item,pageCount:pdf!.numPages}:item));
+   setPageSelectorPages(nextPages);
+  } catch (error) {
+   setPageSelectorError(error instanceof Error ? error.message : 'آماده‌سازی پیش‌نمایش صفحات PDF ناموفق بود.');
+  } finally {
+   if(pdf) await pdf.destroy();
+   setPageSelectorBusy(false);
+  }
+ };
+ const updateShipmentPageSelectorItem = (id: string, patch: Partial<PdfPageSelectorItem>) => {
+  setPageSelectorPages(previous=>previous.map(page=>page.id===id?{...page,...patch}:page));
+ };
+ const moveShipmentPageSelectorPage = (index: number, offset: -1 | 1) => {
+  const target=index+offset;
+  if(target<0||target>=pageSelectorPages.length)return;
+  setPageSelectorPages(previous=>{
+   const next=[...previous];
+   const [item]=next.splice(index,1);
+   next.splice(target,0,item);
+   return next;
+  });
+ };
+ const reorderShipmentPageSelectorPage = (sourceIndex:number,targetIndex:number) => {
+  if(sourceIndex<0||sourceIndex>=pageSelectorPages.length||targetIndex<0||targetIndex>=pageSelectorPages.length||sourceIndex===targetIndex)return;
+  setPageSelectorPages(previous=>{
+   const next=[...previous];
+   const [item]=next.splice(sourceIndex,1);
+   next.splice(targetIndex,0,item);
+   return next;
+  });
+ };
+ const saveShipmentPageSelection = () => {
+  const documentId=pageSelectorDocumentId;
+  if(!documentId)return;
+  const selection=buildPdfPageSelection(pageSelectorPages);
+  setPendingDocuments(previous=>previous.map(item=>item.id===documentId
+   ? {...item,pageSelection:selection.length?selection:undefined}
+   : item));
+  setPageSelectorDocumentId('');
+  setPageSelectorPages([]);
+  setPageSelectorError('');
+  setMessage(selection.length
+   ? selection.length+' صفحه به این بخش مرتبط شد؛ فایل اصلی با همه صفحات در فایل‌منیجر و آرشیو تلگرام حفظ می‌شود.'
+   : 'انتخاب صفحات پاک شد؛ همه صفحات فایل اصلی همچنان در فایل‌منیجر حفظ می‌شوند.');
+ };
+ const rotateShipmentSelectedPages = () => {
+  setPageSelectorPages(previous=>previous.map(page=>page.selected
+   ? {...page,rotation:(page.rotation+90)%360}
+   : page));
+ };
+ const cancelShipmentPageSelection = () => {
+  setPageSelectorDocumentId('');
+  setPageSelectorPages([]);
+  setPageSelectorError('');
+ };
  const previewPendingBillOfLading=async(document:PendingShipmentDocument)=>{
   if(document.mimeType==='application/pdf'){
    if(pendingDocuments.some(item=>item.uploadStatus==='uploading')){
