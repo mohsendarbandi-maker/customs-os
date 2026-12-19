@@ -474,10 +474,13 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
         folderId:uploadFolder.id,shipmentId,documentType:staged.documentType,documentName,
         tags:staged.tags,operationSections:staged.operationSections,
        });
-       await uploadCloudflareFileManagerFile(staged.file,{
+       const archivedFile=await uploadCloudflareFileManagerFile(staged.file,{
         folderId:uploadFolder.id,shipmentId,documentType:staged.documentType,documentName,
         tags:staged.tags,operationSections:staged.operationSections,idempotencyKey,
        });
+       if(staged.pageSelection?.length){
+        await saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId,staged.pageSelection);
+       }
        linked++;completedIds.push(staged.id);
       }catch(uploadError:any){failed.push(staged.name+': '+(uploadError?.message||'آرشیو فایل ناموفق بود.'));}
      }
