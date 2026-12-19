@@ -49,9 +49,10 @@ const canRead = (profile: CustomsOfficesProfile) =>
   ['owner', 'admin', 'broker', 'warehouse', 'accountant', 'client'].includes(profile.role);
 
 const parseInput = async (request: Request): Promise<{ code: string; name: string; city: string; is_active: boolean } | Response> => {
-  if (Number(request.headers.get('content-length') || 0) > 8192) return fail('REQUEST_TOO_LARGE', 413);
   try {
-    const raw = await request.json() as Record<string, unknown>;
+    const text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > 8192) return fail('REQUEST_TOO_LARGE', 413);
+    const raw = JSON.parse(text) as Record<string, unknown>;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail('INVALID_CUSTOMS_OFFICE_INPUT', 422);
     const code = normalizeDigits(typeof raw.code === 'string' ? raw.code : '').trim();
     const name = typeof raw.name === 'string' ? raw.name.trim() : '';
