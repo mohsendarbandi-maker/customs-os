@@ -266,6 +266,8 @@ export async function restoreCloudflareFileManagerFile(fileId: string): Promise<
 }
 
 
+export type CloudflarePdfPageSelectionContext = 'shipment-registration';
+
 export type CloudflarePdfPageSelection = {
   pageNumber: number;
   label: string;
@@ -280,6 +282,7 @@ export type CloudflarePdfPageSelection = {
  */
 export async function saveCloudflareFileManagerPageSelection(
   fileId: string,
+  context: CloudflarePdfPageSelectionContext,
   pageSelection: readonly CloudflarePdfPageSelection[],
 ): Promise<void> {
   if (!fileId.trim()) throw new Error('شناسه فایل برای ثبت صفحات انتخاب‌شده معتبر نیست.');
@@ -288,7 +291,7 @@ export async function saveCloudflareFileManagerPageSelection(
     '/api/file-manager/files/' + encodeURIComponent(fileId),
     {
       method: 'PATCH',
-      body: JSON.stringify({ page_selection: pageSelection }),
+      body: JSON.stringify({ page_selection_context: context, page_selection: pageSelection }),
     },
   );
 }
