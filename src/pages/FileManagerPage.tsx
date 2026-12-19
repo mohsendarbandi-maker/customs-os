@@ -19,6 +19,7 @@ import {
   downloadCloudflareFileManagerFile,
   getCloudflareFileManagerArchiveStatus,
   uploadCloudflareFileManagerFile,
+  saveCloudflareFileManagerPageSelection,
 } from '../lib/cloudflareFileManager';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -44,6 +45,12 @@ import {
   requestSyncDirectoryPermission,
   saveSyncDirectoryHandle,
 } from '../lib/fileManagerSync';
+
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
+import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
+import { buildPdfPageSelection, validatePdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
 
 type FolderRow = {
   id: string;
@@ -88,8 +95,15 @@ const FILE_DOCUMENT_TYPES = [
   ['INSPECTION_CERTIFICATE','گواهی بازرسی'],['INSURANCE_POLICY','بیمه‌نامه'],['SATA_PAYMENT_DOC','مدرک ساتا'],
   ['TECHNICAL_SPEC_CATALOG','کاتالوگ فنی'],['POWER_OF_ATTORNEY','وکالت‌نامه'],['CUSTOMS_DECLARATION_PRINT','اظهارنامه گمرکی'],
 ] as const;
-type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[]};
-const createPendingFileDraft=(file:File):PendingFileDraft=>({id:crypto.randomUUID(),file,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[]});
+type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[];directUpload?:boolean;pageSelection?:PdfPageSelectionEntry[]};
+const createPendingFileDraft=(file:File,directUpload=false):PendingFileDraft=>({id:crypto.randomUUID(),file,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[],directUpload});
+const isPdfDraftFile=(file:File)=>String(file.type||'').toLowerCase()==='application/pdf'||/\.pdf$/i.test(file.name);
+const fileManagerPageSelectionForDisplay=(file:FileRow):PdfPageSelectionEntry[]=>{
+  const pageSelections=file.metadata?.pageSelections;
+  if(!pageSelections||typeof pageSelections!=='object'||Array.isArray(pageSelections))return[];
+  const selection=(pageSelections as Record<string,unknown>)['file-manager'];
+  try{return Array.isArray(selection)&&selection.length?validatePdfPageSelection(selection,10000):[]}catch{return[]}
+};
 
 type SearchHit = {
   entity_type: string;
@@ -142,6 +156,11 @@ export const FileManagerPage: React.FC = () => {
   const [selectedFolderId, setSelectedFolderId] = useState(params.get('folderId') || '');
   const [files, setFiles] = useState<FileRow[]>([]);
   const [pendingFiles, setPendingFiles] = useState<PendingFileDraft[]>([]);
+  const [activePageDraftId, setActivePageDraftId] = useState('');
+  const [pageSelectorPages, setPageSelectorPages] = useState<PdfPageSelectorItem[]>([]);
+  const [pageSelectorBusy, setPageSelectorBusy] = useState(false);
+  const [pageSelectorInitialSelection, setPageSelectorInitialSelection] = useState<PdfPageSelectionEntry[]>([]);
+  const [pageOrderTouched, setPageOrderTouched] = useState(false);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
@@ -174,6 +193,7 @@ export const FileManagerPage: React.FC = () => {
   const [deletingKnowledgeSourceId, setDeletingKnowledgeSourceId] = useState<string | null>(null);
   const signedStorageUrlCache = useRef(new Map<string, { url: string; expiresAt: number }>());
   const directoryInput = useRef<HTMLInputElement | null>(null);
+  const manualFileInput = useRef<HTMLInputElement | null>(null);
 
   const currentFolder = useMemo(
     () => folders.find((folder) => folder.id === selectedFolderId) || null,
@@ -352,7 +372,7 @@ export const FileManagerPage: React.FC = () => {
     handledTransferIds.current.add(incomingTransferId);
     void consumeAppFileTransfer(incomingTransferId, 'file-manager')
       .then((transferredFiles) => {
-        setPendingFiles((previous) => [...previous, ...transferredFiles.map(createPendingFileDraft)]);
+        setPendingFiles((previous) => [...previous, ...transferredFiles.map(file=>createPendingFileDraft(file))]);
         setUploadPanelOpen(true);
         setMessage(transferredFiles.length + ' فایل از بخش دیگر دریافت شد. پوشه صاحب کالا یا محموله را انتخاب و سپس «ارسال به آرشیو تلگرام» را بزنید.');
       })
@@ -523,6 +543,15 @@ export const FileManagerPage: React.FC = () => {
 
   const archiveFiles = async () => {
     if (!pendingFiles.length) return;
+    const pageSelectionEnabled = isCloudflareD1AuthHost() && PDF_PAGE_SELECTOR_UPLOADS_ENABLED;
+    const missingPageSelection = pageSelectionEnabled
+      ? pendingFiles.find(draft => draft.directUpload && isPdfDraftFile(draft.file) && !draft.pageSelection?.length)
+      : undefined;
+    if (missingPageSelection) {
+      setError('برای PDF «' + missingPageSelection.file.name + '» ابتدا صفحات مربوط را انتخاب و ثبت کنید. آپلود مسیرهای همگام‌سازی پوشه ویندوز بدون تغییر باقی می‌ماند.');
+      void openFileManagerPageSelector(missingPageSelection.id);
+      return;
+    }
     setUploading(true); setError(''); setMessage('');
     let completed = 0; let attemptingFile = '';
     const cloudflareStaging = isCloudflareD1AuthHost();
@@ -546,7 +575,8 @@ export const FileManagerPage: React.FC = () => {
         const displayName = windowsName(draft.displayName.trim() || file.name);
         attemptingFile = displayName;
         setProgress('در حال بهینه‌سازی فایل: ' + displayName);
-        const optimized = await optimizeFileForUpload(file);
+        const keepOriginalPdf = pageSelectionEnabled && draft.directUpload === true && isPdfDraftFile(file);
+        const optimized = keepOriginalPdf ? { file, optimized: false, savedPercent: 0 } : await optimizeFileForUpload(file);
         const fileToUpload = optimized.file;
         if (fileToUpload.size > FILE_ARCHIVE_MAX_BYTES) {
           throw new Error(`فایل «${displayName}» پس از بهینه‌سازی هنوز بیشتر از ۲۰ مگابایت است؛ مقصد فعلی آرشیو تلگرام این محدودیت را دارد.`);
@@ -577,7 +607,7 @@ export const FileManagerPage: React.FC = () => {
           ? `حجم فایل ${optimized.savedPercent}٪ کاهش یافت؛ در حال ذخیره مستقل: ${displayName}`
           : 'در حال ذخیره مستقل در تلگرام: ' + displayName);
         if (cloudflareStaging) {
-          await uploadCloudflareFileManagerFile(fileToUpload, {
+          const archivedFile = await uploadCloudflareFileManagerFile(fileToUpload, {
             folderId: parent.id,
             ...(parent.shipment_id ? { shipmentId: parent.shipment_id } : {}),
             documentType,
@@ -586,6 +616,9 @@ export const FileManagerPage: React.FC = () => {
             operationSections: draft.operationSections,
             idempotencyKey,
           });
+          if (keepOriginalPdf && draft.pageSelection?.length) {
+            await saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId, 'file-manager', draft.pageSelection);
+          }
         } else {
           const archived = await uploadTelegramArchivedFile(fileToUpload, {
             folderId: parent.id,
@@ -623,6 +656,128 @@ export const FileManagerPage: React.FC = () => {
       setError(attemptingFile ? `فایل «${attemptingFile}»: ${reason}` : reason);
       if (completed > 0) setMessage(`${completed} فایل ذخیره شد. فایل‌های باقی‌مانده در صف انتخاب‌شده باقی مانده‌اند.`);
     } finally { setUploading(false); setProgress(''); }
+  };
+
+  const openFileManagerPageSelector = async (draftId: string) => {
+    const draft = pendingFiles.find((item) => item.id === draftId);
+    if (!draft || !draft.directUpload || !isPdfDraftFile(draft.file) || uploading) return;
+    if (activePageDraftId === draftId) {
+      setActivePageDraftId('');
+      setPageSelectorPages([]);
+      setPageSelectorInitialSelection([]);
+      setPageOrderTouched(false);
+      return;
+    }
+    setActivePageDraftId(draftId);
+    setPageSelectorPages([]);
+    setPageSelectorBusy(true);
+    setPageSelectorInitialSelection(draft.pageSelection || []);
+    setPageOrderTouched(false);
+    let pdf: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']> | null = null;
+    try {
+      pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await draft.file.arrayBuffer()) }).promise;
+      const previousSelection = draft.pageSelection || [];
+      const nextPages: PdfPageSelectorItem[] = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+        const page = await pdf.getPage(pageNumber);
+        const originalViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(0.32, 380 / Math.max(originalViewport.width, originalViewport.height));
+        const viewport = page.getViewport({ scale });
+        const canvas = globalThis.document.createElement('canvas');
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحات PDF وجود ندارد.');
+        await page.render({ canvasContext: context, viewport }).promise;
+        const saved = previousSelection.find((item) => item.pageNumber === pageNumber);
+        nextPages.push({
+          id: draft.id + '-page-' + pageNumber,
+          documentId: draft.id,
+          pageIndex: pageNumber - 1,
+          thumbnail: canvas.toDataURL('image/jpeg', 0.72),
+          rotation: saved?.rotation || 0,
+          selected: Boolean(saved),
+          label: saved?.label || 'صفحه ' + pageNumber,
+        });
+        canvas.width = 1;
+        canvas.height = 1;
+      }
+      setPageSelectorPages(nextPages);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'آماده‌سازی پیش‌نمایش صفحات PDF ناموفق بود.');
+      setActivePageDraftId('');
+    } finally {
+      if (pdf) await pdf.destroy();
+      setPageSelectorBusy(false);
+    }
+  };
+
+  const updateFileManagerPageItem = (id: string, patch: Partial<PdfPageSelectorItem>) => {
+    setPageSelectorPages((previous) => previous.map((page) => page.id === id ? { ...page, ...patch } : page));
+    setPendingFiles((previous) => previous.map((draft) => draft.id === activePageDraftId
+      ? { ...draft, pageSelection: undefined }
+      : draft));
+  };
+
+  const moveFileManagerPage = (index: number, offset: -1 | 1) => {
+    const target = index + offset;
+    if (target < 0 || target >= pageSelectorPages.length) return;
+    setPageOrderTouched(true);
+    setPendingFiles((previous) => previous.map((draft) => draft.id === activePageDraftId
+      ? { ...draft, pageSelection: undefined }
+      : draft));
+    setPageSelectorPages((previous) => {
+      const next = [...previous];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
+  const reorderFileManagerPages = (sourceIndex: number, targetIndex: number) => {
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex >= pageSelectorPages.length ||
+      targetIndex >= pageSelectorPages.length || sourceIndex === targetIndex) return;
+    setPageOrderTouched(true);
+    setPendingFiles((previous) => previous.map((draft) => draft.id === activePageDraftId
+      ? { ...draft, pageSelection: undefined }
+      : draft));
+    setPageSelectorPages((previous) => {
+      const next = [...previous];
+      const [item] = next.splice(sourceIndex, 1);
+      next.splice(targetIndex, 0, item);
+      return next;
+    });
+  };
+
+  const saveFileManagerPageSelection = () => {
+    const draft = pendingFiles.find((item) => item.id === activePageDraftId);
+    if (!draft) return;
+    let selection = buildPdfPageSelection(pageSelectorPages);
+    if (!selection.length) {
+      setError('برای ادامه حداقل یک صفحهٔ مربوط را انتخاب کنید.');
+      return;
+    }
+    if (selection.length > 500) {
+      setError('برای هر فایل حداکثر ۵۰۰ صفحه قابل انتخاب است.');
+      return;
+    }
+    if (!pageOrderTouched && pageSelectorInitialSelection.length) {
+      const priorOrder = new Map(pageSelectorInitialSelection.map((item) => [item.pageNumber, item.order]));
+      const nextOrder = Math.max(-1, ...pageSelectorInitialSelection.map((item) => item.order)) + 1;
+      selection = selection
+        .map((item) => ({ ...item, savedOrder: priorOrder.get(item.pageNumber) ?? nextOrder + item.order }))
+        .sort((a, b) => a.savedOrder - b.savedOrder)
+        .map(({ savedOrder: _savedOrder, ...item }, order) => ({ ...item, order }));
+    }
+    setPendingFiles((previous) => previous.map((item) => item.id === activePageDraftId
+      ? { ...item, pageSelection: selection }
+      : item));
+    setActivePageDraftId('');
+    setPageSelectorPages([]);
+    setPageSelectorInitialSelection([]);
+    setPageOrderTouched(false);
+    setError('');
+    setMessage(selection.length + ' صفحه برای این فایل انتخاب شد؛ فایل PDF کامل در آرشیو نگهداری می‌شود.');
   };
 
   const createFolder = async () => {
@@ -1977,9 +2132,9 @@ export const FileManagerPage: React.FC = () => {
           </div>
           {currentFolder&&uploadPanelOpen&&<div className="max-h-none shrink-0 border-b app-border p-3 md:p-4 lg:max-h-none lg:overflow-visible">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white"><UploadCloud size={16}/>انتخاب فایل<input type="file" multiple className="hidden" disabled={!canUploadFiles||uploading||syncing} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/></label>
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white"><UploadCloud size={16}/>انتخاب فایل<input type="file" multiple className="hidden" disabled={!canUploadFiles||uploading||syncing} ref={manualFileInput} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(file=>createPendingFileDraft(file,true))]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/></label>
               <button type="button" onClick={()=>directoryInput.current?.click()} disabled={!canUploadFiles||uploading} className="flex items-center gap-2 rounded-xl border app-border px-4 py-2.5 text-sm disabled:opacity-40"><FolderOpen size={16}/>انتخاب مسیر ویندوز</button>
-              <input ref={directoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={!uploadEnabled||uploading} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/>
+              <input ref={directoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={!uploadEnabled||uploading} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(file=>createPendingFileDraft(file))]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/>
               <span className="text-xs app-muted">حداکثر ۲۰ مگابایت برای بازیابی از Bot API فعلی تلگرام.</span>
             </div>
             <label className="mt-3 block"><span className="mb-1 block text-xs font-bold app-muted">برچسب‌ها</span><input value={tagInput} onChange={e=>setTagInput(e.target.value)} disabled={uploading} placeholder="فاکتور، قبض انبار، بیمه…" className="w-full rounded-xl border app-border bg-[var(--surface-2)] px-3 py-2 text-sm"/></label>
@@ -1990,13 +2145,52 @@ export const FileManagerPage: React.FC = () => {
  <label className="block text-xs"><span className="mb-1 block app-muted">برچسب‌های همین فایل</span><input value={draft.tags.join(', ')} disabled={uploading} onChange={e=>setPendingFiles(old=>old.map(item=>item.id===draft.id?{...item,tags:[...new Set(e.target.value.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20)}:item))} placeholder="فاکتور، قبض انبار…" className="w-full rounded-lg border app-border bg-[var(--surface-2)] px-3 py-2 text-sm"/></label></div>
  <div className="flex flex-wrap gap-x-3 gap-y-2">{CUSTOMS_FILE_OPERATION_SECTIONS.map(([value,label])=><label key={value} className="inline-flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={draft.operationSections.includes(value)} disabled={uploading} onChange={e=>setPendingFiles(old=>old.map(item=>item.id===draft.id?{...item,operationSections:e.target.checked?[...new Set([...item.operationSections,value])]:item.operationSections.filter(section=>section!==value)}:item))}/>{label}</label>)}</div>
  <div className="text-[10px] app-muted">نام اصلی فایل بدون تغییر حفظ می‌شود: {draft.file.name}</div>
+ {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&draft.directUpload&&isPdfDraftFile(draft.file)&&<div className="space-y-2 rounded-xl border border-blue-500/25 bg-blue-500/5 p-3">
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <div className="text-xs"><b>صفحات مربوط به این فایل</b><p className="mt-1 app-muted">این انتخاب فقط به‌صورت فراداده ثبت می‌شود؛ همهٔ صفحات PDF اصلی در فایل‌منیجر باقی می‌مانند.</p></div>
+   <button type="button" disabled={uploading||pageSelectorBusy} onClick={()=>void openFileManagerPageSelector(draft.id)} className="rounded-lg border border-blue-500/40 px-3 py-2 text-xs font-bold text-blue-600 disabled:opacity-40">{activePageDraftId===draft.id?'بستن انتخاب صفحات':draft.pageSelection?.length?'تغییر صفحات ('+draft.pageSelection.length+')':'انتخاب صفحات مربوط'}</button>
+  </div>
+  {draft.pageSelection?.length>0&&<div className="text-[11px] text-emerald-700 dark:text-emerald-300">صفحات انتخاب‌شده: {draft.pageSelection.map(page=>page.pageNumber).join('، ')}</div>}
+  {activePageDraftId===draft.id&&<div className="space-y-2">
+   {pageSelectorBusy&&<div className="flex items-center gap-2 text-xs text-blue-600"><Loader2 size={15} className="animate-spin"/>در حال ساخت پیش‌نمایش صفحات PDF…</div>}
+   {!pageSelectorBusy&&pageSelectorPages.length>0&&<PdfPageSelector
+    pages={pageSelectorPages}
+    documents={[{id:draft.id,file:draft.file}]}
+    busy={uploading||pageSelectorBusy}
+    onToggleSelection={id=>{
+     setPageSelectorPages(previous=>previous.map(page=>page.id===id?{...page,selected:!page.selected}:page));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }}
+    onChangeLabel={(id,label)=>updateFileManagerPageItem(id,{label})}
+    onMovePage={moveFileManagerPage}
+    onReorderPage={reorderFileManagerPages}
+    onRequestAddFiles={()=>manualFileInput.current?.click()}
+   />}
+   <div className="flex flex-wrap items-center gap-2">
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>{
+     setPageSelectorPages(previous=>previous.map(page=>({...page,selected:true})));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انتخاب همه</button>
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>{
+     setPageSelectorPages(previous=>previous.map(page=>({...page,selected:false})));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">پاک‌کردن انتخاب</button>
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.some(page=>page.selected)} onClick={()=>{
+     setPageSelectorPages(previous=>previous.map(page=>page.selected?{...page,rotation:(page.rotation+90)%360}:page));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجهٔ انتخاب‌شده‌ها</button>
+    <span className="text-xs app-muted">انتخاب فعلی: {pageSelectorPages.filter(page=>page.selected).length} صفحه</span>
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.some(page=>page.selected)} onClick={saveFileManagerPageSelection} className="mr-auto rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">ثبت صفحات مربوط</button>
+   </div>
+  </div>}
+ </div>}
  </article>)}{pendingFiles.length>40&&<div className="text-xs app-muted">و {pendingFiles.length-40} فایل دیگر…</div>}</div><button type="button" onClick={()=>void archiveFiles()} disabled={uploading||(isCloudflareD1AuthHost()&&cloudflareArchiveStatus?.configured!==true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{uploading?<Loader2 size={16} className="animate-spin"/>:<Upload size={16}/>}ارسال به آرشیو تلگرام و ثبت فراداده</button></div>}
             {!uploadEnabled&&<p className="mt-2 text-xs app-muted">برای آپلود، پرونده صاحب کالا یا محموله را انتخاب کنید.</p>}
           </div>}
           <div className="fm-file-toolbar"><b className="min-w-0 truncate">{currentFolder?.display_name || 'فایل‌منیجر'} <span className="font-normal app-muted">· {files.length} سند</span></b><span className="fm-branch-count">{childFolders.length} شاخه</span></div>
           <div className="fm-file-content min-h-0 flex-none overflow-visible p-3 md:p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
             {childFolders.length>0&&<div className="mb-4"><div className="mb-2"><h3 className="text-xs font-bold app-muted">محتویات زیرشاخه</h3></div><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{childFolders.map(folder=>{const count=folderDescendantCounts[folder.id]||0;return <div key={folder.id} className="flex min-w-0 items-stretch gap-1 rounded-xl border app-border p-1.5 hover:bg-[var(--surface-2)]"><button type="button" onClick={()=>chooseFolder(folder)} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-right"><span className={'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border '+folderToneClass(folder.folder_type)}>{count>0?<FolderOpen size={24}/>:<Folder size={24}/>}</span><span className="min-w-0 flex-1"><span className="block whitespace-normal break-words text-sm font-bold leading-5">{folder.display_name}</span><span className="mt-1 block text-[10px] app-muted">{folder.folder_type==='accounting_finance'?'حسابداری مالی':folder.is_system?'سیستمی':'سفارشی'}</span><span className={'mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] '+(count>0?'bg-emerald-500/10 text-emerald-600':'bg-[var(--surface-2)] app-muted')}>{count>0?count+' سند فعال':'خالی'}</span></span></button>{isCopyableFolder(folder)&&<button type="button" onClick={()=>beginCopyFolder(folder)} disabled={!folderCopyAvailable} aria-label={'کپی شاخه '+folder.display_name} className="self-center rounded-lg border app-border p-2 disabled:opacity-35"><Copy size={15}/></button>}</div>;})}</div></div>}
-            {files.length>0&&<div className="overflow-hidden rounded-xl border app-border"><div className="hidden grid-cols-[minmax(0,1fr)_94px_118px_210px] items-center gap-2 bg-[var(--surface-2)] px-3 py-2 text-[10px] font-bold app-muted sm:grid"><span>نام و اطلاعات سند</span><span>حجم</span><span>تاریخ</span><span className="text-left">عملیات</span></div>{files.map(file=>{const isKnowledge=typeof file.metadata?.knowledgeSourceId==='string';const knowledgeStatus=String(file.metadata?.knowledgeStatus||'');const knowledgeStatusLabel=({draft:'پیش‌نویس',pending_review:'در انتظار تأیید',active:'فعال',rejected:'رد شده',superseded:'جایگزین‌شده',revoked:'لغوشده'} as Record<string,string>)[knowledgeStatus]||knowledgeStatus;const isTelegram=Boolean(file.file_asset_id || file.metadata?.copyAliasFileAssetId);const displayName=typeof file.metadata?.documentName==='string'?file.metadata.documentName:file.original_name;const tags=Array.isArray(file.tags)?file.tags.slice(0,6):[];return <div key={file.id} className="grid gap-2 border-t app-border px-3 py-3 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_94px_118px_210px] sm:items-center sm:gap-2"><div className="flex min-w-0 items-start gap-3"><FileText size={20} className={isTelegram?'mt-0.5 shrink-0 text-emerald-600':'mt-0.5 shrink-0 text-[var(--primary)]'}/><div className="min-w-0"><div className="break-words text-sm font-bold">{displayName}</div>{displayName!==file.original_name&&<div className="mt-0.5 break-words text-[10px] app-muted">نام اصلی: {file.original_name}</div>}{tags.length>0&&<div className="mt-1 flex flex-wrap gap-1">{tags.map(tag=><span key={tag} className="rounded-full border app-border px-2 py-0.5 text-[10px] app-muted">{tag}</span>)}</div>}{Array.isArray(file.operation_sections)&&file.operation_sections.length>0&&<div className="mt-1 flex flex-wrap gap-1">{file.operation_sections.map(section=><span key={section} className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[10px] text-[var(--primary)]">{CUSTOMS_FILE_OPERATION_SECTIONS.find(([key])=>key===section)?.[1]||section}</span>)}</div>}<div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] app-muted"><span className={isKnowledge?'text-sky-600':isTelegram?'text-emerald-600':'text-amber-600'}>{isKnowledge?'دانشنامه هوش مصنوعی':isTelegram?'آرشیو تلگرام':'بایگانی قبلی وب‌سایت'}</span><span>·</span><span>{file.mime_type||'نوع نامشخص'}</span>{isKnowledge&&knowledgeStatusLabel&&<><span>·</span><span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-700">{knowledgeStatusLabel}</span><span>·</span><span>{Number(file.metadata?.extractedChars||0).toLocaleString('fa-IR')} نویسه متن</span></>}</div></div></div><span className="text-xs app-muted">{byteLabel(file.size_bytes)}</span><span className="text-xs app-muted">{new Date(file.created_at).toLocaleDateString('fa-IR')}</span><div className="flex flex-wrap items-center gap-1 sm:justify-end"><button type="button" onClick={()=>void previewDocument(file)} disabled={!(file.mime_type||'').startsWith('image/')&&file.mime_type!=='application/pdf'&&file.mime_type!=='text/plain'} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="نمایش"><Eye size={13}/>نمایش</button><button type="button" onClick={()=>void copyFileNameForTelegram(displayName)} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="کپی نام برای جست‌وجو در تلگرام"><Copy size={13}/>نام</button><button type="button" onClick={()=>void transferFileFromManager(file,'pdf-studio')} disabled={!((file.mime_type||'').toLowerCase()==='application/pdf'||(file.mime_type||'').toLowerCase()==='image/jpeg'||(file.mime_type||'').toLowerCase()==='image/png'||/\.(pdf|png|jpe?g)$/i.test(file.original_name))} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="بازکردن در PDF Studio"><FileText size={13}/>PDF</button><button type="button" onClick={()=>void transferFileFromManager(file,'chat')} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="انتقال به چت"><MessageCircle size={13}/>چت</button><button type="button" onClick={()=>void downloadFile(file)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2 py-1.5 text-xs font-bold text-white" title="دانلود"><Download size={13}/>دانلود</button>{isCloudflareD1AuthHost()&&!isKnowledge&&['owner','admin'].includes(role)&&<button type="button" onClick={()=>void archiveFileFromManager(file)} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2 py-1.5 text-xs font-bold text-red-600" title="بایگانی از فهرست؛ بدون حذف فایل اصلی تلگرام"><Trash2 size={13}/>بایگانی</button>}{!isCloudflareD1AuthHost()&&isKnowledge&&<button type="button" onClick={()=>void deleteKnowledgeFile(file)} disabled={!['owner','admin'].includes(role)||deletingKnowledgeSourceId===String(file.metadata?.knowledgeSourceId||'')} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2 py-1.5 text-xs font-bold text-red-600 disabled:opacity-40" title="حذف دائمی منبع دانشنامه">{deletingKnowledgeSourceId===String(file.metadata?.knowledgeSourceId||'')?<Loader2 size={13} className="animate-spin"/>:<Trash2 size={13}/>}حذف</button>}</div></div>;})}</div>}
+            {files.length>0&&<div className="overflow-hidden rounded-xl border app-border"><div className="hidden grid-cols-[minmax(0,1fr)_94px_118px_210px] items-center gap-2 bg-[var(--surface-2)] px-3 py-2 text-[10px] font-bold app-muted sm:grid"><span>نام و اطلاعات سند</span><span>حجم</span><span>تاریخ</span><span className="text-left">عملیات</span></div>{files.map(file=>{const isKnowledge=typeof file.metadata?.knowledgeSourceId==='string';const knowledgeStatus=String(file.metadata?.knowledgeStatus||'');const knowledgeStatusLabel=({draft:'پیش‌نویس',pending_review:'در انتظار تأیید',active:'فعال',rejected:'رد شده',superseded:'جایگزین‌شده',revoked:'لغوشده'} as Record<string,string>)[knowledgeStatus]||knowledgeStatus;const isTelegram=Boolean(file.file_asset_id || file.metadata?.copyAliasFileAssetId);const displayName=typeof file.metadata?.documentName==='string'?file.metadata.documentName:file.original_name;const tags=Array.isArray(file.tags)?file.tags.slice(0,6):[];return <div key={file.id} className="grid gap-2 border-t app-border px-3 py-3 first:border-t-0 sm:grid-cols-[minmax(0,1fr)_94px_118px_210px] sm:items-center sm:gap-2"><div className="flex min-w-0 items-start gap-3"><FileText size={20} className={isTelegram?'mt-0.5 shrink-0 text-emerald-600':'mt-0.5 shrink-0 text-[var(--primary)]'}/><div className="min-w-0"><div className="break-words text-sm font-bold">{displayName}</div>{displayName!==file.original_name&&<div className="mt-0.5 break-words text-[10px] app-muted">نام اصلی: {file.original_name}</div>}{tags.length>0&&<div className="mt-1 flex flex-wrap gap-1">{tags.map(tag=><span key={tag} className="rounded-full border app-border px-2 py-0.5 text-[10px] app-muted">{tag}</span>)}</div>}{Array.isArray(file.operation_sections)&&file.operation_sections.length>0&&<div className="mt-1 flex flex-wrap gap-1">{file.operation_sections.map(section=><span key={section} className="rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[10px] text-[var(--primary)]">{CUSTOMS_FILE_OPERATION_SECTIONS.find(([key])=>key===section)?.[1]||section}</span>)}</div>}{fileManagerPageSelectionForDisplay(file).length>0&&<div className="mt-1 text-[10px] text-blue-700 dark:text-blue-300">صفحات مرتبط با این فایل: {fileManagerPageSelectionForDisplay(file).map(page=>page.pageNumber).join('، ')}</div>}<div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] app-muted"><span className={isKnowledge?'text-sky-600':isTelegram?'text-emerald-600':'text-amber-600'}>{isKnowledge?'دانشنامه هوش مصنوعی':isTelegram?'آرشیو تلگرام':'بایگانی قبلی وب‌سایت'}</span><span>·</span><span>{file.mime_type||'نوع نامشخص'}</span>{isKnowledge&&knowledgeStatusLabel&&<><span>·</span><span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-700">{knowledgeStatusLabel}</span><span>·</span><span>{Number(file.metadata?.extractedChars||0).toLocaleString('fa-IR')} نویسه متن</span></>}</div></div></div><span className="text-xs app-muted">{byteLabel(file.size_bytes)}</span><span className="text-xs app-muted">{new Date(file.created_at).toLocaleDateString('fa-IR')}</span><div className="flex flex-wrap items-center gap-1 sm:justify-end"><button type="button" onClick={()=>void previewDocument(file)} disabled={!(file.mime_type||'').startsWith('image/')&&file.mime_type!=='application/pdf'&&file.mime_type!=='text/plain'} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="نمایش"><Eye size={13}/>نمایش</button><button type="button" onClick={()=>void copyFileNameForTelegram(displayName)} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="کپی نام برای جست‌وجو در تلگرام"><Copy size={13}/>نام</button><button type="button" onClick={()=>void transferFileFromManager(file,'pdf-studio')} disabled={!((file.mime_type||'').toLowerCase()==='application/pdf'||(file.mime_type||'').toLowerCase()==='image/jpeg'||(file.mime_type||'').toLowerCase()==='image/png'||/\.(pdf|png|jpe?g)$/i.test(file.original_name))} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs disabled:opacity-35" title="بازکردن در PDF Studio"><FileText size={13}/>PDF</button><button type="button" onClick={()=>void transferFileFromManager(file,'chat')} className="inline-flex items-center gap-1 rounded-lg border app-border px-2 py-1.5 text-xs" title="انتقال به چت"><MessageCircle size={13}/>چت</button><button type="button" onClick={()=>void downloadFile(file)} className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2 py-1.5 text-xs font-bold text-white" title="دانلود"><Download size={13}/>دانلود</button>{isCloudflareD1AuthHost()&&!isKnowledge&&['owner','admin'].includes(role)&&<button type="button" onClick={()=>void archiveFileFromManager(file)} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2 py-1.5 text-xs font-bold text-red-600" title="بایگانی از فهرست؛ بدون حذف فایل اصلی تلگرام"><Trash2 size={13}/>بایگانی</button>}{!isCloudflareD1AuthHost()&&isKnowledge&&<button type="button" onClick={()=>void deleteKnowledgeFile(file)} disabled={!['owner','admin'].includes(role)||deletingKnowledgeSourceId===String(file.metadata?.knowledgeSourceId||'')} className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 px-2 py-1.5 text-xs font-bold text-red-600 disabled:opacity-40" title="حذف دائمی منبع دانشنامه">{deletingKnowledgeSourceId===String(file.metadata?.knowledgeSourceId||'')?<Loader2 size={13} className="animate-spin"/>:<Trash2 size={13}/>}حذف</button>}</div></div>;})}</div>}
             {childFolders.length===0&&files.length===0&&<div className="flex min-h-40 flex-col items-center justify-center rounded-xl border border-dashed app-border p-6 text-center"><FolderOpen size={30} className="mb-2 text-[var(--primary)]"/><b className="text-sm">این مسیر خالی است</b><p className="mt-1 text-xs app-muted">از «آپلود فایل» برای ثبت سند استفاده کنید.</p></div>}
           </div>
         </section>

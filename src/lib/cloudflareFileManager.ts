@@ -266,7 +266,7 @@ export async function restoreCloudflareFileManagerFile(fileId: string): Promise<
 }
 
 
-export type CloudflarePdfPageSelectionContext = 'shipment-registration' | 'customs-document-manager' | 'client-documents';
+export type CloudflarePdfPageSelectionContext = 'shipment-registration' | 'customs-document-manager' | 'client-documents' | 'file-manager';
 
 export type CloudflarePdfPageSelection = {
   pageNumber: number;

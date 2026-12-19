@@ -17,7 +17,7 @@ describe('per-file customs document lifecycle', () => {
     expect(shipment).toContain('برچسب‌های همین فایل');
   });
   it('archives File Manager drafts one-by-one and persists each row’s own tags and operation sections', () => {
-    expect(manager).toContain('type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[]}');
+    expect(manager).toContain('type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[];directUpload?:boolean;pageSelection?:PdfPageSelectionEntry[]}');
     expect(manager).toContain('for (const draft of queue)');
     expect(manager).toContain('uploadTelegramArchivedFile(fileToUpload, {');
     expect(manager).toContain('destination: destination!,');
