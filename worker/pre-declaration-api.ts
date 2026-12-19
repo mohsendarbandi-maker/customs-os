@@ -24,9 +24,9 @@ const parseBody=async(request:Request)=>{if(Number(request.headers.get('content-
 const parseId=(pathname:string)=>{const raw=pathname.slice((BASE+'/').length).split('/')[0];try{const id=decodeURIComponent(raw);return id&&id.length<=128&&!id.includes('/')?id:null}catch{return null}};
 const orderNumberVariants=(value:string)=>{
  const raw=value.trim();
- const normalized=normalizeDigits(raw).replace(/[\\s\\u200c\\u200f\\u200e‐‑‒–—-]/g,'').toUpperCase();
- const persian=normalized.replace(/\\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
- const arabic=normalized.replace(/\\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+ const normalized=normalizeDigits(raw).replace(/[\s\u200c\u200f\u200e‐‑‒–—-]/g,'').toUpperCase();
+ const persian=normalized.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+ const arabic=normalized.replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[Number(d)]);
  return [...new Set([raw,raw.toUpperCase(),normalized,persian,arabic].filter(Boolean))];
 };
 const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registration_order_id?:string|null;case_registration_order_no?:string|null},number?:string|null)=>{
@@ -35,7 +35,7 @@ const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registr
   master=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1').bind(shipment.registration_order_id,org).first<Record<string,unknown>>();
  }
  const source=number||String(master?.order_number||shipment.case_registration_order_no||'');
- const target=normalizeDigits(source).replace(/[\\s\\u200c\\u200f\\u200e‐‑‒–—-]/g,'').toUpperCase();
+ const target=normalizeDigits(source).replace(/[\s\u200c\u200f\u200e‐‑‒–—-]/g,'').toUpperCase();
  if(!target)return master;
  const variants=orderNumberVariants(source);
  const marks=variants.map(()=>'?').join(',');
