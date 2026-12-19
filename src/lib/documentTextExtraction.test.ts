@@ -10,7 +10,7 @@ describe('document extraction text preparation', () => {
     expect(normalizeDocumentText('a'.repeat(20), 8)).toBe('a'.repeat(8));
   });
   it('checks that the locally hosted Persian and English OCR assets exist before OCR starts', async () => {
-    const fetchMock = vi.fn(async () => new Response(null, {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, {
       status: 200,
       headers: { 'content-type': 'application/octet-stream' },
     }));
