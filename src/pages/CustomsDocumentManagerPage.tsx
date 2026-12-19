@@ -123,7 +123,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  useEffect(()=>()=>{if(previewUrl)URL.revokeObjectURL(previewUrl)},[previewUrl]);
 
  const refresh=async()=>{await loadShipments();if(shipmentId)await loadDocs(shipmentId)};
- const upload=async(files:File[])=>{
+ const uploadImmediately=async(files:File[])=>{
   if(!files.length||!current)return;
   setUploading(true);setError('');setMessage('در حال اتصال فایل‌ها به محموله و آرشیو تلگرام…');
   const failures:string[]=[];let completed=0;
@@ -149,6 +149,104 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
   finally{setUploading(false)}
  };
 
+ const isPdfUploadFile=(file:File)=>String(file.type||'').toLowerCase()==='application/pdf'||/\.pdf$/i.test(file.name);
+ const upload=async(files:File[])=>{
+  if(!files.length||!current)return;
+  if(PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()){
+   const staged=files.map(file=>({id:crypto.randomUUID(),file,pages:[],pageLoading:false} satisfies StagedCustomsDocumentUpload));
+   setStagedUploads(previous=>[...previous,...staged]);
+   setMessage(staged.length+' فایل برای انتخاب صفحات مربوط آماده شد. PDF اصلی بعد از تأیید کامل و بدون تغییر آرشیو می‌شود.');
+   setError('');
+   return;
+  }
+  await uploadImmediately(files);
+ };
+ const openStagedPageSelector=async(id:string)=>{
+  const staged=stagedUploads.find(item=>item.id===id);
+  if(!staged||!isPdfUploadFile(staged.file))return;
+  if(pageSelectorOpenId===id){setPageSelectorOpenId('');return}
+  setPageSelectorOpenId(id);
+  if(staged.pages.length)return;
+  setStagedUploads(previous=>previous.map(item=>item.id===id?{...item,pageLoading:true,pageError:undefined}:item));
+  let pdf:Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']>|null=null;
+  try{
+   pdf=await pdfjsLib.getDocument({data:new Uint8Array(await staged.file.arrayBuffer())}).promise;
+   const pages:PdfPageSelectorItem[]=[];
+   for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
+    const page=await pdf.getPage(pageNumber);
+    const originalViewport=page.getViewport({scale:1});
+    const scale=Math.min(0.32,380/Math.max(originalViewport.width,originalViewport.height));
+    const viewport=page.getViewport({scale});
+    const canvas=globalThis.document.createElement('canvas');
+    canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+    const context=canvas.getContext('2d');
+    if(!context)throw new Error('امکان ساخت پیش‌نمایش صفحات PDF وجود ندارد.');
+    await page.render({canvasContext:context,viewport}).promise;
+    pages.push({id:id+'-page-'+pageNumber,documentId:id,pageIndex:pageNumber-1,thumbnail:canvas.toDataURL('image/jpeg',0.72),rotation:0,selected:false,label:'صفحه '+pageNumber});
+    canvas.width=1;canvas.height=1;
+   }
+   setStagedUploads(previous=>previous.map(item=>item.id===id?{...item,pages,pageLoading:false}:item));
+  }catch(error){
+   setStagedUploads(previous=>previous.map(item=>item.id===id?{...item,pageLoading:false,pageError:error instanceof Error?error.message:'آماده‌سازی صفحات PDF ناموفق بود.'}:item));
+  }finally{if(pdf)await pdf.destroy()}
+ };
+ const updateStagedPage=(id:string,patch:Partial<PdfPageSelectorItem>)=>{
+  setStagedUploads(previous=>previous.map(item=>item.id===pageSelectorOpenId?{...item,pages:item.pages.map(page=>page.id===id?{...page,...patch}:page)}:item));
+ };
+ const moveStagedPage=(index:number,offset:-1|1)=>{
+  const item=stagedUploads.find(stage=>stage.id===pageSelectorOpenId);if(!item)return;
+  const target=index+offset;if(target<0||target>=item.pages.length)return;
+  setStagedUploads(previous=>previous.map(stage=>stage.id===pageSelectorOpenId?{...stage,pages:(()=>{const next=[...stage.pages];const [page]=next.splice(index,1);next.splice(target,0,page);return next})()}:stage));
+ };
+ const reorderStagedPage=(sourceIndex:number,targetIndex:number)=>{
+  const item=stagedUploads.find(stage=>stage.id===pageSelectorOpenId);if(!item||sourceIndex<0||targetIndex<0||sourceIndex>=item.pages.length||targetIndex>=item.pages.length||sourceIndex===targetIndex)return;
+  setStagedUploads(previous=>previous.map(stage=>stage.id===pageSelectorOpenId?{...stage,pages:(()=>{const next=[...stage.pages];const [page]=next.splice(sourceIndex,1);next.splice(targetIndex,0,page);return next})()}:stage));
+ };
+ const saveStagedPageSelection=()=>{
+  const item=stagedUploads.find(stage=>stage.id===pageSelectorOpenId);if(!item)return;
+  const selection=buildPdfPageSelection(item.pages);
+  if(!selection.length){setStagedUploads(previous=>previous.map(stage=>stage.id===item.id?{...stage,pageError:'حداقل یک صفحهٔ مرتبط را انتخاب کنید.'}:stage));return}
+  setStagedUploads(previous=>previous.map(stage=>stage.id===item.id?{...stage,pageSelection:selection,pageError:undefined}:stage));
+  setPageSelectorOpenId('');
+ };
+ const uploadStagedFiles=async()=>{
+  if(!stagedUploads.length||!current)return;
+  const unselected=stagedUploads.find(item=>isPdfUploadFile(item.file)&&!item.pageSelection?.length);
+  if(unselected){setError('برای فایل PDF «'+unselected.file.name+'» ابتدا صفحات مربوط به این بخش را انتخاب و ثبت کنید.');setPageSelectorOpenId(unselected.id);return}
+  setUploading(true);setError('');setMessage('در حال آرشیو فایل‌های اصلی و ثبت صفحات مرتبط در متادیتا…');
+  const failures:string[]=[];const remaining:StagedCustomsDocumentUpload[]=[];let completed=0;
+  try{
+   const folderResult=await listCloudflareFileManagerFolders();
+   const shipmentFolder=folderResult.folders.find(f=>f.shipment_id===current.id&&f.folder_type==='shipment');
+   const target=shipmentFolder?folderResult.folders.find(f=>f.parent_id===shipmentFolder.id&&f.folder_type==='other'):null;
+   if(!target)throw new Error('پوشهٔ اسناد این محموله در فایل‌منیجر D1 پیدا نشد.');
+   for(const staged of stagedUploads){
+    try{
+     const file=staged.file;
+     const mime=(file.type||(/\.pdf$/i.test(file.name)?'application/pdf':/\.(jpe?g)$/i.test(file.name)?'image/jpeg':/\.png$/i.test(file.name)?'image/png':'')).toLowerCase();
+     if(!['application/pdf','image/jpeg','image/png'].includes(mime))throw new Error('فقط PDF و تصویر JPG/PNG پشتیبانی می‌شود.');
+     if(file.size<=0||file.size>20*1024*1024)throw new Error('حجم فایل باید حداکثر ۲۰ مگابایت باشد.');
+     const documentType=inferType(file.name);
+     const input={folderId:target.id,shipmentId:current.id,documentType,documentName:file.name,tags,operationSections:[] as string[]};
+     const idempotencyKey=await createCloudflareFileManagerUploadIdempotencyKey(file,input);
+     const archived=await uploadCloudflareFileManagerFile(file,{...input,idempotencyKey});
+     if(staged.pageSelection?.length){
+      await saveCloudflareFileManagerPageSelection(archived.fileAssetId,'customs-document-manager',staged.pageSelection);
+     }
+     completed++;
+    }catch(error){
+     const reason=error instanceof Error?error.message:'آپلود ناموفق بود';
+     failures.push(staged.file.name+': '+reason);
+     remaining.push({...staged,pageError:reason});
+    }
+   }
+   setStagedUploads(remaining);
+   setPageSelectorOpenId('');
+   await loadDocs(current.id);
+   setMessage(completed+' فایل اصلی با تمام صفحات در فایل‌منیجر و آرشیو تلگرام حفظ شد؛ '+completed+' مورد پردازش شد.'+(failures.length?' موارد نیازمند تلاش مجدد: '+failures.join('؛ '):''));
+  }catch(error){setError(error instanceof Error?error.message:'آپلود فایل ناموفق بود.');}
+  finally{setUploading(false)}
+ };
  const saveMetadata=async()=>{
   if(!metadataDoc||!shipmentId)return;
   setMetadataBusy(true);setError('');setMessage('');
