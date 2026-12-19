@@ -99,8 +99,9 @@ export const CustomsOfficesPage: React.FC = () => {
         method: editing ? 'PATCH' : 'POST',
         body: JSON.stringify(payload),
       });
-      setMessage(editing ? 'اطلاعات گمرک به‌روزرسانی شد.' : 'گمرک با موفقیت ثبت شد.');
+      const successMessage = editing ? 'اطلاعات گمرک به‌روزرسانی شد.' : 'گمرک با موفقیت ثبت شد.';
       reset();
+      setMessage(successMessage);
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'ذخیره اطلاعات گمرک انجام نشد.');
