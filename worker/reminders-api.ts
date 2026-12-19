@@ -498,6 +498,114 @@ async function completeReminder(request: Request, db: RemindersD1Database, id: s
     nextDueAt,
   });
 }
+const PUSH_DEVICE_COLUMNS =
+  'id,endpoint,user_agent,platform,created_at,last_seen_at,last_success_at,is_active,failure_count';
+
+function allowedPushEndpoint(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    const allowed =
+      host === 'fcm.googleapis.com' ||
+      host === 'push.apple.com' || host.endsWith('.push.apple.com') ||
+      host === 'push.services.mozilla.com' || host.endsWith('.push.services.mozilla.com');
+    return url.protocol === 'https:' && allowed && !url.username && !url.password && !url.port;
+  } catch {
+    return false;
+  }
+}
+
+async function listPushSubscriptions(db: RemindersD1Database, profile: RemindersD1Profile) {
+  if (profile.role === 'client') return fail('PUSH_NOT_AVAILABLE_FOR_CLIENT', 403);
+  const rows = await db.prepare(
+    'SELECT ' + PUSH_DEVICE_COLUMNS +
+    ' FROM push_subscriptions WHERE organization_id=? AND user_id=? ORDER BY last_seen_at DESC,created_at DESC',
+  ).bind(profile.organization_id, profile.id).all<Row>();
+  return json({ ok: true, devices: rows.results.map(row => ({ ...row, is_active: asBool(row.is_active) })) });
+}
+
+async function createPushSubscription(
+  request: Request,
+  db: RemindersD1Database,
+  profile: RemindersD1Profile,
+) {
+  if (profile.role === 'client') return fail('PUSH_NOT_AVAILABLE_FOR_CLIENT', 403);
+  const body = await readObject(request);
+  if (body instanceof Response) return body;
+
+  const endpoint = clean(body.endpoint, 2048);
+  const p256dh = clean(body.p256dh, 512);
+  const auth = clean(body.auth, 512);
+  if (!endpoint || !p256dh || !auth || !allowedPushEndpoint(endpoint)) {
+    return fail('INVALID_PUSH_SUBSCRIPTION', 422);
+  }
+
+  const platformValue = clean(body.platform, 24) || 'web';
+  const allowedPlatforms = new Set(['ios', 'android', 'desktop', 'windows', 'macos', 'linux', 'web']);
+  if (!allowedPlatforms.has(platformValue)) return fail('INVALID_PUSH_PLATFORM', 422);
+  const userAgent = clean(body.user_agent ?? request.headers.get('user-agent'), 500);
+  const existing = await db.prepare(
+    'SELECT id,user_id,organization_id FROM push_subscriptions WHERE endpoint=? LIMIT 1',
+  ).bind(endpoint).first<{ id: string; user_id: string; organization_id: string }>();
+  if (existing && (existing.user_id !== profile.id || existing.organization_id !== profile.organization_id)) {
+    return fail('PUSH_ENDPOINT_ALREADY_REGISTERED', 409);
+  }
+
+  const at = now();
+  if (!existing) {
+    const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const recent = await db.prepare(
+      'SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id=? AND organization_id=? AND created_at>=?',
+    ).bind(profile.id, profile.organization_id, cutoff).first<{ n: number }>();
+    if (Number(recent?.n ?? 0) >= 20) return fail('PUSH_DEVICE_RATE_LIMIT', 429);
+  }
+
+  const id = existing?.id || newId();
+  const saved = await db.prepare(
+    'INSERT INTO push_subscriptions(' +
+      'id,organization_id,user_id,endpoint,p256dh,auth,user_agent,platform,created_at,last_seen_at,failure_count,is_active' +
+    ') VALUES(?,?,?,?,?,?,?,?,?,?,0,1) ' +
+    'ON CONFLICT(endpoint) DO UPDATE SET ' +
+      'organization_id=excluded.organization_id,user_id=excluded.user_id,p256dh=excluded.p256dh,' +
+      'auth=excluded.auth,user_agent=excluded.user_agent,platform=excluded.platform,' +
+      'last_seen_at=excluded.last_seen_at,failure_count=0,is_active=1 ' +
+    'WHERE push_subscriptions.user_id=excluded.user_id AND push_subscriptions.organization_id=excluded.organization_id',
+  ).bind(id, profile.organization_id, profile.id, endpoint, p256dh, auth, userAgent, platformValue, at, at).run();
+  if (!saved.meta?.changes) return fail('PUSH_ENDPOINT_ALREADY_REGISTERED', 409);
+
+  await db.prepare(
+    'INSERT OR IGNORE INTO notification_preferences(user_id,push_enabled,overdue_nag_minutes,hide_content,timezone,updated_at) ' +
+    "VALUES(?,0,1440,0,'Asia/Tehran',?)",
+  ).bind(profile.id, at).run();
+
+  const device = await db.prepare(
+    'SELECT ' + PUSH_DEVICE_COLUMNS +
+    ' FROM push_subscriptions WHERE endpoint=? AND organization_id=? AND user_id=? LIMIT 1',
+  ).bind(endpoint, profile.organization_id, profile.id).first<Row>();
+  return json({ ok: true, device: device ? { ...device, is_active: asBool(device.is_active) } : null }, existing ? 200 : 201);
+}
+
+async function disablePushSubscription(
+  url: URL,
+  db: RemindersD1Database,
+  profile: RemindersD1Profile,
+) {
+  if (profile.role === 'client') return fail('PUSH_NOT_AVAILABLE_FOR_CLIENT', 403);
+  const endpoint = clean(url.searchParams.get('endpoint'), 2048);
+  if (!endpoint || !allowedPushEndpoint(endpoint)) return fail('INVALID_PUSH_ENDPOINT', 422);
+  const result = await db.prepare(
+    'UPDATE push_subscriptions SET is_active=0,last_seen_at=? ' +
+    'WHERE endpoint=? AND organization_id=? AND user_id=? AND is_active<>0',
+  ).bind(now(), endpoint, profile.organization_id, profile.id).run();
+  if (!result.meta?.changes) {
+    const owned = await db.prepare(
+      'SELECT id FROM push_subscriptions WHERE endpoint=? AND organization_id=? AND user_id=? LIMIT 1',
+    ).bind(endpoint, profile.organization_id, profile.id).first<{ id: string }>();
+    return owned ? json({ ok: true, disabled: false }) : fail('PUSH_DEVICE_NOT_FOUND', 404);
+  }
+  return json({ ok: true, disabled: true });
+}
+
 export async function handleRemindersApi(
   request: Request,
   db: RemindersD1Database,
@@ -526,6 +634,12 @@ export async function handleRemindersApi(
   if (path === ROOT + '/search-entities' && request.method === 'GET') return searchEntities(db, url, profile);
   if (path === ROOT + '/assignees' && request.method === 'GET') return assignees(db, url, profile);
   if (path === ROOT + '/preferences') return preferences(db, request, profile);
+  if (path === ROOT + '/push-subscriptions') {
+    if (request.method === 'GET') return listPushSubscriptions(db, profile);
+    if (request.method === 'POST') return createPushSubscription(request, db, profile);
+    if (request.method === 'DELETE') return disablePushSubscription(url, db, profile);
+    return fail('METHOD_NOT_ALLOWED', 405);
+  }
 
   const checklist = path.match(/^\/api\/reminders\/([^/]+)\/checklist(?:\/([^/]+))?$/);
   if (checklist) {
