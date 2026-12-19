@@ -26,8 +26,7 @@ describe('self-hosted Persian and English OCR runtime',()=>{
     ]) expect(assetScript).toContain(name);
     expect(assetScript).toContain("@tesseract.js-data/'+lang");
     expect(assetScript).toContain('4.0.0_best_int');
-    expect(assetScript).toContain('eng.traineddata.gz');
-    expect(assetScript).toContain('fas.traineddata.gz');
+    expect(assetScript).toContain("lang+'.traineddata.gz'");
   });
 
   it('caches same-origin OCR assets for repeat and offline extraction',()=>{
