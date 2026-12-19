@@ -213,6 +213,65 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.queries.every((query) => query.values[2] === 'client-a' && query.values[3] === 'client-a')).toBe(true);
   });
 
+  it('stores selected PDF pages in existing File Manager metadata and keeps the Telegram asset reference', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a' } };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const pageSelection = [
+      { pageNumber: 3, label: 'بارنامه', rotation: 90, order: 0 },
+      { pageNumber: 1, label: 'صفحه اول', rotation: 0, order: 1 },
+    ];
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ page_selection: pageSelection }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { ok: boolean; file?: FileRow };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.file?.metadata).toEqual({
+      source: 'telegram',
+      telegramFileId: 'tg-file-a',
+      documentType: 'bill_of_lading',
+      customsOperationSections: [],
+      pageSelection,
+    });
+    expect(body.file?.file_asset_id).toBe('asset-a');
+    expect(body.file?.storage_path).toBe('telegram://archive-a/message-a');
+    expect(db.batches).toHaveLength(1);
+    expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET document_type=?,tags=?,metadata=?,operation_sections=?');
+    expect(db.batches[0][0].sql).not.toContain('DELETE FROM');
+    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelection).toEqual(pageSelection);
+    expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
+  });
+
+  it('rejects invalid page-selection metadata without writing to D1', async () => {
+    const db = new FakeD1();
+    db.file = storedFile;
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({
+          page_selection: [{ pageNumber: 1, label: 'صفحه', rotation: 45, order: 0 }],
+        }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(400);
+    expect(body.error).toBe('INVALID_PDF_PAGE_SELECTION');
+    expect(db.batches).toHaveLength(0);
+  });
+
   it('archives a file without deleting its Telegram asset and records an audit event', async () => {
     const db = new FakeD1();
     db.file = storedFile;
