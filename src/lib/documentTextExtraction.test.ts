@@ -22,8 +22,8 @@ describe('document extraction text preparation', () => {
       expect(requestedUrls).toContain('https://customs.test/ocr/worker.min.js');
       expect(requestedUrls).toContain('https://customs.test/ocr/fas.traineddata.gz');
       expect(requestedUrls).toContain('https://customs.test/ocr/eng.traineddata.gz');
-      expect(fetchMock).toHaveBeenCalledTimes(11);
-      expect(fetchMock.mock.calls.every(([, init]) => init?.method === 'HEAD')).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(fetchMock.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
