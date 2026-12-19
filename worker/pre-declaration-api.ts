@@ -108,6 +108,7 @@ const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDec
   package_count:numeric('packageCount'),warehouse_receipt_no:text('warehouseReceiptNo',120),warehouse_receipt_date_shamsi:text('warehouseReceiptDate',32),
   cargo_description:text('cargoDescription',4000),origin_country:text('originCountry',160),transaction_country:text('transactionCountry',160),
   delivery_term:text('deliveryTerm',100),invoice_amount:numeric('invoiceAmount'),invoice_currency:text('invoiceCurrency',12),
+  bank_branch_code:text('bankBranchCode',40),bank_name:text('bankName',120),bank_branch:text('bankBranch',160),lc_number:text('lcNumber',120),
   sata_code:text('sataCode',120),duty_rate:numeric('dutyRate'),tariff_code:text('tariffCode',32),
   net_weight_kg:numeric('netWeight'),gross_weight_kg:numeric('grossWeight'),bill_of_lading:text('billOfLading',120),
   insurance_irr:numeric('insuranceIrr'),required_documents:normalize(body.needed,4000),source_method:normalize(body.sourceMethod,40)||'manual',
