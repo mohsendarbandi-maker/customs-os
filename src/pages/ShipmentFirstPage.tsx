@@ -283,6 +283,10 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
   const documentId=pageSelectorDocumentId;
   if(!documentId)return;
   const selection=buildPdfPageSelection(pageSelectorPages);
+  if(selection.length>500){
+   setPageSelectorError('برای هر بخش حداکثر ۵۰۰ صفحه قابل انتخاب است؛ PDF اصلی بدون محدودیت محتوایی در فایل‌منیجر باقی می‌ماند.');
+   return;
+  }
   setPendingDocuments(previous=>previous.map(item=>item.id===documentId
    ? {...item,pageSelection:selection.length?selection:undefined}
    : item));
