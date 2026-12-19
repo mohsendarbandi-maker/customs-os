@@ -28,7 +28,7 @@ import { folderToneClass, getFolderSubtreeCounts, isCopyableFolder } from '../li
 import { optimizeFileForUpload } from '../lib/clientFileOptimizer';
 import { safeWindowsFileName } from '../lib/safeWindowsFileName';
 import { FilePicker, type FilePickerHandle } from '../components/FilePicker';
-import { FILE_MANAGER_UPLOAD_PICKER_ENABLED, FILE_MANAGER_DIRECTORY_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
+import { FILE_MANAGER_UPLOAD_PICKER_ENABLED, FILE_MANAGER_DIRECTORY_PICKER_ENABLED, FILE_MANAGER_PORTABLE_ZIP_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
 
 type FolderRow = {
   id: string;
@@ -160,6 +160,7 @@ export const FileManagerPage: React.FC = () => {
   const directoryInput = useRef<HTMLInputElement | null>(null);
   const uploadPickerRef = useRef<FilePickerHandle | null>(null);
   const directoryPickerRef = useRef<FilePickerHandle | null>(null);
+  const zipPickerRef = useRef<FilePickerHandle | null>(null);
 
   const currentFolder = useMemo(
     () => folders.find((folder) => folder.id === selectedFolderId) || null,
@@ -700,7 +701,7 @@ export const FileManagerPage: React.FC = () => {
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
                 <FolderOpen size={15}/>انتخاب پوشه ویندوز
               </button>
-              <button type="button" onClick={()=>portableArchiveInput.current?.click()} disabled={syncing||uploading}
+              <button type="button" onClick={()=>FILE_MANAGER_PORTABLE_ZIP_PICKER_ENABLED ? zipPickerRef.current?.open() : portableArchiveInput.current?.click()} disabled={syncing||uploading}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
                 <Upload size={15}/>بازیابی از ZIP
               </button>
@@ -718,12 +719,16 @@ export const FileManagerPage: React.FC = () => {
                 })));
                 event.currentTarget.value='';
               }}/>
-            <input ref={portableArchiveInput} type="file" accept=".zip,application/zip,application/x-zip-compressed" className="hidden" disabled={syncing||uploading}
-              onChange={event=>{
-                const picked=event.currentTarget.files?.[0];
-                if(picked) void importPortableZip(picked);
-                event.currentTarget.value='';
-              }}/>
+            {FILE_MANAGER_PORTABLE_ZIP_PICKER_ENABLED ? (
+              <FilePicker ref={zipPickerRef} kind="zip" accept=".zip,application/zip,application/x-zip-compressed" multiple={false} allowPageSelection={false} disabled={syncing||uploading} onFilesSelected={(picked) => {if(picked[0])void importPortableZip(picked[0]);}}/>
+            ) : (
+              <input ref={portableArchiveInput} type="file" accept=".zip,application/zip,application/x-zip-compressed" className="hidden" disabled={syncing||uploading}
+                onChange={event=>{
+                  const picked=event.currentTarget.files?.[0];
+                  if(picked) void importPortableZip(picked);
+                  event.currentTarget.value='';
+                }}/>
+            )}
             <div className="text-[10px] leading-5 app-muted">Safari آیفون از iOS 18.4 به بعد انتخاب پوشه را پشتیبانی می‌کند؛ در نسخه‌های قدیمی‌تر ZIP را از Files انتخاب کنید. مرورگر اجازه ذخیره بی‌واسطه در هر پوشه دلخواه را نمی‌دهد. ارسال فایل جدید به آرشیو تلگرام فعلی حداکثر ۲۰ مگابایت برای هر فایل است؛ فایل‌های بزرگ‌تر موجود با نسخه Storage در خروجی ZIP دریافت می‌شوند.</div>
           </div>}
         </div>
