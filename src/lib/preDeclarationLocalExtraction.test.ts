@@ -46,6 +46,15 @@ describe('pre-declaration local document extraction',()=>{
   const result=parsePreDeclarationDocumentText('شماره قبض انبار: WH-123 تاریخ قبض انبار: ۱۴۰۵/۰۹/۲۸ وزن خالص: ۱۸۵۰۰ KG وزن ناخالص: ۱۹۲۰۰ KG');
   expect(result).toMatchObject({warehouseReceiptNo:'WH-123',warehouseReceiptDate:'1405/09/28',netWeight:'18500 KG',grossWeight:'19200 KG'});
  });
+ it('extracts bank branch code, bank name, branch and LC from Persian stage-two text',()=>{
+  const result=parsePreDeclarationDocumentText([
+   'کد شعبه: 1501254',
+   'نام بانک: سپه',
+   'شعبه: قدس تبریز',
+   'شماره اعتبار اسنادی: ---',
+  ].join('\n'));
+  expect(result).toMatchObject({bankBranchCode:'1501254',bankName:'سپه',bankBranch:'قدس تبریز'});
+ });
  it('converts parsed values to persistence rows',()=>{
   expect(toPreDeclarationExtractionRows({warehouseReceiptNo:'WH-100'})).toEqual([
    expect.objectContaining({key:'warehouseReceiptNo',value:'WH-100',method:'local-pdf-ocr',confidence:0.55}),
