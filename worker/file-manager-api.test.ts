@@ -272,6 +272,35 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.batches).toHaveLength(0);
   });
 
+  it('accepts a bounded 500-page selection payload through the File Manager metadata API', async () => {
+    const db = new FakeD1();
+    db.file = storedFile;
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const pageSelection = Array.from({ length: 500 }, (_, index) => ({
+      pageNumber: index + 1,
+      label: 'صفحه ' + (index + 1) + ' — ' + 'الف'.repeat(80),
+      rotation: 0,
+      order: index,
+    }));
+    const raw = JSON.stringify({ page_selection: pageSelection });
+    expect(new TextEncoder().encode(raw).byteLength).toBeGreaterThan(32 * 1024);
+    expect(new TextEncoder().encode(raw).byteLength).toBeLessThan(256 * 1024);
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: raw,
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { ok: boolean; file?: FileRow };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect((body.file?.metadata as Record<string, unknown>)?.pageSelection).toHaveLength(500);
+  });
+
   it('rejects selected-page metadata for non-PDF files without writing to D1', async () => {
     const db = new FakeD1();
     db.file = { ...storedFile, mime_type: 'image/jpeg' };
