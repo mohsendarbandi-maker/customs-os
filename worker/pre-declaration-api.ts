@@ -44,9 +44,31 @@ const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registr
   master=rows.results[0]||null;
  }
  const history=await db.prepare('SELECT bank_name,bank_branch,bank_branch_code,lc_number AS payment_instrument_code FROM shipment_customs_data WHERE organization_id=? AND registration_order_no IN ('+marks+') ORDER BY updated_at DESC LIMIT 100').bind(org,...variants).all<Record<string,unknown>>();
- const pick=(key:string)=>String(master?.[key]||'').trim()||String(history.results.find(row=>String(row[key]||'').trim())?.[key]||'').trim()||null;
+ const normalizeHistoryValue=(value:unknown,key:string)=>{
+  let result=String(value||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\\s\\u200c]+/g,' ').trim().toLocaleLowerCase('fa');
+  if(key==='bank_name')result=result.replace(/^بانک\\s+/u,'');
+  if(key==='bank_branch_code')result=result.replace(/\\D/g,'');
+  return result;
+ };
+ const pickHistory=(key:string)=>{
+  const groups=new Map<string,{count:number;value:string;latest:number}>();
+  for(const row of history.results){
+   const value=String(row[key]||'').trim();if(!value)continue;
+   const normalized=normalizeHistoryValue(value,key);if(!normalized)continue;
+   const latest=row.updated_at?Date.parse(String(row.updated_at))||0:0;
+   const existing=groups.get(normalized);
+   if(existing){existing.count++;if(latest>=existing.latest){existing.value=key==='bank_branch_code'?normalized:value;existing.latest=latest}}
+   else groups.set(normalized,{count:1,value:key==='bank_branch_code'?normalized:value,latest});
+  }
+  const ranked=[...groups.entries()].sort((left,right)=>right[1].count-left[1].count||right[1].latest-left[1].latest||left[0].localeCompare(right[0]));
+  return {value:ranked[0]?.[1].value||null,conflict:ranked.length>1};
+ };
+ const detailKeys=['bank_name','bank_branch','bank_branch_code','payment_instrument_code'];
+ const resolved=Object.fromEntries(detailKeys.map(key=>[key,pickHistory(key)])) as Record<string,{value:string|null;conflict:boolean}>;
  if(!master&&!history.results.length)return null;
- return {...(master||{}),id:master?.id||null,client_id:master?.client_id||null,order_number:master?.order_number||target,bank_name:pick('bank_name'),bank_branch:pick('bank_branch'),bank_branch_code:pick('bank_branch_code'),payment_instrument_code:pick('payment_instrument_code')};
+ const conflicts=detailKeys.filter(key=>resolved[key].conflict).map(key=>({bank_name:'نام بانک',bank_branch:'نام شعبه',bank_branch_code:'کد شعبه',payment_instrument_code:'شماره اعتبار/ابزار پرداخت'}[key]));
+ const pick=(key:string)=>String(master?.[key]||'').trim()||resolved[key].value;
+ return {...(master||{}),id:master?.id||null,client_id:master?.client_id||null,order_number:master?.order_number||target,bank_name:pick('bank_name'),bank_branch:pick('bank_branch'),bank_branch_code:pick('bank_branch_code'),payment_instrument_code:pick('payment_instrument_code'),legacy_source_count:history.results.length,legacy_conflicts:conflicts};
 };
 const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,shipmentId:string,orderNumber?:string|null)=>{
  const shipment=await db.prepare(
