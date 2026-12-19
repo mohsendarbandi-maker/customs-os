@@ -8,6 +8,7 @@ import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
 import { handleVesselMultiSourceLookup } from './vessel-multi-source-api';
 import { handleClientsApi } from './clients-api';
+import { handleCustomsOfficesApi } from './customs-offices-api';
 import { handleClientDocumentsApi } from './client-documents-api';
 import { handleCaseSelectorApi } from './case-selector-api';
 import { handleCasesApi } from './cases-api';
@@ -456,6 +457,20 @@ export default {
       } catch (error) {
         console.error('[Clients D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'CLIENTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Customs offices are shared reference data served directly from the native D1 registry.
+    if (url.pathname === '/api/customs-offices' || url.pathname.startsWith('/api/customs-offices/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'CUSTOMS_OFFICES_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleCustomsOfficesApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Customs offices D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'CUSTOMS_OFFICES_API_UNAVAILABLE' }, 503);
       }
     }
 
