@@ -2139,6 +2139,45 @@ export const FileManagerPage: React.FC = () => {
  <label className="block text-xs"><span className="mb-1 block app-muted">برچسب‌های همین فایل</span><input value={draft.tags.join(', ')} disabled={uploading} onChange={e=>setPendingFiles(old=>old.map(item=>item.id===draft.id?{...item,tags:[...new Set(e.target.value.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20)}:item))} placeholder="فاکتور، قبض انبار…" className="w-full rounded-lg border app-border bg-[var(--surface-2)] px-3 py-2 text-sm"/></label></div>
  <div className="flex flex-wrap gap-x-3 gap-y-2">{CUSTOMS_FILE_OPERATION_SECTIONS.map(([value,label])=><label key={value} className="inline-flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={draft.operationSections.includes(value)} disabled={uploading} onChange={e=>setPendingFiles(old=>old.map(item=>item.id===draft.id?{...item,operationSections:e.target.checked?[...new Set([...item.operationSections,value])]:item.operationSections.filter(section=>section!==value)}:item))}/>{label}</label>)}</div>
  <div className="text-[10px] app-muted">نام اصلی فایل بدون تغییر حفظ می‌شود: {draft.file.name}</div>
+ {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&draft.directUpload&&isPdfDraftFile(draft.file)&&<div className="space-y-2 rounded-xl border border-blue-500/25 bg-blue-500/5 p-3">
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <div className="text-xs"><b>صفحات مربوط به این فایل</b><p className="mt-1 app-muted">این انتخاب فقط به‌صورت فراداده ثبت می‌شود؛ همهٔ صفحات PDF اصلی در فایل‌منیجر باقی می‌مانند.</p></div>
+   <button type="button" disabled={uploading||pageSelectorBusy} onClick={()=>void openFileManagerPageSelector(draft.id)} className="rounded-lg border border-blue-500/40 px-3 py-2 text-xs font-bold text-blue-600 disabled:opacity-40">{activePageDraftId===draft.id?'بستن انتخاب صفحات':draft.pageSelection?.length?'تغییر صفحات ('+draft.pageSelection.length+')':'انتخاب صفحات مربوط'}</button>
+  </div>
+  {draft.pageSelection?.length>0&&<div className="text-[11px] text-emerald-700 dark:text-emerald-300">صفحات انتخاب‌شده: {draft.pageSelection.map(page=>page.pageNumber).join('، ')}</div>}
+  {activePageDraftId===draft.id&&<div className="space-y-2">
+   {pageSelectorBusy&&<div className="flex items-center gap-2 text-xs text-blue-600"><Loader2 size={15} className="animate-spin"/>در حال ساخت پیش‌نمایش صفحات PDF…</div>}
+   {!pageSelectorBusy&&pageSelectorPages.length>0&&<PdfPageSelector
+    pages={pageSelectorPages}
+    documents={[{id:draft.id,file:draft.file}]}
+    busy={uploading||pageSelectorBusy}
+    onToggleSelection={id=>{
+     setPageSelectorPages(previous=>previous.map(page=>page.id===id?{...page,selected:!page.selected}:page));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }}
+    onChangeLabel={(id,label)=>updateFileManagerPageItem(id,{label})}
+    onMovePage={moveFileManagerPage}
+    onReorderPage={reorderFileManagerPages}
+    onRequestAddFiles={()=>manualFileInput.current?.click()}
+   />}
+   <div className="flex flex-wrap items-center gap-2">
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>{
+     setPageSelectorPages(previous=>previous.map(page=>({...page,selected:true})));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انتخاب همه</button>
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>{
+     setPageSelectorPages(previous=>previous.map(page=>({...page,selected:false})));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">پاک‌کردن انتخاب</button>
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.some(page=>page.selected)} onClick={()=>{
+     setPageSelectorPages(previous=>previous.map(page=>page.selected?{...page,rotation:(page.rotation+90)%360}:page));
+     setPendingFiles(previous=>previous.map(item=>item.id===draft.id?{...item,pageSelection:undefined}:item));
+    }} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجهٔ انتخاب‌شده‌ها</button>
+    <span className="text-xs app-muted">انتخاب فعلی: {pageSelectorPages.filter(page=>page.selected).length} صفحه</span>
+    <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.some(page=>page.selected)} onClick={saveFileManagerPageSelection} className="mr-auto rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">ثبت صفحات مربوط</button>
+   </div>
+  </div>}
+ </div>}
  </article>)}{pendingFiles.length>40&&<div className="text-xs app-muted">و {pendingFiles.length-40} فایل دیگر…</div>}</div><button type="button" onClick={()=>void archiveFiles()} disabled={uploading||(isCloudflareD1AuthHost()&&cloudflareArchiveStatus?.configured!==true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{uploading?<Loader2 size={16} className="animate-spin"/>:<Upload size={16}/>}ارسال به آرشیو تلگرام و ثبت فراداده</button></div>}
             {!uploadEnabled&&<p className="mt-2 text-xs app-muted">برای آپلود، پرونده صاحب کالا یا محموله را انتخاب کنید.</p>}
           </div>}
