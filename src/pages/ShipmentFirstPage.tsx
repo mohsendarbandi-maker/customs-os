@@ -709,6 +709,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       </div>
       <div className="flex flex-wrap items-center gap-2">
        <button type="button" onClick={()=>setSelectedBillOfLadingId(document.id)} className={`rounded-lg px-3 py-2 text-xs font-bold ${selectedBillOfLadingId===document.id?'bg-[var(--primary)] text-white':'border app-border'}`}>{selectedBillOfLadingId===document.id?'بارنامه انتخاب‌شده':'انتخاب به‌عنوان بارنامه'}</button>
+       {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.mimeType==='application/pdf'&&<button type="button" onClick={()=>void openShipmentDocumentPageSelector(document)} className="rounded-lg border border-blue-500/40 px-3 py-2 text-xs font-bold text-blue-600 dark:text-blue-300">{pageSelectorDocumentId===document.id?'بستن انتخاب صفحات':document.pageSelection?.length?'صفحات مرتبط ('+document.pageSelection.length+')':'انتخاب صفحات مربوط'}</button>}
        <button type="button" disabled={document.mimeType==='application/pdf'&&pendingDocuments.some(item=>item.uploadStatus==='uploading')} onClick={()=>void previewPendingBillOfLading(document)} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40"><Eye size={14} className="inline ml-1"/>{document.mimeType==='application/pdf'?'ویرایش در PDF Studio':'نمایش'}</button>
       </div>
      </div>
@@ -718,6 +719,33 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      </div>
      <label className="mt-2 block text-xs"><span className="mb-1 block app-muted">برچسب‌های همین فایل</span><input value={document.tags.join(', ')} onChange={e=>setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{...item,tags:[...new Set(e.target.value.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20)}:item))} placeholder="فاکتور، قبض انبار، بیمه…" className="w-full rounded-lg border app-border bg-[var(--surface-2)] px-3 py-2 text-sm"/></label>
      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-2">{SHIPMENT_OPERATION_SECTIONS.map(([value,label])=><label key={value} className="inline-flex items-center gap-1.5 text-[11px]"><input type="checkbox" checked={document.operationSections.includes(value)} onChange={e=>setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{...item,operationSections:e.target.checked?[...new Set([...item.operationSections,value])]:item.operationSections.filter(section=>section!==value)}:item))}/>{label}</label>)}</div>
+     {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.pageSelection?.length>0&&<div className="mt-2 rounded-lg bg-blue-500/5 px-3 py-2 text-[11px] text-blue-700 dark:text-blue-300">صفحات مرتبط با این بخش: {document.pageSelection.map(page=>page.pageNumber).join('، ')} · فایل اصلی بدون حذف صفحات در فایل‌منیجر باقی می‌ماند.</div>}
+     {pageSelectorDocumentId===document.id&&<div className="mt-4 space-y-3 rounded-xl border border-blue-500/30 bg-[var(--surface-2)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+       <div><b className="text-sm">انتخاب صفحات مربوط به ثبت محموله</b><p className="mt-1 text-[11px] app-muted">فقط ارتباط صفحات با این بخش ثبت می‌شود؛ PDF اصلی با تمام صفحات بدون تغییر آرشیو خواهد شد.</p></div>
+       {pageSelectorBusy&&<span className="inline-flex items-center gap-2 text-xs text-blue-600"><Loader2 size={15} className="animate-spin"/>در حال آماده‌سازی پیش‌نمایش...</span>}
+      </div>
+      {pageSelectorError&&<div role="alert" className="rounded-lg bg-rose-500/10 p-2 text-xs text-rose-600">{pageSelectorError}</div>}
+      {!pageSelectorBusy&&!pageSelectorError&&pageSelectorPages.length>0&&<PdfPageSelector
+       pages={pageSelectorPages}
+       documents={[{id:document.id,file:document.file}]}
+       onToggleSelection={(id)=>setPageSelectorPages(previous=>previous.map(page=>page.id===id?{...page,selected:!page.selected}:page))}
+       onChangeLabel={(id,label)=>updateShipmentPageSelectorItem(id,{label})}
+       onMovePage={moveShipmentPageSelectorPage}
+       onReorderPage={reorderShipmentPageSelectorPage}
+       onRequestAddFiles={()=>shipmentFileInput.current?.click()}
+      />}
+      <div className="flex flex-wrap items-center gap-2">
+       <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>setPageSelectorPages(previous=>previous.map(page=>({...page,selected:true})))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انتخاب همه</button>
+       <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={()=>setPageSelectorPages(previous=>previous.map(page=>({...page,selected:false})))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">پاک‌کردن انتخاب</button>
+       <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.some(page=>page.selected)} onClick={rotateShipmentSelectedPages} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجه صفحات انتخاب‌شده</button>
+       <span className="text-xs app-muted">انتخاب فعلی: {pageSelectorPages.filter(page=>page.selected).length} صفحه</span>
+       <div className="mr-auto flex gap-2">
+        <button type="button" onClick={cancelShipmentPageSelection} className="rounded-lg border app-border px-3 py-2 text-xs">انصراف</button>
+        <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={saveShipmentPageSelection} className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">ثبت صفحات مرتبط</button>
+       </div>
+      </div>
+     </div>}
      <div className="text-[10px] app-muted mt-1">نام فایل اصلی برای حفظ سابقه تغییر نمی‌کند: {document.name}</div>
      {document.uploadStatus==='failed'&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-600"><span>{document.uploadError||'ذخیره فایل ناموفق بود.'}</span><button type="button" onClick={()=>retryStagedShipmentDocument(document)} className="rounded-lg border border-rose-500/30 px-3 py-1.5 font-bold">تلاش دوباره برای ذخیره فایل</button></div>}{document.uploadStatus==='ready'&&<div className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">نسخه امن فایل ذخیره شد؛ با ثبت محموله، همین سند به محموله متصل و برای آرشیو تلگرام صف می‌شود.</div>}{document.extractedFields&&<div className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">اطلاعات این سند با AI استخراج شده و برای اتصال به محموله آماده است.</div>}
      {previewBillOfLadingId===document.id&&document.mimeType!=="application/pdf"&&<img alt={document.name} src={previewBillOfLadingUrl||document.previewUrl} className="mt-3 max-h-[420px] w-full rounded-xl border app-border bg-white object-contain"/>}
