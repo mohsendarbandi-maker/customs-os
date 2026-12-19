@@ -49,5 +49,6 @@ describe('self-hosted Persian and English OCR runtime',()=>{
     expect(serviceWorker).toContain("cacheName:'customs-os-ocr-v1'");
     expect(serviceWorker).toContain("url.pathname.startsWith('/ocr/')");
     expect(serviceWorker).toContain('new CacheFirst');
+    expect(fs.readFileSync(path.join(root,'vite.config.ts'),'utf8')).toContain("globIgnores:['**/ocr/**']");
   });
 });
