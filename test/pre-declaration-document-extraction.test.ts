@@ -15,7 +15,7 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).not.toContain("from '../lib/supabase'");
   expect(source).not.toContain('supabase.');
   expect(api).toContain('FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?)');
-  expect(api).toContain('FROM shipment_documents WHERE shipment_id=? AND organization_id=?');
+  expect(api).toContain('FROM shipment_documents d WHERE d.shipment_id=? AND d.organization_id=?');
   expect(api).toContain('FROM registration_orders');
  });
  it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and runs local OCR',()=>{
