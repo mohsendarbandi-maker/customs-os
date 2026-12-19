@@ -131,9 +131,9 @@ export const handleTelegramFileDownload = async (
       "AND fl.file_asset_id = COALESCE(f.file_asset_id, json_extract(f.metadata, '$.legacyArchiveFileAssetId')) " +
       "AND fl.availability_status = 'available' " +
       'WHERE f.organization_id = ? AND (f.id = ? OR f.file_asset_id = ? ' +
-      "OR json_extract(f.metadata, '$.legacyArchiveFileAssetId') = ?) " +
+      "OR json_extract(f.metadata, '$.legacyArchiveFileAssetId') = ? OR f.shipment_document_id = ? OR f.customs_document_id = ?) " +
       'ORDER BY CASE WHEN f.id = ? THEN 0 ELSE 1 END, fl.created_at DESC LIMIT 1'
-    ).bind(profile.organization_id, id, id, id, id).first<StoredTelegramFile>();
+    ).bind(profile.organization_id, id, id, id, id, id, id).first<StoredTelegramFile>();
   } catch {
     return fail('FILE_METADATA_UNAVAILABLE', 503);
   }
