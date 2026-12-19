@@ -52,7 +52,7 @@ describe('pre-declaration local document extraction',()=>{
    'نام بانک: سپه',
    'شعبه: قدس تبریز',
    'شماره اعتبار اسنادی: ---',
-  ].join('\\n'));
+  ].join('\n'));
   expect(result).toMatchObject({bankBranchCode:'1501254',bankName:'سپه',bankBranch:'قدس تبریز'});
  });
  it('converts parsed values to persistence rows',()=>{
