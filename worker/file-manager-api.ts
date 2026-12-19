@@ -125,11 +125,15 @@ const canModifyStructure = (profile: FileManagerApiProfile) =>
 const canEditFiles = (profile: FileManagerApiProfile) =>
   EDIT_ROLES.has(profile.role);
 
+const FILE_MANAGER_JSON_BODY_MAX_BYTES = 256 * 1024;
+
 const readBody = async (request: Request): Promise<Record<string, unknown> | null> => {
-  const length = Number(request.headers.get('content-length') || 0);
-  if (length > 32 * 1024) return null;
+  const declaredLength = Number(request.headers.get('content-length') || 0);
+  if (declaredLength > FILE_MANAGER_JSON_BODY_MAX_BYTES) return null;
   try {
-    const body = await request.json() as unknown;
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > FILE_MANAGER_JSON_BODY_MAX_BYTES) return null;
+    const body = JSON.parse(raw) as unknown;
     return body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
   } catch {
     return null;
