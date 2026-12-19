@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useState} from "react";
 import {ArrowLeft,RefreshCw,Send,Plug,UploadCloud,CheckCircle2,ShieldAlert,ChevronDown,MessageSquare,FileArchive,Settings2,HelpCircle} from "lucide-react";
 import {useNavigate} from "react-router-dom";
 import {supabase} from "../lib/supabase";
+import {isCloudflareD1AuthHost} from "../lib/recoveryHost";
 import {listConversations} from "../features/chat/api";
 import type {ChatConversation} from "../features/chat/types";
 type Conn={id:string;platform:string;display_name:string;external_account_id:string;enabled:boolean};
@@ -14,11 +15,11 @@ export const MessengerIntegrationsPage:React.FC=()=>{
  const [platform,setPlatform]=useState("telegram"),[displayName,setDisplayName]=useState(""),[accessToken,setAccessToken]=useState(""),[phoneNumberId,setPhoneNumberId]=useState(""),[appSecret,setAppSecret]=useState(""),[webhookSecret,setWebhookSecret]=useState("");
  const [connectionId,setConnectionId]=useState(""),[externalChatId,setExternalChatId]=useState(""),[chatName,setChatName]=useState(""),[purpose,setPurpose]=useState("inbox"),[conversationId,setConversationId]=useState(""),[chatSelection,setChatSelection]=useState(""),[message,setMessage]=useState(""),[file,setFile]=useState<File|null>(null),[lastAssetId,setLastAssetId]=useState("");
  const [transferConnectionId,setTransferConnectionId]=useState(""),[transferChatId,setTransferChatId]=useState("");
- const api=useCallback(async(path:string,init:RequestInit={})=>{const {data}=await supabase.auth.getSession();const jwt=data.session?.access_token;if(!jwt)throw new Error("نشست معتبر نیست؛ دوباره وارد شوید.");const headers=new Headers(init.headers);headers.set("Authorization","Bearer "+jwt);headers.set("apikey",(import.meta as any).env.VITE_SUPABASE_ANON_KEY||"");if(typeof init.body==="string"&&!headers.has("Content-Type"))headers.set("Content-Type","application/json");const res=await fetch(path,{...init,headers,cache:"no-store"});const ct=res.headers.get("content-type")||"",d=ct.includes("application/json")?await res.json():await res.text();if(!res.ok||d?.ok===false){const code=String(d?.error||"");const friendly:Record<string,string>={BALE_CHAT_ID_NOT_FOUND:"شناسهٔ چت بله پیدا نشد؛ در گفتگوی خصوصی با ربات /start بفرستید و Chat ID بازگشتی را ثبت کنید."};throw new Error(friendly[code]||code||"درخواست ناموفق بود.");}return d;},[]);
+ const api=useCallback(async(path:string,init:RequestInit={})=>{const d1Mode=isCloudflareD1AuthHost();const headers=new Headers(init.headers);if(!d1Mode){const {data}=await supabase.auth.getSession();const jwt=data.session?.access_token;if(!jwt)throw new Error("نشست معتبر نیست؛ دوباره وارد شوید.");headers.set("Authorization","Bearer "+jwt);headers.set("apikey",(import.meta as any).env.VITE_SUPABASE_ANON_KEY||"");}if(typeof init.body==="string"&&!headers.has("Content-Type"))headers.set("Content-Type","application/json");const res=await fetch(path,{...init,headers,credentials:"same-origin",cache:"no-store"});const ct=res.headers.get("content-type")||"",d=ct.includes("application/json")?await res.json():await res.text();if(!res.ok||d?.ok===false){const code=String(d?.error||"");const friendly:Record<string,string>={BALE_CHAT_ID_NOT_FOUND:"شناسهٔ چت بله پیدا نشد؛ در گفتگوی خصوصی با ربات /start بفرستید و Chat ID بازگشتی را ثبت کنید.",UNAUTHENTICATED:"نشست ورود Cloudflare معتبر نیست؛ یک‌بار خارج شوید و دوباره وارد شوید.",FORBIDDEN:"این حساب مجوز مدیریت اتصال پیام‌رسان‌ها را ندارد.",ACCESS_SECRET_NOT_CONFIGURED:"توکن ربات در Secretهای Worker تنظیم نشده است."};throw new Error(friendly[code]||code||("درخواست ناموفق بود ("+res.status+")."));}return d;},[]);
  const refresh=useCallback(async()=>{setBusy(true);try{const [a,b,m,coreConversations]=await Promise.all([api("/api/messenger/connections"),api("/api/messenger/chats"),api("/api/messenger/messages"),listConversations()]);setConnections(a.connections||[]);setChats(b.chats||[]);setMessages(m.messages||[]);setConversations(coreConversations||[]);if(!connectionId&&a.connections?.[0])setConnectionId(a.connections[0].id);}catch(e){setError(e instanceof Error?e.message:"دریافت اطلاعات ناموفق بود");}finally{setBusy(false);}},[api,connectionId]);
  useEffect(()=>{void refresh();},[refresh]);
  useEffect(()=>{const timer=window.setInterval(()=>{void api("/api/messenger/messages").then(d=>setMessages(d.messages||[])).catch(()=>undefined);},10000);return ()=>window.clearInterval(timer);},[api]);
- const create=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{const d=await api("/api/messenger/connections",{method:"POST",body:JSON.stringify({platform,displayName,accessToken,phoneNumberId,appSecret,webhookSecret})});setNotice((d.note||"اتصال ایجاد شد.")+(d.webhookUrl?" آدرس وب‌هوک: "+d.webhookUrl:""));if(d.verifyToken){setVerifyToken(d.verifyToken);setNotice("Callback URL: "+(d.webhookUrl||"")+". توکن تأیید را همین حالا در Meta وارد کنید.");}setAccessToken("");setAppSecret("");setWebhookSecret("");await refresh();if(d.connection?.id)setConnectionId(d.connection.id);}catch(e){setError(e instanceof Error?e.message:"ایجاد اتصال ناموفق بود");}finally{setBusy(false);}};
+ const create=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{const d=await api("/api/messenger/connections",{method:"POST",body:JSON.stringify(isCloudflareD1AuthHost()?{platform,displayName}:{platform,displayName,accessToken,phoneNumberId,appSecret,webhookSecret})});if(isCloudflareD1AuthHost()&&d.connection?.id){await api("/api/messenger/connections/"+encodeURIComponent(d.connection.id)+"/register-webhook",{method:"POST"});setNotice("توکن ربات تأیید شد و Webhook "+(platform==="telegram"?"تلگرام":"بله")+" روی Cloudflare ثبت شد.");}else{setNotice((d.note||"اتصال ایجاد شد.")+(d.webhookUrl?" آدرس وب‌هوک: "+d.webhookUrl:""));}if(d.verifyToken){setVerifyToken(d.verifyToken);setNotice("Callback URL: "+(d.webhookUrl||"")+". توکن تأیید را همین حالا در Meta وارد کنید.");}setAccessToken("");setAppSecret("");setWebhookSecret("");await refresh();if(d.connection?.id)setConnectionId(d.connection.id);}catch(e){setError(e instanceof Error?e.message:"ایجاد اتصال ناموفق بود");}finally{setBusy(false);}};
  const saveChat=async(e:React.FormEvent)=>{e.preventDefault();setBusy(true);setError("");try{await api("/api/messenger/chats",{method:"POST",body:JSON.stringify({connectionId,externalChatId,displayName:chatName,chatType:"unknown",purpose,conversationId:conversationId||null})});setNotice("مقصد مجاز ثبت شد.");setExternalChatId("");setChatName("");await refresh();}catch(e){setError(e instanceof Error?e.message:"ثبت مقصد ناموفق بود");}finally{setBusy(false);}};
  const activeChat=chats.find(c=>c.id===chatSelection);
  const send=async(e:React.FormEvent)=>{e.preventDefault();if(!activeChat)return;setBusy(true);setError("");try{await api("/api/messenger/messages",{method:"POST",body:JSON.stringify({connectionId:activeChat.connection_id,chatId:activeChat.external_chat_id,text:message})});setMessage("");setNotice("پیام ارسال شد.");}catch(e){setError(e instanceof Error?e.message:"ارسال پیام ناموفق بود");}finally{setBusy(false);}};
@@ -45,7 +46,7 @@ export const MessengerIntegrationsPage:React.FC=()=>{
   <div className="border-t app-border p-4">
    <form onSubmit={create} className="grid gap-3 sm:grid-cols-2">
     <label className="block text-xs font-bold sm:col-span-2">پیام‌رسان
-     <select className={field+" mt-1"} value={platform} onChange={e=>{setPlatform(e.target.value);setError("");setNotice("");}}><option value="telegram">تلگرام</option><option value="bale">بله</option><option value="whatsapp">واتساپ تجاری (Cloud API)</option><option value="rubika" disabled>روبیکا (API عمومی تأیید نشده)</option></select>
+     <select className={field+" mt-1"} value={platform} onChange={e=>{setPlatform(e.target.value);setError("");setNotice("");}}><option value="telegram">تلگرام</option><option value="bale">بله</option><option value="whatsapp" disabled={isCloudflareD1AuthHost()}>واتساپ تجاری (درگاه فعلی پشتیبانی نمی‌کند)</option><option value="rubika" disabled>روبیکا (API عمومی تأیید نشده)</option></select>
     </label>
     {platform==="bale"&&<div className="rounded-xl border app-border bg-[var(--surface-2)] p-3 text-xs leading-6 sm:col-span-2">
      <p className="font-bold">اتصال بله به چت داخلی سایت</p>
@@ -62,19 +63,20 @@ export const MessengerIntegrationsPage:React.FC=()=>{
     <label className="block text-xs font-bold">نام اتصال
      <input className={field+" mt-1"} value={displayName} onChange={e=>setDisplayName(e.target.value)} required minLength={2} placeholder={platform==="whatsapp"?"مثلاً WhatsApp شرکت":"مثلاً ربات Customs OS"}/>
     </label>
-    <label className="block text-xs font-bold">{platform==="whatsapp"?"Access Token":"توکن دسترسی"}
+    {!isCloudflareD1AuthHost()&&<label className="block text-xs font-bold">{platform==="whatsapp"?"Access Token":"توکن دسترسی"}
      <input className={field+" mt-1"} type="password" autoComplete="off" value={accessToken} onChange={e=>setAccessToken(e.target.value)} required placeholder="توکن صادرشده از پنل رسمی"/>
-    </label>
+    </label>}
+    {isCloudflareD1AuthHost()&&<div className="rounded-xl border app-border bg-[var(--surface-2)] p-3 text-xs leading-6 sm:col-span-2">توکن ربات از Secret امن Cloudflare Worker خوانده می‌شود و در این صفحه یا پایگاه داده ذخیره نمی‌شود. برای تلگرام، Secretهای TELEGRAM_BOT_TOKEN و TELEGRAM_WEBHOOK_SECRET باید در Worker تنظیم باشند.</div>}
     {platform==="whatsapp"&&<><label className="block text-xs font-bold">Phone Number ID
      <input className={field+" mt-1"} inputMode="numeric" value={phoneNumberId} onChange={e=>setPhoneNumberId(e.target.value)} required placeholder="شناسهٔ شماره در Meta؛ نه خود شماره"/>
     </label><label className="block text-xs font-bold">Meta App Secret
      <input className={field+" mt-1"} type="password" autoComplete="off" value={appSecret} onChange={e=>setAppSecret(e.target.value)} required placeholder="از تنظیمات اپ Meta"/>
     </label></>}
-    {platform!=="whatsapp"&&<label className="block text-xs font-bold sm:col-span-2">کلید وب‌هوک (اختیاری)
+    {platform!=="whatsapp"&&!isCloudflareD1AuthHost()&&<label className="block text-xs font-bold sm:col-span-2">کلید وب‌هوک (اختیاری)
      <input className={field+" mt-1"} value={webhookSecret} onChange={e=>setWebhookSecret(e.target.value)} autoComplete="off" placeholder="خالی بماند تا کلید امن تولید شود"/>
     </label>}
     <button disabled={busy||platform==="rubika"} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50 sm:col-span-2"><CheckCircle2 size={17}/> آزمایش و ثبت اتصال</button>
-    <p className="text-xs app-muted sm:col-span-2">توکن‌ها در مرورگر نگهداری نمی‌شوند و در Supabase Vault رمزنگاری می‌شوند.</p>
+    <p className="text-xs app-muted sm:col-span-2">{isCloudflareD1AuthHost()?"اتصال از طریق نشست امن Cloudflare و Secretهای Worker انجام می‌شود؛ هیچ توکنی به مرورگر ارسال نمی‌شود.":"توکن‌ها در مرورگر نگهداری نمی‌شوند و در Supabase Vault رمزنگاری می‌شوند."}</p>
    </form>
   </div>
  </details>
