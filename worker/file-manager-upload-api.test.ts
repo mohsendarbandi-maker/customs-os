@@ -298,6 +298,21 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(text).not.toContain('11111111-1111-4111-8111-111111111111');
   });
 
+  it('reports the configured active legacy Telegram archive as ready on the production default-off Messenger path', async () => {
+    const db = new FakeD1();
+    const response = await getFileManagerArchiveStatus(db, profile, {
+      MIGRATION_DB: db,
+      TELEGRAM_BOT_TOKEN: 'TEST_TOKEN',
+      MESSENGER_PORT_ENABLED: 'false',
+    });
+    const body = await response.json() as { configured: boolean; telegramTokenConfigured: boolean; sourceRecords: number };
+    expect(response.status).toBe(200);
+    expect(body.configured).toBe(true);
+    expect(body.telegramTokenConfigured).toBe(true);
+    expect(body.sourceRecords).toBe(84);
+    expect(db.firstQueries[0]?.sql).toContain('FROM legacy_messenger_chats');
+  });
+
   it('reports archive as unavailable when the Worker Telegram secret is absent', async () => {
     const db = new FakeD1();
     const response = await getFileManagerArchiveStatus(db, profile, false);
