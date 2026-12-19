@@ -20,7 +20,8 @@
     "typegen": "supabase gen types typescript --local > src/types/supabase.ts",
     "generate:pwa-icons": "node scripts/generate-pwa-icons.mjs",
     "audit:cloudflare-deps": "node scripts/audit-cloudflare-dependencies.mjs",
-    "prebuild": "node scripts/copy-tesseract-assets.mjs"
+    "prebuild": "node scripts/copy-tesseract-assets.mjs",
+    "pretest": "node scripts/copy-tesseract-assets.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",
