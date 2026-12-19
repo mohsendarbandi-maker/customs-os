@@ -269,7 +269,7 @@ export async function restoreCloudflareFileManagerFile(fileId: string): Promise<
 export type CloudflarePdfPageSelection = {
   pageNumber: number;
   label: string;
-  rotation: 0 | 90 | 180 | 270;
+  rotation: number;
   order: number;
 };
 
