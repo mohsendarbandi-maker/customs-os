@@ -64,7 +64,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  selectedShipmentRef.current=shipmentId;
  const tags=useMemo(()=>[...new Set(tagInput.split(',').map(x=>x.trim()).filter(Boolean))].slice(0,20),[tagInput]);
  const current=shipments.find(x=>x.id===shipmentId)||null;
- const filtered=useMemo(()=>docs.filter(d=>{const n=fileName(d),t=d.document_type||inferType(n);return(!type||t===type)&&(!q||\`\${n} \${label(t)}\`.toLocaleLowerCase().includes(q.toLocaleLowerCase()))}),[docs,q,type]);
+ const filtered=useMemo(()=>docs.filter(d=>{const n=fileName(d),t=d.document_type||inferType(n);return(!type||t===type)&&(!q||(n+' '+label(t)).toLocaleLowerCase().includes(q.toLocaleLowerCase()))}),[docs,q,type]);
  const missing=REQUIRED.filter(t=>!docs.some(d=>(d.document_type||inferType(fileName(d)))===t));
  const hasArchive=(d:Doc)=>Boolean(d.file_asset_id);
 
@@ -105,7 +105,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
    const officeRows=(result.offices||[]) as Office[];setOffices(officeRows);
    const officeId=result.shipment?.customs_office_id||result.saved?.customs_office_id||null;
    const office=officeRows.find(o=>o.id===officeId);
-   setShipments(previous=>previous.map(s=>s.id===id?{...s,customs_office_id:officeId,customs_office_label:office? \`\${office.code} · \${office.name} — \${office.city}\`:'گمرک هنوز انتخاب نشده',customs_regime_label:REGIMES[result.shipment?.case_customs_regime||result.saved?.customs_regime]||'رویه انتخاب نشده',cargo_description:result.saved?.cargo_description||result.shipment?.cargo_description||s.cargo_description}:s));
+   setShipments(previous=>previous.map(s=>s.id===id?{...s,customs_office_id:officeId,customs_office_label:office? `\${office.code} · \${office.name} — \${office.city}`:'گمرک هنوز انتخاب نشده',customs_regime_label:REGIMES[result.shipment?.case_customs_regime||result.saved?.customs_regime]||'رویه انتخاب نشده',cargo_description:result.saved?.cargo_description||result.shipment?.cargo_description||s.cargo_description}:s));
   }catch(e){if(seq===selectedRequest.current)setError(e instanceof Error?e.message:'دریافت اسناد محموله از D1 ناموفق بود.')}
   finally{if(seq===selectedRequest.current)setBusy(false)}
  },[]);
