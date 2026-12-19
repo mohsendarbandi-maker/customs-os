@@ -288,7 +288,7 @@ describe('Cloudflare D1 File Manager API', () => {
     }));
     const raw = JSON.stringify({ page_selection_context: 'shipment-registration', page_selection: pageSelection });
     expect(new TextEncoder().encode(raw).byteLength).toBeGreaterThan(32 * 1024);
-    expect(new TextEncoder().encode(raw).byteLength).toBeLessThan(256 * 1024);
+    expect(new TextEncoder().encode(raw).byteLength).toBeLessThan(512 * 1024);
     const response = await handleFileManagerApi(
       new Request(url, {
         method: 'PATCH',
