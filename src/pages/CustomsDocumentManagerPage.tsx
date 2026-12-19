@@ -25,6 +25,7 @@ const inferType=(name:string)=>{const n=name.toLowerCase();if(/proforma|pro form
 const fileName=(d:Doc)=>String(d.original_name||d.display_name||d.storage_path?.split('/').pop()||'سند بدون نام').replace(/^[0-9a-f-]{36}-/i,'');
 const label=(type:string|null)=>TYPES.find(x=>x.v===type)?.l||'سند';
 const isImage=(d:Doc)=>/^image\//i.test(d.mime_type||'')||/\.(jpe?g|png|webp)$/i.test(fileName(d));
+const isPdf=(d:Doc)=>/application\\/pdf/i.test(d.mime_type||'')||/\\.pdf$/i.test(fileName(d));
 const sizeText=(n:number|null)=>!n?'':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
 const numberText=(v:string)=>normalizeDocumentExtractionDigits(v).replace(/[٬,\s]/g,'').trim();
 const jsonRequest=async<T=any>(path:string,init:RequestInit={}):Promise<T>=>{
