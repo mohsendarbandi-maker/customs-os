@@ -22,7 +22,7 @@ test('Jalali weekday and day grids stay seven columns on WebKit touch layout', a
   for (const grid of await grids.all()) {
     await expect.poll(async () => grid.evaluate((el) => getComputedStyle(el).display)).toBe('grid');
     await expect.poll(async () => grid.evaluate((el) =>
-      getComputedStyle(el).gridTemplateColumns.trim().split(/\\s+/).length
+      getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length
     )).toBe(7);
   }
 });
