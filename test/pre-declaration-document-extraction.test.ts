@@ -1,29 +1,41 @@
-import { describe, expect, it } from 'vitest';
+import {describe,expect,it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const source = fs.readFileSync(path.resolve(__dirname, '../src/pages/PreDeclarationPage.tsx'), 'utf8');
+const source=fs.readFileSync(path.resolve(__dirname,'../src/pages/PreDeclarationPage.tsx'),'utf8');
+const api=fs.readFileSync(path.resolve(__dirname,'../worker/pre-declaration-api.ts'),'utf8');
+const extraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarationLocalExtraction.ts'),'utf8');
 
-describe('stage 2 document extraction', () => {
-  it('uses the supported binary document contract for Storage and Telegram files', () => {
-    expect(source).toContain('telegram_file_asset_id');
-    expect(source).toContain('document_storage_path');
-    expect(source).toContain('document_mime_type');
-    expect(source).not.toContain('documents:[{name:d.document_name');
-  });
-
-  it('keeps explicit extraction available for archived documents and provides a local OCR fallback', () => {
-    expect(source).toContain('const processDocs=docs.filter(d=>Boolean(d.file_asset_id||d.storage_path))');
-    expect(source).toContain('extractDocumentText(localFile,setStatus)');
-    expect(source).toContain('document_text:documentText');
-  });
-
-  it('persists legacy customs document extraction in its JSON column rather than the shipment-documents foreign key', () => {
-    expect(source).toContain("from('customs_documents').update({extraction:parsed,extraction_confidence:null})");
-    expect(source).toContain("from('shipment_document_extractions').upsert(rows");
-  });
-
-  it('does not overwrite manually entered stage 2 values with extracted values', () => {
-    expect(source).toContain('if(usable(incoming[key])&&!usable(merged[key]))merged[key]=incoming[key]');
-  });
+describe('stage 2 document extraction on Cloudflare D1',()=>{
+ it('uses the D1 session API for shipment, office, document and registration-order bootstrap',()=>{
+  expect(source).toContain('/api/pre-declaration/');
+  expect(source).toContain('registrationOrderId:registrationOrder?.id||null');
+  expect(source).toContain('this stage');
+  expect(source).not.toContain("from '../lib/supabase'");
+  expect(source).not.toContain('supabase.');
+  expect(api).toContain('FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?)');
+  expect(api).toContain('FROM shipment_documents WHERE shipment_id=? AND organization_id=?');
+  expect(api).toContain('FROM registration_orders');
+ });
+ it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and runs local OCR',()=>{
+  expect(source).toContain('const processDocs=docs.filter(d=>Boolean(d.file_asset_id||d.id))');
+  expect(source).toContain("'/api/files/'+encodeURIComponent(d.file_asset_id||d.id)+'/download'");
+  expect(source).toContain('extractDocumentText(file,setStatus)');
+  expect(source).toContain('parsePreDeclarationDocumentText(documentText)');
+  expect(source).not.toContain('ai-assistant');
+  expect(source).not.toContain('supabase.storage');
+ });
+ it('persists extraction status and field rows in D1 for both canonical and legacy documents',()=>{
+  expect(source).toContain("status:'processing'");
+  expect(source).toContain("status:'completed'");
+  expect(api).toContain('UPDATE shipment_documents SET extraction_status');
+  expect(api).toContain('UPDATE customs_documents SET extraction=');
+  expect(api).toContain('INSERT INTO shipment_document_extractions');
+  expect(api).toContain('ON CONFLICT(organization_id,shipment_id,document_id,field_key)');
+ });
+ it('parses Persian and English receipt labels without overwriting manually entered values',()=>{
+  expect(extraction).toContain('warehouseReceiptNo');
+  expect(extraction).toContain('billOfLading');
+  expect(source).toContain('if(usable(incoming[key])&&!usable(merged[key]))merged[key]=incoming[key]');
+ });
 });
