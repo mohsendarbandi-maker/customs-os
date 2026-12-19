@@ -9,7 +9,7 @@ const extraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarati
 describe('stage 2 document extraction on Cloudflare D1',()=>{
  it('uses the D1 session API for shipment, office, document and registration-order bootstrap',()=>{
   expect(source).toContain('/api/pre-declaration/');
-  expect(source).toContain('registrationOrderId:registrationOrder?.id||null');
+  expect(source).toContain('registrationOrderId:registrationOrder?.id&&!registrationOrder.is_closed');
   expect(source).toContain('Cloudflare D1');
   expect(source).not.toContain("from '../lib/supabase'");
   expect(source).not.toContain('supabase.');
