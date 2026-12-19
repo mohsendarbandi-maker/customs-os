@@ -40,7 +40,7 @@ const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registr
 };
 const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,shipmentId:string,orderNumber?:string|null)=>{
  const shipment=await db.prepare(
-  'SELECT s.id,s.organization_id,COALESCE(s.client_id,c.client_id) AS client_id,s.registration_order_id,s.customs_office_id,s.case_id,s.shipping_line,s.bill_of_lading_no,s.cargo_count,s.cargo_count_unit,s.net_weight_kg,s.gross_weight_kg,s.current_status,s.display_name,c.registration_order_no AS case_registration_order_no,cl.name AS client_name '+
+  'SELECT s.id,s.organization_id,COALESCE(s.client_id,c.client_id) AS client_id,s.registration_order_id,COALESCE(s.customs_office_id,c.customs_office_id) AS customs_office_id,c.customs_regime AS case_customs_regime,s.case_id,s.shipping_line,s.bill_of_lading_no,s.cargo_count,s.cargo_count_unit,s.net_weight_kg,s.gross_weight_kg,s.current_status,s.display_name,c.registration_order_no AS case_registration_order_no,cl.name AS client_name '+
   'FROM shipments s LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=s.organization_id WHERE s.id=? AND s.organization_id=? LIMIT 1'
  ).bind(shipmentId,profile.organization_id).first<Record<string,unknown>>();
  if(!shipment)return null;
