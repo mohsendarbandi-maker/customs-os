@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDown, ArrowUp, Check, FilePlus2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, FilePlus2, Loader2 } from 'lucide-react';
 
 export type PdfPageSelectorItem = {
   id: string;
@@ -51,7 +51,7 @@ export const PdfPageSelector: React.FC<PdfPageSelectorProps> = ({
           <h2 className="font-black">ترتیب صفحات</h2>
           <p className="mt-1 text-xs text-[var(--muted)]">برای تغییر ترتیب، صفحه را بکشید یا از فلش‌های بالا و پایین استفاده کنید.</p>
         </div>
-        {busy && <span className="inline-flex items-center gap-2 text-xs text-blue-400"><span className="animate-spin">◌</span> در حال پردازش…</span>}
+        {busy && <span className="inline-flex items-center gap-2 text-xs text-blue-400"><Loader2 className="animate-spin" size={16}/> در حال پردازش…</span>}
       </div>
       {pages.length ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
