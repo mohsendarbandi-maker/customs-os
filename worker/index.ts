@@ -1,6 +1,7 @@
 import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
+import { handleWebRtcIceD1Api } from './webrtc-ice-api';
 import { brokerEnrollmentPage, handleBrokerEnrollmentApi } from './broker-enrollment-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handlePreDeclarationApi } from './pre-declaration-api';
@@ -838,6 +839,11 @@ export default {
     if (url.pathname === '/api/webrtc/ice') {
       if (request.method !== 'GET') {
         return request.method === 'OPTIONS' ? new Response(null, { status: 204 }) : json({ error: 'Method not allowed' }, 405);
+      }
+
+      if (env.CUSTOMS_AUTH_DB) {
+        const d1Response = await handleWebRtcIceD1Api(request, url, env);
+        if (d1Response) return d1Response;
       }
 
       const authorization = request.headers.get('Authorization') || request.headers.get('authorization') || '';
