@@ -27,6 +27,8 @@ import { getCachedPrivateFileBlob, FILE_ARCHIVE_MAX_BYTES } from '../lib/fileMan
 import { folderToneClass, getFolderSubtreeCounts, isCopyableFolder } from '../lib/fileManagerExplorer';
 import { optimizeFileForUpload } from '../lib/clientFileOptimizer';
 import { safeWindowsFileName } from '../lib/safeWindowsFileName';
+import { FilePicker, type FilePickerHandle } from '../components/FilePicker';
+import { FILE_MANAGER_UPLOAD_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
 
 type FolderRow = {
   id: string;
@@ -156,6 +158,7 @@ export const FileManagerPage: React.FC = () => {
   const [preview, setPreview] = useState<{url:string; name:string; mime:string} | null>(null);
   const signedStorageUrlCache = useRef(new Map<string, { url: string; expiresAt: number }>());
   const directoryInput = useRef<HTMLInputElement | null>(null);
+  const uploadPickerRef = useRef<FilePickerHandle | null>(null);
 
   const currentFolder = useMemo(
     () => folders.find((folder) => folder.id === selectedFolderId) || null,
@@ -838,7 +841,16 @@ export const FileManagerPage: React.FC = () => {
           </div>
           {currentFolder&&uploadPanelOpen&&<div className="max-h-none shrink-0 border-b app-border p-3 md:p-4 lg:max-h-none lg:overflow-visible">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white"><UploadCloud size={16}/>انتخاب فایل<input type="file" multiple className="hidden" disabled={!canUploadFiles||uploading||syncing} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/></label>
+              {FILE_MANAGER_UPLOAD_PICKER_ENABLED ? (
+                <>
+                  <button type="button" onClick={() => uploadPickerRef.current?.open()} disabled={!canUploadFiles||uploading||syncing} className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40"><UploadCloud size={16}/>انتخاب فایل</button>
+                  <FilePicker ref={uploadPickerRef} accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple allowPageSelection initialOutputMode="original" disabled={!canUploadFiles||uploading||syncing} onFilesSelected={(picked) => {
+                    if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}
+                  }}/>
+                </>
+              ) : (
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white"><UploadCloud size={16}/>انتخاب فایل<input type="file" multiple className="hidden" disabled={!canUploadFiles||uploading||syncing} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/></label>
+              )}
               <button type="button" onClick={()=>directoryInput.current?.click()} disabled={!canUploadFiles||uploading} className="flex items-center gap-2 rounded-xl border app-border px-4 py-2.5 text-sm disabled:opacity-40"><FolderOpen size={16}/>انتخاب مسیر ویندوز</button>
               <input ref={directoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={!uploadEnabled||uploading} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/>
               <span className="text-xs app-muted">حداکثر ۲۰ مگابایت برای بازیابی از Bot API فعلی تلگرام.</span>
