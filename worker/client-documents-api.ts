@@ -58,7 +58,12 @@ export const handleClientDocumentsApi = async (
     if (listMatch && request.method === 'GET') {
       const rows = await db.prepare(
         'SELECT id,original_name,display_name,storage_path,mime_type,size_bytes,storage_backend,' +
-        'file_asset_id,folder_id,is_archived,created_at FROM customs_documents ' +
+        'file_asset_id,folder_id,is_archived,created_at,' +
+        '(SELECT json_extract(f.metadata,\'$.pageSelections.\"client-documents\"\') FROM file_manager_files f ' +
+        'WHERE f.organization_id=customs_documents.organization_id AND f.customs_document_id=customs_documents.id ' +
+        'AND COALESCE(f.file_asset_id,json_extract(f.metadata,\'$.legacyArchiveFileAssetId\')) IS NOT NULL ' +
+        'ORDER BY CASE WHEN COALESCE(f.is_archived,0)=0 THEN 0 ELSE 1 END,f.created_at DESC LIMIT 1) AS client_document_page_selection ' +
+        'FROM customs_documents ' +
         'WHERE organization_id=? AND client_id=? AND shipment_id IS NULL AND COALESCE(is_archived,0)=0 ' +
         'ORDER BY created_at DESC,id DESC LIMIT 500',
       ).bind(profile.organization_id, clientId).all();
