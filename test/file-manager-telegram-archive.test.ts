@@ -122,8 +122,8 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(shipmentPage).toContain('void storePendingShipmentDocument(pending)');
     expect(shipmentPage).toContain('supabase.storage.from(BUCKET).upload(storagePath,document.file');
     expect(shipmentPage).toContain('setPreviewBillOfLadingUrl(previewUrl)');
-    expect(shipmentPage).toContain('const extractionFile=selectedPdfFile||document.file
-    expect(shipment).toContain('fileToBase64(extractionFile)');');
+    expect(shipmentPage).toContain('const extractionFile=selectedPdfFile||document.file');
+    expect(shipmentPage).toContain('fileToBase64(extractionFile)');
     expect(shipmentPage).toContain('document_storage_path:document.storagePath');
     expect(shipmentPage).toContain("storage_path:staged.storagePath!,storage_backend:'supabase'");
     expect(shipmentPage).toContain('telegram_archive_requested:true');
