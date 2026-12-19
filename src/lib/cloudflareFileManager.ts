@@ -264,3 +264,31 @@ export async function restoreCloudflareFileManagerFile(fileId: string): Promise<
     method: 'POST',
   });
 }
+
+
+export type CloudflarePdfPageSelection = {
+  pageNumber: number;
+  label: string;
+  rotation: 0 | 90 | 180 | 270;
+  order: number;
+};
+
+/**
+ * Save page associations alongside the archived original file.
+ * This only updates the existing File Manager metadata JSON; the Telegram
+ * binary and the source PDF remain untouched.
+ */
+export async function saveCloudflareFileManagerPageSelection(
+  fileId: string,
+  pageSelection: readonly CloudflarePdfPageSelection[],
+): Promise<void> {
+  if (!fileId.trim()) throw new Error('شناسه فایل برای ثبت صفحات انتخاب‌شده معتبر نیست.');
+  if (pageSelection.length > 500) throw new Error('حداکثر ۵۰۰ صفحه را می‌توان برای یک بخش انتخاب کرد.');
+  await request<{ ok: boolean; file: CloudflareFileManagerFile }>(
+    '/api/file-manager/files/' + encodeURIComponent(fileId),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ page_selection: pageSelection }),
+    },
+  );
+}
