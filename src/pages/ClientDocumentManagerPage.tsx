@@ -207,6 +207,7 @@ export const ClientDocumentManagerPage:React.FC=()=>{const[clients,setClients]=u
    {stage.pageLoading&&<div className="flex items-center gap-2 text-xs text-blue-600"><Loader2 size={15} className="animate-spin"/>در حال ساخت پیش‌نمایش صفحات PDF…</div>}
    {!stage.pageLoading&&stage.pages.length>0&&<PdfPageSelector
     pages={stage.pages}
+    busy={busy||stage.pageLoading}
     documents={[{id:stage.id,file:stage.file}]}
     onToggleSelection={id=>setStagedClientDocuments(previous=>previous.map(item=>item.id===stage.id?{...item,pageSelection:undefined,pages:item.pages.map(page=>page.id===id?{...page,selected:!page.selected}:page)}:item))}
     onChangeLabel={(id,label)=>updateClientStagedPage(stage.id,id,{label})}
