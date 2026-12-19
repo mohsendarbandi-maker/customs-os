@@ -6,7 +6,7 @@ export interface RegistrationOrderInput {
   case_id?: string | null;
   order_number: string;
   order_date: string | null;
-  expiry_date: string | null;
+  expiry_date?: string | null;
   status: RegistrationOrderStatus;
   tariff_code: string | null;
   quantity: number | null;
