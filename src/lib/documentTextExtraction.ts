@@ -27,6 +27,7 @@ type Progress = (message: string) => void;
 export async function extractDocumentText(
   file: File,
   onProgress: Progress = () => undefined,
+  maxPdfPages = 40,
 ): Promise<string> {
   const mime = String(file.type || '').toLowerCase();
   const name = String(file.name || '').toLowerCase();
@@ -62,7 +63,8 @@ export async function extractDocumentText(
         data: await file.arrayBuffer(),
         useSystemFonts: true,
       }).promise;
-      const pageLimit = Math.min(pdf.numPages, 40);
+      const requestedPageLimit = Number.isSafeInteger(maxPdfPages) ? maxPdfPages : 40;
+      const pageLimit = Math.min(pdf.numPages, Math.max(1, Math.min(500, requestedPageLimit)));
       for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber += 1) {
         onProgress('در حال بررسی صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
         const page = await pdf.getPage(pageNumber);
