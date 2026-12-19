@@ -897,7 +897,16 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/messenger/') || url.pathname.startsWith('/webhooks/messenger/')) {
-      // D1 gateway remains opt-in; the legacy Supabase path stays the default.
+      // Never silently report the legacy Supabase gateway as the Cloudflare D1
+      // messenger status while the additive Worker schema is not yet activated.
+      if (url.pathname === '/api/messenger/health' && env.MESSENGER_PORT_ENABLED !== 'true') {
+        return json({
+          ok: false,
+          error: 'MESSENGER_D1_PORT_DISABLED',
+          message: 'درگاه پیام‌رسان Cloudflare هنوز فعال نشده است؛ ابتدا مهاجرت‌های D1 و Secretهای Worker باید آماده شوند.',
+        }, 503);
+      }
+      // D1 gateway remains opt-in until its additive schema and Worker secrets are ready.
       if (env.MESSENGER_PORT_ENABLED === 'true') {
         if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MESSENGER_D1_NOT_CONFIGURED' }, 503);
         try {
