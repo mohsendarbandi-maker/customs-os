@@ -40,6 +40,10 @@ describe('pre-declaration local document extraction',()=>{
    grossWeight:'19,250 MT',
   });
  });
+ it('stops values at the next field label when PDF text is flattened into one line',()=>{
+  const result=parsePreDeclarationDocumentText('شماره قبض انبار: WH-123 تاریخ قبض انبار: ۱۴۰۵/۰۹/۲۸ وزن خالص: ۱۸۵۰۰ KG وزن ناخالص: ۱۹۲۰۰ KG');
+  expect(result).toMatchObject({warehouseReceiptNo:'WH-123',warehouseReceiptDate:'1405/09/28',netWeight:'18500 KG',grossWeight:'19200 KG'});
+ });
  it('converts parsed values to persistence rows',()=>{
   expect(toPreDeclarationExtractionRows({warehouseReceiptNo:'WH-100'})).toEqual([
    expect.objectContaining({key:'warehouseReceiptNo',value:'WH-100',method:'local-pdf-ocr',confidence:0.55}),
