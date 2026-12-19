@@ -293,6 +293,42 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
   });
 
+  it('stores generic File Manager page associations without overwriting section-specific contexts', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: {
+      'shipment-registration': [{ pageNumber: 2, label: 'ثبت اولیه', rotation: 0, order: 0 }],
+      'customs-document-manager': [{ pageNumber: 4, label: 'اظهارنامه', rotation: 90, order: 0 }],
+      'client-documents': [{ pageNumber: 5, label: 'کاتالوگ شرکت', rotation: 0, order: 0 }],
+    } } };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const pageSelection = [{ pageNumber: 7, label: 'صفحه مشخصات', rotation: 180, order: 0 }];
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ page_selection_context: 'file-manager', page_selection: pageSelection }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { ok: boolean; file?: FileRow };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    const pageSelections = (body.file?.metadata as Record<string, unknown>).pageSelections as Record<string, unknown>;
+    expect(pageSelections).toEqual({
+      'shipment-registration': [{ pageNumber: 2, label: 'ثبت اولیه', rotation: 0, order: 0 }],
+      'customs-document-manager': [{ pageNumber: 4, label: 'اظهارنامه', rotation: 90, order: 0 }],
+      'client-documents': [{ pageNumber: 5, label: 'کاتالوگ شرکت', rotation: 0, order: 0 }],
+      'file-manager': pageSelection,
+    });
+    expect(body.file?.file_asset_id).toBe('asset-a');
+    expect(body.file?.storage_path).toBe('telegram://archive-a/message-a');
+    expect(db.batches).toHaveLength(1);
+    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelections['file-manager']).toEqual(pageSelection);
+    expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
+  });
+
   it('rejects invalid page-selection metadata without writing to D1', async () => {
     const db = new FakeD1();
     db.file = storedFile;
