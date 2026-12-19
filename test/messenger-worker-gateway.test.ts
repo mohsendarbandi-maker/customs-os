@@ -47,7 +47,7 @@ describe('Messenger Worker secret bindings', () => {
 });
 
 describe('D1 Telegram/Bale webhook inbox', () => {
-  function fakeDatabase(changes = 1, chatMapping: { id: string; conversation_id: string | null; enabled: number } | null = null) {
+  function fakeDatabase(changes = 1, chatMapping: { id: string; conversation_id: string | null; enabled: number; purpose: string } | null = null) {
     const writes: Array<{ sql: string; values: unknown[] }> = [];
     const connection = {
       id: connectionId,
@@ -154,6 +154,7 @@ describe('D1 Telegram/Bale webhook inbox', () => {
       id: 'chat-mapping-1',
       conversation_id: 'a8e7c4c0-f9c0-4b9d-9f7d-2f9f56f7b813',
       enabled: 1,
+      purpose: 'inbox',
     });
     const request = new Request('https://darbandicommercial.ir/webhooks/messenger/telegram/' + connectionId, {
       method: 'POST',
