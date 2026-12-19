@@ -15,7 +15,7 @@ export interface RegistrationOrdersProfile {
   is_active: boolean;
 }
 interface OrderInput {
-  client_id: string; case_id: string | null; order_number: string; order_date: string | null;
+  client_id: string; case_id: string | null; order_number: string; order_date: string | null; expiry_date: string | null;
   status: 'pending' | 'received' | 'verified' | 'used' | 'cancelled';
   tariff_code: string | null; quantity: number | null; quantity_unit: string | null;
   net_weight_kg: number | null; gross_weight_kg: number | null;
@@ -170,6 +170,7 @@ const parseOrderInput = (raw: Record<string, unknown>): OrderInput | null => {
   const orderNumber = parseText(raw.order_number, 100, false);
   const status = parseText(raw.status ?? 'received', 30, false);
   const orderDate = parseText(raw.order_date, 32);
+  const expiryDate = parseText(raw.expiry_date, 32);
   const tariffCode = parseText(raw.tariff_code, 80);
   const quantityUnit = parseText(raw.quantity_unit, 40);
   const notes = parseText(raw.notes, 10000);
@@ -194,6 +195,7 @@ const parseOrderInput = (raw: Record<string, unknown>): OrderInput | null => {
     (raw.value_amount != null && raw.value_amount !== '' && valueAmountMilli == null) ||
     (raw.case_id != null && caseId == null) ||
     (raw.order_date != null && orderDate == null) ||
+    (raw.expiry_date != null && expiryDate == null) ||
     (raw.tariff_code != null && tariffCode == null) ||
     (raw.quantity_unit != null && quantityUnit == null) ||
     (raw.notes != null && notes == null) ||
@@ -211,7 +213,7 @@ const parseOrderInput = (raw: Record<string, unknown>): OrderInput | null => {
     (netWeight !== null && grossWeight !== null && grossWeight < netWeight)
   ) return null;
   return {
-    client_id: clientId, case_id: caseId, order_number: normalizeDigits(orderNumber), order_date: orderDate,
+    client_id: clientId, case_id: caseId, order_number: normalizeDigits(orderNumber), order_date: orderDate, expiry_date: expiryDate,
     status: status as OrderInput['status'], tariff_code: tariffCode, quantity, quantity_unit: quantityUnit,
     net_weight_kg: netWeight, gross_weight_kg: grossWeight,
     net_weight_milli: netWeightMilli, gross_weight_milli: grossWeightMilli,
@@ -255,7 +257,7 @@ const parseAllocationInput = (raw: Record<string, unknown>): AllocationInput | n
   };
 };
 const ORDER_SELECT = [
-  'SELECT ro.id, ro.organization_id, ro.case_id, ro.client_id, ro.order_number, ro.order_date, ro.status,',
+  'SELECT ro.id, ro.organization_id, ro.case_id, ro.client_id, ro.order_number, ro.order_date, ro.expiry_date, ro.status,',
   'ro.tariff_code, ro.quantity, ro.quantity_unit, ro.value_amount, ro.currency, ro.notes,',
   'ro.net_weight_kg, ro.gross_weight_kg, ro.bank_name, ro.bank_branch, ro.bank_branch_code,',
   'ro.payment_instrument_code, ro.is_closed, ro.closed_at, ro.created_at, ro.updated_at, cl.name AS client_name,',
@@ -498,17 +500,17 @@ const createOrUpdateOrder = async (
     };
     const statement = before
       ? db.prepare(
-        'UPDATE registration_orders SET case_id = COALESCE(case_id, ?), client_id = ?, order_number = ?, order_date = ?, status = ?, tariff_code = ?, quantity = ?, quantity_unit = ?, value_amount = ?, currency = ?, notes = ?, net_weight_kg = ?, gross_weight_kg = ?, bank_name = ?, bank_branch = ?, bank_branch_code = ?, payment_instrument_code = ?, updated_at = ? WHERE id = ? AND organization_id = ?',
+        'UPDATE registration_orders SET case_id = COALESCE(case_id, ?), client_id = ?, order_number = ?, order_date = ?, expiry_date = ?, status = ?, tariff_code = ?, quantity = ?, quantity_unit = ?, value_amount = ?, currency = ?, notes = ?, net_weight_kg = ?, gross_weight_kg = ?, bank_name = ?, bank_branch = ?, bank_branch_code = ?, payment_instrument_code = ?, updated_at = ? WHERE id = ? AND organization_id = ?',
       ).bind(
-        input.case_id, input.client_id, input.order_number, input.order_date, input.status, input.tariff_code,
+        input.case_id, input.client_id, input.order_number, input.order_date, input.expiry_date, input.status, input.tariff_code,
         input.quantity, input.quantity_unit, input.value_amount, input.currency, input.notes,
         input.net_weight_kg, input.gross_weight_kg, input.bank_name, input.bank_branch,
         input.bank_branch_code, input.payment_instrument_code, now, id, profile.organization_id,
       )
       : db.prepare(
-        'INSERT INTO registration_orders (id, organization_id, case_id, order_number, order_date, status, tariff_code, quantity, quantity_unit, value_amount, currency, notes, created_at, updated_at, client_id, net_weight_kg, gross_weight_kg, bank_name, bank_branch, bank_branch_code, payment_instrument_code, is_closed, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)',
+        'INSERT INTO registration_orders (id, organization_id, case_id, order_number, order_date, expiry_date, status, tariff_code, quantity, quantity_unit, value_amount, currency, notes, created_at, updated_at, client_id, net_weight_kg, gross_weight_kg, bank_name, bank_branch, bank_branch_code, payment_instrument_code, is_closed, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)',
       ).bind(
-        id, profile.organization_id, input.case_id, input.order_number, input.order_date, input.status, input.tariff_code,
+        id, profile.organization_id, input.case_id, input.order_number, input.order_date, input.expiry_date, input.status, input.tariff_code,
         input.quantity, input.quantity_unit, input.value_amount, input.currency, input.notes, now, now,
         input.client_id, input.net_weight_kg, input.gross_weight_kg, input.bank_name, input.bank_branch,
         input.bank_branch_code, input.payment_instrument_code,
