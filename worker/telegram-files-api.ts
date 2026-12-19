@@ -191,7 +191,7 @@ export const handleTelegramFileDownload = async (
       lookupResponse = null;
     } catch (error) {
       lookupFailureType = error instanceof Error ? error.name : 'UnknownError';
-      lookupWasTimeout = lookupFailureType === 'AbortError';
+      lookupWasTimeout = lookupFailureType === 'AbortError' || lookupFailureType === 'TimeoutError';
       lookupResponse = null;
     }
     if (attempt < lookupRequests.length - 1) {
