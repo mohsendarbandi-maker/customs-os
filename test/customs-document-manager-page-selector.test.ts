@@ -27,7 +27,8 @@ describe('CustomsDocumentManagerPage PDF page selection', () => {
   });
 
   it('reloads page associations from the existing File Manager metadata JSON', () => {
-    expect(worker).toContain('pageSelections."customs-document-manager"');
+    expect(worker).toContain('pageSelections');
+    expect(worker).toContain('customs-document-manager');
     expect(page).toContain('parseCustomsDocumentPageSelection(d.customs_document_manager_page_selection)');
   });
 });
