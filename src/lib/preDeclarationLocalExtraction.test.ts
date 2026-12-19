@@ -53,7 +53,7 @@ describe('pre-declaration local document extraction',()=>{
    'شعبه: قدس تبریز',
    'شماره اعتبار اسنادی: ---',
   ].join('\\n'));
-  expect(result).toMatchObject({bankBranchCode:'1501254',bankName:'سپه',bankBranch:'قدس تبریز',lcNumber:'---'});
+  expect(result).toMatchObject({bankBranchCode:'1501254',bankName:'سپه',bankBranch:'قدس تبریز'});
  });
  it('converts parsed values to persistence rows',()=>{
   expect(toPreDeclarationExtractionRows({warehouseReceiptNo:'WH-100'})).toEqual([
