@@ -19,7 +19,7 @@ async function copyRequired(source,name){
   }
   const target=path.join(destination,name);
   await copyFile(source,target);
-  process.stdout.write('OCR asset ready: '+name+' ('+info.size+' bytes)\\n');
+  process.stdout.write('OCR asset ready: '+name+' ('+info.size+' bytes)\n');
 }
 
 async function main(){
@@ -46,7 +46,7 @@ async function main(){
   await rm(destination,{recursive:true,force:true});
   await mkdir(destination,{recursive:true});
   for(const [source,name] of assets) await copyRequired(source,name);
-  process.stdout.write('Self-hosted Persian and English OCR assets are ready in public/ocr.\\n');
+  process.stdout.write('Self-hosted Persian and English OCR assets are ready in public/ocr.\n');
 }
 
 main().catch(error=>{
