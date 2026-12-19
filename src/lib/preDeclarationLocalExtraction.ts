@@ -15,7 +15,7 @@ const rules:Rule[]=[
  {key:'invoiceCurrency',labels:[/ارز\s*فاکتور/i,/نوع\s*ارز/i,/currency/i]},
  {key:'bankBranchCode',labels:[/کد\s*شعبه/i,/branch\s*code/i]},
  {key:'bankName',labels:[/نام\s*بانک/i,/bank\s*name/i]},
- {key:'bankBranch',labels:[/شعبه/i,/bank\s*branch/i]},
+ {key:'bankBranch',labels:[/^\s*شعبه\s*[:：]/i,/bank\s*branch/i]},
  {key:'lcNumber',labels:[/شماره\s*اعتبار\s*اسنادی/i,/شماره\s*اعتبار/i,/lc\s*(?:number|no)/i,/letter\s*of\s*credit/i]},
  {key:'dutyRate',labels:[/ماخذ\s*حقوق\s*ورودی/i,/نرخ\s*حقوق\s*ورودی/i,/duty\s*rate/i]},
  {key:'tariffCode',labels:[/کد\s*تعرفه(?:\s*کالا)?/i,/تعرفه\s*گمرکی/i,/hs\s*code/i,/tariff\s*code/i]},
