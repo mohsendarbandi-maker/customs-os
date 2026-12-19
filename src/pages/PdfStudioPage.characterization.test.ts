@@ -28,7 +28,7 @@ describe('PDF Studio page-selection characterization', () => {
     expect(selectorSource).toMatch(/onReorderPage\(sourceIndex, targetIndex\)/);
     expect(selectorSource).toMatch(/onMovePage\(index, -1\)/);
     expect(selectorSource).toMatch(/onMovePage\(index, 1\)/);
-    expect(selectorSource).toMatch(/rotate\(' \+ page\.rotation \+ 'deg\)/);
+    expect(selectorSource).toContain("style={{ transform: 'rotate(' + page.rotation + 'deg)' }}");
   });
 
   it('toggles only the clicked page selection and supports selecting or clearing all pages', () => {
