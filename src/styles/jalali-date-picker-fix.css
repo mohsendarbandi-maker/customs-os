@@ -1,0 +1,35 @@
+/* Isolated, viewport-safe Jalali date picker for mobile and desktop. */
+.jalali-date-picker-backdrop{
+  position:fixed!important;inset:0!important;z-index:240!important;
+  display:grid!important;place-items:center!important;
+  padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))!important;
+  background:rgba(8,20,36,.42)!important;
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+}
+.jalali-date-picker-dialog{
+  position:relative!important;width:min(360px,calc(100vw - 24px))!important;
+  max-width:100%!important;max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)!important;
+  overflow-y:auto!important;overscroll-behavior:contain!important;
+  box-sizing:border-box!important;margin:0!important;
+}
+.jalali-date-picker-grid{
+  display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr))!important;
+  grid-auto-flow:row!important;gap:4px!important;width:100%!important;min-width:0!important;
+  direction:rtl!important;align-items:stretch!important;
+}
+.jalali-date-picker-weekdays>span{
+  display:block!important;min-width:0!important;text-align:center!important;
+  white-space:nowrap!important;line-height:28px!important;
+}
+.jalali-date-picker-days{grid-auto-rows:40px!important}
+.jalali-date-picker-day{
+  display:grid!important;place-items:center!important;width:100%!important;
+  min-width:0!important;min-height:40px!important;height:40px!important;
+  padding:0!important;line-height:1!important;white-space:nowrap!important;
+  box-sizing:border-box!important;
+}
+@media(max-height:560px){
+  .jalali-date-picker-dialog{padding:10px!important}
+  .jalali-date-picker-days{grid-auto-rows:34px!important}
+  .jalali-date-picker-day{height:34px!important;min-height:34px!important}
+}
