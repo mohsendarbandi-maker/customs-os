@@ -23,7 +23,7 @@ const REQUIRED=['PROFORMA_INVOICE','COMMERCIAL_INVOICE','PACKING_LIST','BILL_OF_
 const REGIMES:Record<string,string>={import_definitive:'واردات قطعی',export_definitive:'صادرات قطعی',temporary_export:'صادرات موقت',import_temporary:'ورود موقت',temporary_processing:'ورود موقت برای پردازش',external_transit:'ترانزیت خارجی',internal_transit:'ترانزیت داخلی',re_export:'مرجوعی / اعاده به خارج',re_import:'ورود مجدد',cabotage:'کابوتاژ',customs_warehouse:'ورود به انبار گمرکی',free_zone:'رویه منطقه آزاد',other:'سایر رویه‌ها'};
 const inferType=(name:string)=>{const n=name.toLowerCase();if(/proforma|pro forma|پروفرما|پروفورما/.test(n))return'PROFORMA_INVOICE';if(/commercial|سیاهه|کامرشال|invoice/.test(n))return'COMMERCIAL_INVOICE';if(/packing|pack list|عدل|بسته بند|پکینگ/.test(n))return'PACKING_LIST';if(/bill of lading|\bb.?l\b|بارنامه/.test(n))return'BILL_OF_LADING';if(/delivery order|ترخیصیه/.test(n))return'DELIVERY_ORDER';if(/warehouse|قبض انبار/.test(n))return'WAREHOUSE_RECEIPT';if(/import license|order registration|ثبت سفارش/.test(n))return'IMPORT_LICENSE';if(/origin|گواهی مبدأ|گواهی مبدا/.test(n))return'CERTIFICATE_OF_ORIGIN';if(/inspection|sgs|بازرسی/.test(n))return'INSPECTION_CERTIFICATE';if(/insurance|بیمه/.test(n))return'INSURANCE_POLICY';if(/sata|ساتا|bank|بانک/.test(n))return'SATA_PAYMENT_DOC';if(/catalog|technical|آنالیز|کاتالوگ/.test(n))return'TECHNICAL_SPEC_CATALOG';if(/power|attorney|وکالت/.test(n))return'POWER_OF_ATTORNEY';if(/declaration|اظهارنامه|کوتاژ/.test(n))return'CUSTOMS_DECLARATION_PRINT';return'OTHER'};
 const fileName=(d:Doc)=>String(d.original_name||d.display_name||d.storage_path?.split('/').pop()||'سند بدون نام').replace(/^[0-9a-f-]{36}-/i,'');
-const label=(type:string|null)=>TYPES.find(x=>x.v===type)?.l||'سند';
+const label=(type:string|null)=>TYPES.find(x=>x.v===type?.toUpperCase())?.l||'سند';
 const isImage=(d:Doc)=>/^image\//i.test(d.mime_type||'')||/\.(jpe?g|png|webp)$/i.test(fileName(d));
 const isPdf=(d:Doc)=>/application\/pdf/i.test(d.mime_type||'')||/\.pdf$/i.test(fileName(d));
 const isPdf=(d:Doc)=>String(d.mime_type||'').toLowerCase().includes('pdf')||fileName(d).toLowerCase().endsWith('.pdf');
@@ -65,8 +65,8 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
  selectedShipmentRef.current=shipmentId;
  const tags=useMemo(()=>[...new Set(tagInput.split(',').map(x=>x.trim()).filter(Boolean))].slice(0,20),[tagInput]);
  const current=shipments.find(x=>x.id===shipmentId)||null;
- const filtered=useMemo(()=>docs.filter(d=>{const n=fileName(d),t=d.document_type||inferType(n);return(!type||t===type)&&(!q||(n+' '+label(t)).toLocaleLowerCase().includes(q.toLocaleLowerCase()))}),[docs,q,type]);
- const missing=REQUIRED.filter(t=>!docs.some(d=>(d.document_type||inferType(fileName(d)))===t));
+ const filtered=useMemo(()=>docs.filter(d=>{const n=fileName(d),t=(d.document_type||inferType(n)).toUpperCase();return(!type||t===type)&&(!q||(n+' '+label(t)).toLocaleLowerCase().includes(q.toLocaleLowerCase()))}),[docs,q,type]);
+ const missing=REQUIRED.filter(t=>!docs.some(d=>(d.document_type||inferType(fileName(d))).toUpperCase()===t));
  const hasArchive=(d:Doc)=>Boolean(d.file_asset_id);
 
  const loadShipments=useCallback(async()=>{
@@ -155,7 +155,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
   finally{setMetadataBusy(false)}
  };
  const beginMetadata=(d:Doc)=>{
-  setMetadataDoc(d);setMetadataForm({document_type:d.document_type||inferType(fileName(d)),document_number:d.document_number||'',issue_date:d.issue_date?String(d.issue_date).slice(0,10):'',issue_date_shamsi:d.issue_date_shamsi||'',invoice_amount:d.invoice_amount==null?'':String(d.invoice_amount),invoice_currency:d.invoice_currency||''});
+  setMetadataDoc(d);setMetadataForm({document_type:(d.document_type||inferType(fileName(d))).toUpperCase(),document_number:d.document_number||'',issue_date:d.issue_date?String(d.issue_date).slice(0,10):'',issue_date_shamsi:d.issue_date_shamsi||'',invoice_amount:d.invoice_amount==null?'':String(d.invoice_amount),invoice_currency:d.invoice_currency||''});
  };
  const markStatus=async(d:Doc,status:string)=>{
   if(!shipmentId)return;
