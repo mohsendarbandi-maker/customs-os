@@ -324,6 +324,37 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
     <label className="mt-3 block"><span className="mb-1 block text-xs font-bold app-muted">برچسب‌های اسناد (اختیاری)</span><input value={tagInput} onChange={e=>setTagInput(e.target.value)} disabled={uploading} placeholder="بارنامه، فاکتور، قبض انبار، گواهی مبدأ" className="w-full rounded-xl border app-border bg-[var(--surface)] px-3 py-2 text-sm"/></label>
     {current&&<div className="mt-4 grid grid-cols-2 md:grid-cols-5 gap-2 text-sm"><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">نام محموله</span><b>{current.display_name}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">صاحب کالا</span><b>{current.cargo_owner||'—'}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">تعداد</span><b>{current.quantity??'—'} {current.quantity_unit}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">کشتی</span><b>{current.vessel_name||'—'}</b></div><div className="rounded-xl bg-[var(--surface-2)] p-3"><span className="app-muted text-xs block">مدارک پایه ناقص</span><b className={missing.length?'text-amber-600':'text-emerald-600'}>{missing.length?missing.length+' مورد':'کامل'}</b></div></div>}
    </section>
+   {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&stagedUploads.length>0&&<section className="rounded-2xl border border-blue-500/30 bg-[var(--surface)] p-4 space-y-3">
+    <div className="flex flex-wrap items-center gap-2"><div className="flex-1"><b className="text-sm">فایل‌های آمادهٔ آرشیو</b><p className="mt-1 text-xs app-muted">برای هر PDF، صفحات مرتبط با بخش اسناد محموله را انتخاب کنید. فایل اصلی با همهٔ صفحات، بدون تغییر، آرشیو می‌شود.</p></div><span className="rounded-lg bg-blue-500/10 px-3 py-1 text-xs font-bold">{stagedUploads.length} فایل</span></div>
+    <div className="space-y-3">{stagedUploads.map(stage=><article key={stage.id} className="rounded-xl border app-border bg-[var(--surface-2)] p-3 space-y-2">
+     <div className="flex flex-wrap items-center gap-2"><b className="min-w-0 flex-1 break-all text-sm">{stage.file.name}</b><span className="text-[11px] app-muted">{sizeText(stage.file.size)}</span>
+      {isPdfUploadFile(stage.file)&&<button type="button" disabled={uploading||stage.pageLoading} onClick={()=>void openStagedPageSelector(stage.id)} className="rounded-lg border border-blue-500/40 px-3 py-2 text-xs font-bold text-blue-600 disabled:opacity-40">{pageSelectorOpenId===stage.id?'بستن انتخاب صفحات':stage.pageSelection?.length?'تغییر صفحات ('+stage.pageSelection.length+')':'انتخاب صفحات مربوط'}</button>}
+      <button type="button" disabled={uploading} onClick={()=>{setStagedUploads(previous=>previous.filter(item=>item.id!==stage.id));if(pageSelectorOpenId===stage.id)setPageSelectorOpenId('')}} className="rounded-lg border app-border p-2 text-xs disabled:opacity-40">حذف از فهرست</button>
+     </div>
+     {stage.pageSelection?.length>0&&<div className="text-[11px] text-emerald-700 dark:text-emerald-300">صفحات ثبت‌شده برای این بخش: {stage.pageSelection.map(page=>page.pageNumber).join('، ')}</div>}
+     {stage.pageError&&<div role="alert" className="rounded-lg bg-rose-500/10 p-2 text-xs text-rose-600">{stage.pageError}</div>}
+     {pageSelectorOpenId===stage.id&&<div className="space-y-2 rounded-xl border border-blue-500/30 p-3">
+      {stage.pageLoading&&<div className="flex items-center gap-2 text-xs text-blue-600"><Loader2 size={15} className="animate-spin"/>در حال ساخت پیش‌نمایش صفحات PDF…</div>}
+      {!stage.pageLoading&&stage.pages.length>0&&<PdfPageSelector
+       pages={stage.pages}
+       documents={[{id:stage.id,file:stage.file}]}
+       onToggleSelection={id=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>page.id===id?{...page,selected:!page.selected}:page)}:item))}
+       onChangeLabel={(id,label)=>updateStagedPage(id,{label})}
+       onMovePage={moveStagedPage}
+       onReorderPage={reorderStagedPage}
+       onRequestAddFiles={()=>inputRef.current?.click()}
+      />}
+      <div className="flex flex-wrap items-center gap-2">
+       <button type="button" disabled={stage.pageLoading||!stage.pages.length} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>({...page,selected:true}))}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انتخاب همه</button>
+       <button type="button" disabled={stage.pageLoading||!stage.pages.length} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>({...page,selected:false}))}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">پاک‌کردن انتخاب</button>
+       <button type="button" disabled={stage.pageLoading||!stage.pages.some(page=>page.selected)} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>page.selected?{...page,rotation:(page.rotation+90)%360}:page)}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجهٔ انتخاب‌شده‌ها</button>
+       <span className="text-xs app-muted">انتخاب فعلی: {stage.pages.filter(page=>page.selected).length} صفحه</span>
+       <button type="button" disabled={stage.pageLoading||!stage.pages.some(page=>page.selected)} onClick={saveStagedPageSelection} className="mr-auto rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">ثبت صفحات مربوط</button>
+      </div>
+     </div>}
+    </article>)}</div>
+    <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={uploading} onClick={()=>{setStagedUploads([]);setPageSelectorOpenId('')}} className="rounded-lg border app-border px-4 py-2 text-xs disabled:opacity-40">لغو همه</button><button type="button" disabled={uploading||stagedUploads.some(stage=>isPdfUploadFile(stage.file)&&!stage.pageSelection?.length)} onClick={()=>void uploadStagedFiles()} className="rounded-lg bg-[var(--primary)] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-40">{uploading?<><Loader2 size={15} className="inline ml-2 animate-spin"/>در حال آرشیو…</>:'آرشیو فایل‌های اصلی و ثبت صفحات'}</button></div>
+   </section>}
    {current&&<section className="rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4"><div className="font-black text-sm">وضعیت مدارک پایه</div><div className="text-xs mt-1">{missing.length?missing.map(label).join('، '):'همه مدارک پایه ثبت شده‌اند'}.</div><div className="text-[11px] app-muted mt-1">این هشدار است و آپلود سند را اجباری نمی‌کند.</div></section>}
    <section className="flex flex-col md:flex-row gap-2"><div className="relative flex-1"><Search size={17} className="absolute right-3 top-3.5 app-muted"/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="جستجوی نام فایل یا نوع سند…" className="w-full rounded-xl border app-border bg-[var(--surface)] p-3 pr-10"/></div><select value={type} onChange={e=>setType(e.target.value)} className="rounded-xl border app-border bg-[var(--surface)] p-3"><option value="">همه اسناد</option>{TYPES.map(t=><option key={t.v} value={t.v}>{t.l}</option>)}</select></section>
    {busy&&<div className="flex justify-center py-4"><Loader2 className="animate-spin"/></div>}
