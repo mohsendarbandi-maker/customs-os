@@ -1,3 +1,5 @@
+import { processMessengerDeliveryOutbox } from './messenger-worker-gateway';
+import type { MessengerWorkerEnv } from './messenger-worker-secrets';
 export interface ChatV2Statement {
   bind(...values: unknown[]): ChatV2Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -199,7 +201,8 @@ async function listMessages(db:ChatV2Database,u:URL,cid:string,p:ChatV2Profile){
     return json({ok:true,messages:await enrich(db,rows,p),hasMore:rows.length===n});
   }catch{return fail('CHAT_MESSAGES_UNAVAILABLE',503);}
 }
-async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profile,messengerPortEnabled=false){
+async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profile,env?:MessengerWorkerEnv){
+  const messengerPortEnabled=env?.MESSENGER_PORT_ENABLED==='true';
   const b=await readObject(r);if(b instanceof Response)return b;
   if(!await member(db,cid,p))return fail('CHAT_CONVERSATION_NOT_FOUND',404);
   const clientUuid=clean(b.p_client_uuid??b.clientUuid,64);
@@ -232,6 +235,9 @@ async function sendMessage(r:Request,db:ChatV2Database,cid:string,p:ChatV2Profil
       ).bind(mid,at,at,at,p.organization_id,cid));
     }
     await db.batch(statements);
+    // Deliver mapped Telegram/Bale conversations immediately from the website chat.
+    // The durable outbox remains the retry source if the provider is temporarily unavailable.
+    if(messengerPortEnabled&&env) await processMessengerDeliveryOutbox(db,env).catch(()=>undefined);
     const saved=await messageRow(db,mid,p);
     return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_MESSAGE_NOT_CONFIRMED',500);
   }catch{return fail('CHAT_MESSAGE_CREATE_FAILED',500);}
@@ -431,7 +437,7 @@ async function shareShipment(r:Request,db:ChatV2Database,cid:string,sid:string,p
   const saved=await messageRow(db,mid,p);
   return saved?json({ok:true,message:(await enrich(db,[saved],p))[0]},201):fail('CHAT_SHIPMENT_UPDATE_FAILED',500);
 }
-export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2Profile,env?:{MESSENGER_PORT_ENABLED?:string}):Promise<Response>{
+export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2Profile,env?:MessengerWorkerEnv):Promise<Response>{
   if(!sameOrigin(r,u))return fail('ORIGIN_FORBIDDEN',403);
   if(!allowed(p))return fail('FORBIDDEN',403);
   const path=u.pathname;
@@ -473,7 +479,7 @@ export async function handleChatV2Api(r:Request,db:ChatV2Database,u:URL,p:ChatV2
     if(action==='members'&&r.method==='POST')return addMember(r,db,cid,p);
     if(action==='read'&&r.method==='POST'){const b=await readObject(r);if(b instanceof Response)return b;return markConversationRead(db,cid,clean(b.messageId??b.message_id,128),p);}
     if(action==='messages'&&r.method==='GET')return listMessages(db,u,cid,p);
-    if(action==='messages'&&r.method==='POST')return sendMessage(r,db,cid,p,env?.MESSENGER_PORT_ENABLED==='true');
+    if(action==='messages'&&r.method==='POST')return sendMessage(r,db,cid,p,env);
     return fail('METHOD_NOT_ALLOWED',405);
   }
   const msg=path.match(/^\/api\/chat\/v2\/messages\/([^/]+)(?:\/(mentions|delivered|read|played|reactions|pin|star|forward))?$/);
