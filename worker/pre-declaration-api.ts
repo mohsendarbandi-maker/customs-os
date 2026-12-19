@@ -23,11 +23,16 @@ const parseNumber=(value:unknown)=>{if(value==null||value==='')return null;const
 const parseBody=async(request:Request)=>{if(Number(request.headers.get('content-length')||0)>128*1024)return null;try{const body=await request.json() as unknown;return body&&typeof body==='object'&&!Array.isArray(body)?body as Record<string,unknown>:null}catch{return null}};
 const parseId=(pathname:string)=>{const raw=pathname.slice((BASE+'/').length).split('/')[0];try{const id=decodeURIComponent(raw);return id&&id.length<=128&&!id.includes('/')?id:null}catch{return null}};
 const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registration_order_id?:string|null;case_registration_order_no?:string|null},number?:string|null)=>{
- if(!number&&shipment.registration_order_id)return db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1').bind(shipment.registration_order_id,org).first();
- const target=normalizeDigits(number||shipment.case_registration_order_no||'').trim();
- if(!target)return null;
- const rows=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE organization_id=? AND order_number=? ORDER BY created_at DESC LIMIT 5').bind(org,target).all<Record<string,unknown>>();
- const master=rows.results[0]||null;
+ let master:Record<string,unknown>|null=null;
+ if(!number&&shipment.registration_order_id){
+  master=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1').bind(shipment.registration_order_id,org).first<Record<string,unknown>>();
+ }
+ const target=normalizeDigits(number||String(master?.order_number||shipment.case_registration_order_no||'')).trim();
+ if(!target)return master;
+ if(!master){
+  const rows=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE organization_id=? AND order_number=? ORDER BY created_at DESC LIMIT 5').bind(org,target).all<Record<string,unknown>>();
+  master=rows.results[0]||null;
+ }
  const history=await db.prepare('SELECT bank_name,bank_branch,bank_branch_code,lc_number AS payment_instrument_code FROM shipment_customs_data WHERE organization_id=? AND registration_order_no=? ORDER BY updated_at DESC LIMIT 100').bind(org,target).all<Record<string,unknown>>();
  const pick=(key:string)=>String(master?.[key]||'').trim()||String(history.results.find(row=>String(row[key]||'').trim())?.[key]||'').trim()||null;
  if(!master&&!history.results.length)return null;
