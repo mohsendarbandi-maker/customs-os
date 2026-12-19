@@ -170,17 +170,15 @@ export const handleTelegramFileDownload = async (
       headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: new URLSearchParams({ file_id: stored!.telegram_file_id! }),
       cache: 'no-store',
-      redirect: 'error',
     }),
     () => fetchWithTimeout(fetcher, apiBase + '/getFile?' + new URLSearchParams({ file_id: stored!.telegram_file_id! }).toString(), {
-      method: 'GET', cache: 'no-store', redirect: 'error',
+      method: 'GET', cache: 'no-store',
     }),
     () => fetchWithTimeout(fetcher, apiBase + '/getFile', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ file_id: stored!.telegram_file_id }),
       cache: 'no-store',
-      redirect: 'error',
     }),
   ];
   for (let attempt = 0; attempt < lookupRequests.length; attempt += 1) {
@@ -224,7 +222,6 @@ export const handleTelegramFileDownload = async (
     fileResponse = await fetchWithTimeout(fetcher, 'https://api.telegram.org/file/bot' + telegramToken + '/' + encodedPath, {
       method: 'GET',
       cache: 'no-store',
-      redirect: 'error',
     });
   } catch {
     return fail('TELEGRAM_DOWNLOAD_UNAVAILABLE', 502);
