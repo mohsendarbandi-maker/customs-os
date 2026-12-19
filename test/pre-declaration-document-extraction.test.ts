@@ -5,6 +5,7 @@ import path from 'node:path';
 const source=fs.readFileSync(path.resolve(__dirname,'../src/pages/PreDeclarationPage.tsx'),'utf8');
 const api=fs.readFileSync(path.resolve(__dirname,'../worker/pre-declaration-api.ts'),'utf8');
 const extraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarationLocalExtraction.ts'),'utf8');
+const textExtraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/documentTextExtraction.ts'),'utf8');
 const documentsPage=fs.readFileSync(path.resolve(__dirname,'../src/pages/CustomsDocumentManagerPage.tsx'),'utf8');
 
 describe('stage 2 document extraction on Cloudflare D1',()=>{
@@ -19,6 +20,12 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(api).toContain('FROM shipment_documents d WHERE d.shipment_id=? AND d.organization_id=?');
   expect(api).toContain('FROM registration_orders');
  });
+ it('uses a Jalali issue date and always fills an empty bill of lading from stage 1',()=>{
+  expect(source).toContain("['regDate','تاریخ صدور ثبت سفارش']");
+  expect(source).toContain('gregorianOrderDateToJalali(linkedOrder?.order_date)');
+  expect(source).toContain("تاریخ صدور ثبت سفارش: '+v('regDate')");
+  expect(source).toContain('billOfLading:previous.billOfLading||s.bill_of_lading_no||');
+ });
  it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and runs local OCR',()=>{
   expect(source).toContain('const processDocs=docs.filter(d=>Boolean(d.file_asset_id))');
   expect(source).toContain("'/api/files/'+encodeURIComponent(d.file_asset_id)+'/download'");
@@ -26,6 +33,11 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).toContain('parsePreDeclarationDocumentText(documentText)');
   expect(source).not.toContain('ai-assistant');
   expect(source).not.toContain('supabase.storage');
+ });
+ it('uses self-hosted Persian/English OCR assets prepared by pretest and prebuild',()=>{
+  expect(textExtraction).toContain("new URL('/ocr/worker.min.js', window.location.origin)");
+  expect(textExtraction).toContain('langPath: ocrAssetBase');
+  expect(textExtraction).toContain('corePath: ocrAssetBase');
  });
  it('persists extraction status and field rows in D1 for both canonical and legacy documents',()=>{
   expect(source).toContain("status:'processing'");

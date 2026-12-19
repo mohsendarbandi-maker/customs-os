@@ -351,7 +351,17 @@ export async function handleMessengerWorkerApi(
 
   try {
     if (path === '/api/messenger/health' && request.method === 'GET') {
-      return messengerJson({ ok: true, port: 'cloudflare-d1', platforms: ['telegram', 'bale'] });
+      return messengerJson({
+        ok: true,
+        port: 'cloudflare-d1',
+        platforms: ['telegram', 'bale'],
+        secrets: {
+          telegramAccess: Boolean(resolveMessengerSecret(env, 'telegram', 'access')),
+          telegramWebhook: Boolean(resolveMessengerSecret(env, 'telegram', 'webhook')),
+          baleAccess: Boolean(resolveMessengerSecret(env, 'bale', 'access')),
+          baleWebhook: Boolean(resolveMessengerSecret(env, 'bale', 'webhook')),
+        },
+      });
     }
     if (path === '/api/messenger/connections' && request.method === 'GET') {
       const rows = await db.prepare(
@@ -361,11 +371,40 @@ export async function handleMessengerWorkerApi(
       return messengerJson({ ok: true, connections: rows.results });
     }
     if (path === '/api/messenger/connections' && request.method === 'POST') {
-      return messengerJson({
-        ok: false,
-        error: 'WORKER_SECRET_BINDINGS_REQUIRED',
-        message: 'Create the per-connection Worker secrets first, then add the connection metadata through the approved D1 setup procedure.',
-      }, 409);
+      const body = await readMessengerJson(request);
+      const platform = body.platform;
+      if (!isMessengerPlatform(platform)) return messengerFail('INVALID_MESSENGER_PLATFORM', 422);
+      const token = resolveMessengerSecret(env, platform, 'access');
+      if (!token) return messengerFail('ACCESS_SECRET_NOT_CONFIGURED', 503);
+      let info: Record<string, unknown>;
+      try {
+        info = await messengerProvider(token, platform, 'getMe');
+      } catch (error) {
+        const code = error instanceof Error ? error.message : 'BOT_TEST_FAILED';
+        return messengerJson({ ok: false, error: 'BOT_CONNECTION_TEST_FAILED', providerError: code }, 502);
+      }
+      const account = info.result && typeof info.result === 'object' ? info.result as Record<string, unknown> : {};
+      const externalAccountId = String(account.id || '');
+      if (!externalAccountId) return messengerFail('BOT_ACCOUNT_ID_MISSING', 502);
+      const now = new Date().toISOString();
+      const id = crypto.randomUUID();
+      const displayName = messengerCleanText(body.displayName, 120) || messengerCleanText(account.username, 120) || platform;
+      await db.prepare(
+        'INSERT OR IGNORE INTO messenger_worker_connections ' +
+        '(id,organization_id,platform,external_account_id,display_name,access_secret_name,webhook_secret_name,config_json,enabled,created_by,created_at,updated_at) ' +
+        'VALUES (?,?,?,?,?,?,?,?,1,?,?,?)',
+      ).bind(
+        id, profile.organization_id, platform, externalAccountId, displayName,
+        platform === 'telegram' ? 'TELEGRAM_BOT_TOKEN' : 'BALE_BOT_TOKEN',
+        platform === 'telegram' ? 'TELEGRAM_WEBHOOK_SECRET' : 'BALE_WEBHOOK_SECRET',
+        JSON.stringify({ username: account.username || null, firstName: account.first_name || null }),
+        profile.id, now, now,
+      ).run();
+      const saved = await db.prepare(
+        'SELECT id,organization_id,platform,external_account_id,display_name,enabled,created_at,updated_at ' +
+        'FROM messenger_worker_connections WHERE organization_id=? AND platform=? AND external_account_id=? LIMIT 1',
+      ).bind(profile.organization_id, platform, externalAccountId).first();
+      return messengerJson({ ok: true, connection: saved, account: { id: externalAccountId, username: account.username || null } }, 201);
     }
     if (path === '/api/messenger/chats' && request.method === 'GET') {
       const rows = await db.prepare(
@@ -481,17 +520,24 @@ export async function handleMessengerWorkerApi(
     if (test && request.method === 'POST') {
       const connection = await readMessengerConnection(db, test[1], false);
       if (!connection || connection.organization_id !== profile.organization_id) return messengerFail('CONNECTION_NOT_FOUND', 404);
-      const token = await readMessengerToken(env, connection, 'access');
-      const info = await messengerProvider(token, connection.platform, 'getMe');
-      const account = info.result && typeof info.result === 'object' ? info.result as Record<string, unknown> : {};
-      return messengerJson({
-        ok: true,
-        account: {
-          id: String(account.id || ''),
-          username: account.username || null,
-          firstName: account.first_name || null,
-        },
-      });
+      let token: string;
+      try { token = await readMessengerToken(env, connection, 'access'); }
+      catch { return messengerFail('ACCESS_SECRET_NOT_CONFIGURED', 503); }
+      try {
+        const info = await messengerProvider(token, connection.platform, 'getMe');
+        const account = info.result && typeof info.result === 'object' ? info.result as Record<string, unknown> : {};
+        return messengerJson({
+          ok: true,
+          account: {
+            id: String(account.id || ''),
+            username: account.username || null,
+            firstName: account.first_name || null,
+          },
+        });
+      } catch (error) {
+        const providerError = error instanceof Error ? error.message : 'BOT_TEST_FAILED';
+        return messengerJson({ ok: false, error: 'BOT_CONNECTION_TEST_FAILED', providerError }, 502);
+      }
     }
     const register = path.match(/^\/api\/messenger\/connections\/([0-9a-f-]{36})\/register-webhook$/i);
     if (register && request.method === 'POST') {
