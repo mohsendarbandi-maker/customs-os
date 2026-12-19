@@ -1,0 +1,175 @@
+export interface PreDeclarationD1Statement {
+  bind(...values: unknown[]): PreDeclarationD1Statement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta?: { changes?: number } }>;
+}
+export interface PreDeclarationD1Database {
+  prepare(sql: string): PreDeclarationD1Statement;
+  batch(statements: PreDeclarationD1Statement[]): Promise<unknown[]>;
+}
+export interface PreDeclarationProfile {
+  id: string; organization_id: string; role: string; is_active: boolean;
+}
+const BASE='/api/pre-declaration';
+const ROLES=new Set(['owner','admin','broker','warehouse']);
+const REGIMES=new Set(['import_definitive','export_definitive','temporary_export','import_temporary','temporary_processing','re_export','external_transit','internal_transit','re_import','cabotage','customs_warehouse','free_zone','other']);
+const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store, private','x-content-type-options':'nosniff','referrer-policy':'same-origin'}});
+const fail=(error:string,status:number)=>json({ok:false,error},status);
+const sameOrigin=(request:Request,url:URL)=>{const origin=request.headers.get('origin');return(!origin||origin===url.origin)&&request.headers.get('sec-fetch-site')!=='cross-site'};
+const normalize=(value:unknown,max=200)=>typeof value==='string'&&value.trim().length<=max?value.trim():null;
+const normalizeDigits=(value:string)=>Array.from(value.normalize('NFKC'),ch=>{const n=ch.codePointAt(0)||0;return n>=0x06f0&&n<=0x06f9?String(n-0x06f0):n>=0x0660&&n<=0x0669?String(n-0x0660):ch}).join('');
+const parseNumber=(value:unknown)=>{if(value==null||value==='')return null;const raw=normalizeDigits(String(value)).replace(/[٬,\s]/g,'').replace(/[^0-9.\-]/g,'');if(!raw||! /^-?\d+(?:\.\d+)?$/.test(raw))return null;const n=Number(raw);return Number.isFinite(n)&&n>=0?n:null};
+const parseBody=async(request:Request)=>{if(Number(request.headers.get('content-length')||0)>128*1024)return null;try{const body=await request.json() as unknown;return body&&typeof body==='object'&&!Array.isArray(body)?body as Record<string,unknown>:null}catch{return null}};
+const parseId=(pathname:string)=>{const raw=pathname.slice((BASE+'/').length).split('/')[0];try{const id=decodeURIComponent(raw);return id&&id.length<=128&&!id.includes('/')?id:null}catch{return null}};
+const orderNumberVariants=(value:string)=>{
+ const raw=value.trim();
+ const normalized=normalizeDigits(raw).replace(/[\s\u200c\u200f\u200e‐‑‒–—-]/g,'').toUpperCase();
+ const persian=normalized.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+ const arabic=normalized.replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+ return [...new Set([raw,raw.toUpperCase(),normalized,persian,arabic].filter(Boolean))];
+};
+const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registration_order_id?:string|null;case_registration_order_no?:string|null},number?:string|null)=>{
+ let master:Record<string,unknown>|null=null;
+ if(!number&&shipment.registration_order_id){
+  master=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,tariff_code,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1').bind(shipment.registration_order_id,org).first<Record<string,unknown>>();
+ }
+ const source=number||String(master?.order_number||shipment.case_registration_order_no||'');
+ const target=normalizeDigits(source).replace(/[\s\u200c\u200f\u200e‐‑‒–—-]/g,'').toUpperCase();
+ if(!target)return master;
+ const variants=orderNumberVariants(source);
+ const marks=variants.map(()=>'?').join(',');
+ if(!master){
+  const rows=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,tariff_code,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE organization_id=? AND order_number IN ('+marks+') ORDER BY created_at DESC LIMIT 5').bind(org,...variants).all<Record<string,unknown>>();
+  master=rows.results[0]||null;
+ }
+ const history=await db.prepare('SELECT bank_name,bank_branch,bank_branch_code,lc_number AS payment_instrument_code,updated_at FROM shipment_customs_data WHERE organization_id=? AND registration_order_no IN ('+marks+') ORDER BY updated_at DESC LIMIT 100').bind(org,...variants).all<Record<string,unknown>>();
+ const normalizeHistoryValue=(value:unknown,key:string)=>{
+  let result=String(value||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim().toLocaleLowerCase('fa');
+  if(key==='bank_name')result=result.replace(/^بانک\s+/u,'');
+  if(key==='bank_branch_code')result=result.replace(/\D/g,'');
+  return result;
+ };
+ const pickHistory=(key:string)=>{
+  const groups=new Map<string,{count:number;value:string;latest:number}>();
+  for(const row of history.results){
+   const value=String(row[key]||'').trim();if(!value)continue;
+   const normalized=normalizeHistoryValue(value,key);if(!normalized)continue;
+   const latest=row.updated_at?Date.parse(String(row.updated_at))||0:0;
+   const existing=groups.get(normalized);
+   if(existing){existing.count++;if(latest>=existing.latest){existing.value=key==='bank_branch_code'?normalized:value;existing.latest=latest}}
+   else groups.set(normalized,{count:1,value:key==='bank_branch_code'?normalized:value,latest});
+  }
+  const ranked=[...groups.entries()].sort((left,right)=>right[1].count-left[1].count||right[1].latest-left[1].latest||left[0].localeCompare(right[0]));
+  return {value:ranked[0]?.[1].value||null,conflict:ranked.length>1};
+ };
+ const detailLabels:Record<string,string>={bank_name:'نام بانک',bank_branch:'نام شعبه',bank_branch_code:'کد شعبه',payment_instrument_code:'شماره اعتبار/ابزار پرداخت'};
+ const detailKeys=Object.keys(detailLabels);
+ const resolved=Object.fromEntries(detailKeys.map(key=>[key,pickHistory(key)])) as Record<string,{value:string|null;conflict:boolean}>;
+ if(!master&&!history.results.length)return null;
+ const conflicts=detailKeys.filter(key=>resolved[key].conflict).map(key=>detailLabels[key]);
+ const pick=(key:string)=>String(master?.[key]||'').trim()||resolved[key].value;
+ return {...(master||{}),id:master?.id||null,client_id:master?.client_id||null,order_number:master?.order_number||target,bank_name:pick('bank_name'),bank_branch:pick('bank_branch'),bank_branch_code:pick('bank_branch_code'),payment_instrument_code:pick('payment_instrument_code'),legacy_source_count:history.results.length,legacy_conflicts:conflicts};
+};
+const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,shipmentId:string,orderNumber?:string|null)=>{
+ const shipment=await db.prepare(
+  'SELECT s.id,s.organization_id,COALESCE(s.client_id,c.client_id) AS client_id,s.registration_order_id,COALESCE(s.customs_office_id,c.customs_office_id) AS customs_office_id,c.customs_regime AS case_customs_regime,s.case_id,s.shipping_line,s.bill_of_lading_no,s.cargo_count,s.cargo_count_unit,s.net_weight_kg,s.gross_weight_kg,s.current_status,s.display_name,c.registration_order_no AS case_registration_order_no,cl.name AS client_name '+
+  'FROM shipments s LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=s.organization_id WHERE s.id=? AND s.organization_id=? LIMIT 1'
+ ).bind(shipmentId,profile.organization_id).first<Record<string,unknown>>();
+ if(!shipment)return null;
+ const [canonical,legacy,saved,offices,order]=await Promise.all([
+  db.prepare("SELECT d.id,d.shipment_id,d.document_name,d.original_file_name,d.storage_path,d.mime_type,d.file_size_bytes AS size_bytes,d.storage_backend,COALESCE(d.file_asset_id,(SELECT COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) FROM file_manager_files f WHERE f.organization_id=d.organization_id AND (f.shipment_document_id=d.id OR f.customs_document_id=d.id) AND COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) IS NOT NULL AND EXISTS (SELECT 1 FROM file_locations fl WHERE fl.organization_id=f.organization_id AND fl.file_asset_id=COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) AND fl.availability_status='available') ORDER BY CASE WHEN COALESCE(f.is_archived,0)=0 THEN 0 ELSE 1 END,f.created_at DESC LIMIT 1)) AS file_asset_id,d.folder_id,d.created_at,d.extraction_status,d.extraction_error FROM shipment_documents d WHERE d.shipment_id=? AND d.organization_id=? AND COALESCE(d.is_archived,0)=0 ORDER BY d.created_at ASC").bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
+  db.prepare("SELECT d.id,d.shipment_id,d.display_name,d.original_name,d.storage_path,d.mime_type,d.size_bytes,d.storage_backend,COALESCE(d.file_asset_id,(SELECT COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) FROM file_manager_files f WHERE f.organization_id=d.organization_id AND (f.customs_document_id=d.id OR f.shipment_document_id=d.id) AND COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) IS NOT NULL AND EXISTS (SELECT 1 FROM file_locations fl WHERE fl.organization_id=f.organization_id AND fl.file_asset_id=COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) AND fl.availability_status='available') ORDER BY CASE WHEN COALESCE(f.is_archived,0)=0 THEN 0 ELSE 1 END,f.created_at DESC LIMIT 1)) AS file_asset_id,d.folder_id,d.created_at,d.extraction AS extraction_json FROM customs_documents d WHERE d.shipment_id=? AND d.organization_id=? AND COALESCE(d.is_archived,0)=0 ORDER BY d.created_at ASC").bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
+  db.prepare('SELECT * FROM shipment_customs_data WHERE shipment_id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<Record<string,unknown>>(),
+  db.prepare('SELECT id,code,name,city,is_active,organization_id FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?) AND (is_active=1 OR id=?) ORDER BY name').bind(profile.organization_id,shipment.customs_office_id||'').all<Record<string,unknown>>(),
+  selectOrder(db,profile.organization_id,shipment,orderNumber),
+ ]);
+ const canonicalDocs=canonical.results.map(d=>({...d,document_name:d.document_name||d.original_file_name||'سند',original_file_name:d.original_file_name||d.document_name||'سند',source:'shipment_documents'}));
+ const ids=new Set(canonicalDocs.map(d=>String(d.id)));
+ const legacyDocs=legacy.results.filter(d=>!ids.has(String(d.id))).map(d=>({...d,document_name:d.display_name||d.original_name||'سند',original_file_name:d.original_name||d.display_name||'سند',extraction:d.extraction_json,source:'customs_documents'}));
+ return {shipment,clientName:shipment.client_name||'',registrationOrder:order,offices:offices.results.map(o=>({...o,is_active:Boolean(o.is_active)})),saved,documents:[...canonicalDocs,...legacyDocs]};
+};
+const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{
+ if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('PRE_DECLARATION_WRITE_FORBIDDEN',403);
+ const shipment=await db.prepare('SELECT id,case_id FROM shipments WHERE id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<{id:string;case_id:string|null}>();
+ if(!shipment)return fail('SHIPMENT_NOT_FOUND',404);
+ const officeId=normalize(body.customsOfficeId,128);
+ const regime=normalize(body.customsRegime,50);
+ if(!officeId)return fail('CUSTOMS_OFFICE_REQUIRED',422);
+ if(!regime||!REGIMES.has(regime))return fail('INVALID_CUSTOMS_REGIME',422);
+ const office=await db.prepare('SELECT id FROM customs_offices WHERE id=? AND is_active=1 AND (organization_id IS NULL OR organization_id=?) LIMIT 1').bind(officeId,profile.organization_id).first<{id:string}>();
+ if(!office)return fail('CUSTOMS_OFFICE_NOT_FOUND',404);
+
+ const raw=body.values&&typeof body.values==='object'&&!Array.isArray(body.values)?body.values as Record<string,unknown>:{};
+ const text=(key:string,max=1000)=>normalize(raw[key],max);
+ const numeric=(key:string)=>parseNumber(raw[key]);
+ const values={
+  vessel_type:text('vesselType',40),registration_order_no:text('regNumber',100),registration_order_date_shamsi:text('regDate',32),
+  package_count:numeric('packageCount'),warehouse_receipt_no:text('warehouseReceiptNo',120),warehouse_receipt_date_shamsi:text('warehouseReceiptDate',32),
+  cargo_description:text('cargoDescription',4000),origin_country:text('originCountry',160),transaction_country:text('transactionCountry',160),
+  delivery_term:text('deliveryTerm',100),invoice_amount:numeric('invoiceAmount'),invoice_currency:text('invoiceCurrency',12),
+  sata_code:text('sataCode',120),duty_rate:numeric('dutyRate'),tariff_code:text('tariffCode',32),
+  net_weight_kg:numeric('netWeight'),gross_weight_kg:numeric('grossWeight'),bill_of_lading:text('billOfLading',120),
+  insurance_irr:numeric('insuranceIrr'),required_documents:normalize(body.needed,4000),source_method:normalize(body.sourceMethod,40)||'manual',
+  source_text:normalize(body.sourceText,20000),customs_office_id:officeId,customs_regime:regime,
+ };
+ if(values.net_weight_kg!=null&&values.gross_weight_kg!=null&&values.gross_weight_kg<values.net_weight_kg)return fail('GROSS_WEIGHT_BELOW_NET_WEIGHT',422);
+ const now=new Date().toISOString();
+ const columns=Object.keys(values);
+ const updates=columns.filter(k=>k!=='customs_office_id'&&k!=='customs_regime').map(k=>k+'=excluded.'+k).join(',');
+ const insert=db.prepare('INSERT INTO shipment_customs_data (shipment_id,organization_id,'+columns.join(',')+',created_by,created_at,updated_at) VALUES ('+Array(2+columns.length+3).fill('?').join(',')+') ON CONFLICT(shipment_id) DO UPDATE SET '+updates+',customs_office_id=excluded.customs_office_id,customs_regime=excluded.customs_regime,updated_at=excluded.updated_at')
+  .bind(shipmentId,profile.organization_id,...columns.map(k=>(values as Record<string,unknown>)[k]),profile.id,now,now);
+ const statements=[insert,db.prepare('UPDATE shipments SET customs_office_id=?,updated_at=? WHERE id=? AND organization_id=?').bind(officeId,now,shipmentId,profile.organization_id)];
+ if(shipment.case_id)statements.push(db.prepare('UPDATE cases SET customs_office_id=?,customs_regime=?,updated_at=? WHERE id=? AND organization_id=?').bind(officeId,regime,now,shipment.case_id,profile.organization_id));
+ statements.push(db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'update','shipment_customs_data',shipmentId,JSON.stringify({...values,shipment_id:shipmentId}),request.headers.get('cf-ray')||crypto.randomUUID()));
+ await db.batch(statements);
+ return json({ok:true,saved:true});
+};
+const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{
+ const documentId=normalize(body.documentId,128);
+ const status=normalize(body.status,20);
+ const error=normalize(body.error,1000);
+ const fields=Array.isArray(body.fields)?body.fields.slice(0,40):[];
+ if(!documentId||!['processing','completed','failed'].includes(status||''))return fail('INVALID_EXTRACTION_INPUT',422);
+ const [canonical,legacy]=await Promise.all([
+  db.prepare('SELECT id FROM shipment_documents WHERE id=? AND shipment_id=? AND organization_id=? LIMIT 1').bind(documentId,shipmentId,profile.organization_id).first<{id:string}>(),
+  db.prepare('SELECT id FROM customs_documents WHERE id=? AND shipment_id=? AND organization_id=? LIMIT 1').bind(documentId,shipmentId,profile.organization_id).first<{id:string}>(),
+ ]);
+ if(!canonical&&!legacy)return fail('DOCUMENT_NOT_FOUND',404);
+ const now=new Date().toISOString();
+ const statements:PreDeclarationD1Statement[]=[];
+ if(canonical)statements.push(db.prepare('UPDATE shipment_documents SET extraction_status=?,extraction_error=?,extraction_started_at=CASE WHEN ?=\'processing\' THEN ? ELSE extraction_started_at END,extraction_completed_at=CASE WHEN ? IN (\'completed\',\'failed\') THEN ? ELSE extraction_completed_at END,updated_at=? WHERE id=? AND shipment_id=? AND organization_id=?').bind(status,error,status,now,status,now,now,documentId,shipmentId,profile.organization_id));
+ if(legacy&&status==='completed')statements.push(db.prepare('UPDATE customs_documents SET extraction=?,extraction_confidence=NULL,updated_at=? WHERE id=? AND shipment_id=? AND organization_id=?').bind(JSON.stringify(body.result||{}),now,documentId,shipmentId,profile.organization_id));
+ if(status==='completed'){
+  for(const item of fields){
+   if(!item||typeof item!=='object')continue;
+   const f=item as Record<string,unknown>,key=normalize(f.key,120),value=normalize(f.value,4000);
+   if(!key||!value)continue;
+   statements.push(db.prepare('DELETE FROM shipment_document_extractions WHERE organization_id=? AND shipment_id=? AND document_id=? AND field_key=?').bind(profile.organization_id,shipmentId,documentId,key));
+   statements.push(db.prepare('INSERT INTO shipment_document_extractions (id,organization_id,shipment_id,document_id,field_key,field_label,extracted_value,source_text,confidence,page_number,extraction_method,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,shipmentId,documentId,key,normalize(f.label,120)||key,value,normalize(f.sourceText,4000),typeof f.confidence==='number'?f.confidence:null,Number.isSafeInteger(f.page)?f.page:1,normalize(f.method,80)||'local-pdf-ocr',now,now));
+  }
+ }
+ if(statements.length)await db.batch(statements);
+ return json({ok:true,saved:true});
+};
+export const handlePreDeclarationApi=async(request:Request,db:PreDeclarationD1Database,url:URL,profile:PreDeclarationProfile):Promise<Response>=>{
+ if(!profile.is_active||!profile.organization_id||!profile.id||!ROLES.has(profile.role))return fail('FORBIDDEN',403);
+ if(!sameOrigin(request,url))return fail('ORIGIN_FORBIDDEN',403);
+ const shipmentId=parseId(url.pathname);
+ if(!shipmentId)return fail('INVALID_SHIPMENT_ID',400);
+ try{
+  if(request.method==='GET'){
+   const result=await loadStage(db,profile,shipmentId,url.searchParams.get('registrationOrderNo'));
+   return result?json({ok:true,...result}):fail('SHIPMENT_NOT_FOUND',404);
+  }
+  if(request.method==='POST'){
+   const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
+   if(url.pathname.endsWith('/extractions'))return await saveExtractions(db,profile,shipmentId,body);
+   return await saveStage(db,request,profile,shipmentId,body);
+  }
+  return fail('METHOD_NOT_ALLOWED',405);
+ }catch(error){
+  console.error('[Pre-declaration D1 API]',error instanceof Error?error.message:String(error));
+  return fail('PRE_DECLARATION_API_NOT_READY',503);
+ }
+};

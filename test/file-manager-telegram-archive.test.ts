@@ -26,6 +26,7 @@ describe('Telegram-backed Customs OS file manager', () => {
   const documentPage = read('src/pages/CustomsDocumentManagerPage.tsx');
   const clientDocumentPage = read('src/pages/ClientDocumentManagerPage.tsx');
   const preDeclaration = read('src/pages/PreDeclarationPage.tsx');
+  const preDeclarationApi = read('worker/pre-declaration-api.ts');
   const app = read('src/App.tsx');
   const navigation = read('src/components/AppShell.tsx');
 
@@ -95,8 +96,9 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(fileManager).not.toContain('ai-assistant');
     expect(fileManager).toContain('uploadTelegramArchivedFile');
     expect(documentPage).toContain("d.storage_backend === 'telegram' || d.file_asset_id");
-    expect(preDeclaration).toContain('telegram_file_asset_id');
-    expect(preDeclaration).toContain('document_storage_path');
+    expect(preDeclaration).toContain('file_asset_id');
+    expect(preDeclaration).toContain('/api/files/');
+    expect(preDeclarationApi).toContain('file_asset_id');
     expect(preDeclaration).not.toContain("docs.filter(d=>d.storage_backend!=='telegram'&&!d.file_asset_id)");
   });
 
@@ -237,7 +239,7 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(gateway).toContain('kottajNumber');
     expect(migration).toContain('update public.file_manager_files\n  set client_id = v_client');
     expect(migration).toContain('update public.customs_documents\n  set client_id = v_client');
-    expect(preDeclaration).toContain(".eq('is_archived',false)");
+    expect(preDeclarationApi).toContain('COALESCE(d.is_archived,0)=0');
     expect(documentPage).toContain(".eq('is_archived', false)");
   });
 

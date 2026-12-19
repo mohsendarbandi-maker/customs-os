@@ -3,6 +3,7 @@ import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
 import { brokerEnrollmentPage, handleBrokerEnrollmentApi } from './broker-enrollment-api';
 import { handleShipmentsApi } from './shipments-api';
+import { handlePreDeclarationApi } from './pre-declaration-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
@@ -349,6 +350,19 @@ export default {
       } catch (error) {
         console.error('[Broker enrollment] request failed:', error instanceof Error ? error.message : String(error));
         return json({ error: 'BROKER_ENROLLMENT_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/pre-declaration' || url.pathname.startsWith('/api/pre-declaration/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'PRE_DECLARATION_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handlePreDeclarationApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Pre-declaration D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'PRE_DECLARATION_API_UNAVAILABLE' }, 503);
       }
     }
 
