@@ -91,11 +91,14 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(fileManagerClient).toContain('FILE_ARCHIVE_MAX_DOWNLOADABLE_BYTES');
   });
 
-  it('keeps upload archival background-only while allowing explicit stage-2 extraction of archived documents', () => {
+  it('keeps file upload free of OCR and lets stage 2 extract only D1 documents with Telegram archive assets', () => {
     expect(fileManager).not.toContain('tesseract');
     expect(fileManager).not.toContain('ai-assistant');
     expect(fileManager).toContain('uploadTelegramArchivedFile');
-    expect(documentPage).toContain("d.storage_backend === 'telegram' || d.file_asset_id");
+    expect(documentPage).toContain('downloadCloudflareFileManagerFile');
+    expect(documentPage).toContain('extractDocumentText');
+    expect(documentPage).toContain('/api/pre-declaration/');
+    expect(documentPage).not.toContain('supabase.');
     expect(preDeclaration).toContain('file_asset_id');
     expect(preDeclaration).toContain('/api/files/');
     expect(preDeclarationApi).toContain('file_asset_id');
@@ -134,14 +137,13 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(shipmentPage).not.toContain('uploadTelegramArchivedFile');
   });
 
-  it('uploads shipment documents to secure browser Storage first and queues Telegram archival independently', () => {
-    expect(documentPage).toContain("supabase.storage.from(BUCKET).upload");
-    expect(documentPage).toContain("storage_backend: 'supabase'");
-    expect(documentPage).toContain("telegram_archive_requested: true");
-    expect(documentPage).toContain("getDefaultShipmentUploadFolder(current.id)");
-    expect(documentPage).toContain("void upload(files)");
-    expect(documentPage).toContain("آرشیو تلگرام به‌صورت مستقل در پس‌زمینه ادامه پیدا می‌کند");
-    expect(documentPage).not.toContain("getFileArchiveDestination");
+  it('uploads shipment documents directly to the existing D1 Telegram archive endpoint', () => {
+    expect(documentPage).toContain("listCloudflareFileManagerFolders()");
+    expect(documentPage).toContain("uploadCloudflareFileManagerFile(file");
+    expect(documentPage).toContain("createCloudflareFileManagerUploadIdempotencyKey(file");
+    expect(documentPage).toContain("shipmentId:current.id");
+    expect(documentPage).toContain("downloadCloudflareFileManagerFile");
+    expect(documentPage).not.toContain("supabase.storage");
     expect(documentPage).not.toContain("uploadTelegramArchivedFile");
   });
 
@@ -240,7 +242,8 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(migration).toContain('update public.file_manager_files\n  set client_id = v_client');
     expect(migration).toContain('update public.customs_documents\n  set client_id = v_client');
     expect(preDeclarationApi).toContain('COALESCE(d.is_archived,0)=0');
-    expect(documentPage).toContain(".eq('is_archived', false)");
+    expect(documentPage).toContain("'/api/pre-declaration/'+encodeURIComponent(id)");
+    expect(documentPage).not.toContain("supabase.");
   });
 
   it('keeps orphan legacy documents visible without guessing their owner or moving bytes', () => {
