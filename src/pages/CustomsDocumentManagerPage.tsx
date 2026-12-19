@@ -2,14 +2,20 @@ import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import{Download,Eye,FileSearch,FileText,Image as ImageIcon,Loader2,RefreshCw,Search,Upload,X,Check,ShieldCheck}from'lucide-react';
 import{useSearchParams}from'react-router-dom';
 import{AddReminderButton}from'../features/reminders/AddReminderButton';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
+import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
+import { buildPdfPageSelection, createSelectedPdfBytes, validatePdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
+import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
 import PdfDocumentViewer from'../components/PdfDocumentViewer';
-import{downloadCloudflareFileManagerFile,listCloudflareFileManagerFolders,createCloudflareFileManagerUploadIdempotencyKey,uploadCloudflareFileManagerFile}from'../lib/cloudflareFileManager';
+import{downloadCloudflareFileManagerFile,listCloudflareFileManagerFolders,createCloudflareFileManagerUploadIdempotencyKey,uploadCloudflareFileManagerFile,saveCloudflareFileManagerPageSelection}from'../lib/cloudflareFileManager';
 import{extractDocumentText}from'../lib/documentTextExtraction';
 import{parsePreDeclarationDocumentText,toPreDeclarationExtractionRows}from'../lib/preDeclarationLocalExtraction';
 import{extractProformaInvoiceIdentity,normalizeDocumentExtractionDigits}from'../lib/customsDocumentExtraction';
 
 type Shipment={id:string;case_id:string|null;bill_of_lading_no:string|null;vessel_name:string;quantity:number|null;quantity_unit:string;cargo_owner:string;cargo_description:string;display_name:string;customs_office_id:string|null;customs_office_label:string;customs_regime_label:string};
-type Doc={id:string;shipment_id:string|null;document_type:string|null;document_number:string|null;issue_date:string|null;issue_date_shamsi:string|null;invoice_amount:number|null;invoice_currency:string|null;original_name:string;display_name:string|null;storage_path:string|null;mime_type:string|null;size_bytes:number|null;status:string;source: 'shipment_documents' | 'customs_documents';storage_backend:string;file_asset_id:string|null;folder_id:string|null;created_at:string;telegram_archive_requested?:boolean};
+type Doc={id:string;shipment_id:string|null;document_type:string|null;document_number:string|null;issue_date:string|null;issue_date_shamsi:string|null;invoice_amount:number|null;invoice_currency:string|null;original_name:string;display_name:string|null;storage_path:string|null;mime_type:string|null;size_bytes:number|null;status:string;source: 'shipment_documents' | 'customs_documents';storage_backend:string;file_asset_id:string|null;folder_id:string|null;created_at:string;telegram_archive_requested?:boolean;pageSelection?:PdfPageSelectionEntry[]};
+type StagedCustomsDocumentUpload={id:string;file:File;pages:PdfPageSelectorItem[];pageSelection?:PdfPageSelectionEntry[];pageLoading:boolean;pageError?:string};
 type ExtractedField={key:string;label:string;value:string;page:number;source:string;confidence:number};
 type Office={id:string;code:string;name:string;city:string;is_active:boolean};
 const TYPES:{v:string;l:string}[]=[
@@ -28,6 +34,7 @@ const isImage=(d:Doc)=>/^image\//i.test(d.mime_type||'')||/\.(jpe?g|png|webp)$/i
 const isPdf=(d:Doc)=>String(d.mime_type||'').toLowerCase().includes('pdf')||fileName(d).toLowerCase().endsWith('.pdf');
 const sizeText=(n:number|null)=>!n?'':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';
 const numberText=(v:string)=>normalizeDocumentExtractionDigits(v).replace(/[٬,\s]/g,'').trim();
+const parseCustomsDocumentPageSelection=(value:unknown):PdfPageSelectionEntry[]=>{try{const parsed=typeof value==='string'?JSON.parse(value):value;return Array.isArray(parsed)&&parsed.length?validatePdfPageSelection(parsed,10000):[]}catch{return[]}};
 const jsonRequest=async<T=any>(path:string,init:RequestInit={}):Promise<T>=>{
  let response:Response;try{response=await fetch(path,{...init,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...(init.body?{'Content-Type':'application/json'}:{}),...init.headers}})}catch{throw new Error('ارتباط با Worker کلادفلر برقرار نشد. اتصال سایت را بررسی کنید.')}
  const body=await response.json().catch(()=>null) as any;
