@@ -218,7 +218,7 @@ export async function uploadCloudflareFileManagerFile(
   if (!response.ok || body?.ok !== true) {
     const code = typeof body?.error === 'string' ? body.error : 'FILE_UPLOAD_FAILED';
     const messages: Record<string, string> = {
-      FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS: 'شناسه مقصد آرشیو از فایل‌های قدیمی یکتا نیست؛ برای جلوگیری از ارسال به گروه اشتباه، آپلود متوقف شد.',
+      FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS: 'در تنظیمات پیام‌رسان‌ها باید دقیقاً یک مقصد فعال با کاربرد «آرشیو فایل» برای تلگرام وجود داشته باشد.',
       FILE_UPLOAD_RECONCILIATION_REQUIRED: 'تلگرام ممکن است فایل را دریافت کرده باشد، اما رسید D1 قطعی نیست؛ ارسال مجدد خودکار مسدود شد تا فایل تکراری ایجاد نشود.',
       FILE_ARCHIVE_FOLDER_INVALID: 'پوشه انتخابی در D1 معتبر نیست یا به این محموله/صاحب کالا تعلق ندارد.',
       FILE_ACCESS_DENIED: 'برای این پوشه مجوز آپلود ندارید.',

@@ -76,11 +76,13 @@ class FakeD1 implements FileManagerD1Database {
   job: Job | null = null;
   storedFile: Record<string, unknown> | null = null;
   runs: Array<{ sql: string; values: unknown[] }> = [];
+  firstQueries: Array<{ sql: string; values: unknown[] }> = [];
   batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
 
   prepare(sql: string) { return new FakeStatement(sql, this); }
 
   async first<T>(sql: string, values: unknown[]): Promise<T | null> {
+    this.firstQueries.push({ sql, values });
     if (sql.includes('COUNT(DISTINCT')) return this.destination as T;
     if (sql.includes('FROM file_manager_folders WHERE id=?')) return this.folder as T;
     if (sql.includes('FROM file_manager_upload_jobs WHERE organization_id=?')) return this.job as T | null;
@@ -206,6 +208,11 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(body.externalMessageId).toBe('321');
     expect(body.folderId).toBe(db.folder.id);
     expect(telegramCalled).toBe(true);
+    const destinationQuery = db.firstQueries.find((query) => query.sql.includes('FROM legacy_messenger_chats'));
+    expect(destinationQuery?.sql).toContain("ch.purpose='file_archive'");
+    expect(destinationQuery?.sql).toContain('ch.enabled=1');
+    expect(destinationQuery?.sql).toContain('conn.enabled=1');
+    expect(destinationQuery?.sql).toContain("conn.platform='telegram'");
     expect(db.job?.status).toBe('stored');
     expect(db.job?.telegram_file_id).toBe('telegram-file-a');
     expect(db.batches).toHaveLength(1);
@@ -283,10 +290,27 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     const text = await response.text();
     const body = JSON.parse(text) as Record<string,unknown>;
     expect(response.status).toBe(200);
-    expect(body.configured).toBe(true);
+    expect(body.configured, text).toBe(true);
+    expect(body.telegramTokenConfigured).toBe(true);
     expect(body.sourceRecords).toBe(84);
+    expect(db.firstQueries[0]?.sql).toContain('FROM legacy_messenger_chats');
     expect(text).not.toContain('-1001234567890');
     expect(text).not.toContain('11111111-1111-4111-8111-111111111111');
+  });
+
+  it('reports the configured active legacy Telegram archive as ready on the production default-off Messenger path', async () => {
+    const db = new FakeD1();
+    const response = await getFileManagerArchiveStatus(db, profile, {
+      MIGRATION_DB: db,
+      TELEGRAM_BOT_TOKEN: 'TEST_TOKEN',
+      MESSENGER_PORT_ENABLED: 'false',
+    });
+    const body = await response.json() as { configured: boolean; telegramTokenConfigured: boolean; sourceRecords: number };
+    expect(response.status).toBe(200);
+    expect(body.configured).toBe(true);
+    expect(body.telegramTokenConfigured).toBe(true);
+    expect(body.sourceRecords).toBe(84);
+    expect(db.firstQueries[0]?.sql).toContain('FROM legacy_messenger_chats');
   });
 
   it('reports archive as unavailable when the Worker Telegram secret is absent', async () => {
