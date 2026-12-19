@@ -90,6 +90,9 @@ jobs:
         run: python3 scripts/verify-declaration-exit-d1-migration.py
       - name: Verify Cloudflare D1 case exit operations migration with SQLite
         run: python3 scripts/verify-case-exit-d1-migration.py
+
+      - name: Verify Cloudflare D1 reminder Push subscriptions migration with SQLite
+        run: python3 scripts/verify-reminder-push-d1-migration.py
       - name: Typecheck
         run: npm run typecheck
       - name: Lint
