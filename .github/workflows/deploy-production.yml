@@ -735,7 +735,7 @@ jobs:
             test "$ice_status" = "401"
 
             echo "Checking Cloudflare-to-Supabase messenger webhook routing"
-            gateway_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/messenger-gateway.json -w '%{http_code}' "$base/webhooks/messenger/telegram/00000000-0000-4000-8000-000000000000")"
+            gateway_status="$(curl --silent --show-error --location --max-time 20 -X POST -H 'content-type: application/json' --data '{}' -o /tmp/messenger-gateway.json -w '%{http_code}' "$base/webhooks/messenger/telegram/00000000-0000-4000-8000-000000000000")"
             test "$gateway_status" = "404"
 
             echo "Checking primary HTML has one manifest, real-phone routing, and no token handoff"
