@@ -28,7 +28,7 @@ import { folderToneClass, getFolderSubtreeCounts, isCopyableFolder } from '../li
 import { optimizeFileForUpload } from '../lib/clientFileOptimizer';
 import { safeWindowsFileName } from '../lib/safeWindowsFileName';
 import { FilePicker, type FilePickerHandle } from '../components/FilePicker';
-import { FILE_MANAGER_UPLOAD_PICKER_ENABLED, FILE_MANAGER_DIRECTORY_PICKER_ENABLED, FILE_MANAGER_PORTABLE_ZIP_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
+import { FILE_MANAGER_UPLOAD_PICKER_ENABLED, FILE_MANAGER_DIRECTORY_PICKER_ENABLED, FILE_MANAGER_PORTABLE_ZIP_PICKER_ENABLED, FILE_MANAGER_PORTABLE_DIRECTORY_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
 
 type FolderRow = {
   id: string;
@@ -161,6 +161,7 @@ export const FileManagerPage: React.FC = () => {
   const uploadPickerRef = useRef<FilePickerHandle | null>(null);
   const directoryPickerRef = useRef<FilePickerHandle | null>(null);
   const zipPickerRef = useRef<FilePickerHandle | null>(null);
+  const portableDirectoryPickerRef = useRef<FilePickerHandle | null>(null);
 
   const currentFolder = useMemo(
     () => folders.find((folder) => folder.id === selectedFolderId) || null,
@@ -697,7 +698,7 @@ export const FileManagerPage: React.FC = () => {
               <p className="mt-1 text-xs leading-5 app-muted">پوشه اصلی «Darbandi Commercial» یا «صاحبان کالا» را انتخاب کنید؛ در صورت داشتن نسخه قبلی، ZIP را از Files وارد کنید. پس از مقایسه و ارسال فایل‌های جدید، نسخه تازه ZIP از کل آرشیو و اطلاعات سازمان آماده دانلود می‌شود.</p>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <button type="button" onClick={()=>portableDirectoryInput.current?.click()} disabled={syncing||uploading}
+              <button type="button" onClick={()=>FILE_MANAGER_PORTABLE_DIRECTORY_PICKER_ENABLED ? portableDirectoryPickerRef.current?.open() : portableDirectoryInput.current?.click()} disabled={syncing||uploading}
                 className="flex min-h-10 items-center justify-center gap-2 rounded-lg border app-border bg-[var(--surface)] px-3 py-2 text-xs font-bold disabled:opacity-50">
                 <FolderOpen size={15}/>انتخاب پوشه ویندوز
               </button>
@@ -710,7 +711,15 @@ export const FileManagerPage: React.FC = () => {
                 <Download size={15}/>خروجی ZIP مستقل (غیرفعال)
               </button>
             </div>
-            <input ref={portableDirectoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={syncing||uploading}
+            {FILE_MANAGER_PORTABLE_DIRECTORY_PICKER_ENABLED ? (
+  <FilePicker ref={portableDirectoryPickerRef} kind="directory" multiple allowPageSelection={false} disabled={syncing||uploading} onFilesSelected={(picked) => {
+    if(picked.length) void importPortableSyncEntries(picked.map(file=>({
+      file,
+      relativePath:(file as File & {webkitRelativePath?:string}).webkitRelativePath||file.name,
+    })));
+  }}/>
+) : (
+<input ref={portableDirectoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={syncing||uploading}
               onChange={event=>{
                 const picked=Array.from(event.currentTarget.files||[]);
                 if(picked.length) void importPortableSyncEntries(picked.map(file=>({
@@ -719,6 +728,7 @@ export const FileManagerPage: React.FC = () => {
                 })));
                 event.currentTarget.value='';
               }}/>
+)}
             {FILE_MANAGER_PORTABLE_ZIP_PICKER_ENABLED ? (
               <FilePicker ref={zipPickerRef} kind="zip" accept=".zip,application/zip,application/x-zip-compressed" multiple={false} allowPageSelection={false} disabled={syncing||uploading} onFilesSelected={(picked) => {if(picked[0])void importPortableZip(picked[0]);}}/>
             ) : (
@@ -858,9 +868,13 @@ export const FileManagerPage: React.FC = () => {
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white"><UploadCloud size={16}/>انتخاب فایل<input type="file" multiple className="hidden" disabled={!canUploadFiles||uploading||syncing} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/></label>
               )}
               <button type="button" onClick={()=>FILE_MANAGER_DIRECTORY_PICKER_ENABLED ? directoryPickerRef.current?.open() : directoryInput.current?.click()} disabled={!canUploadFiles||uploading} className="flex items-center gap-2 rounded-xl border app-border px-4 py-2.5 text-sm disabled:opacity-40"><FolderOpen size={16}/>انتخاب مسیر ویندوز</button>
-              {FILE_MANAGER_DIRECTORY_PICKER_ENABLED ? <><FilePicker ref={directoryPickerRef} kind="directory" multiple allowPageSelection={false} disabled={!uploadEnabled||uploading} onFilesSelected={(picked) => {
-  if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}
-}}/><input ref={directoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={!uploadEnabled||uploading} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/> : <input ref={directoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={!uploadEnabled||uploading} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(`${picked.length} فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.`);setError('');}e.currentTarget.value='';}}/>}
+              {FILE_MANAGER_DIRECTORY_PICKER_ENABLED ? (
+  <FilePicker ref={directoryPickerRef} kind="directory" multiple allowPageSelection={false} disabled={!uploadEnabled||uploading} onFilesSelected={(picked) => {
+    if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(picked.length + ' فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.');setError('');}
+  }}/>
+) : (
+  <input ref={directoryInput} {...directoryProps} type="file" multiple className="hidden" disabled={!uploadEnabled||uploading} onChange={e=>{const picked=Array.from(e.target.files||[]);if(picked.length){setPendingFiles(old=>[...old,...picked.map(createPendingFileDraft)]);setUploadPanelOpen(true);setMessage(picked.length + ' فایل از پوشه انتخاب شد؛ برای شروع، دکمه «ارسال به آرشیو تلگرام» را بزنید.');setError('');}e.currentTarget.value='';}}/>
+)}
               <span className="text-xs app-muted">حداکثر ۲۰ مگابایت برای بازیابی از Bot API فعلی تلگرام.</span>
             </div>
             <label className="mt-3 block"><span className="mb-1 block text-xs font-bold app-muted">برچسب‌ها</span><input value={tagInput} onChange={e=>setTagInput(e.target.value)} disabled={uploading} placeholder="فاکتور، قبض انبار، بیمه…" className="w-full rounded-xl border app-border bg-[var(--surface-2)] px-3 py-2 text-sm"/></label>
