@@ -535,7 +535,7 @@ export const FileManagerPage: React.FC = () => {
         if (archiveStatus?.telegramTokenConfigured === false) {
           throw new Error('توکن محرمانه ربات تلگرام روی Worker تنظیم نشده است؛ برای حفظ امنیت، آن را در تنظیمات Secrets مربوط به Worker با نام TELEGRAM_BOT_TOKEN ثبت کنید. توکن را در چت ارسال نکنید.');
         }
-        throw new Error('مقصد یکتای آرشیو تلگرام از Metadata اسناد قدیمی قابل تأیید نیست؛ برای جلوگیری از ارسال به گروه اشتباه، آپلود متوقف شد.');
+        throw new Error('در تنظیمات پیام‌رسان‌ها یک مقصد فعال و یکتا با کاربرد «آرشیو فایل» برای تلگرام ثبت کنید؛ مقصدهای غیرفعال یا گزارش روزانه برای آپلود فایل استفاده نمی‌شوند.');
       }
       const queue = [...pendingFiles];
       setProgress(cloudflareStaging
