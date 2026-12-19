@@ -18,6 +18,7 @@ const rules:Rule[]=[
  {key:'netWeight',labels:[/وزن\s*خالص/i,/net\s*weight/i]},
  {key:'grossWeight',labels:[/وزن\s*ناخالص/i,/gross\s*weight/i]},
  {key:'billOfLading',labels:[/شماره\s*بارنامه/i,/bill\s*of\s*lading/i,/\bB\s*\/\s*L\b/i]},
+ {key:'sataCode',labels:[/کد\s*ساتا/i,/sata\s*code/i]},
  {key:'insuranceIrr',labels:[/مبلغ\s*بیمه/i,/بیمه\s*\(?(?:ریال)?\)?/i,/insurance\s*(?:amount|irr)/i]},
 ];
 const normalizeDigits=(value:string)=>value.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
