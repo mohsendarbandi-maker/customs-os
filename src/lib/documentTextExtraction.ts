@@ -43,7 +43,12 @@ export async function extractDocumentText(
   const getOcrWorker = async () => {
     if (!worker) {
       onProgress('متن PDF قابل‌خواندن نیست؛ OCR فارسی و انگلیسی فعال می‌شود…');
-      worker = await createWorker('fas+eng');
+      const ocrAssetBase = new URL('/ocr', window.location.origin).toString();
+      worker = await createWorker('fas+eng', 1, {
+        workerPath: new URL('/ocr/worker.min.js', window.location.origin).toString(),
+        langPath: ocrAssetBase,
+        corePath: ocrAssetBase,
+      });
     }
     return worker;
   };
