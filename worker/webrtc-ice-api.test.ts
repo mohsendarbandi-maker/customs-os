@@ -65,7 +65,7 @@ describe('WebRTC ICE D1-first authentication', () => {
 
   it('uses the legacy Supabase Auth check only when there is no valid D1 session', async () => {
     const resolver = vi.fn().mockResolvedValue(null);
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/auth/v1/user')) return okJson({ id: 'legacy-user' });
       if (url.includes('/credentials/generate-ice-servers')) {
