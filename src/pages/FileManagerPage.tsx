@@ -49,7 +49,7 @@ import {
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PdfPageSelector, type PdfPageSelectorItem } from '../components/PdfPageSelector';
 import { PDF_PAGE_SELECTOR_UPLOADS_ENABLED } from '../lib/pdfPageSelectorFeature';
-import { buildPdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
+import { buildPdfPageSelection, validatePdfPageSelection, type PdfPageSelectionEntry } from '../lib/pdfPageSelection';
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
 
 type FolderRow = {
@@ -98,6 +98,12 @@ const FILE_DOCUMENT_TYPES = [
 type PendingFileDraft={id:string;file:File;displayName:string;documentType:string;tags:string[];operationSections:string[];directUpload?:boolean;pageSelection?:PdfPageSelectionEntry[]};
 const createPendingFileDraft=(file:File,directUpload=false):PendingFileDraft=>({id:crypto.randomUUID(),file,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[],directUpload});
 const isPdfDraftFile=(file:File)=>String(file.type||'').toLowerCase()==='application/pdf'||/\.pdf$/i.test(file.name);
+const fileManagerPageSelectionForDisplay=(file:FileRow):PdfPageSelectionEntry[]=>{
+  const pageSelections=file.metadata?.pageSelections;
+  if(!pageSelections||typeof pageSelections!=='object'||Array.isArray(pageSelections))return[];
+  const selection=(pageSelections as Record<string,unknown>)['file-manager'];
+  try{return Array.isArray(selection)&&selection.length?validatePdfPageSelection(selection,10000):[]}catch{return[]}
+};
 
 type SearchHit = {
   entity_type: string;
