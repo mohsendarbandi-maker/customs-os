@@ -110,30 +110,34 @@ export async function handleWebRtcIceApi(
   let turnAvailable = false;
 
   if (env.TURN_API_TOKEN_V2 && env.TURN_KEY_ID_V2) {
-    const turnResponse = await fetcher(
-      'https://rtc.live.cloudflare.com/v1/turn/keys/' +
-        encodeURIComponent(env.TURN_KEY_ID_V2) +
-        '/credentials/generate-ice-servers',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + env.TURN_API_TOKEN_V2,
-          'Content-Type': 'application/json',
+    try {
+      const turnResponse = await fetcher(
+        'https://rtc.live.cloudflare.com/v1/turn/keys/' +
+          encodeURIComponent(env.TURN_KEY_ID_V2) +
+          '/credentials/generate-ice-servers',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer ' + env.TURN_API_TOKEN_V2,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ ttl: 3600 }),
+          signal: AbortSignal.timeout(10000),
         },
-        body: JSON.stringify({ ttl: 3600 }),
-        signal: AbortSignal.timeout(10000),
-      },
-    );
+      );
 
-    if (turnResponse.ok) {
-      const turnData = await turnResponse.json() as { iceServers?: IceServer[] };
-      if (Array.isArray(turnData.iceServers)) {
-        iceServers.push(...turnData.iceServers);
-        turnAvailable = turnData.iceServers.length > 0;
+      if (turnResponse.ok) {
+        const turnData = await turnResponse.json() as { iceServers?: IceServer[] };
+        if (Array.isArray(turnData.iceServers)) {
+          iceServers.push(...turnData.iceServers);
+          turnAvailable = turnData.iceServers.length > 0;
+        }
+      } else {
+        // STUN remains available when TURN credential generation is temporarily unavailable.
+        console.error('[WebRTC] TURN credential generation failed:', turnResponse.status);
       }
-    } else {
-      // STUN remains available when TURN credential generation is temporarily unavailable.
-      console.error('[WebRTC] TURN credential generation failed:', turnResponse.status);
+    } catch {
+      return json({ error: 'سرویس ارتباط صوتی در دسترس نیست.' }, 503);
     }
   }
 
