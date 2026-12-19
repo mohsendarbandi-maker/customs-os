@@ -52,5 +52,9 @@ export function renamePickerFile(file: File, requestedName: string): File {
   const hasExtension = /\.[a-z0-9]{1,10}$/i.test(base);
   const sourceExtension = sourceName.match(/\.[a-z0-9]{1,10}$/i)?.[0] || '';
   const finalName = hasExtension || !sourceExtension ? base : base + sourceExtension;
-  return finalName === sourceName ? file : new File([file], finalName, { type: file.type, lastModified: file.lastModified });
+  if (finalName === sourceName) return file;
+  const renamed = new File([file], finalName, { type: file.type, lastModified: file.lastModified });
+  const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+  if (relativePath) Object.defineProperty(renamed, 'webkitRelativePath', { configurable: true, value: relativePath });
+  return renamed;
 }
