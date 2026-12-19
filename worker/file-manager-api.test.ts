@@ -215,7 +215,7 @@ describe('Cloudflare D1 File Manager API', () => {
 
   it('stores customs document page associations without overwriting shipment registration or other contexts', async () => {
     const db = new FakeD1();
-    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: { 'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }] } } };
+    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: { 'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }], 'shipment-registration': [{ pageNumber: 2, label: 'ثبت اولیه', rotation: 0, order: 0 }] } } };
     const url = new URL('https://staging.example/api/file-manager/files/file-a');
     const pageSelection = [
       { pageNumber: 3, label: 'بارنامه', rotation: 90, order: 0 },
