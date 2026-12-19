@@ -21,7 +21,8 @@
     "generate:pwa-icons": "node scripts/generate-pwa-icons.mjs",
     "audit:cloudflare-deps": "node scripts/audit-cloudflare-dependencies.mjs",
     "prebuild": "node scripts/copy-tesseract-assets.mjs",
-    "pretest": "node scripts/copy-tesseract-assets.mjs"
+    "pretest": "node scripts/copy-tesseract-assets.mjs",
+    "test:webkit-calendar": "playwright test e2e/jalali-calendar-webkit.pw.ts --project=webkit"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",
@@ -61,6 +62,7 @@
     "@typescript-eslint/eslint-plugin": "^7.18.0",
     "@typescript-eslint/parser": "^7.18.0",
     "@tesseract.js-data/eng": "1.0.0",
-    "@tesseract.js-data/fas": "1.0.0"
+    "@tesseract.js-data/fas": "1.0.0",
+    "@playwright/test": "^1.57.0"
   }
 }

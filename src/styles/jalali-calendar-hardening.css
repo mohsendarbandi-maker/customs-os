@@ -1,0 +1,13 @@
+/* Last-loaded layout guard for both Jalali date pickers on touch devices. */
+.app-shell .jalali-cal-grid {
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  direction: rtl !important;
+}
+.app-shell .jalali-cal-grid > * {
+  min-width: 0 !important;
+  width: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
