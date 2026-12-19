@@ -66,9 +66,11 @@ const parseInput = async (request: Request): Promise<{ code: string; name: strin
   }
 };
 
-const getOffice = (db: CustomsOfficesDatabase, id: string, organizationId: string) =>
-  db.prepare('SELECT ' + COLUMNS + ' FROM customs_offices WHERE id = ? AND (organization_id IS NULL OR organization_id = ?) LIMIT 1')
+const getOffice = async (db: CustomsOfficesDatabase, id: string, organizationId: string): Promise<CustomsOffice | null> => {
+  const row = await db.prepare('SELECT ' + COLUMNS + ' FROM customs_offices WHERE id = ? AND (organization_id IS NULL OR organization_id = ?) LIMIT 1')
     .bind(id, organizationId).first<CustomsOffice>();
+  return row ? { ...row, is_active: Number(row.is_active) === 1 } : null;
+};
 
 const audit = (
   db: CustomsOfficesDatabase,
@@ -125,7 +127,7 @@ export const handleCustomsOfficesApi = async (
       const rows = await db.prepare(
         'SELECT ' + COLUMNS + ' FROM customs_offices WHERE organization_id IS NULL OR organization_id = ? ORDER BY name COLLATE NOCASE, code',
       ).bind(profile.organization_id).all<CustomsOffice>();
-      return json({ ok: true, items: rows.results });
+      return json({ ok: true, items: rows.results.map((row) => ({ ...row, is_active: Number(row.is_active) === 1 })) });
     } catch {
       return fail('CUSTOMS_OFFICES_NOT_READY', 503);
     }
