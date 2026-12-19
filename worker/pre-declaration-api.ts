@@ -32,7 +32,7 @@ const orderNumberVariants=(value:string)=>{
 const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registration_order_id?:string|null;case_registration_order_no?:string|null},number?:string|null)=>{
  let master:Record<string,unknown>|null=null;
  if(!number&&shipment.registration_order_id){
-  master=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1').bind(shipment.registration_order_id,org).first<Record<string,unknown>>();
+  master=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,tariff_code,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1').bind(shipment.registration_order_id,org).first<Record<string,unknown>>();
  }
  const source=number||String(master?.order_number||shipment.case_registration_order_no||'');
  const target=normalizeDigits(source).replace(/[\s\u200c\u200f\u200e‐‑‒–—-]/g,'').toUpperCase();
