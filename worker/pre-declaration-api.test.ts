@@ -65,6 +65,8 @@ describe('pre-declaration D1 API',()=>{
   expect(db.statements.some(sql=>sql.includes('INSERT INTO shipment_customs_data'))).toBe(true);
   expect(db.statements.some(sql=>sql.includes('UPDATE shipments SET customs_office_id')&&!sql.includes('registration_order_id'))).toBe(true);
   expect(db.statements.some(sql=>sql.includes('UPDATE cases SET customs_office_id'))).toBe(true);
+  const upsert=db.statements.find(sql=>sql.includes('INSERT INTO shipment_customs_data'))||'';
+  expect(upsert).toContain('bank_branch_code');expect(upsert).toContain('bank_name');expect(upsert).toContain('bank_branch');expect(upsert).toContain('lc_number');
  });
 
  it('updates canonical document metadata through a shipment-scoped D1 PATCH and writes an audit event',async()=>{
