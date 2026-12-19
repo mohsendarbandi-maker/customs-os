@@ -9,7 +9,7 @@ import{parsePreDeclarationDocumentText,toPreDeclarationExtractionRows}from'../li
 import{extractProformaInvoiceIdentity,normalizeDocumentExtractionDigits}from'../lib/customsDocumentExtraction';
 
 type Shipment={id:string;case_id:string|null;bill_of_lading_no:string|null;vessel_name:string;quantity:number|null;quantity_unit:string;cargo_owner:string;cargo_description:string;display_name:string;customs_office_id:string|null;customs_office_label:string;customs_regime_label:string};
-type Doc={id:string;shipment_id:string|null;document_type:string|null;document_number:string|null;issue_date:string|null;issue_date_shamsi:string|null;invoice_amount:number|null;invoice_currency:string|null;original_name:string;display_name:string|null;storage_path:string|null;mime_type:string|null;size_bytes:number|null;status:string;source:'shipment_documents'|'customs_documents';storage_backend:string;file_asset_id:string|null;folder_id:string|null;created_at:string;telegram_archive_requested?:boolean};
+type Doc={id:string;shipment_id:string|null;document_type:string|null;document_number:string|null;issue_date:string|null;issue_date_shamsi:string|null;invoice_amount:number|null;invoice_currency:string|null;original_name:string;display_name:string|null;storage_path:string|null;mime_type:string|null;size_bytes:number|null;status:string;source: 'shipment_documents' | 'customs_documents';storage_backend:string;file_asset_id:string|null;folder_id:string|null;created_at:string;telegram_archive_requested?:boolean};
 type ExtractedField={key:string;label:string;value:string;page:number;source:string;confidence:number};
 type Office={id:string;code:string;name:string;city:string;is_active:boolean};
 const TYPES:{v:string;l:string}[]=[
