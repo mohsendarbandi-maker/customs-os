@@ -71,6 +71,17 @@ class PushSubscriptionsD1Mock implements RemindersD1Database {
             organization_id: row.organization_id,
           } : null) as T | null;
         }
+        if (sql.includes('SELECT id,endpoint,user_agent,platform,created_at,last_seen_at,last_success_at,is_active,failure_count FROM push_subscriptions WHERE endpoint=?')) {
+          const [deviceEndpoint, organizationId, userId] = values as string[];
+          const row = this.devices.find(item =>
+            item.endpoint === deviceEndpoint &&
+            item.organization_id === organizationId &&
+            item.user_id === userId,
+          );
+          if (!row) return null;
+          const { p256dh: _p256dh, auth: _auth, ...safe } = row;
+          return safe as T;
+        }
         if (sql.includes('SELECT COUNT(*) AS n FROM push_subscriptions')) {
           const [userId, organizationId, cutoff] = values as string[];
           return {
