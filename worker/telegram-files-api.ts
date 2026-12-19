@@ -160,6 +160,7 @@ export const handleTelegramFileDownload = async (
   const apiBase = 'https://api.telegram.org/bot' + telegramToken;
   let lookupResponse: Response | null = null;
   let lookupWasTimeout = false;
+  let lookupFailureType = 'NetworkError';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       lookupResponse = await fetchWithTimeout(fetcher, apiBase + '/getFile', {
@@ -171,7 +172,8 @@ export const handleTelegramFileDownload = async (
       });
       if (lookupResponse.ok || (lookupResponse.status >= 400 && lookupResponse.status < 500)) break;
     } catch (error) {
-      lookupWasTimeout = error instanceof Error && error.name === 'AbortError';
+      lookupFailureType = error instanceof Error ? error.name : 'UnknownError';
+      lookupWasTimeout = lookupFailureType === 'AbortError';
       lookupResponse = null;
     }
     if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 350));
@@ -181,6 +183,7 @@ export const handleTelegramFileDownload = async (
     error: lookupWasTimeout ? 'TELEGRAM_LOOKUP_TIMEOUT' : 'TELEGRAM_LOOKUP_UNAVAILABLE',
     retryable: true,
     stage: 'telegram_get_file',
+    failureType: lookupFailureType,
   }, 502);
   if (!lookupResponse.ok) return fail('TELEGRAM_LOOKUP_FAILED', 502);
 
