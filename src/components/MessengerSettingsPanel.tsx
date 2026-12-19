@@ -34,7 +34,7 @@ export const MessengerSettingsPanel:React.FC=()=>{
    setChats(Array.isArray(chp.chats)?chp.chats:[]);
    setArchiveConnection((previous:string)=>previous||String(cp.connections?.find((x:MessengerConnection)=>x.platform==='telegram')?.id||''));
    setStatus('درگاه پیام‌رسان Cloudflare پاسخ می‌دهد.');
-  }catch(error){setHealth(null);setConnections([]);setStatus(error instanceof Error?error.message:'بررسی اتصال ناموفق بود.')}
+  }catch(error){setStatus(error instanceof Error?error.message:'بررسی اتصال ناموفق بود.')}
   finally{setBusy('')}
  },[]);
  useEffect(()=>{void load()},[load]);
@@ -47,6 +47,25 @@ export const MessengerSettingsPanel:React.FC=()=>{
    setStatus('اتصال '+platformLabel(platform)+' با موفقیت ثبت شد.');
    await load();
   }catch(error){setStatus(error instanceof Error?error.message:'ثبت اتصال ناموفق بود.');}
+  finally{setBusy('')}
+ };
+ const testTelegramBot=async()=>{
+  setBusy('test-telegram');setStatus('در حال تست ربات تلگرام با توکن امن Worker…');
+  try{
+   const existing=connections.find(connection=>connection.platform==='telegram');
+   if(existing){
+    const response=await fetch('/api/messenger/connections/'+encodeURIComponent(existing.id)+'/test',{method:'POST',credentials:'same-origin'});
+    const body=await response.json().catch(()=>({}));
+    if(!response.ok||!body.ok)throw new Error(body.error||'تست ربات ناموفق بود.');
+    setStatus('اتصال برقرار است؛ ربات '+String(body.account?.username||body.account?.id||'')+' پاسخ داد.');
+   }else{
+    const response=await fetch('/api/messenger/connections',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform:'telegram',displayName:displayName.trim()||'Customs OS'})});
+    const body=await response.json().catch(()=>({}));
+    if(!response.ok||!body.ok)throw new Error(body.providerError||body.error||'تست ربات ناموفق بود.');
+    setStatus('توکن معتبر است؛ ربات '+String(body.account?.username||body.account?.id||'')+' تست و اتصال آن ثبت شد.');
+    await load();
+   }
+  }catch(error){setStatus(error instanceof Error?error.message:'تست ربات ناموفق بود.')}
   finally{setBusy('')}
  };
  const runConnectionAction=async(connection:MessengerConnection,action:'test'|'register-webhook')=>{
@@ -84,7 +103,7 @@ export const MessengerSettingsPanel:React.FC=()=>{
   <div className="rounded-2xl border app-border bg-[var(--surface)] p-5">
    <h3 className="font-black">اتصال ربات</h3><p className="mt-1 text-xs app-muted">توکن‌ها فقط از Secretهای Worker خوانده می‌شوند و در مرورگر یا D1 ذخیره نمی‌شوند.</p>
    <label className="mt-3 block text-xs app-muted">نام نمایشی ربات<input value={displayName} onChange={e=>setDisplayName(e.target.value)} className="mt-1 w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"/></label>
-   <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={!!busy} onClick={()=>void addConnection('telegram')} className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white">اعتبارسنجی و ثبت تلگرام</button><button type="button" disabled={!!busy} onClick={()=>void addConnection('bale')} className="rounded-xl border app-border px-4 py-2.5 text-sm font-bold">اعتبارسنجی و ثبت بله</button></div>
+   <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={!!busy} onClick={()=>void testTelegramBot()} className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white">{busy==='test-telegram'?'در حال تست…':'تست ربات تلگرام'}</button><button type="button" disabled={!!busy} onClick={()=>void addConnection('telegram')} className="rounded-xl border app-border px-4 py-2.5 text-sm font-bold">ثبت اتصال تلگرام</button><button type="button" disabled={!!busy} onClick={()=>void addConnection('bale')} className="rounded-xl border app-border px-4 py-2.5 text-sm font-bold">اعتبارسنجی و ثبت بله</button></div>
    <div className="mt-4 space-y-2">{connections.map(connection=><div key={connection.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--surface-2)] p-3"><div><b className="text-sm">{connection.display_name||platformLabel(connection.platform)}</b><div className="mt-1 text-xs app-muted">{platformLabel(connection.platform)} · <span dir="ltr">{connection.external_account_id}</span> · {connection.enabled?'فعال':'غیرفعال'}</div></div><div className="flex gap-2"><button type="button" disabled={!!busy} onClick={()=>void runConnectionAction(connection,'test')} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">تست ربات</button><button type="button" disabled={!!busy} onClick={()=>void runConnectionAction(connection,'register-webhook')} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">ثبت Webhook</button></div></div>)}</div>
   </div>
   <div className="rounded-2xl border app-border bg-[var(--surface)] p-5">
