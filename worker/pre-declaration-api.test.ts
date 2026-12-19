@@ -15,6 +15,8 @@ class FakeD1 implements PreDeclarationD1Database {
  order={id:'order-1',client_id:'client-1',order_number:'RO-1',order_date:'1405/01/01',currency:'USD',value_amount:10000,net_weight_kg:1000,gross_weight_kg:1050,bank_name:'Bank',bank_branch:'Branch',bank_branch_code:'001',payment_instrument_code:'LC-1',is_closed:0};
  office={id:'office-1',code:'20100',name:'گمرک انزلی',city:'بندر انزلی',is_active:1,organization_id:null};
  officeExists=true;
+ documentExists=true;
+ legacyDocumentExists=false;
  prepared:string[]=[];
  prepare(sql:string){this.prepared.push(sql);return new Statement(sql,this)}
  async batch(statements:PreDeclarationD1Statement[]){for(const s of statements as Statement[])this.statements.push(s.sql);return []}
@@ -24,6 +26,8 @@ class FakeD1 implements PreDeclarationD1Database {
   if(sql.includes('FROM registration_orders WHERE organization_id=?'))return this.order as T;
   if(sql.includes('FROM shipments WHERE id=?'))return {id:'shipment-1',case_id:'case-1'} as T;
   if(sql.includes('FROM customs_offices WHERE id=?'))return (this.officeExists?this.office:null) as T|null;
+  if(sql.includes('FROM shipment_documents WHERE id=?'))return (this.documentExists?{id:String(values[0]),document_type:'OTHER',document_number:null,issue_date:null,issue_date_shamsi:null,invoice_amount:null,invoice_currency:null}:null) as T|null;
+  if(sql.includes('FROM customs_documents WHERE id=?'))return (this.legacyDocumentExists?{id:String(values[0]),document_type:'OTHER',document_number:null,issue_date:null,issue_date_shamsi:null,invoice_amount:null,currency:null,status:'review'}:null) as T|null;
   if(sql.includes('FROM shipment_customs_data'))return null;
   if(sql.includes('FROM clients'))return {name:'صاحب کالا'} as T;
   return null;
@@ -61,6 +65,38 @@ describe('pre-declaration D1 API',()=>{
   expect(db.statements.some(sql=>sql.includes('INSERT INTO shipment_customs_data'))).toBe(true);
   expect(db.statements.some(sql=>sql.includes('UPDATE shipments SET customs_office_id')&&!sql.includes('registration_order_id'))).toBe(true);
   expect(db.statements.some(sql=>sql.includes('UPDATE cases SET customs_office_id'))).toBe(true);
+ });
+
+ it('updates canonical document metadata through a shipment-scoped D1 PATCH and writes an audit event',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/documents/doc-1',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('PATCH',path,{
+   documentType:'WAREHOUSE_RECEIPT',documentNumber:'WH-81',issueDate:'2026-12-19',
+   issueDateShamsi:'۱۴۰۵/۰۹/۲۸',invoiceAmount:'125000',invoiceCurrency:'IRR',
+  }),db,url,profile);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.saved).toBe(true);
+  expect(db.statements.some(sql=>sql.includes('UPDATE shipment_documents SET document_type=?'))).toBe(true);
+  expect(db.statements.some(sql=>sql.includes('UPDATE file_manager_files SET document_type=?'))).toBe(true);
+  expect(db.statements.some(sql=>sql.includes('INSERT INTO customs_os_audit_events'))).toBe(true);
+ });
+ it('updates legacy document status and metadata without writing to the canonical table',async()=>{
+  const db=new FakeD1();db.documentExists=false;db.legacyDocumentExists=true;
+  const path='/api/pre-declaration/shipment-1/documents/doc-legacy',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('PATCH',path,{
+   documentType:'IMPORT_LICENSE',documentNumber:'RO-81',status:'approved',
+  }),db,url,profile);
+  expect(response.status).toBe(200);
+  expect(db.statements.some(sql=>sql.includes('UPDATE customs_documents SET document_type=?')&&sql.includes('reviewed_by'))).toBe(true);
+  expect(db.statements.some(sql=>sql.includes('UPDATE shipment_documents SET document_type=?'))).toBe(false);
+ });
+ it('rejects cross-origin and out-of-scope document metadata updates',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/documents/doc-1',url=new URL('https://app.example'+path);
+  const cross=await handlePreDeclarationApi(request('PATCH',path,{documentType:'WAREHOUSE_RECEIPT'},'https://evil.example'),db,url,profile);
+  expect(cross.status).toBe(403);
+  db.documentExists=false;
+  const missing=await handlePreDeclarationApi(request('PATCH',path,{documentType:'WAREHOUSE_RECEIPT'}),db,url,profile);
+  expect(missing.status).toBe(404);
  });
  it('rejects cross-origin writes and invalid customs offices',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
