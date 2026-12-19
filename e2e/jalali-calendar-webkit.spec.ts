@@ -1,14 +1,7 @@
-import { test, expect, devices } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 const baseURL = process.env.CUSTOMS_OS_TEST_URL || 'http://127.0.0.1:4173';
 const shipmentId = process.env.CUSTOMS_OS_TEST_SHIPMENT_ID || 'jalali-calendar-regression';
-
-test.use({
-  ...devices['iPhone 13'],
-  viewport: { width: 390, height: 844 },
-  baseURL,
-  storageState: process.env.CUSTOMS_OS_PLAYWRIGHT_STORAGE_STATE || undefined,
-});
 
 test('Jalali weekday and day grids stay seven columns on WebKit touch layout', async ({ page, browserName }) => {
   test.skip(browserName !== 'webkit', 'This regression specifically targets WebKit/iOS layout.');

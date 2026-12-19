@@ -6,6 +6,7 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: process.env.CUSTOMS_OS_TEST_URL || 'http://127.0.0.1:4173',
+    storageState: process.env.CUSTOMS_OS_PLAYWRIGHT_STORAGE_STATE || undefined,
     trace: 'retain-on-failure',
   },
   projects: [
