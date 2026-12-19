@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 
-const baseURL = process.env.CUSTOMS_OS_TEST_URL || 'http://127.0.0.1:4173';
 const shipmentId = process.env.CUSTOMS_OS_TEST_SHIPMENT_ID || 'jalali-calendar-regression';
 
 test('Jalali weekday and day grids stay seven columns on WebKit touch layout', async ({ page, browserName }) => {
