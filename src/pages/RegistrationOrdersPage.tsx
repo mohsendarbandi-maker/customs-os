@@ -5,10 +5,11 @@ import { cloudflareClientsApi } from '../lib/cloudflareClients';
 import { cloudflareRegistrationOrdersApi } from '../lib/cloudflareRegistrationOrders';
 import{buildExternalRegistrationOrderAllocationPayload,calculateRegistrationOrderCapacity}from'../lib/registrationOrderAllocations';
 import{useAuth}from'../context/AuthContext';
+import{JalaliDateField,isoToJalali,jalaliToIso}from'../components/JalaliDateField';
 
 type Client={id:string;name:string};
 type RegistrationOrder={
- id:string;organization_id:string;case_id:string|null;client_id:string|null;order_number:string;order_date:string|null;
+ id:string;organization_id:string;case_id:string|null;client_id:string|null;order_number:string;order_date:string|null;expiry_date:string|null;
  status:string;tariff_code:string|null;quantity:number|null;quantity_unit:string|null;value_amount:number|null;currency:string|null;
  notes:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;bank_name:string|null;bank_branch:string|null;
  bank_branch_code:string|null;payment_instrument_code:string|null;is_closed:boolean;closed_at:string|null;
@@ -39,10 +40,11 @@ const blankExternalAllocation:ExternalAllocationForm={
 const externalAllocationStatuses=[['allocated','اختصاص‌یافته'],['dispatched','ارسال‌شده'],['completed','تحویل / ترخیص‌شده'],['cancelled','لغوشده']];
 
 type Form=Record<string,string>;
-const blank:Form={order_number:'',client_id:'',order_date:'',status:'received',tariff_code:'',quantity:'',quantity_unit:'',net_weight_kg:'',gross_weight_kg:'',value_amount:'',currency:'IRR',bank_name:'',bank_branch:'',bank_branch_code:'',payment_instrument_code:'',notes:''};
+const blank:Form={order_number:'',client_id:'',order_date:'',expiry_date:'',status:'received',tariff_code:'',quantity:'',quantity_unit:'',net_weight_kg:'',gross_weight_kg:'',value_amount:'',currency:'IRR',bank_name:'',bank_branch:'',bank_branch_code:'',payment_instrument_code:'',notes:''};
 const digits=(value:string)=>String(value||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const number=(value:string)=>{const raw=digits(value).replace(/[٬,\s]/g,'');if(!raw)return null;const parsed=Number(raw);return Number.isFinite(parsed)?parsed:null};
 const fa=(value:number|string|null|undefined)=>value==null?'—':new Intl.NumberFormat('fa-IR',{maximumFractionDigits:3}).format(Number(value));
+const expiryDays=(value:string|null|undefined)=>{if(!value)return null;const date=Date.parse(value.slice(0,10)+'T00:00:00Z');if(!Number.isFinite(date))return null;return Math.ceil((date-Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z'))/86400000)};
 const currencies=[['IRR','ریال'],['USD','دلار آمریکا'],['EUR','یورو'],['AED','درهم'],['CNY','یوان'],['RUB','روبل'],['GBP','پوند'],['CHF','فرانک سوئیس'],['TRY','لیر ترکیه']];
 const statuses=[['pending','در انتظار'],['received','دریافت شده'],['verified','تأیید شده'],['used','استفاده شده'],['cancelled','لغو شده']];
 const inputClass='w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm';
@@ -101,7 +103,7 @@ export const RegistrationOrdersPage:React.FC=()=>{
   const legacy=caseFor(order,allCases);
   setSelected(order.id);setEditing(false);
   setForm({
-   order_number:order.order_number||'',client_id:order.client_id||'',order_date:order.order_date||'',status:order.status||'received',
+   order_number:order.order_number||'',client_id:order.client_id||'',order_date:isoToJalali(order.order_date),expiry_date:isoToJalali(order.expiry_date),status:order.status||'received',
    tariff_code:order.tariff_code||'',quantity:order.quantity==null?'':String(order.quantity),quantity_unit:order.quantity_unit||'',
    net_weight_kg:String(order.net_weight_kg??legacy?.net_weight_kg??''),gross_weight_kg:String(order.gross_weight_kg??legacy?.gross_weight_kg??''),
    value_amount:order.value_amount==null?'':String(order.value_amount),currency:order.currency||'IRR',
@@ -123,7 +125,11 @@ export const RegistrationOrdersPage:React.FC=()=>{
   if(expectedNet!==null&&expectedNet<0||expectedGross!==null&&expectedGross<0||value!==null&&value<0)return setError('وزن و ارزش نمی‌توانند منفی باشند.');
   setBusy(true);setError('');setMessage('');
   try{
-   const payload={client_id:form.client_id,order_number:form.order_number.trim(),order_date:form.order_date||null,status:form.status as 'pending'|'received'|'verified'|'used'|'cancelled',tariff_code:form.tariff_code.trim()||null,quantity:number(form.quantity),quantity_unit:form.quantity_unit.trim()||null,net_weight_kg:expectedNet,gross_weight_kg:expectedGross,value_amount:value,currency:value===null?null:form.currency,bank_name:form.bank_name.trim()||null,bank_branch:form.bank_branch.trim()||null,bank_branch_code:form.bank_branch_code.trim()||null,payment_instrument_code:form.payment_instrument_code.trim()||null,notes:form.notes.trim()||null};
+   const issueDate=form.order_date.trim()?jalaliToIso(form.order_date):null;
+  const expiryDate=form.expiry_date.trim()?jalaliToIso(form.expiry_date):null;
+  if(form.order_date.trim()&&!issueDate)return setError('تاریخ صدور مجوز را به شکل شمسی معتبر وارد کنید.');
+  if(form.expiry_date.trim()&&!expiryDate)return setError('تاریخ انقضا را به شکل شمسی معتبر وارد کنید.');
+  const payload={client_id:form.client_id,order_number:form.order_number.trim(),order_date:issueDate,expiry_date:expiryDate,status:form.status as 'pending'|'received'|'verified'|'used'|'cancelled',tariff_code:form.tariff_code.trim()||null,quantity:number(form.quantity),quantity_unit:form.quantity_unit.trim()||null,net_weight_kg:expectedNet,gross_weight_kg:expectedGross,value_amount:value,currency:value===null?null:form.currency,bank_name:form.bank_name.trim()||null,bank_branch:form.bank_branch.trim()||null,bank_branch_code:form.bank_branch_code.trim()||null,payment_instrument_code:form.payment_instrument_code.trim()||null,notes:form.notes.trim()||null};
    if(selected){
     await cloudflareRegistrationOrdersApi.update(selected,payload);
    }else{
@@ -232,7 +238,7 @@ export const RegistrationOrdersPage:React.FC=()=>{
      <div className="space-y-2">{orders.map(order=><button key={order.id} type="button" onClick={()=>selectOrder(order)} className={'w-full rounded-xl border p-3 text-right '+(selected===order.id?'border-[var(--primary)] bg-[var(--surface-2)]':'app-border')}>
       <div className="flex items-center justify-between gap-2"><b dir="ltr">{order.order_number}</b>{order.is_closed?<span className="text-[10px] text-emerald-600">نهایی شده</span>:<span className="text-[10px] app-muted">باز</span>}</div>
       <div className="mt-1 text-xs app-muted">{clientName(order.client_id)} · {statuses.find(x=>x[0]===order.status)?.[1]||order.status}</div>
-      <div className="mt-2 text-[11px] app-muted">{fa(reconciliation.find(r=>r.registration_order_id===order.id)?.shipment_count||0)} محموله متصل</div>
+      <div className="mt-2 text-[11px] app-muted">{fa(reconciliation.find(r=>r.registration_order_id===order.id)?.shipment_count||0)} محموله متصل</div>{expiryDays(order.expiry_date)!=null&&<div className={"mt-2 text-[11px] font-bold "+(expiryDays(order.expiry_date)!<0?"text-red-600":expiryDays(order.expiry_date)!<=30?"text-amber-600":"app-muted")}>{expiryDays(order.expiry_date)!<0?"منقضی‌شده":expiryDays(order.expiry_date)===0?"انقضا امروز":"انقضا: "+fa(expiryDays(order.expiry_date)) + " روز دیگر"}</div>}
      </button>)}{!orders.length&&<div className="rounded-xl border border-dashed app-border p-6 text-center text-sm app-muted">هنوز ثبت سفارشی تعریف نشده است.</div>}</div>
     </section>
     <section className="space-y-4">
@@ -241,7 +247,8 @@ export const RegistrationOrdersPage:React.FC=()=>{
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
        <label className="text-xs app-muted">شماره ثبت سفارش *<input dir="ltr" value={form.order_number} onChange={e=>set('order_number',e.target.value)} className={inputClass}/></label>
        <label className="text-xs app-muted">صاحب کالا *<select value={form.client_id} onChange={e=>set('client_id',e.target.value)} className={inputClass}><option value="">انتخاب صاحب کالا</option>{clients.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-       <label className="text-xs app-muted">تاریخ ثبت سفارش<input type="date" value={form.order_date} onChange={e=>set('order_date',e.target.value)} className={inputClass}/></label>
+       <label className="text-xs app-muted">تاریخ صدور مجوز ثبت سفارش<JalaliDateField value={form.order_date} onChange={v=>set('order_date',v)} label="تاریخ صدور مجوز ثبت سفارش"/></label>
+       <label className="text-xs app-muted">تاریخ انقضای مجوز<JalaliDateField value={form.expiry_date} onChange={v=>set('expiry_date',v)} label="تاریخ انقضای مجوز"/><span className="mt-1 block text-[11px]">این تاریخ فقط برای هشدار است و مانع ثبت، ویرایش یا عملیات محموله نمی‌شود.</span></label>
        <label className="text-xs app-muted">وضعیت<select value={form.status} onChange={e=>set('status',e.target.value)} className={inputClass}>{statuses.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
        <label className="text-xs app-muted">کد تعرفه<input dir="ltr" value={form.tariff_code} onChange={e=>set('tariff_code',e.target.value)} className={inputClass}/></label>
        <label className="text-xs app-muted">تعداد مجاز<input inputMode="decimal" value={form.quantity} onChange={e=>set('quantity',digits(e.target.value))} className={inputClass}/></label>
@@ -263,7 +270,8 @@ export const RegistrationOrdersPage:React.FC=()=>{
       <div className="mt-4 flex flex-wrap justify-end gap-2"><button onClick={()=>void save()} disabled={busy} className="rounded-xl bg-[var(--primary)] px-5 py-3 font-bold text-white"><Save size={16} className="inline ml-1"/>ذخیره ثبت سفارش</button></div>
      </section>:current?<>
       <section className="rounded-2xl border app-border bg-[var(--surface)] p-5">
-       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="text-xs app-muted">ثبت سفارش</div><h2 className="mt-1 text-xl font-black" dir="ltr">{current.order_number}</h2><div className="mt-1 text-sm app-muted">{clientName(current.client_id)} · {current.order_date||'بدون تاریخ'} · {statuses.find(x=>x[0]===current.status)?.[1]||current.status}</div></div><div className="flex gap-2"><button type="button" onClick={()=>{setEditing(true);setError('')}} disabled={current.is_closed} className="rounded-xl border app-border px-4 py-2 text-sm font-bold disabled:opacity-40">ویرایش</button>{current.is_closed?<button type="button" onClick={()=>void finalize(false)} disabled={busy} className="rounded-xl border app-border px-4 py-2 text-sm font-bold"><Unlock size={15} className="inline ml-1"/>بازگشایی</button>:<button type="button" onClick={()=>void finalize(true)} disabled={busy} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white"><Lock size={15} className="inline ml-1"/>نهایی‌سازی</button>}</div></div>
+       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="text-xs app-muted">ثبت سفارش</div><h2 className="mt-1 text-xl font-black" dir="ltr">{current.order_number}</h2><div className="mt-1 text-sm app-muted">{clientName(current.client_id)} · {current.order_date?isoToJalali(current.order_date):'بدون تاریخ صدور'} · {statuses.find(x=>x[0]===current.status)?.[1]||current.status}</div></div><div className="flex gap-2"><button type="button" onClick={()=>{setEditing(true);setError('')}} disabled={current.is_closed} className="rounded-xl border app-border px-4 py-2 text-sm font-bold disabled:opacity-40">ویرایش</button>{current.is_closed?<button type="button" onClick={()=>void finalize(false)} disabled={busy} className="rounded-xl border app-border px-4 py-2 text-sm font-bold"><Unlock size={15} className="inline ml-1"/>بازگشایی</button>:<button type="button" onClick={()=>void finalize(true)} disabled={busy} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white"><Lock size={15} className="inline ml-1"/>نهایی‌سازی</button>}</div></div>
+       {current.expiry_date&&(()=>{const days=Math.ceil((Date.parse(current.expiry_date+'T00:00:00Z')-Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z'))/86400000);return <div className={'mt-3 rounded-xl p-3 text-sm '+(days<0?'bg-red-500/10 text-red-600':days<=30?'bg-amber-500/10 text-amber-700':'bg-[var(--surface-2)] app-muted')}> {days<0?'مجوز ثبت سفارش منقضی شده است.':days===0?'هشدار: اعتبار مجوز امروز به پایان می‌رسد.':days<=30?'هشدار: '+fa(days)+' روز تا انقضای مجوز باقی مانده است.':'تاریخ انقضای مجوز: '+isoToJalali(current.expiry_date)} <span className="block mt-1 text-xs">این هشدار صرفاً اطلاع‌رسانی است و هیچ محدودیتی در عملیات ایجاد نمی‌کند.</span></div>})()}
        {current.is_closed&&<div className="mt-3 rounded-xl bg-emerald-500/10 p-3 text-sm text-emerald-600">این ثبت سفارش نهایی شده و برای جلوگیری از ثبت بیش از سقف، اتصال یا اصلاح محموله‌ها قفل است.</div>}
        {(()=>{const r=reconciliationFor(current);const net=calculateRegistrationOrderCapacity(r.registered_net_weight_kg,r.shipped_net_weight_kg,r.external_allocated_net_weight_kg);const gross=calculateRegistrationOrderCapacity(r.registered_gross_weight_kg,r.shipped_gross_weight_kg,r.external_allocated_gross_weight_kg);const value=calculateRegistrationOrderCapacity(current.value_amount,r.shipped_value_amount,r.external_allocated_value_amount);return <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-xs app-muted">وزن خالص مجاز ثبت سفارش</div><b>{fa(net.registered)} kg</b></div>

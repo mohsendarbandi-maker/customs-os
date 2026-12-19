@@ -131,11 +131,11 @@ class FakeD1 implements RegistrationOrderD1Database {
   run(sql: string, values: unknown[], previousChanges = 0): number {
     this.queries.push({ sql, values });
     if (sql.startsWith('INSERT INTO registration_orders')) {
-      const [id, organizationId, caseId, orderNumber, orderDate, status, tariffCode, quantity, quantityUnit,
+      const [id, organizationId, caseId, orderNumber, orderDate, expiryDate, status, tariffCode, quantity, quantityUnit,
         valueAmount, currency, notes, createdAt, updatedAt, clientId, netWeight, grossWeight,
         bankName, bankBranch, bankBranchCode, paymentCode] = values;
       this.orders.push(baseOrder({
-        id, organization_id: organizationId, case_id: caseId, order_number: orderNumber, order_date: orderDate,
+        id, organization_id: organizationId, case_id: caseId, order_number: orderNumber, order_date: orderDate, expiry_date: expiryDate,
         status, tariff_code: tariffCode, quantity, quantity_unit: quantityUnit, value_amount: valueAmount,
         currency, notes, created_at: createdAt, updated_at: updatedAt, client_id: clientId,
         net_weight_kg: netWeight, gross_weight_kg: grossWeight, bank_name: bankName,
@@ -147,13 +147,13 @@ class FakeD1 implements RegistrationOrderD1Database {
       return 1;
     }
     if (sql.startsWith('UPDATE registration_orders SET case_id = COALESCE(case_id, ?), client_id')) {
-      const [caseId, clientId, orderNumber, orderDate, status, tariffCode, quantity, quantityUnit,
+      const [caseId, clientId, orderNumber, orderDate, expiryDate, status, tariffCode, quantity, quantityUnit,
         valueAmount, currency, notes, netWeight, grossWeight, bankName, bankBranch, bankCode,
         paymentCode, updatedAt, id, organizationId] = values;
       const row = this.orders.find(item => item.id === id && item.organization_id === organizationId);
       if (!row) return 0;
       Object.assign(row, {
-        case_id: row.case_id ?? caseId, client_id: clientId, order_number: orderNumber, order_date: orderDate, status,
+        case_id: row.case_id ?? caseId, client_id: clientId, order_number: orderNumber, order_date: orderDate, expiry_date: expiryDate, status,
         tariff_code: tariffCode, quantity, quantity_unit: quantityUnit, value_amount: valueAmount,
         currency, notes, net_weight_kg: netWeight, gross_weight_kg: grossWeight,
         bank_name: bankName, bank_branch: bankBranch, bank_branch_code: bankCode,
