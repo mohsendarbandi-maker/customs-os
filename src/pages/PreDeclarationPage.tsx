@@ -102,6 +102,16 @@ const resolveRegistrationOrderByNumber=async(rawValue:string,requestId:number)=>
  setBankResolving(true);
  setBankResolutionStatus('در حال جست‌وجوی سوابق همین شماره ثبت سفارش…');
  try{
+  if(cloudflareMode){
+   const response=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'?registrationOrderNo='+encodeURIComponent(number),{credentials:'same-origin',cache:'no-store'});
+   const payload=await response.json().catch(()=>({}));
+   if(!response.ok||!payload.ok)throw new Error(payload.error||'بازیابی ثبت سفارش از D1 ناموفق بود.');
+   const order=payload.registrationOrder as RegistrationOrderShared|null;
+   if(requestId!==resolutionRequestRef.current)return;
+   if(order){setRegistrationOrder(order);setBankResolutionStatus('ثبت سفارش و اطلاعات بانکی از Cloudflare D1 بازیابی شد.');}
+   else{setRegistrationOrder(null);setBankResolutionStatus('ثبت سفارش با این شماره در D1 پیدا نشد؛ ابتدا آن را در مدیریت ثبت سفارش‌ها ثبت کنید.');}
+   return;
+  }
   const fields='id,organization_id,case_id,client_id,order_number,order_date,status,tariff_code,quantity,quantity_unit,value_amount,currency,notes,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed,closed_at';
   const[{data:orders,error:orderError},{data:historyRows,error:historyError}]=await Promise.all([
    supabase.from('registration_orders').select(fields).eq('organization_id',organizationId).in('order_number',variants).limit(5),
