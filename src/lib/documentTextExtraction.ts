@@ -42,8 +42,10 @@ export async function extractDocumentText(
 
   const getOcrWorker = async () => {
     if (!worker) {
-      onProgress('متن PDF قابل‌خواندن نیست؛ OCR فارسی و انگلیسی فعال می‌شود…');
+      onProgress('متن PDF قابل‌خواندن نیست؛ دریافت موتور OCR و داده‌های زبان فارسی و انگلیسی آغاز می‌شود…');
       const ocrAssetBase = new URL('/ocr', window.location.origin).toString();
+      // npm pretest/prebuild copies the pinned worker, WASM core and Persian/English
+      // trained data into public/ocr; the service worker caches these same-origin assets.
       worker = await createWorker('fas+eng', 1, {
         workerPath: new URL('/ocr/worker.min.js', window.location.origin).toString(),
         langPath: ocrAssetBase,

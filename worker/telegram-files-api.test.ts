@@ -109,6 +109,31 @@ describe('Cloudflare Telegram file recovery', () => {
     expect(db.queries[0].values).toEqual(['org-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a', 'asset-a']);
   });
 
+  it('retries a transient Telegram getFile network failure and returns a stage-specific error', async () => {
+    const db = new FakeD1();
+    db.row = stored;
+    let lookupCalls = 0;
+    const fetcher: typeof fetch = async (input) => {
+      if (String(input).endsWith('/getFile')) {
+        lookupCalls += 1;
+        throw new TypeError('network unavailable');
+      }
+      return new Response('unexpected');
+    };
+    const response = await handleTelegramFileDownload(
+      request(), { MIGRATION_DB: db, TELEGRAM_BOT_TOKEN: 'test-token' },
+      new URL('https://staging.example/api/files/file-a/download'), profile, fetcher,
+    );
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      error: 'TELEGRAM_LOOKUP_UNAVAILABLE',
+      retryable: true,
+      stage: 'telegram_get_file',
+    });
+    expect(lookupCalls).toBe(2);
+  });
+
   it('does not query D1 for cross-origin download requests', async () => {
     const db = new FakeD1();
     const response = await handleTelegramFileDownload(
