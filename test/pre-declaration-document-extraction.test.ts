@@ -19,6 +19,12 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(api).toContain('FROM shipment_documents d WHERE d.shipment_id=? AND d.organization_id=?');
   expect(api).toContain('FROM registration_orders');
  });
+ it('uses a Jalali issue date and always fills an empty bill of lading from stage 1',()=>{
+  expect(source).toContain("['regDate','تاریخ صدور ثبت سفارش']");
+  expect(source).toContain('gregorianOrderDateToJalali(linkedOrder?.order_date)');
+  expect(source).toContain("تاریخ صدور ثبت سفارش: '+v('regDate')");
+  expect(source).toContain('billOfLading:previous.billOfLading||s.bill_of_lading_no||');
+ });
  it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and runs local OCR',()=>{
   expect(source).toContain('const processDocs=docs.filter(d=>Boolean(d.file_asset_id))');
   expect(source).toContain("'/api/files/'+encodeURIComponent(d.file_asset_id)+'/download'");
