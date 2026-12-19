@@ -6,3 +6,5 @@
 export const UNIVERSAL_FILE_PICKER_ENABLED = import.meta.env.VITE_FEATURE_UNIVERSAL_FILE_PICKER === 'true';
 
 export const PDF_STUDIO_STAMP_PICKER_ENABLED = import.meta.env.VITE_FEATURE_PDF_STUDIO_STAMP_PICKER === 'true';
+
+export const PDF_STUDIO_SAMPLE_PICKER_ENABLED = import.meta.env.VITE_FEATURE_PDF_STUDIO_SAMPLE_PICKER === 'true';

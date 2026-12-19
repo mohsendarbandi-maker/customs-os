@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilePicker, type FilePickerHandle } from '../components/FilePicker';
-import { UNIVERSAL_FILE_PICKER_ENABLED, PDF_STUDIO_STAMP_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
+import { UNIVERSAL_FILE_PICKER_ENABLED, PDF_STUDIO_STAMP_PICKER_ENABLED, PDF_STUDIO_SAMPLE_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
 import {
   ArrowDown, ArrowUp, Check, ChevronLeft, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
 } from 'lucide-react';
@@ -98,6 +98,7 @@ export const PdfStudioPage: React.FC = () => {
   const imageRef = useRef<HTMLInputElement>(null);
   const imagePickerRef = useRef<FilePickerHandle | null>(null);
   const sampleInputRef = useRef<HTMLInputElement>(null);
+  const samplePickerRef = useRef<FilePickerHandle | null>(null);
   const sourcePdfs = useRef(new Map<string, PDFDocument>());
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [pages, setPages] = useState<PageItem[]>([]);
@@ -1618,7 +1619,14 @@ export const PdfStudioPage: React.FC = () => {
               <div className="mt-4 grid gap-3 md:grid-cols-2">
                 <div className="space-y-2">
                   <label className="block text-xs font-bold">فایل نمونه PDF یا تصویر</label>
-                  <input ref={sampleInputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" onChange={(event) => setSampleFile(event.currentTarget.files?.[0] || null)} className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-2 text-xs file:ml-3 file:rounded-lg file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:text-white"/>
+                  {PDF_STUDIO_SAMPLE_PICKER_ENABLED ? (
+                    <FilePicker ref={samplePickerRef} accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple={false} allowPageSelection={false} initialOutputMode="original" onFilesSelected={(files) => setSampleFile(files[0] || null)}/>
+                  ) : (
+                    <input ref={sampleInputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" onChange={(event) => {
+                      setSampleFile(event.currentTarget.files?.[0] || null);
+                      event.currentTarget.value = '';
+                    }} className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-2 text-xs file:ml-3 file:rounded-lg file:border-0 file:bg-blue-600 file:px-3 file:py-2 file:text-white"/>
+                  )}
                   <div className="text-[11px] text-[var(--muted)]">{sampleFile ? sampleFile.name + ' · ' + formatSize(sampleFile.size) : 'نمونه را فقط برای تحلیل انتخاب کن؛ فایل اصلی به سرور ارسال نمی‌شود.'}</div>
                 </div>
                 <div className="space-y-2">
