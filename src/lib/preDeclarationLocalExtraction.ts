@@ -3,7 +3,7 @@ type Rule = { key:string; labels:RegExp[] };
 const rules:Rule[]=[
  {key:'vesselType',labels:[/نوع\s*کشتی/i,/vessel\s*type/i]},
  {key:'regNumber',labels:[/شماره\s*ثبت\s*سفارش/i,/registration\s*order(?:\s*(?:no|number))?/i]},
- {key:'regDate',labels:[/تاریخ\s*(?:صدور|ثبت)\s*ثبت?\s*سفارش/i,/registration\s*(?:order\s*)?(?:issue\s*)?date/i]},
+ {key:'regDate',labels:[/تاریخ\s*(?:صدور\s*ثبت|ثبت)\s*سفارش/i,/registration\s*(?:order\s*)?(?:issue\s*)?date/i]},
  {key:'packageCount',labels:[/تعداد\s*(?:بسته|کالا|کل)?/i,/quantity/i,/packages?/i,/package\s*count/i,/qty/i]},
  {key:'warehouseReceiptNo',labels:[/شماره\s*قبض\s*انبار/i,/warehouse\s*receipt(?:\s*(?:no|number))?/i]},
  {key:'warehouseReceiptDate',labels:[/تاریخ\s*قبض\s*انبار/i,/warehouse\s*receipt\s*date/i]},
