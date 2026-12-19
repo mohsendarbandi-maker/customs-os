@@ -24,6 +24,7 @@ import './styles/mobile-native-chat-viewport-fix-2026.css';
 import './styles/mobile-route-polish-2026.css';
 import './styles/mobile-bottom-anchored-shell-2026.css';
 import './styles/reminders-timeline.css';
+import './styles/jalali-date-picker-fix.css';
 import { startOfflineQueue } from './lib/offlineQueue';
 import { registerSW } from 'virtual:pwa-register';
 
