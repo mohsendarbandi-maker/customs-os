@@ -5,6 +5,7 @@ import path from 'node:path';
 const source=fs.readFileSync(path.resolve(__dirname,'../src/pages/PreDeclarationPage.tsx'),'utf8');
 const api=fs.readFileSync(path.resolve(__dirname,'../worker/pre-declaration-api.ts'),'utf8');
 const extraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarationLocalExtraction.ts'),'utf8');
+const extractionRuntime=fs.readFileSync(path.resolve(__dirname,'../src/lib/documentTextExtraction.ts'),'utf8');
 const documentsPage=fs.readFileSync(path.resolve(__dirname,'../src/pages/CustomsDocumentManagerPage.tsx'),'utf8');
 
 describe('stage 2 document extraction on Cloudflare D1',()=>{
@@ -20,9 +21,14 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(api).toContain('FROM registration_orders');
  });
  it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and runs local OCR',()=>{
-  expect(source).toContain('const processDocs=docs.filter(d=>Boolean(d.file_asset_id))');
-  expect(source).toContain("'/api/files/'+encodeURIComponent(d.file_asset_id)+'/download'");
+  expect(source).toContain('const processDocs=selectedDocuments.filter(document=>Boolean(document.file_asset_id))');
+  expect(source).toContain("'/api/files/'+encodeURIComponent(document.file_asset_id||'')+'/download'");
   expect(source).toContain('extractDocumentText(file,setStatus)');
+  expect(source).toContain("extractDocumentText(file,setStatus,{forceOcr:true})");
+  expect(extractionRuntime).toContain('verifyLocalOcrAssets');
+  expect(extractionRuntime).toContain("workerBlobURL: false");
+  expect(source).toContain('تاریخ صدور ثبت سفارش (شمسی)');
+  expect(source).toContain('billOfLading:saved.bill_of_lading||s.bill_of_lading_no||');
   expect(source).toContain('parsePreDeclarationDocumentText(documentText)');
   expect(source).not.toContain('ai-assistant');
   expect(source).not.toContain('supabase.storage');

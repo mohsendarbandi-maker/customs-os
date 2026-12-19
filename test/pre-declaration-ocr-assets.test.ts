@@ -9,9 +9,13 @@ const serviceWorker=fs.readFileSync(path.join(root,'src/sw.ts'),'utf8');
 
 describe('self-hosted Persian and English OCR runtime',()=>{
   it('loads OCR worker, core and language data from the same origin',()=>{
-    expect(extractor).toContain("new URL('/ocr/worker.min.js', window.location.origin)");
-    expect(extractor).toContain('langPath: ocrAssetBase');
-    expect(extractor).toContain('corePath: ocrAssetBase');
+    expect(extractor).toContain("new URL('/ocr/', window.location.origin)");
+    expect(extractor).toContain("new URL('worker.min.js', ocrRoot).toString()");
+    expect(extractor).toContain('const langPath = ocrRoot.replace');
+    expect(extractor).toContain('langPath,');
+    expect(extractor).toContain('corePath: ocrRoot');
+    expect(extractor).toContain('workerBlobURL: false');
+    expect(extractor).toContain('verifyLocalOcrAssets');
     expect(extractor).not.toContain('cdn.jsdelivr.net');
     expect(extractor).not.toContain('tessdata.projectnaptha.com');
   });
