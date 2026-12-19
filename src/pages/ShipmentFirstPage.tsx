@@ -387,14 +387,33 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setExtractingBillOfLadingId(document.id);
    setMessage(document.sizeBytes<=LOCAL_AI_DOCUMENT_LIMIT?'بارنامه مستقیماً از فایل انتخاب‌شده در مرورگر برای استخراج فرستاده می‌شود؛ ذخیره سایت هم مستقل ادامه دارد...':'فایل بزرگ است؛ پس از تکمیل ذخیره امن سایت، استخراج از نسخه ذخیره‌شده انجام می‌شود...');
    try{
-    const localDocumentData=document.sizeBytes<=LOCAL_AI_DOCUMENT_LIMIT?await fileToBase64(document.file):'';
+    const selectedPdfBytes=document.pageSelection?.length
+     ?await createSelectedPdfBytes(document.file,document.pageSelection)
+     :null;
+    let selectedPdfFile:File|null=null;
+    if(selectedPdfBytes){
+     const outputBuffer=new ArrayBuffer(selectedPdfBytes.byteLength);
+     new Uint8Array(outputBuffer).set(selectedPdfBytes);
+     const safeBase=document.name.replace(/\.pdf$/i,'').replace(/[\\/:*?"<>|]/g,'_').slice(0,100)||'bill-of-lading';
+     selectedPdfFile=new File([outputBuffer],safeBase+'-selected-pages.pdf',{type:'application/pdf'});
+    }
+    const extractionFile=selectedPdfFile||document.file;
+    const localDocumentData=extractionFile.size<=LOCAL_AI_DOCUMENT_LIMIT?await fileToBase64(extractionFile):'';
+    if(document.pageSelection?.length&&!localDocumentData){
+     throw new Error('حجم صفحات انتخاب‌شده هنوز بیش از ۴ مگابایت است؛ تعداد صفحات کمتری را انتخاب کنید. فایل اصلی بدون تغییر در فایل‌منیجر باقی می‌ماند.');
+    }
     if(!localDocumentData&&(document.uploadStatus!=='ready'||!document.storagePath))throw new Error('فایل بیش از ۴ مگابایت است؛ ابتدا صبر کن ذخیره امن سایت کامل شود.');
+    const selectedOriginalPageNumbers=document.pageSelection?.map(page=>page.pageNumber)||[];
     const {data,error}=await invokeEdgeFunction('ai-assistant',{body:{
-     query:'از تمام صفحات فایل بارنامه انتخاب‌شده اطلاعات واقعی موردنیاز برای ثبت محموله دریایی را استخراج کن. هیچ داده‌ای را حدس نزن. اگر فیلدی در سند وجود ندارد، مقدار آن را خالی برگردان. اعداد و شناسه‌ها را دقیقاً مطابق سند حفظ کن.',
+     query:document.pageSelection?.length
+      ?'فقط صفحات انتخاب‌شده از فایل بارنامه را برای ثبت محموله دریایی تحلیل کن. صفحات انتخابی از فایل اصلی کپی شده‌اند؛ هیچ داده‌ای را حدس نزن و مقادیر را دقیق مطابق سند برگردان.'
+      :'از تمام صفحات فایل بارنامه انتخاب‌شده اطلاعات واقعی موردنیاز برای ثبت محموله دریایی را استخراج کن. هیچ داده‌ای را حدس نزن. اگر فیلدی در سند وجود ندارد، مقدار آن را خالی برگردان. اعداد و شناسه‌ها را دقیقاً مطابق سند حفظ کن.',
      extract_fields:true,shipment_extract:true,
       ...(localDocumentData?{document_data:localDocumentData}:{document_storage_path:document.storagePath}),
-     document_mime_type:document.mimeType,document_size_bytes:document.sizeBytes,
-     page_context:'ثبت محموله جدید - استخراج از فایل انتخاب‌شده در مرورگر و نسخه امن Storage'
+     document_mime_type:'application/pdf',document_size_bytes:extractionFile.size,
+     page_context:document.pageSelection?.length
+      ?'ثبت محموله جدید - صفحات اصلی انتخاب‌شده: '+selectedOriginalPageNumbers.join(', ')
+      :'ثبت محموله جدید - استخراج از فایل انتخاب‌شده در مرورگر و نسخه امن Storage'
     }});
     if(error)throw error;
     const raw=String(data?.answer||'').replace(/^\`\`\`(?:json)?/i,'').replace(/\`\`\`$/,'').trim();
