@@ -153,6 +153,8 @@ export const FileManagerPage: React.FC = () => {
   const [activePageDraftId, setActivePageDraftId] = useState('');
   const [pageSelectorPages, setPageSelectorPages] = useState<PdfPageSelectorItem[]>([]);
   const [pageSelectorBusy, setPageSelectorBusy] = useState(false);
+  const [pageSelectorInitialSelection, setPageSelectorInitialSelection] = useState<PdfPageSelectionEntry[]>([]);
+  const [pageOrderTouched, setPageOrderTouched] = useState(false);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
@@ -185,6 +187,7 @@ export const FileManagerPage: React.FC = () => {
   const [deletingKnowledgeSourceId, setDeletingKnowledgeSourceId] = useState<string | null>(null);
   const signedStorageUrlCache = useRef(new Map<string, { url: string; expiresAt: number }>());
   const directoryInput = useRef<HTMLInputElement | null>(null);
+  const manualFileInput = useRef<HTMLInputElement | null>(null);
 
   const currentFolder = useMemo(
     () => folders.find((folder) => folder.id === selectedFolderId) || null,
