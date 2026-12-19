@@ -29,6 +29,22 @@ describe('self-hosted Persian and English OCR runtime',()=>{
     expect(assetScript).toContain("lang+'.traineddata.gz'");
   });
 
+  it('prepares every required local OCR runtime asset from the pinned packages',()=>{
+    const assets=path.join(root,'public','ocr');
+    for(const name of [
+      'worker.min.js',
+      'tesseract-core.wasm.js','tesseract-core.wasm',
+      'tesseract-core-simd.wasm.js','tesseract-core-simd.wasm',
+      'tesseract-core-lstm.wasm.js','tesseract-core-lstm.wasm',
+      'tesseract-core-simd-lstm.wasm.js','tesseract-core-simd-lstm.wasm',
+      'eng.traineddata.gz','fas.traineddata.gz',
+    ]){
+      const asset=path.join(assets,name);
+      expect(fs.existsSync(asset),name+' must be copied to public/ocr').toBe(true);
+      expect(fs.statSync(asset).size,name+' must not be empty').toBeGreaterThan(1024);
+    }
+  });
+
   it('caches same-origin OCR assets for repeat and offline extraction',()=>{
     expect(serviceWorker).toContain("cacheName:'customs-os-ocr-v1'");
     expect(serviceWorker).toContain("url.pathname.startsWith('/ocr/')");
