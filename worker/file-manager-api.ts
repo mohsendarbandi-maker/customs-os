@@ -125,7 +125,7 @@ const canModifyStructure = (profile: FileManagerApiProfile) =>
 const canEditFiles = (profile: FileManagerApiProfile) =>
   EDIT_ROLES.has(profile.role);
 
-const FILE_MANAGER_JSON_BODY_MAX_BYTES = 256 * 1024;
+const FILE_MANAGER_JSON_BODY_MAX_BYTES = 512 * 1024;
 
 const readBody = async (request: Request): Promise<Record<string, unknown> | null> => {
   const declaredLength = Number(request.headers.get('content-length') || 0);
