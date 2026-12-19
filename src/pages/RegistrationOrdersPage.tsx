@@ -44,6 +44,7 @@ const blank:Form={order_number:'',client_id:'',order_date:'',expiry_date:'',stat
 const digits=(value:string)=>String(value||'').replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const number=(value:string)=>{const raw=digits(value).replace(/[٬,\s]/g,'');if(!raw)return null;const parsed=Number(raw);return Number.isFinite(parsed)?parsed:null};
 const fa=(value:number|string|null|undefined)=>value==null?'—':new Intl.NumberFormat('fa-IR',{maximumFractionDigits:3}).format(Number(value));
+const expiryDays=(value:string|null|undefined)=>{if(!value)return null;const date=Date.parse(value.slice(0,10)+'T00:00:00Z');if(!Number.isFinite(date))return null;return Math.ceil((date-Date.parse(new Date().toISOString().slice(0,10)+'T00:00:00Z'))/86400000)};
 const currencies=[['IRR','ریال'],['USD','دلار آمریکا'],['EUR','یورو'],['AED','درهم'],['CNY','یوان'],['RUB','روبل'],['GBP','پوند'],['CHF','فرانک سوئیس'],['TRY','لیر ترکیه']];
 const statuses=[['pending','در انتظار'],['received','دریافت شده'],['verified','تأیید شده'],['used','استفاده شده'],['cancelled','لغو شده']];
 const inputClass='w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm';
@@ -237,7 +238,7 @@ export const RegistrationOrdersPage:React.FC=()=>{
      <div className="space-y-2">{orders.map(order=><button key={order.id} type="button" onClick={()=>selectOrder(order)} className={'w-full rounded-xl border p-3 text-right '+(selected===order.id?'border-[var(--primary)] bg-[var(--surface-2)]':'app-border')}>
       <div className="flex items-center justify-between gap-2"><b dir="ltr">{order.order_number}</b>{order.is_closed?<span className="text-[10px] text-emerald-600">نهایی شده</span>:<span className="text-[10px] app-muted">باز</span>}</div>
       <div className="mt-1 text-xs app-muted">{clientName(order.client_id)} · {statuses.find(x=>x[0]===order.status)?.[1]||order.status}</div>
-      <div className="mt-2 text-[11px] app-muted">{fa(reconciliation.find(r=>r.registration_order_id===order.id)?.shipment_count||0)} محموله متصل</div>
+      <div className="mt-2 text-[11px] app-muted">{fa(reconciliation.find(r=>r.registration_order_id===order.id)?.shipment_count||0)} محموله متصل</div>{expiryDays(order.expiry_date)!=null&&<div className={"mt-2 text-[11px] font-bold "+(expiryDays(order.expiry_date)!<0?"text-red-600":expiryDays(order.expiry_date)!<=30?"text-amber-600":"app-muted")}>{expiryDays(order.expiry_date)!<0?"منقضی‌شده":expiryDays(order.expiry_date)===0?"انقضا امروز":"انقضا: "+fa(expiryDays(order.expiry_date)) + " روز دیگر"}</div>}
      </button>)}{!orders.length&&<div className="rounded-xl border border-dashed app-border p-6 text-center text-sm app-muted">هنوز ثبت سفارشی تعریف نشده است.</div>}</div>
     </section>
     <section className="space-y-4">
