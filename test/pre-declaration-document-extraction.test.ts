@@ -32,7 +32,7 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(api).toContain('UPDATE shipment_documents SET extraction_status');
   expect(api).toContain('UPDATE customs_documents SET extraction=');
   expect(api).toContain('INSERT INTO shipment_document_extractions');
-  expect(api).toContain('ON CONFLICT(organization_id,shipment_id,document_id,field_key)');
+  expect(api).toContain('DELETE FROM shipment_document_extractions WHERE organization_id=? AND shipment_id=? AND document_id=? AND field_key=?');
  });
  it('parses Persian and English receipt labels without overwriting manually entered values',()=>{
   expect(extraction).toContain('warehouseReceiptNo');
