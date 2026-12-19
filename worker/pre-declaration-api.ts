@@ -43,7 +43,7 @@ const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registr
   const rows=await db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE organization_id=? AND order_number IN ('+marks+') ORDER BY created_at DESC LIMIT 5').bind(org,...variants).all<Record<string,unknown>>();
   master=rows.results[0]||null;
  }
- const history=await db.prepare('SELECT bank_name,bank_branch,bank_branch_code,lc_number AS payment_instrument_code FROM shipment_customs_data WHERE organization_id=? AND registration_order_no IN ('+marks+') ORDER BY updated_at DESC LIMIT 100').bind(org,...variants).all<Record<string,unknown>>();
+ const history=await db.prepare('SELECT bank_name,bank_branch,bank_branch_code,lc_number AS payment_instrument_code,updated_at FROM shipment_customs_data WHERE organization_id=? AND registration_order_no IN ('+marks+') ORDER BY updated_at DESC LIMIT 100').bind(org,...variants).all<Record<string,unknown>>();
  const normalizeHistoryValue=(value:unknown,key:string)=>{
   let result=String(value||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim().toLocaleLowerCase('fa');
   if(key==='bank_name')result=result.replace(/^بانک\s+/u,'');
