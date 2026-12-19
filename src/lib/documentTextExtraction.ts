@@ -19,14 +19,77 @@ export function normalizeDocumentText(value: string, maxChars = 26_000): string 
 }
 
 type Progress = (message: string) => void;
+export type DocumentTextExtractionOptions = { forceOcr?: boolean };
+
+const OCR_ASSET_NAMES = [
+  'worker.min.js',
+  'tesseract-core.wasm.js',
+  'tesseract-core.wasm',
+  'tesseract-core-simd.wasm.js',
+  'tesseract-core-simd.wasm',
+  'tesseract-core-lstm.wasm.js',
+  'tesseract-core-lstm.wasm',
+  'tesseract-core-simd-lstm.wasm.js',
+  'tesseract-core-simd-lstm.wasm',
+  'fas.traineddata.gz',
+  'eng.traineddata.gz',
+] as const;
+
+let ocrAssetsCheck: Promise<void> | null = null;
 
 /**
- * Local fallback for documents that the AI provider cannot read.
- * Extracts embedded PDF text first and OCRs scanned pages/images with Persian + English.
+ * Tesseract must be fully self-hosted: the worker, all compatible WebAssembly
+ * cores, and both language models are served from this same origin. Validate
+ * them before starting OCR so a missing asset produces an actionable error
+ * instead of an opaque WebWorker rejection.
+ */
+export async function verifyLocalOcrAssets(): Promise<void> {
+  if (!ocrAssetsCheck) {
+    ocrAssetsCheck = (async () => {
+      for (const name of OCR_ASSET_NAMES) {
+        const url = new URL('/ocr/' + name, window.location.origin).toString();
+        let response = await fetch(url, {
+          method: 'HEAD',
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+
+        if (response.status === 405 || response.status === 501) {
+          response = await fetch(url, {
+            method: 'GET',
+            headers: { Range: 'bytes=0-0' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          await response.body?.cancel().catch(() => undefined);
+        }
+
+        if (!response.ok) {
+          throw new Error('فایل OCR روی سایت پیدا نشد: /ocr/' + name + ' (HTTP ' + response.status + '). نسخهٔ برنامه را تازه‌سازی کنید و دوباره تلاش کنید.');
+        }
+        const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+        if (contentType.includes('text/html')) {
+          throw new Error('به‌جای فایل OCR، صفحهٔ وب دریافت شد: /ocr/' + name + '. فایل‌های OCR در نسخهٔ سایت کامل منتشر نشده‌اند.');
+        }
+        await response.body?.cancel().catch(() => undefined);
+      }
+    })().catch((error) => {
+      ocrAssetsCheck = null;
+      throw error;
+    });
+  }
+  return ocrAssetsCheck;
+}
+
+/**
+ * Extract embedded PDF text first. For scanned or low-text PDF pages, render
+ * the page and run Persian + English OCR. forceOcr is a second-pass fallback
+ * for PDFs whose hidden text layer exists but contains no useful customs fields.
  */
 export async function extractDocumentText(
   file: File,
   onProgress: Progress = () => undefined,
+  options: DocumentTextExtractionOptions = {},
 ): Promise<string> {
   const mime = String(file.type || '').toLowerCase();
   const name = String(file.name || '').toLowerCase();
@@ -34,7 +97,7 @@ export async function extractDocumentText(
   const isImage = mime.startsWith('image/') || /\.(png|jpe?g|webp|tiff?)$/.test(name);
 
   if (!isPdf && !isImage) {
-    throw new Error('قالب این سند برای استخراج متن پشتیبانی نمی‌شود.');
+    throw new Error('قالب این سند برای استخراج متن پشتیبانی نمی‌شود. فقط PDF و تصویر پشتیبانی می‌شود.');
   }
 
   let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
@@ -42,13 +105,34 @@ export async function extractDocumentText(
 
   const getOcrWorker = async () => {
     if (!worker) {
-      onProgress('متن PDF قابل‌خواندن نیست؛ OCR فارسی و انگلیسی فعال می‌شود…');
-      const ocrAssetBase = new URL('/ocr', window.location.origin).toString();
-      worker = await createWorker('fas+eng', 1, {
-        workerPath: new URL('/ocr/worker.min.js', window.location.origin).toString(),
-        langPath: ocrAssetBase,
-        corePath: ocrAssetBase,
-      });
+      onProgress('در حال بررسی فایل‌های OCR فارسی و انگلیسی روی سایت…');
+      await verifyLocalOcrAssets();
+      onProgress('در حال راه‌اندازی OCR فارسی و انگلیسی روی همین دستگاه…');
+      const ocrRoot = new URL('/ocr/', window.location.origin).toString();
+      const langPath = ocrRoot.replace(/\/$/, '');
+      try {
+        worker = await createWorker('fas+eng', 1, {
+          workerPath: new URL('worker.min.js', ocrRoot).toString(),
+          langPath,
+          corePath: ocrRoot,
+          workerBlobURL: false,
+          cachePath: 'customs-os-ocr-v1',
+          logger: (event) => {
+            if (event.status === 'loading language traineddata') {
+              const percentage = Math.round((event.progress || 0) * 100);
+              onProgress('در حال بارگیری مدل زبان فارسی و انگلیسی OCR… ' + percentage + '٪');
+            } else if (event.status === 'initializing tesseract') {
+              onProgress('در حال آماده‌سازی موتور OCR…');
+            }
+          },
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        if (/fetch|network|traineddata|tesseractcore|worker/i.test(detail)) {
+          throw new Error('موتور OCR در مرورگر بارگیری نشد: ' + detail + ' صفحه را تازه‌سازی کنید؛ اگر خطا تکرار شد، متن همین پیام را برای پشتیبانی بفرستید.');
+        }
+        throw new Error('راه‌اندازی OCR ناموفق بود: ' + detail);
+      }
     }
     return worker;
   };
@@ -64,30 +148,37 @@ export async function extractDocumentText(
       for (let pageNumber = 1; pageNumber <= pageLimit; pageNumber += 1) {
         onProgress('در حال بررسی صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
         const page = await pdf.getPage(pageNumber);
-        const content = await page.getTextContent();
-        const pageText = content.items
+        const textContent = await page.getTextContent();
+        const pageText = textContent.items
           .map((item: any) => typeof item.str === 'string' ? item.str : '')
           .filter(Boolean)
           .join(' ')
           .trim();
 
-        if (pageText.length >= 80) {
-          chunks.push('[صفحه ' + pageNumber + ']\n' + pageText);
-        } else {
-          if (pageText) chunks.push('[صفحه ' + pageNumber + ' · متن محدود]\\n' + pageText);
-          const viewport = page.getViewport({ scale: 1.35 });
+        if (pageText.length >= 12) {
+          chunks.push('[صفحه ' + pageNumber + ' · متن PDF]\n' + pageText);
+        }
+
+        const shouldRunOcr = options.forceOcr === true || pageText.length < 80;
+        if (shouldRunOcr) {
+          onProgress('در حال آماده‌سازی تصویر صفحه ' + pageNumber + ' برای OCR…');
+          const viewport = page.getViewport({ scale: 1.6 });
           const canvas = document.createElement('canvas');
           canvas.width = Math.ceil(viewport.width);
           canvas.height = Math.ceil(viewport.height);
-          const context = canvas.getContext('2d');
-          if (!context) throw new Error('ساخت تصویر صفحه PDF برای OCR ناموفق بود.');
-          await page.render({ canvasContext: context, viewport }).promise;
-          const ocr = await getOcrWorker();
-          const result = await ocr.recognize(canvas);
-          const text = String(result.data?.text || '').trim();
-          if (text) chunks.push('[صفحه ' + pageNumber + ' · OCR]\n' + text);
-          canvas.width = 0;
-          canvas.height = 0;
+          try {
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('ساخت تصویر صفحه PDF برای OCR ناموفق بود.');
+            await page.render({ canvasContext: context, viewport }).promise;
+            const ocr = await getOcrWorker();
+            onProgress('در حال OCR صفحه ' + pageNumber + ' به فارسی و انگلیسی…');
+            const result = await ocr.recognize(canvas);
+            const recognized = String(result.data?.text || '').trim();
+            if (recognized) chunks.push('[صفحه ' + pageNumber + ' · OCR]\n' + recognized);
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
         }
 
         if (chunks.join('\n').length >= 26_000) break;
@@ -99,8 +190,8 @@ export async function extractDocumentText(
       onProgress('در حال OCR تصویر سند…');
       const ocr = await getOcrWorker();
       const result = await ocr.recognize(file);
-      const text = String(result.data?.text || '').trim();
-      if (text) chunks.push(text);
+      const recognized = String(result.data?.text || '').trim();
+      if (recognized) chunks.push(recognized);
     }
   } finally {
     if (worker) await worker.terminate();
