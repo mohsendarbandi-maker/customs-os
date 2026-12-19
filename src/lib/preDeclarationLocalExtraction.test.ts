@@ -11,6 +11,7 @@ describe('pre-declaration local document extraction',()=>{
    'وزن خالص: ۱۸۵۰۰ KG',
    'وزن ناخالص: ۱۹۲۰۰ KG',
    'کد تعرفه کالا: ۷۲۰۸۳۹۰۰',
+   'کد ساتا: SATA-98765',
    'شرح کالا: ورق گرم فولادی',
   ].join('\n'));
   expect(result).toMatchObject({
@@ -21,6 +22,7 @@ describe('pre-declaration local document extraction',()=>{
    netWeight:'18500 KG',
    grossWeight:'19200 KG',
    tariffCode:'72083900',
+   sataCode:'SATA-98765',
    cargoDescription:'ورق گرم فولادی',
   });
  });
