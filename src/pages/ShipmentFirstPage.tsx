@@ -506,7 +506,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
         tags:staged.tags,operationSections:staged.operationSections,idempotencyKey,
        });
        if(staged.pageSelection?.length){
-        await saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId,staged.pageSelection);
+        await saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId,'shipment-registration',staged.pageSelection);
        }
        linked++;completedIds.push(staged.id);
       }catch(uploadError:any){failed.push(staged.name+': '+(uploadError?.message||'آرشیو فایل ناموفق بود.'));}
