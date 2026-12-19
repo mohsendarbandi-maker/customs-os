@@ -78,8 +78,8 @@ const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,
  ).bind(shipmentId,profile.organization_id).first<Record<string,unknown>>();
  if(!shipment)return null;
  const [canonical,legacy,saved,offices,order]=await Promise.all([
-  db.prepare("SELECT d.id,d.shipment_id,d.document_name,d.original_file_name,d.storage_path,d.mime_type,d.file_size_bytes AS size_bytes,d.storage_backend,COALESCE(d.file_asset_id,(SELECT COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) FROM file_manager_files f WHERE f.organization_id=d.organization_id AND (f.shipment_document_id=d.id OR f.customs_document_id=d.id) AND COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) IS NOT NULL AND EXISTS (SELECT 1 FROM file_locations fl WHERE fl.organization_id=f.organization_id AND fl.file_asset_id=COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) AND fl.availability_status='available') ORDER BY CASE WHEN COALESCE(f.is_archived,0)=0 THEN 0 ELSE 1 END,f.created_at DESC LIMIT 1)) AS file_asset_id,d.folder_id,d.created_at,d.extraction_status,d.extraction_error FROM shipment_documents d WHERE d.shipment_id=? AND d.organization_id=? AND COALESCE(d.is_archived,0)=0 ORDER BY d.created_at ASC").bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
-  db.prepare("SELECT d.id,d.shipment_id,d.display_name,d.original_name,d.storage_path,d.mime_type,d.size_bytes,d.storage_backend,COALESCE(d.file_asset_id,(SELECT COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) FROM file_manager_files f WHERE f.organization_id=d.organization_id AND (f.customs_document_id=d.id OR f.shipment_document_id=d.id) AND COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) IS NOT NULL AND EXISTS (SELECT 1 FROM file_locations fl WHERE fl.organization_id=f.organization_id AND fl.file_asset_id=COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) AND fl.availability_status='available') ORDER BY CASE WHEN COALESCE(f.is_archived,0)=0 THEN 0 ELSE 1 END,f.created_at DESC LIMIT 1)) AS file_asset_id,d.folder_id,d.created_at,d.extraction AS extraction_json FROM customs_documents d WHERE d.shipment_id=? AND d.organization_id=? AND COALESCE(d.is_archived,0)=0 ORDER BY d.created_at ASC").bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
+  db.prepare("SELECT d.id,d.shipment_id,d.document_name,d.original_file_name,d.storage_path,d.mime_type,d.file_size_bytes AS size_bytes,d.document_type,d.document_number,d.issue_date,d.issue_date_shamsi,d.invoice_amount,d.invoice_currency,d.tags,d.operation_sections,d.storage_backend,COALESCE(d.file_asset_id,(SELECT COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) FROM file_manager_files f WHERE f.organization_id=d.organization_id AND (f.shipment_document_id=d.id OR f.customs_document_id=d.id) AND COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) IS NOT NULL AND EXISTS (SELECT 1 FROM file_locations fl WHERE fl.organization_id=f.organization_id AND fl.file_asset_id=COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) AND fl.availability_status='available') ORDER BY CASE WHEN COALESCE(f.is_archived,0)=0 THEN 0 ELSE 1 END,f.created_at DESC LIMIT 1)) AS file_asset_id,d.folder_id,d.created_at,d.extraction_status,d.extraction_error FROM shipment_documents d WHERE d.shipment_id=? AND d.organization_id=? AND COALESCE(d.is_archived,0)=0 ORDER BY d.created_at ASC").bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
+  db.prepare("SELECT d.id,d.shipment_id,d.display_name,d.original_name,d.storage_path,d.mime_type,d.size_bytes,d.document_type,d.document_number,d.issue_date,d.issue_date_shamsi,d.invoice_amount,d.currency,d.status,d.tags,d.storage_backend,COALESCE(d.file_asset_id,(SELECT COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) FROM file_manager_files f WHERE f.organization_id=d.organization_id AND (f.customs_document_id=d.id OR f.shipment_document_id=d.id) AND COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) IS NOT NULL AND EXISTS (SELECT 1 FROM file_locations fl WHERE fl.organization_id=f.organization_id AND fl.file_asset_id=COALESCE(f.file_asset_id,json_extract(f.metadata,'$.legacyArchiveFileAssetId')) AND fl.availability_status='available') ORDER BY CASE WHEN COALESCE(f.is_archived,0)=0 THEN 0 ELSE 1 END,f.created_at DESC LIMIT 1)) AS file_asset_id,d.folder_id,d.created_at,d.extraction AS extraction_json FROM customs_documents d WHERE d.shipment_id=? AND d.organization_id=? AND COALESCE(d.is_archived,0)=0 ORDER BY d.created_at ASC").bind(shipmentId,profile.organization_id).all<Record<string,unknown>>(),
   db.prepare('SELECT * FROM shipment_customs_data WHERE shipment_id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<Record<string,unknown>>(),
   db.prepare('SELECT id,code,name,city,is_active,organization_id FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?) AND (is_active=1 OR id=?) ORDER BY name').bind(profile.organization_id,shipment.customs_office_id||'').all<Record<string,unknown>>(),
   selectOrder(db,profile.organization_id,shipment,orderNumber),
@@ -152,6 +152,43 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
  if(statements.length)await db.batch(statements);
  return json({ok:true,saved:true});
 };
+const DOCUMENT_TYPES=new Set(['OTHER','PROFORMA_INVOICE','COMMERCIAL_INVOICE','PACKING_LIST','BILL_OF_LADING','DELIVERY_ORDER','WAREHOUSE_RECEIPT','IMPORT_LICENSE','CERTIFICATE_OF_ORIGIN','INSPECTION_CERTIFICATE','INSURANCE_POLICY','SATA_PAYMENT_DOC','TECHNICAL_SPEC_CATALOG','POWER_OF_ATTORNEY','CUSTOMS_DECLARATION_PRINT']);
+const parseDocumentId=(pathname:string,shipmentId:string)=>{
+ const prefix=BASE+'/'+shipmentId+'/documents/';
+ if(!pathname.startsWith(prefix))return null;
+ const raw=pathname.slice(prefix.length);
+ try{const id=decodeURIComponent(raw);return id&&id.length<=128&&!id.includes('/')?id:null}catch{return null}
+};
+const saveDocumentMetadata=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,documentId:string,body:Record<string,unknown>)=>{
+ if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('DOCUMENT_WRITE_FORBIDDEN',403);
+ const [canonical,legacy]=await Promise.all([
+  db.prepare('SELECT id,document_type,document_number,issue_date,issue_date_shamsi,invoice_amount,invoice_currency FROM shipment_documents WHERE id=? AND shipment_id=? AND organization_id=? AND COALESCE(is_archived,0)=0 LIMIT 1').bind(documentId,shipmentId,profile.organization_id).first<Record<string,unknown>>(),
+  db.prepare('SELECT id,document_type,document_number,issue_date,issue_date_shamsi,invoice_amount,currency,status FROM customs_documents WHERE id=? AND shipment_id=? AND organization_id=? AND COALESCE(is_archived,0)=0 LIMIT 1').bind(documentId,shipmentId,profile.organization_id).first<Record<string,unknown>>(),
+ ]);
+ if(!canonical&&!legacy)return fail('DOCUMENT_NOT_FOUND',404);
+ const rawType=normalize(body.documentType,64);
+ const documentType=rawType&&DOCUMENT_TYPES.has(rawType.toUpperCase())?rawType.toUpperCase():null;
+ if(rawType&&!documentType)return fail('INVALID_DOCUMENT_TYPE',422);
+ const documentNumber=normalize(body.documentNumber,160);
+ const issueDate=normalize(body.issueDate,40);
+ const issueDateShamsi=normalize(body.issueDateShamsi,80);
+ const amount=body.invoiceAmount==null||body.invoiceAmount===''?null:parseNumber(body.invoiceAmount);
+ if(body.invoiceAmount!=null&&body.invoiceAmount!==''&&amount==null)return fail('INVALID_INVOICE_AMOUNT',422);
+ const currency=normalize(body.invoiceCurrency,16);
+ const requestedStatus=normalize(body.status,24);
+ if(requestedStatus&&!['review','approved','rejected'].includes(requestedStatus))return fail('INVALID_DOCUMENT_STATUS',422);
+ const now=new Date().toISOString();
+ const statements:PreDeclarationD1Statement[]=[];
+ if(canonical){
+  statements.push(db.prepare('UPDATE shipment_documents SET document_type=?,document_number=?,issue_date=?,issue_date_shamsi=?,invoice_amount=?,invoice_currency=?,updated_at=? WHERE id=? AND shipment_id=? AND organization_id=?').bind(documentType,documentNumber,issueDate,issueDateShamsi,amount,currency,now,documentId,shipmentId,profile.organization_id));
+ }else{
+  statements.push(db.prepare('UPDATE customs_documents SET document_type=?,document_number=?,issue_date=?,issue_date_shamsi=?,invoice_amount=?,currency=?,status=COALESCE(?,status),reviewed_at=CASE WHEN ? IN (\'approved\',\'rejected\') THEN ? WHEN ? IS NOT NULL THEN NULL ELSE reviewed_at END,reviewed_by=CASE WHEN ? IN (\'approved\',\'rejected\') THEN ? WHEN ? IS NOT NULL THEN NULL ELSE reviewed_by END,updated_at=? WHERE id=? AND shipment_id=? AND organization_id=?').bind(documentType,documentNumber,issueDate,issueDateShamsi,amount,currency,requestedStatus,requestedStatus,now,requestedStatus,requestedStatus,profile.id,requestedStatus,now,documentId,shipmentId,profile.organization_id));
+ }
+ statements.push(db.prepare('UPDATE file_manager_files SET document_type=? WHERE organization_id=? AND shipment_id=? AND (shipment_document_id=? OR customs_document_id=?)').bind(documentType||'other',profile.organization_id,shipmentId,documentId,documentId));
+ statements.push(db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,before_json,after_json,request_id) VALUES (?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'update',canonical?'shipment_document':'customs_document',documentId,JSON.stringify(canonical||legacy),JSON.stringify({document_type:documentType,document_number:documentNumber,issue_date:issueDate,issue_date_shamsi:issueDateShamsi,invoice_amount:amount,invoice_currency:currency,status:requestedStatus}),request.headers.get('cf-ray')||crypto.randomUUID()));
+ await db.batch(statements);
+ return json({ok:true,saved:true,documentId});
+};
 export const handlePreDeclarationApi=async(request:Request,db:PreDeclarationD1Database,url:URL,profile:PreDeclarationProfile):Promise<Response>=>{
  if(!profile.is_active||!profile.organization_id||!profile.id||!ROLES.has(profile.role))return fail('FORBIDDEN',403);
  if(!sameOrigin(request,url))return fail('ORIGIN_FORBIDDEN',403);
@@ -161,6 +198,11 @@ export const handlePreDeclarationApi=async(request:Request,db:PreDeclarationD1Da
   if(request.method==='GET'){
    const result=await loadStage(db,profile,shipmentId,url.searchParams.get('registrationOrderNo'));
    return result?json({ok:true,...result}):fail('SHIPMENT_NOT_FOUND',404);
+  }
+  if(request.method==='PATCH'){
+   const documentId=parseDocumentId(url.pathname,shipmentId);if(!documentId)return fail('INVALID_DOCUMENT_ID',400);
+   const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
+   return await saveDocumentMetadata(db,request,profile,shipmentId,documentId,body);
   }
   if(request.method==='POST'){
    const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
