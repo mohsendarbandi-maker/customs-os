@@ -483,6 +483,20 @@ jobs:
             test "$rest_unauth_status" = "401"
             echo "Protected legacy REST access remains denied without a user token; migration is still module-by-module."
 
+            echo "Checking self-hosted Persian/English OCR engine and language assets"
+            for asset in \
+              "worker.min.js" \
+              "tesseract-core.wasm.js" "tesseract-core.wasm" \
+              "tesseract-core-simd.wasm.js" "tesseract-core-simd.wasm" \
+              "tesseract-core-lstm.wasm.js" "tesseract-core-lstm.wasm" \
+              "tesseract-core-simd-lstm.wasm.js" "tesseract-core-simd-lstm.wasm" \
+              "eng.traineddata.gz" "fas.traineddata.gz"; do
+              status="$(curl --fail --silent --show-error --location --max-time 30 -o /tmp/ocr-asset.bin -w '%{http_code}' "$base/ocr/$asset")"
+              test "$status" = "200"
+              test -s /tmp/ocr-asset.bin
+            done
+            echo "All same-origin OCR worker, WASM and language assets are reachable."
+
             echo "Checking Cloudflare D1 session endpoint"
             session_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/d1-session.json -w '%{http_code}' "$base/api/auth/session")"
             test "$session_status" = "200"
