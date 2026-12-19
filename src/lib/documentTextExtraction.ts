@@ -42,13 +42,11 @@ export async function extractDocumentText(
 
   const getOcrWorker = async () => {
     if (!worker) {
-      onProgress('متن PDF قابل‌خواندن نیست؛ OCR فارسی و انگلیسی فعال می‌شود…');
-      const ocrAssetBase = new URL('/ocr', window.location.origin).toString();
-      worker = await createWorker('fas+eng', 1, {
-        workerPath: new URL('/ocr/worker.min.js', window.location.origin).toString(),
-        langPath: ocrAssetBase,
-        corePath: ocrAssetBase,
-      });
+      onProgress('متن PDF قابل‌خواندن نیست؛ دریافت موتور OCR و داده‌های زبان فارسی و انگلیسی آغاز می‌شود…');
+      // Use Tesseract.js' version-pinned public worker/core/language assets.
+      // The previous hard-coded /ocr paths were not present in public/, so every
+      // scanned PDF failed before OCR could start.
+      worker = await createWorker('fas+eng', 1);
     }
     return worker;
   };
