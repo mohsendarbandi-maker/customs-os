@@ -161,22 +161,42 @@ export const handleTelegramFileDownload = async (
   let lookupResponse: Response | null = null;
   let lookupWasTimeout = false;
   let lookupFailureType = 'NetworkError';
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  // Telegram's getFile accepts both GET and POST. Try both transport forms:
+  // some edge-network paths intermittently fail on one form while bot send/getMe
+  // continue to work. A final retry handles transient DNS/TLS/provider resets.
+  const lookupRequests: Array<() => Promise<Response>> = [
+    () => fetchWithTimeout(fetcher, apiBase + '/getFile', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: new URLSearchParams({ file_id: stored!.telegram_file_id! }),
+      cache: 'no-store',
+      redirect: 'error',
+    }),
+    () => fetchWithTimeout(fetcher, apiBase + '/getFile?' + new URLSearchParams({ file_id: stored!.telegram_file_id! }).toString(), {
+      method: 'GET', cache: 'no-store', redirect: 'error',
+    }),
+    () => fetchWithTimeout(fetcher, apiBase + '/getFile', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ file_id: stored!.telegram_file_id }),
+      cache: 'no-store',
+      redirect: 'error',
+    }),
+  ];
+  for (let attempt = 0; attempt < lookupRequests.length; attempt += 1) {
     try {
-      lookupResponse = await fetchWithTimeout(fetcher, apiBase + '/getFile', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-        body: new URLSearchParams({ file_id: stored.telegram_file_id }),
-        cache: 'no-store',
-        redirect: 'error',
-      });
+      lookupResponse = await lookupRequests[attempt]();
       if (lookupResponse.ok || (lookupResponse.status >= 400 && lookupResponse.status < 500)) break;
+      lookupResponse = null;
+      lookupFailureType = 'Http' + (lookupResponse?.status || '5xx');
     } catch (error) {
       lookupFailureType = error instanceof Error ? error.name : 'UnknownError';
       lookupWasTimeout = lookupFailureType === 'AbortError';
       lookupResponse = null;
     }
-    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 350));
+    if (attempt < lookupRequests.length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    }
   }
   if (!lookupResponse) return json({
     ok: false,
