@@ -22,7 +22,7 @@
     "audit:cloudflare-deps": "node scripts/audit-cloudflare-dependencies.mjs",
     "prebuild": "node scripts/copy-tesseract-assets.mjs",
     "pretest": "node scripts/copy-tesseract-assets.mjs",
-    "test:webkit-calendar": "playwright test e2e/jalali-calendar-webkit.spec.ts --project=webkit"
+    "test:webkit-calendar": "playwright test e2e/jalali-calendar-webkit.pw.ts --project=webkit"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",
