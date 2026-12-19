@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilePicker, type FilePickerHandle } from '../components/FilePicker';
-import { UNIVERSAL_FILE_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
+import { UNIVERSAL_FILE_PICKER_ENABLED, PDF_STUDIO_STAMP_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
 import {
   ArrowDown, ArrowUp, Check, ChevronLeft, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
 } from 'lucide-react';
@@ -96,6 +96,7 @@ export const PdfStudioPage: React.FC = () => {
   const inputRef = useRef<HTMLInputElement>(null);
   const filePickerRef = useRef<FilePickerHandle | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
+  const imagePickerRef = useRef<FilePickerHandle | null>(null);
   const sampleInputRef = useRef<HTMLInputElement>(null);
   const sourcePdfs = useRef(new Map<string, PDFDocument>());
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
@@ -1518,8 +1519,15 @@ export const PdfStudioPage: React.FC = () => {
                     <label className="block text-xs text-[var(--muted)]">متن فارسی یا انگلیسی</label>
                     <input value={selectedText} onChange={(event) => setSelectedText(event.target.value)} placeholder="مثلاً رونوشت برابر اصل است" className="mt-1 min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
                     <button type="button" onClick={() => void addTextStamp()} disabled={busy || !pages.length} className="mt-2 w-full rounded-xl border border-[var(--border)] px-3 py-2.5 text-xs font-bold disabled:opacity-40"><Stamp className="ml-1 inline" size={15}/> درج متن روی صفحه</button>
-                    <input ref={imageRef} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(event) => void addImageStamp(event.currentTarget.files?.[0])}/>
-                    <button type="button" onClick={() => imageRef.current?.click()} disabled={busy || !pages.length} className="mt-2 w-full rounded-xl border border-[var(--border)] px-3 py-2.5 text-xs disabled:opacity-40"><FileImage className="ml-1 inline" size={15}/> افزودن تصویر مهر یا امضا</button>
+                    {PDF_STUDIO_STAMP_PICKER_ENABLED ? (
+                      <FilePicker ref={imagePickerRef} accept="image/png,image/jpeg" multiple={false} allowPageSelection={false} initialOutputMode="original" onFilesSelected={(files) => void addImageStamp(files[0])}/>
+                    ) : (
+                      <input ref={imageRef} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(event) => {
+                        void addImageStamp(event.currentTarget.files?.[0]);
+                        event.currentTarget.value = '';
+                      }}/>
+                    )}
+                    <button type="button" onClick={() => PDF_STUDIO_STAMP_PICKER_ENABLED ? imagePickerRef.current?.open() : imageRef.current?.click()} disabled={busy || !pages.length} className="mt-2 w-full rounded-xl border border-[var(--border)] px-3 py-2.5 text-xs disabled:opacity-40"><FileImage className="ml-1 inline" size={15}/> افزودن تصویر مهر یا امضا</button>
                     <p className="mt-2 text-[11px] leading-5 text-[var(--muted)]">متن فارسی در این ابزار به‌شکل تصویر روی PDF قرار می‌گیرد؛ قابل جست‌وجو و ویرایش متنی نیست.</p>
                   </section>
                 )}
