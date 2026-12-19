@@ -38,7 +38,7 @@ interface TelegramGetFileResponse {
 }
 
 const MAX_TELEGRAM_DOWNLOAD_BYTES = 20 * 1024 * 1024;
-const TELEGRAM_REQUEST_TIMEOUT_MS = 30_000;
+const TELEGRAM_REQUEST_TIMEOUT_MS = 60_000;
 const FILE_ROUTE_PREFIX = '/api/files/';
 const FILE_ROUTE_SUFFIX = '/download';
 
@@ -163,13 +163,25 @@ export const handleTelegramFileDownload = async (
   let lookupFailureType = 'NetworkError';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      lookupResponse = await fetchWithTimeout(fetcher, apiBase + '/getFile', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-        body: new URLSearchParams({ file_id: stored.telegram_file_id }),
-        cache: 'no-store',
-        redirect: 'error',
-      });
+      try {
+        lookupResponse = await fetchWithTimeout(fetcher, apiBase + '/getFile', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: new URLSearchParams({ file_id: stored.telegram_file_id }),
+          cache: 'no-store',
+          redirect: 'error',
+        });
+      } catch (postError) {
+        // Telegram accepts both POST and GET for getFile. Some edge/network paths
+        // fail the form POST while the equivalent query request succeeds.
+        lookupResponse = await fetchWithTimeout(
+          fetcher,
+          apiBase + '/getFile?file_id=' + encodeURIComponent(stored.telegram_file_id),
+          { method: 'GET', cache: 'no-store', redirect: 'error' },
+        ).catch(() => {
+          throw postError;
+        });
+      }
       if (lookupResponse.ok || (lookupResponse.status >= 400 && lookupResponse.status < 500)) break;
     } catch (error) {
       lookupFailureType = error instanceof Error ? error.name : 'UnknownError';
