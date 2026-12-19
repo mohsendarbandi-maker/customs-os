@@ -191,21 +191,22 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
   }finally{if(pdf)await pdf.destroy()}
  };
  const updateStagedPage=(id:string,patch:Partial<PdfPageSelectorItem>)=>{
-  setStagedUploads(previous=>previous.map(item=>item.id===pageSelectorOpenId?{...item,pages:item.pages.map(page=>page.id===id?{...page,...patch}:page)}:item));
+  setStagedUploads(previous=>previous.map(item=>item.id===pageSelectorOpenId?{...item,pageSelection:undefined,pages:item.pages.map(page=>page.id===id?{...page,...patch}:page)}:item));
  };
  const moveStagedPage=(index:number,offset:-1|1)=>{
   const item=stagedUploads.find(stage=>stage.id===pageSelectorOpenId);if(!item)return;
   const target=index+offset;if(target<0||target>=item.pages.length)return;
-  setStagedUploads(previous=>previous.map(stage=>stage.id===pageSelectorOpenId?{...stage,pages:(()=>{const next=[...stage.pages];const [page]=next.splice(index,1);next.splice(target,0,page);return next})()}:stage));
+  setStagedUploads(previous=>previous.map(stage=>stage.id===pageSelectorOpenId?{...stage,pageSelection:undefined,pages:(()=>{const next=[...stage.pages];const [page]=next.splice(index,1);next.splice(target,0,page);return next})()}:stage));
  };
  const reorderStagedPage=(sourceIndex:number,targetIndex:number)=>{
   const item=stagedUploads.find(stage=>stage.id===pageSelectorOpenId);if(!item||sourceIndex<0||targetIndex<0||sourceIndex>=item.pages.length||targetIndex>=item.pages.length||sourceIndex===targetIndex)return;
-  setStagedUploads(previous=>previous.map(stage=>stage.id===pageSelectorOpenId?{...stage,pages:(()=>{const next=[...stage.pages];const [page]=next.splice(sourceIndex,1);next.splice(targetIndex,0,page);return next})()}:stage));
+  setStagedUploads(previous=>previous.map(stage=>stage.id===pageSelectorOpenId?{...stage,pageSelection:undefined,pages:(()=>{const next=[...stage.pages];const [page]=next.splice(sourceIndex,1);next.splice(targetIndex,0,page);return next})()}:stage));
  };
  const saveStagedPageSelection=()=>{
   const item=stagedUploads.find(stage=>stage.id===pageSelectorOpenId);if(!item)return;
   const selection=buildPdfPageSelection(item.pages);
   if(!selection.length){setStagedUploads(previous=>previous.map(stage=>stage.id===item.id?{...stage,pageError:'حداقل یک صفحهٔ مرتبط را انتخاب کنید.'}:stage));return}
+  if(selection.length>500){setStagedUploads(previous=>previous.map(stage=>stage.id===item.id?{...stage,pageError:'برای هر بخش حداکثر ۵۰۰ صفحه قابل انتخاب است.'}:stage));return}
   setStagedUploads(previous=>previous.map(stage=>stage.id===item.id?{...stage,pageSelection:selection,pageError:undefined}:stage));
   setPageSelectorOpenId('');
  };
@@ -346,16 +347,16 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
       {!stage.pageLoading&&stage.pages.length>0&&<PdfPageSelector
        pages={stage.pages}
        documents={[{id:stage.id,file:stage.file}]}
-       onToggleSelection={id=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>page.id===id?{...page,selected:!page.selected}:page)}:item))}
+       onToggleSelection={id=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pageSelection:undefined,pages:item.pages.map(page=>page.id===id?{...page,selected:!page.selected}:page)}:item))}
        onChangeLabel={(id,label)=>updateStagedPage(id,{label})}
        onMovePage={moveStagedPage}
        onReorderPage={reorderStagedPage}
        onRequestAddFiles={()=>inputRef.current?.click()}
       />}
       <div className="flex flex-wrap items-center gap-2">
-       <button type="button" disabled={stage.pageLoading||!stage.pages.length} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>({...page,selected:true}))}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انتخاب همه</button>
-       <button type="button" disabled={stage.pageLoading||!stage.pages.length} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>({...page,selected:false}))}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">پاک‌کردن انتخاب</button>
-       <button type="button" disabled={stage.pageLoading||!stage.pages.some(page=>page.selected)} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pages:item.pages.map(page=>page.selected?{...page,rotation:(page.rotation+90)%360}:page)}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجهٔ انتخاب‌شده‌ها</button>
+       <button type="button" disabled={stage.pageLoading||!stage.pages.length} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pageSelection:undefined,pages:item.pages.map(page=>({...page,selected:true}))}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انتخاب همه</button>
+       <button type="button" disabled={stage.pageLoading||!stage.pages.length} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pageSelection:undefined,pages:item.pages.map(page=>({...page,selected:false}))}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">پاک‌کردن انتخاب</button>
+       <button type="button" disabled={stage.pageLoading||!stage.pages.some(page=>page.selected)} onClick={()=>setStagedUploads(previous=>previous.map(item=>item.id===stage.id?{...item,pageSelection:undefined,pages:item.pages.map(page=>page.selected?{...page,rotation:(page.rotation+90)%360}:page)}:item))} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجهٔ انتخاب‌شده‌ها</button>
        <span className="text-xs app-muted">انتخاب فعلی: {stage.pages.filter(page=>page.selected).length} صفحه</span>
        <button type="button" disabled={stage.pageLoading||!stage.pages.some(page=>page.selected)} onClick={saveStagedPageSelection} className="mr-auto rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">ثبت صفحات مربوط</button>
       </div>
