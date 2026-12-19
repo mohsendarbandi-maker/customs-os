@@ -215,7 +215,7 @@ describe('Cloudflare D1 File Manager API', () => {
 
   it('stores selected PDF pages in existing File Manager metadata and keeps the Telegram asset reference', async () => {
     const db = new FakeD1();
-    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a' } };
+    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: { 'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }] } } };
     const url = new URL('https://staging.example/api/file-manager/files/file-a');
     const pageSelection = [
       { pageNumber: 3, label: 'بارنامه', rotation: 90, order: 0 },
@@ -225,7 +225,7 @@ describe('Cloudflare D1 File Manager API', () => {
       new Request(url, {
         method: 'PATCH',
         headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
-        body: JSON.stringify({ page_selection: pageSelection }),
+        body: JSON.stringify({ page_selection_context: 'shipment-registration', page_selection: pageSelection }),
       }),
       db,
       url,
@@ -239,14 +239,17 @@ describe('Cloudflare D1 File Manager API', () => {
       telegramFileId: 'tg-file-a',
       documentType: 'bill_of_lading',
       customsOperationSections: [],
-      pageSelection,
+      pageSelections: {
+        'declaration-workflow': [{ pageNumber: 8, label: 'اظهارنامه', rotation: 0, order: 0 }],
+        'shipment-registration': pageSelection,
+      },
     });
     expect(body.file?.file_asset_id).toBe('asset-a');
     expect(body.file?.storage_path).toBe('telegram://archive-a/message-a');
     expect(db.batches).toHaveLength(1);
     expect(db.batches[0][0].sql).toContain('UPDATE file_manager_files SET document_type=?,tags=?,metadata=?,operation_sections=?');
     expect(db.batches[0][0].sql).not.toContain('DELETE FROM');
-    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelection).toEqual(pageSelection);
+    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelections['shipment-registration']).toEqual(pageSelection);
     expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
   });
 
@@ -259,6 +262,7 @@ describe('Cloudflare D1 File Manager API', () => {
         method: 'PATCH',
         headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
         body: JSON.stringify({
+          page_selection_context: 'shipment-registration',
           page_selection: [{ pageNumber: 1, label: 'صفحه', rotation: 45, order: 0 }],
         }),
       }),
@@ -282,7 +286,7 @@ describe('Cloudflare D1 File Manager API', () => {
       rotation: 0,
       order: index,
     }));
-    const raw = JSON.stringify({ page_selection: pageSelection });
+    const raw = JSON.stringify({ page_selection_context: 'shipment-registration', page_selection: pageSelection });
     expect(new TextEncoder().encode(raw).byteLength).toBeGreaterThan(32 * 1024);
     expect(new TextEncoder().encode(raw).byteLength).toBeLessThan(256 * 1024);
     const response = await handleFileManagerApi(
@@ -298,7 +302,30 @@ describe('Cloudflare D1 File Manager API', () => {
     const body = await response.json() as { ok: boolean; file?: FileRow };
     expect(response.status).toBe(200);
     expect(body.ok).toBe(true);
-    expect((body.file?.metadata as Record<string, unknown>)?.pageSelection).toHaveLength(500);
+    expect(((body.file?.metadata as Record<string, unknown>)?.pageSelections as Record<string, unknown>)['shipment-registration']).toHaveLength(500);
+  });
+
+  it('rejects unknown page-selection contexts without changing existing associations', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, metadata: { pageSelections: { 'shipment-registration': [{ pageNumber: 1, label: 'بارنامه', rotation: 0, order: 0 }] } } };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({
+          page_selection_context: 'unknown-section',
+          page_selection: [{ pageNumber: 2, label: 'صفحه دوم', rotation: 0, order: 0 }],
+        }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(400);
+    expect(body.error).toBe('INVALID_PDF_PAGE_SELECTION_CONTEXT');
+    expect(db.batches).toHaveLength(0);
   });
 
   it('rejects selected-page metadata for non-PDF files without writing to D1', async () => {
