@@ -2,7 +2,7 @@ export type PreDeclarationExtractedValues = Record<string,string>;
 type Rule = { key:string; labels:RegExp[] };
 const rules:Rule[]=[
  {key:'vesselType',labels:[/نوع\s*کشتی/i,/vessel\s*type/i]},
- {key:'regNumber',labels:[/شماره\s*ثبت\s*سفارش/i,/ثبت\s*سفارش/i,/registration\s*order(?:\s*(?:no|number))?/i]},
+ {key:'regNumber',labels:[/شماره\s*ثبت\s*سفارش/i,/registration\s*order(?:\s*(?:no|number))?/i]},
  {key:'regDate',labels:[/تاریخ\s*ثبت\s*سفارش/i,/registration\s*date/i]},
  {key:'packageCount',labels:[/تعداد\s*(?:بسته|کالا|کل)?/i,/quantity/i,/packages?/i,/package\s*count/i,/qty/i]},
  {key:'warehouseReceiptNo',labels:[/شماره\s*قبض\s*انبار/i,/warehouse\s*receipt(?:\s*(?:no|number))?/i]},
