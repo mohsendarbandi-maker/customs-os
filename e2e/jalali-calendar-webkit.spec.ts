@@ -5,6 +5,7 @@ const shipmentId = process.env.CUSTOMS_OS_TEST_SHIPMENT_ID || 'jalali-calendar-r
 
 test.use({
   ...devices['iPhone 13'],
+  viewport: { width: 390, height: 844 },
   baseURL,
   storageState: process.env.CUSTOMS_OS_PLAYWRIGHT_STORAGE_STATE || undefined,
 });
