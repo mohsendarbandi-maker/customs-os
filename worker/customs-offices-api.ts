@@ -84,7 +84,7 @@ const audit = (
   now: string,
 ) => db.prepare(
   'INSERT INTO customs_os_audit_events (id, organization_id, actor_user_id, action, entity_type, entity_id, before_json, after_json, request_id, created_at) ' +
-  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  'SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0',
 ).bind(
   crypto.randomUUID(), profile.organization_id, profile.id, action, 'customs_office', id,
   before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null,
@@ -197,9 +197,21 @@ export const handleCustomsOfficesApi = async (
     if (total > 0) return fail('CUSTOMS_OFFICE_IN_USE', 409, { references });
     const now = new Date().toISOString();
     await db.batch([
-      db.prepare('DELETE FROM customs_offices WHERE id = ? AND (organization_id IS NULL OR organization_id = ?)').bind(id, profile.organization_id),
+      db.prepare(
+        'DELETE FROM customs_offices WHERE id = ? AND (organization_id IS NULL OR organization_id = ?) ' +
+        'AND NOT EXISTS (SELECT 1 FROM shipments WHERE customs_office_id = ?) ' +
+        'AND NOT EXISTS (SELECT 1 FROM shipment_customs_data WHERE customs_office_id = ?) ' +
+        'AND NOT EXISTS (SELECT 1 FROM customs_declarations WHERE customs_office_id = ?) ' +
+        'AND NOT EXISTS (SELECT 1 FROM cases WHERE customs_office_id = ?) ' +
+        'AND NOT EXISTS (SELECT 1 FROM file_manager_folders WHERE customs_office_id = ?)',
+      ).bind(id, profile.organization_id, id, id, id, id, id),
       audit(db, request, profile, 'delete', id, before, null, now),
     ]);
+    const remaining = await getOffice(db, id, profile.organization_id);
+    if (remaining) {
+      const currentReferences = await getReferences(db, id);
+      return fail('CUSTOMS_OFFICE_IN_USE', 409, { references: currentReferences || {} });
+    }
     return new Response(null, { status: 204, headers: { 'cache-control': 'no-store, private' } });
   } catch {
     return fail('CUSTOMS_OFFICE_DELETE_FAILED', 500);
