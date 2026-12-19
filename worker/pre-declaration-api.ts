@@ -45,9 +45,9 @@ const selectOrder=async(db:PreDeclarationD1Database,org:string,shipment:{registr
  }
  const history=await db.prepare('SELECT bank_name,bank_branch,bank_branch_code,lc_number AS payment_instrument_code FROM shipment_customs_data WHERE organization_id=? AND registration_order_no IN ('+marks+') ORDER BY updated_at DESC LIMIT 100').bind(org,...variants).all<Record<string,unknown>>();
  const normalizeHistoryValue=(value:unknown,key:string)=>{
-  let result=String(value||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\\s\\u200c]+/g,' ').trim().toLocaleLowerCase('fa');
-  if(key==='bank_name')result=result.replace(/^بانک\\s+/u,'');
-  if(key==='bank_branch_code')result=result.replace(/\\D/g,'');
+  let result=String(value||'').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim().toLocaleLowerCase('fa');
+  if(key==='bank_name')result=result.replace(/^بانک\s+/u,'');
+  if(key==='bank_branch_code')result=result.replace(/\D/g,'');
   return result;
  };
  const pickHistory=(key:string)=>{
