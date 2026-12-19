@@ -23,7 +23,13 @@ const rules:Rule[]=[
 const normalizeDigits=(value:string)=>value.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const clean=(value:string)=>normalizeDigits(value).replace(/^[\s:：=\-–]+|[\s|;،]+$/g,'').trim().slice(0,500);
 const valueAfter=(line:string,match:RegExpExecArray,lines:string[],index:number)=>{
- const tail=clean(line.slice(match.index+match[0].length));
+ const rest=line.slice(match.index+match[0].length);
+ let end=rest.length;
+ for(const rule of rules)for(const label of rule.labels){
+  const next=label.exec(rest);
+  if(next&&next.index>0)end=Math.min(end,next.index);
+ }
+ const tail=clean(rest.slice(0,end));
  if(tail)return tail;
  for(let offset=1;offset<=2&&index+offset<lines.length;offset++){
   const candidate=clean(lines[index+offset]);
