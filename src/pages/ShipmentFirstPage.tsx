@@ -384,6 +384,10 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
  const extractSelectedBillOfLading=async()=>{
    const document=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
    if(!document){setMessage('ابتدا فایل بارنامه را انتخاب کن.');return;}
+   if(PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.mimeType==='application/pdf'&&!document.pageSelection?.length){
+    setMessage('برای استخراج اطلاعات در این حالت، ابتدا صفحات مربوط به این بخش را انتخاب و ثبت کن. فایل کامل بدون تغییر در فایل‌منیجر باقی می‌ماند.');
+    return;
+   }
    setExtractingBillOfLadingId(document.id);
    setMessage(document.sizeBytes<=LOCAL_AI_DOCUMENT_LIMIT?'بارنامه مستقیماً از فایل انتخاب‌شده در مرورگر برای استخراج فرستاده می‌شود؛ ذخیره سایت هم مستقل ادامه دارد...':'فایل بزرگ است؛ پس از تکمیل ذخیره امن سایت، استخراج از نسخه ذخیره‌شده انجام می‌شود...');
    try{
@@ -412,7 +416,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       ...(localDocumentData?{document_data:localDocumentData}:{document_storage_path:document.storagePath}),
      document_mime_type:'application/pdf',document_size_bytes:extractionFile.size,
      page_context:document.pageSelection?.length
-      ?'ثبت محموله جدید - صفحات اصلی انتخاب‌شده: '+selectedOriginalPageNumbers.join(', ')
+      ?'ثبت محموله جدید - صفحات اصلی انتخاب‌شده: '+document.pageSelection.map(page=>page.pageNumber+' ('+page.label+')').join('، ')
       :'ثبت محموله جدید - استخراج از فایل انتخاب‌شده در مرورگر و نسخه امن Storage'
     }});
     if(error)throw error;
@@ -728,7 +732,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       </div>
       <div className="flex flex-wrap items-center gap-2">
        <button type="button" onClick={()=>setSelectedBillOfLadingId(document.id)} className={`rounded-lg px-3 py-2 text-xs font-bold ${selectedBillOfLadingId===document.id?'bg-[var(--primary)] text-white':'border app-border'}`}>{selectedBillOfLadingId===document.id?'بارنامه انتخاب‌شده':'انتخاب به‌عنوان بارنامه'}</button>
-       {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.mimeType==='application/pdf'&&<button type="button" onClick={()=>void openShipmentDocumentPageSelector(document)} className="rounded-lg border border-blue-500/40 px-3 py-2 text-xs font-bold text-blue-600 dark:text-blue-300">{pageSelectorDocumentId===document.id?'بستن انتخاب صفحات':document.pageSelection?.length?'صفحات مرتبط ('+document.pageSelection.length+')':'انتخاب صفحات مربوط'}</button>}
+       {PDF_PAGE_SELECTOR_UPLOADS_ENABLED&&isCloudflareD1AuthHost()&&document.mimeType==='application/pdf'&&<button type="button" disabled={pageSelectorBusy} onClick={()=>void openShipmentDocumentPageSelector(document)} className="rounded-lg border border-blue-500/40 px-3 py-2 text-xs font-bold text-blue-600 dark:text-blue-300 disabled:opacity-40">{pageSelectorDocumentId===document.id?'بستن انتخاب صفحات':document.pageSelection?.length?'صفحات مرتبط ('+document.pageSelection.length+')':'انتخاب صفحات مربوط'}</button>}
        <button type="button" disabled={document.mimeType==='application/pdf'&&pendingDocuments.some(item=>item.uploadStatus==='uploading')} onClick={()=>void previewPendingBillOfLading(document)} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40"><Eye size={14} className="inline ml-1"/>{document.mimeType==='application/pdf'?'ویرایش در PDF Studio':'نمایش'}</button>
       </div>
      </div>
@@ -760,7 +764,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.some(page=>page.selected)} onClick={rotateShipmentSelectedPages} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">چرخش ۹۰ درجه صفحات انتخاب‌شده</button>
        <span className="text-xs app-muted">انتخاب فعلی: {pageSelectorPages.filter(page=>page.selected).length} صفحه</span>
        <div className="mr-auto flex gap-2">
-        <button type="button" onClick={cancelShipmentPageSelection} className="rounded-lg border app-border px-3 py-2 text-xs">انصراف</button>
+        <button type="button" disabled={pageSelectorBusy} onClick={cancelShipmentPageSelection} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40">انصراف</button>
         <button type="button" disabled={pageSelectorBusy||!pageSelectorPages.length} onClick={saveShipmentPageSelection} className="rounded-lg bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white disabled:opacity-40">ثبت صفحات مرتبط</button>
        </div>
       </div>
