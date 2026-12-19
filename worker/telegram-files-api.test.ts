@@ -129,7 +129,7 @@ describe('Cloudflare Telegram file recovery', () => {
       telegramFetcher(),
     );
     expect(response.status).toBe(404);
-    expect(db.queries[0].values).toEqual(['org-a', 'file-a', 'file-a', 'file-a', 'file-a']);
+    expect(db.queries[0].values).toEqual(['org-a', 'file-a', 'file-a', 'file-a', 'file-a', 'file-a', 'file-a']);
   });
 
   it('refuses to guess a Telegram file ID when Metadata does not contain it', async () => {
