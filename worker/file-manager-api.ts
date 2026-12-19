@@ -464,6 +464,9 @@ const updateFileMetadata = async (
   const operationSections = body.operation_sections === undefined ? parseArray(before.operation_sections) :
     Array.isArray(body.operation_sections) ? [...new Set(body.operation_sections.map(String).filter(s=>SECTIONS.has(s)))].slice(0,20) : null;
   if (!tags || !operationSections) return fail('INVALID_FILE_METADATA',400);
+  if (body.page_selection !== undefined && before.mime_type.toLowerCase() !== 'application/pdf') {
+    return fail('PDF_PAGE_SELECTION_REQUIRES_PDF',400);
+  }
   const metadata = parseObject(before.metadata);
   if (body.document_name !== undefined) {
     const name = cleanFolderName(body.document_name);
