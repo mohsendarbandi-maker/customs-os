@@ -20,7 +20,7 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
  });
  it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and runs local OCR',()=>{
   expect(source).toContain('const processDocs=docs.filter(d=>Boolean(d.file_asset_id))');
-  expect(source).toContain("'/api/files/'+encodeURIComponent(d.file_asset_id||d.id)+'/download'");
+  expect(source).toContain("'/api/files/'+encodeURIComponent(d.file_asset_id)+'/download'");
   expect(source).toContain('extractDocumentText(file,setStatus)');
   expect(source).toContain('parsePreDeclarationDocumentText(documentText)');
   expect(source).not.toContain('ai-assistant');
