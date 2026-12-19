@@ -652,6 +652,128 @@ export const FileManagerPage: React.FC = () => {
     } finally { setUploading(false); setProgress(''); }
   };
 
+  const openFileManagerPageSelector = async (draftId: string) => {
+    const draft = pendingFiles.find((item) => item.id === draftId);
+    if (!draft || !draft.directUpload || !isPdfDraftFile(draft.file) || uploading) return;
+    if (activePageDraftId === draftId) {
+      setActivePageDraftId('');
+      setPageSelectorPages([]);
+      setPageSelectorInitialSelection([]);
+      setPageOrderTouched(false);
+      return;
+    }
+    setActivePageDraftId(draftId);
+    setPageSelectorPages([]);
+    setPageSelectorBusy(true);
+    setPageSelectorInitialSelection(draft.pageSelection || []);
+    setPageOrderTouched(false);
+    let pdf: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']> | null = null;
+    try {
+      pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await draft.file.arrayBuffer()) }).promise;
+      const previousSelection = draft.pageSelection || [];
+      const nextPages: PdfPageSelectorItem[] = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+        const page = await pdf.getPage(pageNumber);
+        const originalViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(0.32, 380 / Math.max(originalViewport.width, originalViewport.height));
+        const viewport = page.getViewport({ scale });
+        const canvas = globalThis.document.createElement('canvas');
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحات PDF وجود ندارد.');
+        await page.render({ canvasContext: context, viewport }).promise;
+        const saved = previousSelection.find((item) => item.pageNumber === pageNumber);
+        nextPages.push({
+          id: draft.id + '-page-' + pageNumber,
+          documentId: draft.id,
+          pageIndex: pageNumber - 1,
+          thumbnail: canvas.toDataURL('image/jpeg', 0.72),
+          rotation: saved?.rotation || 0,
+          selected: Boolean(saved),
+          label: saved?.label || 'صفحه ' + pageNumber,
+        });
+        canvas.width = 1;
+        canvas.height = 1;
+      }
+      setPageSelectorPages(nextPages);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'آماده‌سازی پیش‌نمایش صفحات PDF ناموفق بود.');
+      setActivePageDraftId('');
+    } finally {
+      if (pdf) await pdf.destroy();
+      setPageSelectorBusy(false);
+    }
+  };
+
+  const updateFileManagerPageItem = (id: string, patch: Partial<PdfPageSelectorItem>) => {
+    setPageSelectorPages((previous) => previous.map((page) => page.id === id ? { ...page, ...patch } : page));
+    setPendingFiles((previous) => previous.map((draft) => draft.id === activePageDraftId
+      ? { ...draft, pageSelection: undefined }
+      : draft));
+  };
+
+  const moveFileManagerPage = (index: number, offset: -1 | 1) => {
+    const target = index + offset;
+    if (target < 0 || target >= pageSelectorPages.length) return;
+    setPageOrderTouched(true);
+    setPendingFiles((previous) => previous.map((draft) => draft.id === activePageDraftId
+      ? { ...draft, pageSelection: undefined }
+      : draft));
+    setPageSelectorPages((previous) => {
+      const next = [...previous];
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
+  const reorderFileManagerPages = (sourceIndex: number, targetIndex: number) => {
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex >= pageSelectorPages.length ||
+      targetIndex >= pageSelectorPages.length || sourceIndex === targetIndex) return;
+    setPageOrderTouched(true);
+    setPendingFiles((previous) => previous.map((draft) => draft.id === activePageDraftId
+      ? { ...draft, pageSelection: undefined }
+      : draft));
+    setPageSelectorPages((previous) => {
+      const next = [...previous];
+      const [item] = next.splice(sourceIndex, 1);
+      next.splice(targetIndex, 0, item);
+      return next;
+    });
+  };
+
+  const saveFileManagerPageSelection = () => {
+    const draft = pendingFiles.find((item) => item.id === activePageDraftId);
+    if (!draft) return;
+    let selection = buildPdfPageSelection(pageSelectorPages);
+    if (!selection.length) {
+      setError('برای ادامه حداقل یک صفحهٔ مربوط را انتخاب کنید.');
+      return;
+    }
+    if (selection.length > 500) {
+      setError('برای هر فایل حداکثر ۵۰۰ صفحه قابل انتخاب است.');
+      return;
+    }
+    if (!pageOrderTouched && pageSelectorInitialSelection.length) {
+      const priorOrder = new Map(pageSelectorInitialSelection.map((item) => [item.pageNumber, item.order]));
+      const nextOrder = Math.max(-1, ...pageSelectorInitialSelection.map((item) => item.order)) + 1;
+      selection = selection
+        .map((item) => ({ ...item, savedOrder: priorOrder.get(item.pageNumber) ?? nextOrder + item.order }))
+        .sort((a, b) => a.savedOrder - b.savedOrder)
+        .map(({ savedOrder: _savedOrder, ...item }, order) => ({ ...item, order }));
+    }
+    setPendingFiles((previous) => previous.map((item) => item.id === activePageDraftId
+      ? { ...item, pageSelection: selection }
+      : item));
+    setActivePageDraftId('');
+    setPageSelectorPages([]);
+    setPageSelectorInitialSelection([]);
+    setPageOrderTouched(false);
+    setError('');
+    setMessage(selection.length + ' صفحه برای این فایل انتخاب شد؛ فایل PDF کامل در آرشیو نگهداری می‌شود.');
+  };
+
   const createFolder = async () => {
     if (!currentFolder || !(currentFolder.shipment_id || (currentFolder.client_id && ['client', 'custom'].includes(currentFolder.folder_type))) || !roleCanModifyStructure(role)) {
       setError('ساخت زیرپوشه برای این کاربر مجاز نیست یا پوشه محموله انتخاب نشده است.');
