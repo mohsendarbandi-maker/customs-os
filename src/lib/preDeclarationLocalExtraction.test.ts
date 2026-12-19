@@ -26,6 +26,10 @@ describe('pre-declaration local document extraction',()=>{
    cargoDescription:'ورق گرم فولادی',
   });
  });
+ it('reads the issuance date of the registration order in Persian or English',()=>{
+  expect(parsePreDeclarationDocumentText('تاریخ صدور ثبت سفارش: ۱۴۰۵/۰۹/۱۳')).toMatchObject({regDate:'1405/09/13'});
+  expect(parsePreDeclarationDocumentText('Registration Order Issue Date: 2026-06-15')).toMatchObject({regDate:'2026-06-15'});
+ });
  it('extracts English B/L, invoice, origin and delivery terms',()=>{
   const result=parsePreDeclarationDocumentText([
    'Bill of Lading: ABCD-2026-55',
