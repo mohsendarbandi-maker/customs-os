@@ -15,10 +15,10 @@ describe('ShipmentFirstPage PDF page selection', () => {
 
   it('saves selected original page numbers and labels in the existing File Manager metadata', () => {
     expect(shipment).toContain('buildPdfPageSelection(pageSelectorPages)');
-    expect(shipment).toContain('saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId,staged.pageSelection)');
+    expect(shipment).toContain("saveCloudflareFileManagerPageSelection(archivedFile.fileAssetId,'shipment-registration',staged.pageSelection)");
     expect(fileManagerClient).toContain(\"method: 'PATCH'\");
     expect(fileManagerClient).toContain('page_selection: pageSelection');
-    expect(fileManagerWorker).toContain('metadata.pageSelection = pageSelection');
+    expect(fileManagerWorker).toContain('pageSelections[pageSelectionContext] = pageSelection');
   });
 
   it('archives the original full PDF and uses only a temporary selected-page copy for AI extraction', () => {
