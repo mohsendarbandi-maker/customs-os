@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useRef,useState}from'react';
 import{CalendarDays,Calculator,Check,Copy,FileSearch,Loader2,Printer,RotateCcw,Save,Sparkles,ClipboardPaste}from'lucide-react';
 import{Link,useSearchParams}from'react-router-dom';
 import {parsePreDeclarationDocumentText,toPreDeclarationExtractionRows} from '../lib/preDeclarationLocalExtraction';
+import{normalizeRegistrationOrderNumber}from'../lib/registrationOrderLookup';
 import{useAuth}from'../context/AuthContext';
 import{useAutosavedDraft,formDraftKey}from'../hooks/useAutosavedDraft';
 import{FormDraftIndicator}from'../components/FormDraftIndicator';
@@ -90,10 +91,10 @@ const load=async()=>{if(!shipmentId){setStatus('شناسه محموله وجود
 useEffect(()=>{void load()},[shipmentId]);
 const set=(k:string,v:string)=>{setRegistered(false);setValues(p=>({...p,[k]:k==='netWeight'||k==='grossWeight'?weightKg(v):k==='vesselType'?normalizeVesselType(v):v}))};
 
-const resolveRegistrationOrderByNumber=async(rawValue:string,requestId:number)=>{const number=digits(String(rawValue||'')).trim();if(!number||!profile?.organization_id)return;setBankResolving(true);setBankResolutionStatus('در حال جست‌وجوی ثبت سفارش در Cloudflare D1…');try{const response=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'?registrationOrderNo='+encodeURIComponent(number),{credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok||!payload.ok)throw new Error(payload.error||'بازیابی ثبت سفارش از D1 ناموفق بود.');if(requestId!==resolutionRequestRef.current)return;const order=payload.registrationOrder as RegistrationOrderShared|null;if(order){if(order.client_id&&shipment?.client_id&&order.client_id!==shipment.client_id){setRegistrationOrder(null);setBankResolutionStatus('این ثبت سفارش متعلق به صاحب کالای دیگری است؛ به این محموله متصل نشد.')}else{setRegistrationOrder(order);setBankResolutionStatus('ثبت سفارش و اطلاعات بانکی از Cloudflare D1 بازیابی شد.')}}else{setRegistrationOrder(null);setBankResolutionStatus('ثبت سفارش با این شماره در D1 پیدا نشد؛ ابتدا آن را در مدیریت ثبت سفارش‌ها ثبت کنید.')}}catch(error:any){if(requestId===resolutionRequestRef.current)setBankResolutionStatus(error?.message||'بازیابی ثبت سفارش ناموفق بود.')}finally{if(requestId===resolutionRequestRef.current)setBankResolving(false)}};
+const resolveRegistrationOrderByNumber=async(rawValue:string,requestId:number)=>{const number=normalizeRegistrationOrderNumber(rawValue);if(!number||!profile?.organization_id)return;setBankResolving(true);setBankResolutionStatus('در حال جست‌وجوی ثبت سفارش در Cloudflare D1…');try{const response=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'?registrationOrderNo='+encodeURIComponent(number),{credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok||!payload.ok)throw new Error(payload.error||'بازیابی ثبت سفارش از D1 ناموفق بود.');if(requestId!==resolutionRequestRef.current)return;const order=payload.registrationOrder as RegistrationOrderShared|null;if(order){if(order.client_id&&shipment?.client_id&&order.client_id!==shipment.client_id){setRegistrationOrder(null);setBankResolutionStatus('این ثبت سفارش متعلق به صاحب کالای دیگری است؛ به این محموله متصل نشد.')}else{setRegistrationOrder(order);setBankResolutionStatus('ثبت سفارش و اطلاعات بانکی از Cloudflare D1 بازیابی شد.')}}else{setRegistrationOrder(null);setBankResolutionStatus('ثبت سفارش با این شماره در D1 پیدا نشد؛ ابتدا آن را در مدیریت ثبت سفارش‌ها ثبت کنید.')}}catch(error:any){if(requestId===resolutionRequestRef.current)setBankResolutionStatus(error?.message||'بازیابی ثبت سفارش ناموفق بود.')}finally{if(requestId===resolutionRequestRef.current)setBankResolving(false)}};
 useEffect(()=>{
  const requestId=++resolutionRequestRef.current;
- const number=digits(values.regNumber||'').trim();
+ const number=normalizeRegistrationOrderNumber(values.regNumber||'');
  if(!number){
   setBankResolving(false);
   setBankResolutionStatus('');
@@ -106,7 +107,7 @@ useEffect(()=>{
   setBankResolutionStatus('برای بازیابی خودکار، شماره ثبت سفارش را کامل وارد کنید.');
   return;
  }
- const currentNumber=registrationOrder?.order_number?digits(registrationOrder.order_number).trim():'';
+ const currentNumber=registrationOrder?.order_number?normalizeRegistrationOrderNumber(registrationOrder.order_number):'';
  if(currentNumber!==number)setRegistrationOrder(null);
  let active=true;
  const timer=window.setTimeout(()=>{if(active)void resolveRegistrationOrderByNumber(values.regNumber,requestId)},300);
