@@ -24,6 +24,7 @@ describe('ShipmentFirstPage PDF page selection', () => {
   it('archives the original full PDF and uses only a temporary selected-page copy for AI extraction', () => {
     expect(shipment).toContain('uploadCloudflareFileManagerFile(staged.file');
     expect(shipment).toContain('createSelectedPdfBytes(document.file,document.pageSelection)');
+    expect(shipment).toContain('!document.pageSelection?.length');
     expect(shipment).toContain('const extractionFile=selectedPdfFile||document.file');
     expect(shipment).toContain('فایل اصلی بدون تغییر در فایل‌منیجر باقی می‌ماند');
   });
