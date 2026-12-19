@@ -272,6 +272,28 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.batches).toHaveLength(0);
   });
 
+  it('rejects selected-page metadata for non-PDF files without writing to D1', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, mime_type: 'image/jpeg' };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({
+          page_selection: [{ pageNumber: 1, label: 'صفحه', rotation: 0, order: 0 }],
+        }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(400);
+    expect(body.error).toBe('PDF_PAGE_SELECTION_REQUIRES_PDF');
+    expect(db.batches).toHaveLength(0);
+  });
+
   it('archives a file without deleting its Telegram asset and records an audit event', async () => {
     const db = new FakeD1();
     db.file = storedFile;
