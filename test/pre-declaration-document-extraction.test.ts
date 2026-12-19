@@ -5,6 +5,7 @@ import path from 'node:path';
 const source=fs.readFileSync(path.resolve(__dirname,'../src/pages/PreDeclarationPage.tsx'),'utf8');
 const api=fs.readFileSync(path.resolve(__dirname,'../worker/pre-declaration-api.ts'),'utf8');
 const extraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarationLocalExtraction.ts'),'utf8');
+const documentsPage=fs.readFileSync(path.resolve(__dirname,'../src/pages/CustomsDocumentManagerPage.tsx'),'utf8');
 
 describe('stage 2 document extraction on Cloudflare D1',()=>{
  it('uses the D1 session API for shipment, office, document and registration-order bootstrap',()=>{
@@ -33,6 +34,18 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(api).toContain('UPDATE customs_documents SET extraction=');
   expect(api).toContain('INSERT INTO shipment_document_extractions');
   expect(api).toContain('DELETE FROM shipment_document_extractions WHERE organization_id=? AND shipment_id=? AND document_id=? AND field_key=?');
+ });
+
+ it('loads and manages uploaded shipment documents through D1 and Telegram only',()=>{
+  expect(documentsPage).toContain('/api/shipments?limit=200&offset=0');
+  expect(documentsPage).toContain('/api/pre-declaration/');
+  expect(documentsPage).toContain('downloadCloudflareFileManagerFile');
+  expect(documentsPage).toContain('uploadCloudflareFileManagerFile');
+  expect(documentsPage).toContain('extractDocumentText');
+  expect(documentsPage).toContain('/documents/');
+  expect(documentsPage).not.toContain("from '../lib/supabase'");
+  expect(documentsPage).not.toContain('supabase.');
+  expect(documentsPage).not.toContain('supabase.storage');
  });
  it('parses Persian and English receipt labels without overwriting manually entered values',()=>{
   expect(extraction).toContain('warehouseReceiptNo');
