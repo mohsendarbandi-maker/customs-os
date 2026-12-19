@@ -372,7 +372,7 @@ export const FileManagerPage: React.FC = () => {
     handledTransferIds.current.add(incomingTransferId);
     void consumeAppFileTransfer(incomingTransferId, 'file-manager')
       .then((transferredFiles) => {
-        setPendingFiles((previous) => [...previous, ...transferredFiles.map(createPendingFileDraft)]);
+        setPendingFiles((previous) => [...previous, ...transferredFiles.map(file=>createPendingFileDraft(file))]);
         setUploadPanelOpen(true);
         setMessage(transferredFiles.length + ' فایل از بخش دیگر دریافت شد. پوشه صاحب کالا یا محموله را انتخاب و سپس «ارسال به آرشیو تلگرام» را بزنید.');
       })
