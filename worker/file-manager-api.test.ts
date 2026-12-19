@@ -254,6 +254,45 @@ describe('Cloudflare D1 File Manager API', () => {
     expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
   });
 
+  it('stores client document page associations without overwriting shipment or customs document contexts', async () => {
+    const db = new FakeD1();
+    db.file = { ...storedFile, metadata: { source: 'telegram', telegramFileId: 'tg-file-a', pageSelections: {
+      'shipment-registration': [{ pageNumber: 2, label: 'ثبت اولیه', rotation: 0, order: 0 }],
+      'customs-document-manager': [{ pageNumber: 4, label: 'اظهارنامه', rotation: 90, order: 0 }],
+    } } };
+    const url = new URL('https://staging.example/api/file-manager/files/file-a');
+    const pageSelection = [{ pageNumber: 5, label: 'کاتالوگ شرکت', rotation: 0, order: 0 }];
+    const response = await handleFileManagerApi(
+      new Request(url, {
+        method: 'PATCH',
+        headers: { origin: url.origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ page_selection_context: 'client-documents', page_selection: pageSelection }),
+      }),
+      db,
+      url,
+      owner,
+    );
+    const body = await response.json() as { ok: boolean; file?: FileRow };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.file?.metadata).toEqual({
+      source: 'telegram',
+      telegramFileId: 'tg-file-a',
+      documentType: 'bill_of_lading',
+      customsOperationSections: [],
+      pageSelections: {
+        'shipment-registration': [{ pageNumber: 2, label: 'ثبت اولیه', rotation: 0, order: 0 }],
+        'customs-document-manager': [{ pageNumber: 4, label: 'اظهارنامه', rotation: 90, order: 0 }],
+        'client-documents': pageSelection,
+      },
+    });
+    expect(body.file?.file_asset_id).toBe('asset-a');
+    expect(body.file?.storage_path).toBe('telegram://archive-a/message-a');
+    expect(db.batches).toHaveLength(1);
+    expect(JSON.parse(String(db.batches[0][0].values[2])).pageSelections['client-documents']).toEqual(pageSelection);
+    expect(db.batches[0][1].sql).toContain('INSERT INTO customs_os_audit_events');
+  });
+
   it('rejects invalid page-selection metadata without writing to D1', async () => {
     const db = new FakeD1();
     db.file = storedFile;
