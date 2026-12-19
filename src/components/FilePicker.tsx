@@ -1,6 +1,7 @@
 import React, { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react';
 import { Check, FileImage, FileText, Loader2, X } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { normalizeSelectedPageIndexes, renamePickerFile, type PickerOutputMode } from '../lib/pdfFilePicker';
 
@@ -103,7 +104,7 @@ const FilePicker = forwardRef<FilePickerHandle, FilePickerProps>(({
   }, [makeThumbnailUrl, setDraft]);
 
   const renderPdfPreviews = useCallback(async (draft: PickerDraft) => {
-    let pdf: Awaited<ReturnType<ReturnType<typeof getDocument>['promise']>> | null = null;
+    let pdf: PDFDocumentProxy | null = null;
     try {
       const data = new Uint8Array(await draft.file.arrayBuffer());
       pdf = await getDocument({ data, isEvalSupported: false }).promise;
@@ -319,9 +320,9 @@ const FilePicker = forwardRef<FilePickerHandle, FilePickerProps>(({
             </div>
             <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[var(--border)] p-3">
               <button type="button" onClick={close} disabled={working} className="rounded-xl border border-[var(--border)] px-4 py-2.5 text-xs font-bold">انصراف</button>
-              <button type="button" onClick={() => void finish('original')} disabled={working || !drafts.length} className="rounded-xl border border-[var(--border)] px-4 py-2.5 text-xs font-bold">استفاده از فایل اصلی</button>
+              <button type="button" onClick={() => void finish('original')} disabled={working || !drafts.length} className="rounded-xl border border-[var(--border)] px-4 py-2.5 text-xs font-bold" aria-pressed={initialOutputMode === 'original'}>استفاده از فایل اصلی</button>
               {allowPageSelection && kind === 'files' && (
-                <button type="button" onClick={() => void finish('selected-pages')} disabled={working || !drafts.length || drafts.some((draft) => draft.loading || draft.error && draft.pageCount === 0)} className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-black text-white disabled:opacity-40">
+                <button type="button" onClick={() => void finish('selected-pages')} disabled={working || !drafts.length || drafts.some((draft) => draft.loading || draft.error && draft.pageCount === 0)} className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-black text-white disabled:opacity-40" aria-pressed={initialOutputMode === 'selected-pages'}>
                   {working ? <Loader2 size={15} className="ml-1 inline animate-spin"/> : null}ساخت PDF از صفحات انتخاب‌شده
                 </button>
               )}
