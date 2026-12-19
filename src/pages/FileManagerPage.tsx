@@ -539,7 +539,7 @@ export const FileManagerPage: React.FC = () => {
       }
       const queue = [...pendingFiles];
       setProgress(cloudflareStaging
-        ? 'مقصد قدیمی تلگرام به‌صورت امن در Worker شناسایی شد؛ شناسه مقصد در مرورگر نمایش داده نمی‌شود.'
+        ? 'مقصد فعال آرشیو تلگرام از تنظیمات پیام‌رسان شناسایی شد؛ شناسه مقصد در مرورگر نمایش داده نمی‌شود.'
         : 'مقصد «' + destination!.displayName + '» آماده است؛ هر فایل با نام و مشخصات مستقل ارسال می‌شود.');
       for (const draft of queue) {
         const file = draft.file;
