@@ -21,7 +21,7 @@ describe('PDF Studio page-selection characterization', () => {
   it('renders each page with its source filename, original page number, editable name and selection control', () => {
     expect(studioSource).toMatch(/pages\.map\(\(page, index\) =>/);
     expect(studioSource).toMatch(/src=\{page\.thumbnail\}/);
-    expect(studioSource).toMatch(/صفحه اصلی '\s*\+ \(page\.pageIndex \+ 1\)/);
+    expect(studioSource).toMatch(/صفحه اصلی \{page\.pageIndex \+ 1\}/);
     expect(studioSource).toMatch(/source\?\.file\.name \|\| 'PDF'/);
     expect(studioSource).toMatch(/value=\{page\.label\}/);
     expect(studioSource).toMatch(/aria-pressed=\{page\.selected\}/);
