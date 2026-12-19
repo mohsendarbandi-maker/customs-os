@@ -9,7 +9,7 @@ const parse=(v:string):Parts|null=>{const m=digits(v).trim().match(/^(\d{3,4})[\
 const fmt=(p:Parts)=>String(p.year)+'/'+String(p.month).padStart(2,'0')+'/'+String(p.day).padStart(2,'0');
 const monthStart=(year:number,month:number)=>{const d=new Date(year+621,2,1,12);for(let i=0;i<370;i++){const p=parts(d);if(p.year===year&&p.month===month&&p.day===1)return d;d.setDate(d.getDate()+1)}return null};
 export const jalaliToIso=(value:string):string|null=>{const p=parse(value);if(!p)return null;const first=monthStart(p.year,p.month);if(!first)return null;const d=new Date(first.getFullYear(),first.getMonth(),first.getDate()+p.day-1,12);const actual=parts(d);if(actual.year!==p.year||actual.month!==p.month||actual.day!==p.day)return null;return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-export const isoToJalali=(value:unknown):string=>{const m=String(value??'').match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return'';const d=new Date(+m[1],+m[2]-1,+m[3],12);return fmt(parts(d))};
+export const isoToJalali=(value:unknown):string=>{const raw=String(value??'').trim();if(/^\d{3,4}[\/.-]\d{1,2}[\/.-]\d{1,2}$/.test(digits(raw)))return digits(raw).replace(/[.-]/g,'/');const m=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return'';const d=new Date(+m[1],+m[2]-1,+m[3],12);return fmt(parts(d))};
 const months=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const weekdays=['ش','ی','د','س','چ','پ','ج'];
 const fa=(v:number)=>String(v).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
