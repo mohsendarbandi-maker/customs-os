@@ -451,6 +451,8 @@ const normalizePdfPageSelection = (value: unknown): PdfPageSelectionMetadata[] |
   return pages.sort((a, b) => a.order - b.order);
 };
 
+const PDF_PAGE_SELECTION_CONTEXTS = new Set(['shipment-registration']);
+
 const updateFileMetadata = async (
   db: FileManagerD1Database,
   request: Request,
@@ -478,10 +480,19 @@ const updateFileMetadata = async (
     metadata.documentName = name;
   }
   if (body.page_selection !== undefined) {
+    const pageSelectionContext = typeof body.page_selection_context === 'string'
+      ? body.page_selection_context.trim()
+      : '';
+    if (!PDF_PAGE_SELECTION_CONTEXTS.has(pageSelectionContext)) {
+      return fail('INVALID_PDF_PAGE_SELECTION_CONTEXT',400);
+    }
     const pageSelection = normalizePdfPageSelection(body.page_selection);
     if (!pageSelection) return fail('INVALID_PDF_PAGE_SELECTION',400);
-    if (pageSelection.length) metadata.pageSelection = pageSelection;
-    else delete metadata.pageSelection;
+    const pageSelections = parseObject(metadata.pageSelections);
+    if (pageSelection.length) pageSelections[pageSelectionContext] = pageSelection;
+    else delete pageSelections[pageSelectionContext];
+    if (Object.keys(pageSelections).length) metadata.pageSelections = pageSelections;
+    else delete metadata.pageSelections;
   }
   metadata.documentType = documentType;
   metadata.customsOperationSections = operationSections;
