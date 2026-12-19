@@ -33,7 +33,7 @@ class FakeD1 implements PreDeclarationD1Database {
   return null;
  }
  all<T>(sql:string,values:unknown[]){
-  if(sql.includes('FROM shipment_documents'))return {results:[{id:'doc-1',shipment_id:'shipment-1',document_name:'قبض انبار',original_file_name:'receipt.pdf',storage_path:'',mime_type:'application/pdf',size_bytes:100,file_asset_id:'asset-1',customs_document_manager_page_selection:'[{\"pageNumber\":3,\"label\":\"قبض انبار\",\"rotation\":0,\"order\":0}]',source:'shipment_documents'}] as T[]};
+  if(sql.includes('FROM shipment_documents'))return {results:[{id:'doc-1',shipment_id:'shipment-1',document_name:'قبض انبار',original_file_name:'receipt.pdf',storage_path:'',mime_type:'application/pdf',size_bytes:100,file_asset_id:'asset-1',customs_document_manager_page_selection:'[{"pageNumber":3,"label":"قبض انبار","rotation":0,"order":0}]',source:'shipment_documents'}] as T[]};
   if(sql.includes('FROM customs_documents'))return {results:[] as T[]};
   if(sql.includes('FROM customs_offices'))return {results:[this.office] as T[]};
   return {results:[] as T[]};
