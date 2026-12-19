@@ -2,11 +2,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { suggestDocumentLabel } from '../lib/pdfStudioUtils';
 
-// These are source-contract characterization tests: the page-selection UI is
-// currently implemented inside PdfStudioPage rather than an independently
-// exported component/model. Keep these tests read-only against that contract
-// until a separately reviewed refactor extracts it.
+// These source-contract tests protect page generation and PDF Studio wiring;
+// the reusable page grid itself lives in PdfPageSelector.
 const studioSource = readFileSync(new URL('./PdfStudioPage.tsx', import.meta.url), 'utf8');
+const selectorSource = readFileSync(new URL('../components/PdfPageSelector.tsx', import.meta.url), 'utf8');
 const shipmentSource = readFileSync(new URL('./ShipmentFirstPage.tsx', import.meta.url), 'utf8');
 const appSource = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 
@@ -19,19 +18,26 @@ describe('PDF Studio page-selection characterization', () => {
   });
 
   it('renders each page with its source filename, original page number, editable name and selection control', () => {
-    expect(studioSource).toMatch(/pages\.map\(\(page, index\) =>/);
-    expect(studioSource).toMatch(/src=\{page\.thumbnail\}/);
-    expect(studioSource).toMatch(/صفحه اصلی \{page\.pageIndex \+ 1\}/);
-    expect(studioSource).toMatch(/source\?\.file\.name \|\| 'PDF'/);
-    expect(studioSource).toMatch(/value=\{page\.label\}/);
-    expect(studioSource).toMatch(/aria-pressed=\{page\.selected\}/);
-    expect(studioSource).toMatch(/onClick=\{\(\) => toggleSelection\(page\.id\)\}/);
+    expect(selectorSource).toMatch(/pages\.map\(\(page, index\) =>/);
+    expect(selectorSource).toMatch(/src=\{page\.thumbnail\}/);
+    expect(selectorSource).toMatch(/صفحه اصلی \{page\.pageIndex \+ 1\}/);
+    expect(selectorSource).toMatch(/source\?\.file\.name \|\| 'PDF'/);
+    expect(selectorSource).toMatch(/value=\{page\.label\}/);
+    expect(selectorSource).toMatch(/aria-pressed=\{page\.selected\}/);
+    expect(selectorSource).toMatch(/onToggleSelection\(page\.id\)/);
+    expect(selectorSource).toMatch(/onReorderPage\(sourceIndex, targetIndex\)/);
+    expect(selectorSource).toMatch(/onDragStart=\{\(event\) => event\.dataTransfer\.setData\('text\/page-index', String\(index\)\)\}/);
+    expect(selectorSource).toMatch(/onDrop=\{\(event\) => handleDrop\(event, index\)\}/);
+    expect(selectorSource).toMatch(/onMovePage\(index, -1\)/);
+    expect(selectorSource).toMatch(/onMovePage\(index, 1\)/);
+    expect(selectorSource).toContain("style={{ transform: 'rotate(' + page.rotation + 'deg)' }}");
   });
 
   it('toggles only the clicked page selection and supports selecting or clearing all pages', () => {
     expect(studioSource).toMatch(/page\.id === id \? \{ \.\.\.page, selected: !page\.selected \} : page/);
     expect(studioSource).toMatch(/const selectAll = \(\) => setPages\(\(previous\) => previous\.map\(\(page\) => \(\{ \.\.\.page, selected: true \}\)\)\)/);
     expect(studioSource).toMatch(/const clearSelection = \(\) => setPages\(\(previous\) => previous\.map\(\(page\) => \(\{ \.\.\.page, selected: false \}\)\)\)/);
+    expect(studioSource).toMatch(/page\.selected \? \{ \.\.\.page, rotation: \(page\.rotation \+ 90\) % 360 \} : page/);
   });
 
   it('recognizes bill-of-lading labels from Persian, English and the BL abbreviation', () => {
