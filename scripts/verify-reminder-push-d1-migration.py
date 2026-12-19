@@ -58,6 +58,7 @@ db.commit()
 db.executescript(sql)
 db.executescript(sql)  # Migration must be safely repeatable.
 
+expected_rows = sorted(rows, key=lambda row: row[0])
 legacy_after = db.execute(
     "SELECT * FROM legacy_push_subscriptions ORDER BY id"
 ).fetchall()
@@ -66,8 +67,8 @@ active_after = db.execute(
     "created_at,last_seen_at,last_success_at,failure_count,is_active "
     "FROM push_subscriptions ORDER BY id"
 ).fetchall()
-assert legacy_after == rows, (legacy_after, rows)
-assert active_after == rows, (active_after, rows)
+assert legacy_after == expected_rows, (legacy_after, expected_rows)
+assert active_after == expected_rows, (active_after, expected_rows)
 assert db.execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0] == 3
 
 indexes = db.execute("PRAGMA index_list(push_subscriptions)").fetchall()
