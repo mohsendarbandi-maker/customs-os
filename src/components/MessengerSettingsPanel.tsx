@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState}from'react';
 
 type MessengerConnection={id:string;platform:'telegram'|'bale';external_account_id:string;display_name:string;enabled:number;created_at:string};
+type MessengerChat={id:string;connection_id:string;external_chat_id:string;chat_type:string;purpose:string;display_name:string|null;enabled:number};
 type MessengerHealth={ok:boolean;port?:string;secrets?:{telegramAccess:boolean;telegramWebhook:boolean;baleAccess:boolean;baleWebhook:boolean};error?:string};
 
 const platformLabel=(platform:string)=>platform==='telegram'?'تلگرام':'بله';
@@ -9,11 +10,13 @@ const apiError=async(response:Response)=>{const body=await response.json().catch
 export const MessengerSettingsPanel:React.FC=()=>{
  const[health,setHealth]=useState<MessengerHealth|null>(null);
  const[connections,setConnections]=useState<MessengerConnection[]>([]);
+ const[chats,setChats]=useState<MessengerChat[]>([]);
  const[busy,setBusy]=useState('');
  const[status,setStatus]=useState('');
  const[displayName,setDisplayName]=useState('Customs OS');
  const[archiveChatId,setArchiveChatId]=useState('');
  const[archiveName,setArchiveName]=useState('آرشیو تلگرام');
+ const[archiveChatType,setArchiveChatType]=useState<'channel'|'group'>('channel');
  const[archiveConnection,setArchiveConnection]=useState('');
  const load=useCallback(async()=>{
   setBusy('load');setStatus('در حال بررسی اتصال Cloudflare و تنظیمات پیام‌رسان…');
@@ -24,7 +27,11 @@ export const MessengerSettingsPanel:React.FC=()=>{
    const c=await fetch('/api/messenger/connections',{credentials:'same-origin',cache:'no-store'});
    const cp=await c.json().catch(()=>({}));
    if(!c.ok||!cp.ok)throw new Error(await apiError(c));
+   const ch=await fetch('/api/messenger/chats',{credentials:'same-origin',cache:'no-store'});
+   const chp=await ch.json().catch(()=>({}));
+   if(!ch.ok||!chp.ok)throw new Error(await apiError(ch));
    setHealth(hp);setConnections(Array.isArray(cp.connections)?cp.connections:[]);
+   setChats(Array.isArray(chp.chats)?chp.chats:[]);
    setArchiveConnection((previous:string)=>previous||String(cp.connections?.find((x:MessengerConnection)=>x.platform==='telegram')?.id||''));
    setStatus('درگاه پیام‌رسان Cloudflare پاسخ می‌دهد.');
   }catch(error){setHealth(null);setConnections([]);setStatus(error instanceof Error?error.message:'بررسی اتصال ناموفق بود.')}
@@ -56,7 +63,7 @@ export const MessengerSettingsPanel:React.FC=()=>{
   if(!archiveConnection||!archiveChatId.trim())return;
   setBusy('archive');setStatus('در حال ثبت مقصد آرشیو…');
   try{
-   const response=await fetch('/api/messenger/chats',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:archiveConnection,externalChatId:archiveChatId.trim(),displayName:archiveName.trim()||'آرشیو تلگرام',purpose:'file_archive',chatType:'channel'})});
+   const response=await fetch('/api/messenger/chats',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({connectionId:archiveConnection,externalChatId:archiveChatId.trim(),displayName:archiveName.trim()||'آرشیو تلگرام',purpose:'file_archive',chatType:archiveChatType})});
    const body=await response.json().catch(()=>({}));
    if(!response.ok||!body.ok)throw new Error(body.error||'ثبت مقصد آرشیو ناموفق بود.');
    setStatus('مقصد آرشیو تلگرام ثبت شد.');setArchiveChatId('');
@@ -85,6 +92,8 @@ export const MessengerSettingsPanel:React.FC=()=>{
    <label className="mt-3 block text-xs app-muted">اتصال تلگرام<select value={archiveConnection} onChange={e=>setArchiveConnection(e.target.value)} className="mt-1 w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب ربات</option>{connections.filter(x=>x.platform==='telegram').map(x=><option key={x.id} value={x.id}>{x.display_name}</option>)}</select></label>
    <label className="mt-3 block text-xs app-muted">شناسه کانال / گروه<input value={archiveChatId} onChange={e=>setArchiveChatId(e.target.value)} dir="ltr" placeholder="-1001234567890" className="mt-1 w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"/></label>
    <label className="mt-3 block text-xs app-muted">نام مقصد<input value={archiveName} onChange={e=>setArchiveName(e.target.value)} className="mt-1 w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"/></label>
+   <label className="mt-3 block text-xs app-muted">نوع مقصد<select value={archiveChatType} onChange={e=>setArchiveChatType(e.target.value as 'channel'|'group')} className="mt-1 w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="channel">کانال</option><option value="group">گروه / سوپرگروه</option></select></label>
+   <div className="mt-4 space-y-2">{chats.filter(chat=>chat.purpose==='file_archive').map(chat=><div key={chat.id} className="rounded-xl bg-[var(--surface-2)] p-3 text-xs"><b>{chat.display_name||'مقصد آرشیو'}</b><div className="mt-1 app-muted" dir="ltr">{chat.external_chat_id}</div><div className="mt-1 app-muted">{chat.enabled?'فعال':'غیرفعال'} · {chat.chat_type}</div></div>)}</div>
    <button type="button" disabled={!!busy||!archiveConnection||!archiveChatId.trim()} onClick={()=>void addArchiveChat()} className="mt-3 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white">ثبت مقصد آرشیو</button>
   </div>
  </section>
