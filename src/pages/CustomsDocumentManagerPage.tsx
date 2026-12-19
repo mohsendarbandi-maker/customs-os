@@ -108,7 +108,7 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
     size_bytes:d.size_bytes==null?null:Number(d.size_bytes),status:d.status||d.extraction_status||'registered',
     source:d.source==='customs_documents'?'customs_documents':'shipment_documents',
     storage_backend:d.file_asset_id?'telegram':String(d.storage_backend||'legacy'),file_asset_id:d.file_asset_id||null,
-    folder_id:d.folder_id||null,created_at:d.created_at||'',telegram_archive_requested:d.telegram_archive_requested===true,
+    folder_id:d.folder_id||null,created_at:d.created_at||'',telegram_archive_requested:d.telegram_archive_requested===true,pageSelection:parseCustomsDocumentPageSelection(d.customs_document_manager_page_selection),
    })).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
    setDocs(nextDocs);
    const officeRows=(result.offices||[]) as Office[];
