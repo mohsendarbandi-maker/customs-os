@@ -225,9 +225,9 @@ describe('D1 Telegram/Bale webhook inbox', () => {
 });
 
 describe('Messenger migration safety and default cutover gate', () => {
-  it('keeps the D1 port and all messenger cron switches disabled by default', () => {
+  it('keeps messenger background jobs disabled while the migrated D1 gateway is explicitly enabled', () => {
     const wrangler = fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8');
-    expect(wrangler).toContain('"MESSENGER_PORT_ENABLED": "false"');
+    expect(wrangler).toContain('"MESSENGER_PORT_ENABLED": "true"');
     expect(wrangler).toContain('"CRON_MESSENGER_OUTBOX_ENABLED": "false"');
     expect(wrangler).toContain('"CRON_MESSENGER_DAILY_REPORT_ENABLED": "false"');
     expect(wrangler).toContain('"CRON_MESSENGER_ARCHIVE_ENABLED": "false"');
