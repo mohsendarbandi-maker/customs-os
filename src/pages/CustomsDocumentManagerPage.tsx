@@ -289,10 +289,18 @@ export const CustomsDocumentManagerPage:React.FC=()=>{
   try{
    await jsonRequest(endpoint,{method:'POST',body:JSON.stringify({documentId:d.id,status:'processing'})});
    const file=await makeFile(d);
-   const text=await extractDocumentText(file,setExtractProgress);
+   let extractionFile=file;
+   if(isPdf(d)&&d.pageSelection?.length){
+    const selectedBytes=await createSelectedPdfBytes(file,d.pageSelection);
+    const selectedBuffer=new ArrayBuffer(selectedBytes.byteLength);
+    new Uint8Array(selectedBuffer).set(selectedBytes);
+    extractionFile=new File([selectedBuffer],file.name.replace(/\.pdf$/i,'')+'-selected-pages.pdf',{type:'application/pdf'});
+   }
+   const text=await extractDocumentText(extractionFile,setExtractProgress);
+   const originalPage=(extractedPage:number)=>d.pageSelection?.[extractedPage-1]?.pageNumber||extractedPage;
    const parsed=parsePreDeclarationDocumentText(text);
-   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fieldLabels[row.key]||row.key,sourceText:''}));
-   const identities=extractProformaInvoiceIdentity(text,1,'local-pdf-ocr',0.68);
+   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,page:originalPage(row.page||1),label:fieldLabels[row.key]||row.key,sourceText:''}));
+   const identities=extractProformaInvoiceIdentity(text,d.pageSelection?.[0]?.pageNumber||1,'local-pdf-ocr',0.68);
    for(const item of identities){if(!rows.some(row=>row.key===item.key))rows.push({key:item.key,value:item.value,label:item.label,page:item.page,confidence:item.confidence,method:'local-pdf-ocr',sourceText:item.sourceText})}
    await jsonRequest(endpoint,{method:'POST',body:JSON.stringify({documentId:d.id,status:'completed',fields:rows,result:parsed})});
    setExtracted(rows.map(row=>({key:row.key,label:row.label,value:row.value,page:row.page||1,source:'OCR/متن PDF محلی',confidence:row.confidence||0.55})));
