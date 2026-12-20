@@ -30,6 +30,27 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+      - name: Android tablet browser and installed-PWA touch scroll smoke
+        if: github.ref == 'refs/heads/fix/android-pwa-scroll-theme-2026'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright@1.55.0
+          npx playwright install chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/customs-os-android-tablet-preview.log 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --silent --fail http://127.0.0.1:4173/reminders/login -o /dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            cat /tmp/customs-os-android-tablet-preview.log
+            echo "Local Vite preview did not become ready."
+            exit 1
+          fi
+          node scripts/android-tablet-scroll-smoke.mjs
       - name: Validate preview Worker bundle without deploying
         run: npx wrangler@4 deploy --dry-run --config wrangler.jsonc
       - name: Publish isolated recovery app assets to staging branch
