@@ -1,0 +1,196 @@
+/* Two high-contrast color systems: automatic system preference until a user toggles. */
+:root {
+  color-scheme: light;
+  --bg: #F5F7FA;
+  --surface: #FFFFFF;
+  --surface-2: #E9EEF4;
+  --surface-3: #DFE7F0;
+  --text: #101828;
+  --text-muted: #475467;
+  --border: #667085;
+  --primary: #075A9C;
+  --primary-fill: #075A9C;
+  --primary-2: #0B6672;
+  --success: #067647;
+  --warning: #854D0E;
+  --danger: #9B1C1C;
+  --danger-text: #9B1C1C;
+  --success-fill: #067647;
+  --warning-fill: #854D0E;
+  --danger-fill: #9B1C1C;
+  --shadow: 0 8px 26px rgba(16, 24, 40, .08);
+  --hero-a: #D7E8F7;
+  --hero-b: #DAEEF0;
+  --motion-violet: var(--primary);
+  --motion-cyan: var(--primary-2);
+  --motion-pink: var(--primary-2);
+  --motion-rose: var(--danger);
+  --motion-glow: color-mix(in srgb, var(--primary-2) 12%, transparent);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1A232D;
+  --surface: #222D39;
+  --surface-2: #2B3947;
+  --surface-3: #354658;
+  --text: #F7F9FC;
+  --text-muted: #C7D0DA;
+  --border: #8B9AAF;
+  --primary: #84C5F4;
+  --primary-fill: #155E91;
+  --primary-2: #65C8C1;
+  --success: #6FE0B6;
+  --success-fill: #067647;
+  --warning: #F0C36A;
+  --warning-fill: #854D0E;
+  --danger: #FF8A80;
+  --danger-fill: #9B1C1C;
+  --danger-text: #FF9B93;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .24);
+  --hero-a: #263F56;
+  --hero-b: #244A55;
+  --motion-violet: var(--primary);
+  --motion-cyan: var(--primary-2);
+  --motion-pink: var(--primary-2);
+  --motion-rose: var(--danger);
+  --motion-glow: color-mix(in srgb, var(--primary-2) 13%, transparent);
+}
+
+html, body, #root {
+  min-width: 0;
+  background: var(--bg) !important;
+  color: var(--text);
+  color-scheme: inherit;
+}
+html { font-size: 16px; }
+body {
+  min-width: 0;
+  font-family: Vazirmatn, IRANSans, system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.7;
+  background: var(--bg) !important;
+  background-image: none !important;
+  color: var(--text) !important;
+}
+.app-shell, .app-main, .app-content {
+  background-color: var(--bg);
+  color: var(--text);
+}
+.app-border { border-color: var(--border) !important; }
+.app-muted { color: var(--text-muted) !important; }
+.future-shell::before, .future-shell::after {
+  background: none !important;
+  animation: none !important;
+  opacity: 0 !important;
+}
+
+/* Normalize legacy Tailwind neutrals onto the two semantic token sets. */
+#root :is(
+  [class*="text-slate-900"], [class*="text-slate-800"],
+  [class*="text-gray-900"], [class*="text-gray-800"],
+  [class*="text-zinc-900"], [class*="text-zinc-800"],
+  [class*="text-neutral-900"], [class*="text-neutral-800"],
+  [class*="text-stone-900"], [class*="text-stone-800"]
+) { color: var(--text) !important; }
+
+#root :is(
+  [class*="text-slate-500"], [class*="text-slate-400"],
+  [class*="text-gray-600"], [class*="text-gray-500"], [class*="text-gray-400"],
+  [class*="text-zinc-600"], [class*="text-zinc-500"], [class*="text-zinc-400"],
+  [class*="text-neutral-600"], [class*="text-neutral-500"], [class*="text-neutral-400"],
+  [class*="text-stone-600"], [class*="text-stone-500"], [class*="text-stone-400"]
+) { color: var(--text-muted) !important; }
+
+#root :is(
+  [class*="border-slate-"], [class*="border-gray-"],
+  [class*="border-zinc-"], [class*="border-neutral-"], [class*="border-stone-"]
+) { border-color: var(--border) !important; }
+
+#root :is(
+  [class~="bg-white"], [class*="bg-slate-50"], [class*="bg-gray-50"],
+  [class*="bg-zinc-50"], [class*="bg-neutral-50"], [class*="bg-stone-50"]
+) { background-color: var(--surface) !important; }
+
+#root :is(
+  [class*="text-red-"], [class*="text-rose-"]
+) { color: var(--danger-text) !important; }
+#root :is(
+  [class*="text-green-"], [class*="text-emerald-"]
+) { color: var(--success) !important; }
+#root :is(
+  [class*="text-amber-"], [class*="text-yellow-"]
+) { color: var(--warning) !important; }
+
+#root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+#root select, #root textarea {
+  color: var(--text);
+  background-color: var(--surface);
+  border-color: var(--border);
+}
+#root input::placeholder, #root textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+#root :is(button, a)[class*="bg-blue-"],
+#root :is(button, a)[class*="bg-indigo-"],
+#root :is(button, a)[class*="bg-violet-"],
+#root :is(button, a)[class*="bg-purple-"] {
+  background: var(--primary-fill) !important;
+  background-image: none !important;
+  color: #FFFFFF !important;
+  border-color: var(--primary) !important;
+}
+#root :is(button, a)[class*="bg-red-"] {
+  background: var(--danger-fill) !important;
+  color: #FFFFFF !important;
+}
+#root :is(button, a)[class*="bg-green-"],
+#root :is(button, a)[class*="bg-emerald-"] {
+  background: var(--success-fill) !important;
+  color: #FFFFFF !important;
+}
+#root :is(button, a)[class*="bg-amber-"],
+#root :is(button, a)[class*="bg-yellow-"] {
+  background: var(--warning-fill) !important;
+  color: #FFFFFF !important;
+}
+
+#root :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-height: 44px;
+  font-size: 16px !important;
+  line-height: 1.6;
+}
+#root button, #root a[role="button"], #root [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-theme="dark"] #root :is(
+  .app-surface, .app-card, .customs-widget-frame, .customs-stat,
+  .shipment-premium-card, .shipment-premium-expanded, .native-more-module,
+  .reminders-home-stat, .reminders-open-task, .reminders-selected-day-item,
+  .settings-enterprise-page > section, .file-manager-page .fm-panel,
+  .pdf-studio-page section, .finance-page section, .operations-page section,
+  .operations-page article, .shipment-first-page section.rounded-2xl
+) {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html[data-theme="dark"] #root :is(
+  .app-mobilebar, .app-topbar, .app-sidebar, .app-mobile-dock,
+  .app-more-sheet, .native-more-profile, .native-more-search,
+  .chat-conversation-row, .chat-owner-card, .chat-composer,
+  .reminders-compose-sheet, .reminders-composebar
+) {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html[data-theme="dark"] #root :is(
+  button[class*="bg-[var(--primary)]"], a[class*="bg-[var(--primary)]"],
+  .customs-primary-button, .shipment-premium-enter
+) {
+  background: var(--primary-fill) !important;
+  color: #FFFFFF !important;
+  border-color: var(--primary-fill) !important;
+}
