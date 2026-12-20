@@ -227,23 +227,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   // Layout follows the available viewport and install display mode, never pointer type.
   // This keeps a landscape Android tablet in the tablet shell without treating
   // every coarse-pointer desktop as a phone.
+  // Device layout follows the available viewport and standalone app mode.
+  // Pointer/hover capability alone never turns a wide desktop browser into mobile UI.
   const getDesktopLayout = () => {
     if (typeof window === 'undefined') return true;
     const host = window.location.hostname.toLowerCase();
     const viewportWidth = window.visualViewport?.width || window.innerWidth;
-    const screenWidth = window.screen?.width || viewportWidth;
+    const userAgent = navigator.userAgent || '';
     const isAppleTablet =
-      /iPad/i.test(navigator.userAgent || '') ||
-      (navigator.platform === 'MacIntel' &&
-        (navigator.maxTouchPoints || 0) > 1 &&
-        Math.max(window.screen?.width || 0, window.screen?.height || 0) <= 1600);
-    const standalone = window.matchMedia('(display-mode: standalone)').matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone === true;
-    const effectiveWidth = Math.min(viewportWidth, screenWidth);
+      /iPad/i.test(userAgent) ||
+      (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
 
-    if (host === 'mobile.darbandicommercial.ir' || isAppleTablet) return false;
-    if (standalone) return false;
-    return effectiveWidth >= 1024;
+    if (
+      host === 'mobile.darbandicommercial.ir' ||
+      isStandalonePwa() ||
+      isAppleTablet ||
+      viewportWidth < 1024
+    ) return false;
+
+    return true;
   };
   const [isDesktop, setIsDesktop] = useState(getDesktopLayout);
 
