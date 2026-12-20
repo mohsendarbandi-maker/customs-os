@@ -957,8 +957,13 @@ jobs:
                   // Recreate the real app shell hierarchy so this probe verifies
                   // the actual chat viewport and not just the dock visibility selector.
                   const chatShell = document.createElement('div');
-                  chatShell.className = 'app-shell is-touch-layout is-chat-route';
+                  // Match the real AppShell phone route: isNarrowDevice is present
+                  // at phone widths, and syncVisibleViewport writes these variables
+                  // from VisualViewport before the chat dock is measured.
+                  chatShell.className = 'app-shell is-touch-layout is-narrow-device is-chat-route';
                   chatShell.dataset.ciMobileShellFixture = 'chat';
+                  chatShell.style.setProperty('--chat-visible-height', '100dvh');
+                  chatShell.style.setProperty('--chat-visible-top', '0px');
                   chatShell.style.position = 'fixed';
                   chatShell.style.inset = '0';
                   chatShell.style.zIndex = '1200';
@@ -994,14 +999,25 @@ jobs:
                   const composerRect = composer.getBoundingClientRect();
                   const dockRect = chatDock.getBoundingClientRect();
                   const chatContentBottom = Math.round(chatContent.getBoundingClientRect().bottom);
+                  const shellStyle = getComputedStyle(chatShell);
+                  const mainStyle = getComputedStyle(chatMain);
                   return {
                     ...beforeChat,
+                    chatShellRect: (() => { const r = chatShell.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }; })(),
+                    chatShellPosition: shellStyle.position,
+                    chatShellHeight: shellStyle.height,
+                    chatShellDisplay: shellStyle.display,
+                    chatShellRows: shellStyle.gridTemplateRows,
+                    chatMainRect: (() => { const r = chatMain.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }; })(),
+                    chatMainGridRow: mainStyle.gridRow,
                     dockDisplayDuringChat: getComputedStyle(chatDock).display,
                     dockPositionDuringChat: getComputedStyle(chatDock).position,
+                    dockGridRowDuringChat: getComputedStyle(chatDock).gridRow,
                     chatContentBottom,
                     composerPosition: getComputedStyle(composer).position,
                     composerBottom: Math.round(composerRect.bottom),
                     dockTop: Math.round(dockRect.top),
+                    dockBottom: Math.round(dockRect.bottom),
                     composerClearance: Math.round(dockRect.top - composerRect.bottom),
                   };
                 });
