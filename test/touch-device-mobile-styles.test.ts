@@ -18,7 +18,7 @@ describe('tablet/mobile scroll contract', () => {
   it('uses a single grid-based vertical scroller with native touch momentum', () => {
     expect(grid).toContain('display: grid !important');
     expect(grid).toContain('overflow-y: auto !important');
-    expect(grid).toContain('touch-action: pan-y !important');
+    expect(grid).toContain('touch-action: pan-x pan-y !important');
     expect(grid).toContain('-webkit-overflow-scrolling: touch !important');
     expect(grid).toContain('overscroll-behavior-y: contain !important');
     expect(native).not.toContain('overflow: hidden !important;\n    overscroll-behavior: none');
