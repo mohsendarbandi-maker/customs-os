@@ -118,6 +118,7 @@ function stable(value) {
   return value;
 }
 function equivalent(source, target) {
+  if (typeof source === "boolean" && (target === 0 || target === 1)) return source === Boolean(target);
   if (source && typeof source === "object" && !(source instanceof JsonNumber)) {
     if (typeof target === "string") {
       try { target = JSON.parse(target); } catch { return false; }
