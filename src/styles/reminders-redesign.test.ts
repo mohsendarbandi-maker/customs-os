@@ -27,9 +27,11 @@ describe('Reminders responsive redesign contract', () => {
     expect(css).toContain('.reminders-compose-actions .reminders-submit-button');
   });
 
-  it('keeps theme choices readable and reflects the selected theme', () => {
+  it('uses the single shared day/night tokens instead of reminder-specific theme choices', () => {
     expect(css).not.toContain('.reminders-theme-options');
-    expect(css).toContain('.reminders-app-standalone[data-theme="dark"]');
+    expect(css).not.toContain('[data-theme="dark"]');
+    expect(css).toContain('var(--surface)');
+    expect(css).toContain('var(--text)');
     expect(css).toContain('grid-template-columns: minmax(0, 1fr) !important');
   });
 
