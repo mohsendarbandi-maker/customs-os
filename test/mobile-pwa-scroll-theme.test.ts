@@ -60,7 +60,7 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
     expect(html).toContain("localStorage.getItem('customs-theme-preference')");
     expect(html).toContain("window.matchMedia('(prefers-color-scheme: dark)')");
     expect(html.indexOf('app-theme-color')).toBeLessThan(html.indexOf('/src/main.tsx'));
-    expect(appearance).toContain("document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')");
+    expect(appearance).toContain(`document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')`);
     expect(manifest.theme_color).toBe('#F5F7FA');
     expect(manifest.background_color).toBe('#F5F7FA');
   });
@@ -70,7 +70,7 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
       .toBeGreaterThan(entry.lastIndexOf("import './styles/reminders-timeline.css'"));
     expect(entry.lastIndexOf("import './styles/app-shell-grid.css'"))
       .toBeGreaterThan(entry.lastIndexOf("import './styles/app-theme.css'"));
-    expect(worker).toContain("cacheName:'customs-os-navigation-v7'");
-    expect(worker).not.toContain("cacheName:'customs-os-navigation-v6'");
+    expect(worker).toContain("cacheName:'customs-os-navigation-v8'");
+    expect(worker).not.toContain("cacheName:'customs-os-navigation-v7'");
   });
 });
