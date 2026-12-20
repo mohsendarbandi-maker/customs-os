@@ -222,7 +222,7 @@
 /* Landscape phones: width-based md breakpoints alone incorrectly switch many
    phones to the desktop sidebar when rotated. Keep the app in its touch layout
    whenever the landscape viewport is short, regardless of its CSS width. */
-@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1023px) {
   html,
   body,
   #root,
