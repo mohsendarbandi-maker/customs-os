@@ -12,7 +12,7 @@
   --native-shell-tab-height: var(--cos-tab-height);
 }
 
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   /*
    * iOS standalone PWA: 100dvh can stop at the edge of the content viewport,
    * while the bottom safe area remains outside it. The dock is portaled to body;
