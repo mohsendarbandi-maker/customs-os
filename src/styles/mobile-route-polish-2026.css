@@ -2,7 +2,7 @@
    Touch/mobile only. Business logic and desktop layouts remain unchanged. */
 @media (max-width: 1023px), (display-mode: standalone) {
   :root { --cos-route-radius:18px; --cos-route-gap:12px; --cos-route-line:#e2e9f1; --cos-route-card:#fff; }
-  .app-shell.is-touch-layout .app-content { min-width:0!important; max-width:100%!important; overflow-x:hidden!important; overflow-y:auto!important; overscroll-behavior-inline:none!important; }
+  .app-shell.is-touch-layout .app-content { min-width:0!important; max-width:100%!important; overflow-x:hidden!important; }
   .app-shell.is-touch-layout .future-route-stage,
   .app-shell.is-touch-layout .future-route-stage > * { width:100%!important; max-width:100%!important; min-width:0!important; box-sizing:border-box!important; }
 
