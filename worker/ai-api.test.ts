@@ -8,7 +8,7 @@ describe('multi-provider Cloudflare AI route', () => {
     expect(await response.json()).toMatchObject({ error: 'METHOD_NOT_ALLOWED' });
   });
 
-  it('fails closed when the Worker secret is absent', async () => {
+  it('fails closed when the default Workers AI binding is absent', async () => {
     const response = await handleAiApi(new Request('https://customs.test/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -67,4 +67,15 @@ describe('multi-provider Cloudflare AI route', () => {
     expect(response.status).toBe(415);
     expect(await response.json()).toMatchObject({ error: 'AI_DOCUMENT_UNSUPPORTED' });
   });
+
+  it.each(['grok', 'openai', 'gemini'])('requires a server-side credential for %s', async provider => {
+    const response = await handleAiApi(new Request('https://customs.test/api/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: 'test', provider }),
+    }), {});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: 'AI_NOT_CONFIGURED' });
+  });
+
 });
