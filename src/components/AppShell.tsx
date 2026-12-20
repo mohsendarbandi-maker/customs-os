@@ -238,9 +238,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     // desktop-site mode. Their UA omits "Mobile"; require a tablet-sized screen
     // to avoid classifying Android phones as tablets.
     const screenShortSide = Math.min(window.screen?.width || viewportWidth, window.screen?.height || viewportWidth);
+    const androidReportsTablet =
+      !/Mobile/i.test(userAgent) ||
+      navigator.userAgentData?.mobile === false;
     const isAndroidTablet =
       /Android/i.test(userAgent) &&
-      !/Mobile/i.test(userAgent) &&
+      androidReportsTablet &&
       screenShortSide >= 600;
 
     if (
