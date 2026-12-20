@@ -1,68 +1,34 @@
 /*
  * Customs OS — Production mobile shell hardening.
- * This is the final mobile cascade after native-app-shell.css.
- * It corrects legacy route exceptions without changing shipment/business logic.
+ * Route-specific native presentation. Shared viewport geometry lives in app-shell-grid.css.
+ * This file no longer owns shell height or scroll behavior.
  */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1365px), (display-mode: standalone) {
   :root {
     --native-shell-header-height: var(--cos-header-height, 62px);
+    --native-shell-tab-height: var(--cos-tab-height, 52px);
     
-    --native-shell-canvas: #f3f6fa;
-    --native-shell-paper: #fff;
-    --native-shell-navy: #09294d;
-    --native-shell-blue: #347fcb;
-    --native-shell-ink: #172b43;
-    --native-shell-muted: #718096;
-    --native-shell-line: #e3eaf2;
-    --native-shell-green: #15966b;
-    --native-shell-amber: #bd7a17;
-    --native-shell-red: #c94d54;
-    --native-shell-shadow: 0 4px 16px rgba(18,45,76,.055);
+    --native-shell-canvas: var(--bg);
+    --native-shell-paper: var(--surface);
+    --native-shell-navy: var(--text);
+    --native-shell-blue: var(--primary);
+    --native-shell-ink: var(--text);
+    --native-shell-muted: var(--text-muted);
+    --native-shell-line: var(--border);
+    --native-shell-green: var(--success);
+    --native-shell-amber: var(--warning);
+    --native-shell-red: var(--danger);
+    --native-shell-shadow: var(--shadow);
   }
 
-  /* The document itself never scrolls; only the current module viewport does. */
+  /* Keep the page width contained; the shared shell owns vertical scroll. */
   html, body, #root {
     width: 100% !important;
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
+    overflow-x: clip !important;
+    overscroll-behavior-x: none !important;
   }
-  .app-shell.is-touch-layout {
-    position: relative !important;
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    height: 100dvh !important;
-    min-height: 100dvh !important;
-    max-height: 100dvh !important;
-    overflow: hidden !important;
-    background: var(--native-shell-canvas) !important;
-  }
-  .app-shell.is-touch-layout .native-system-status {
-    display: block !important;
-    flex: 0 0 env(safe-area-inset-top) !important;
-    height: env(safe-area-inset-top) !important;
-    min-height: env(safe-area-inset-top) !important;
-    background: var(--native-shell-navy) !important;
-  }
-  .app-shell.is-touch-layout .app-mobilebar.native-app-header {
-    display: flex !important;
-    position: relative !important;
-    flex: 0 0 var(--native-shell-header-height) !important;
-    width: 100% !important;
-    height: var(--native-shell-header-height) !important;
-    min-height: var(--native-shell-header-height) !important;
-    max-height: var(--native-shell-header-height) !important;
-    margin: 0 !important;
-    padding: 7px 14px !important;
-    border: 0 !important;
-    border-bottom: 1px solid rgba(13,48,84,.08) !important;
-    border-radius: 0 !important;
-    background: rgba(255,255,255,.98) !important;
-    color: var(--native-shell-ink) !important;
-    box-shadow: 0 2px 8px rgba(20,47,75,.035) !important;
-    -webkit-backdrop-filter: blur(18px) saturate(130%) !important;
-    backdrop-filter: blur(18px) saturate(130%) !important;
-  }
+  
+  
   .app-shell.is-touch-layout .app-mobilebar.native-app-header .native-header-back,
   .app-shell.is-touch-layout .app-mobilebar.native-app-header .native-header-action {
     min-width: 44px !important;
@@ -75,85 +41,14 @@
     color: var(--native-shell-navy) !important;
   }
 
-  .app-shell.is-touch-layout .app-main {
-    display: flex !important;
-    flex: 1 1 auto !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: auto !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-    background: var(--native-shell-canvas) !important;
-  }
-  .app-shell.is-touch-layout .app-content {
-    position: relative !important;
-    display: block !important;
-    flex: 1 1 auto !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: auto !important;
-    margin: 0 !important;
-    padding: 0 0 calc(var(--native-shell-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-    overscroll-behavior-y: contain !important;
-    -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: none;
-    background: var(--native-shell-canvas) !important;
-  }
-  .app-shell.is-touch-layout .app-content::-webkit-scrollbar { display: none !important; }
-  .app-shell.is-touch-layout .future-route-stage {
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    animation: nativeProductionEnter .26s cubic-bezier(.2,.72,.25,1) both !important;
-  }
+  
+  
+  
+  
 
   /* Reminders no longer expands the document or turns the app shell into a web page. */
-  html:has(.reminders-app-standalone),
-  body:has(.reminders-app-standalone),
-  #root:has(.reminders-app-standalone),
-  .app-shell:has(.reminders-app-standalone) {
-    width: 100% !important;
-    height: 100dvh !important;
-    min-height: 100dvh !important;
-    max-height: 100dvh !important;
-    overflow: hidden !important;
-  }
-  .app-shell:has(.reminders-app-standalone) .app-main {
-    display: flex !important;
-    flex: 1 1 auto !important;
-    height: auto !important;
-    min-height: 0 !important;
-    overflow: hidden !important;
-  }
-  .app-shell:has(.reminders-app-standalone) .app-content {
-    display: block !important;
-    flex: 1 1 auto !important;
-    height: auto !important;
-    min-height: 0 !important;
-    padding: 0 0 calc(var(--native-shell-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-    overscroll-behavior-y: contain !important;
-  }
-  .app-shell:has(.reminders-app-standalone) .future-route-stage {
-    display: flex !important;
-    flex: 1 1 auto !important;
-    flex-direction: column !important;
-    height: auto !important;
-    min-height: 100% !important;
-    overflow: visible !important;
-  }
+  
+  
   .app-shell:has(.reminders-app-standalone) .reminders-page.reminders-app-standalone {
     display: block !important;
     width: 100% !important;
@@ -196,29 +91,9 @@
   }
 
   /* Chat keeps the shared header and dock; only the duplicate chat-level header is hidden. */
-  .app-shell.is-chat-route .app-mobilebar.native-app-header {
-    display: flex !important;
-    position: relative !important;
-    flex: 0 0 var(--native-shell-header-height) !important;
-    height: var(--native-shell-header-height) !important;
-    min-height: var(--native-shell-header-height) !important;
-  }
-  .app-shell.is-chat-route .app-content {
-    display: flex !important;
-    flex: 1 1 auto !important;
-    flex-direction: column !important;
-    min-height: 0 !important;
-    padding: 0 0 calc(var(--native-shell-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .future-route-stage {
-    display: flex !important;
-    flex: 1 1 auto !important;
-    flex-direction: column !important;
-    min-height: 0 !important;
-    height: 100% !important;
-    overflow: hidden !important;
-  }
+  
+  
+  
   .app-shell.is-chat-route .chat-safe-top,
   .app-shell.is-chat-route .chat-app-header { display: none !important; }
   .app-shell.is-chat-route .chat-standalone {
@@ -257,13 +132,7 @@
     background: #fff !important;
   }
   /* The app shell follows iOS visual viewport changes while the keyboard is open. */
-  .app-shell.is-chat-route.is-touch-layout {
-    position: fixed !important;
-    inset-block-start: var(--chat-visible-top, 0px) !important;
-    height: var(--chat-visible-height, 100dvh) !important;
-    min-height: var(--chat-visible-height, 100dvh) !important;
-    max-height: var(--chat-visible-height, 100dvh) !important;
-  }
+  
 
   /* Operation forms: the global header and fixed dock own the viewport edges. */
   .app-shell.is-touch-layout .shipment-first-page,
