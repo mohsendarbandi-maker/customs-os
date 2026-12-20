@@ -14,7 +14,7 @@ type AppearanceState = {
 };
 const AppearanceContext = createContext<AppearanceState | null>(null);
 const THEME_KEY = 'customs-theme-preference';
-const LEGACY_KEYS = ['accentColor', 'comfort', 'density', 'layoutPreset', 'layoutPresetVersion', 'visualStyle'] as const;
+const LEGACY_KEYS = ['theme', 'accentColor', 'comfort', 'density', 'layoutPreset', 'layoutPresetVersion', 'visualStyle'] as const;
 const isTheme = (value: unknown): value is ThemeMode => value === 'light' || value === 'dark';
 const systemTheme = (): ThemeMode =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
