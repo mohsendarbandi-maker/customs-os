@@ -17,6 +17,18 @@
 html,body,#root{min-width:0;max-width:100%}
 html{background:var(--bg)}
 body{margin:0;background:var(--bg)!important;color:var(--text);font-family:Vazirmatn,IRANSansX,IRANSans,system-ui,sans-serif;font-size:16px;line-height:1.7}
+:root{--native-shell-canvas:var(--bg);--native-shell-paper:var(--surface);--native-shell-navy:var(--text);--native-shell-blue:var(--primary);--native-shell-ink:var(--text);--native-shell-muted:var(--text-muted);--native-shell-line:var(--border);--native-shell-green:var(--success);--native-shell-amber:var(--warning);--native-shell-red:var(--danger)}
+.app-shell.is-touch-layout .app-mobilebar.native-app-header{background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important}
+.app-shell.is-touch-layout .native-header-back,.app-shell.is-touch-layout .native-header-action{background:var(--surface-2)!important;color:var(--text)!important;border-color:var(--border)!important}
+.app-shell.is-touch-layout>.app-mobile-dock.native-bottom-tabs{background:var(--surface)!important;color:var(--text)!important;border-top:1px solid var(--border)!important}
+.app-shell.is-touch-layout>.app-mobile-dock.native-bottom-tabs>button{color:var(--text-muted)!important}
+.app-shell.is-touch-layout>.app-mobile-dock.native-bottom-tabs>button.is-active{background:var(--surface-2)!important;color:var(--primary)!important}
+.app-content{background:var(--bg)!important;color:var(--text)}
+.app-content [class~="bg-white"],.app-content [class*="bg-slate-50"],.app-content [class*="bg-gray-50"],.app-content [class*="bg-zinc-50"],.app-content [class*="bg-neutral-50"]{background:var(--surface)!important}
+.app-content [class*="text-slate-900"],.app-content [class*="text-slate-800"],.app-content [class*="text-gray-900"],.app-content [class*="text-zinc-900"],.app-content [class*="text-neutral-900"]{color:var(--text)!important}
+.app-content [class*="border-slate-"],.app-content [class*="border-gray-"],.app-content [class*="border-zinc-"]{border-color:var(--border)!important}
+.app-content :is(p,label,small,.app-muted,.text-muted){color:var(--text-muted)}
+.app-content :is(input,select,textarea){background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important;font-size:16px}
 html:has(.app-shell.is-touch-layout),body:has(.app-shell.is-touch-layout),#root:has(.app-shell.is-touch-layout){width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;overscroll-behavior:none!important}
  .app-shell.is-touch-layout{position:relative!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:calc(62px + env(safe-area-inset-top,0px)) minmax(0,1fr) calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px))!important;width:100%!important;height:100vh!important;height:100dvh!important;min-height:0!important;max-height:none!important;overflow:hidden!important;overscroll-behavior:none;isolation:isolate}
  .app-shell.is-touch-layout>.native-system-status{display:none!important}
