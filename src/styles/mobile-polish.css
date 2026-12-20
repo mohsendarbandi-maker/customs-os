@@ -712,34 +712,6 @@
   .app-shell:has(.chat-standalone[data-chat-selected="true"]) .chat-standalone {
     height: 100dvh !important;
   }
-  /* Reminders previously owned a second fixed tab bar and forced the whole root
-     into a hidden 100dvh viewport. Their route keeps its content and quick-add,
-     but the shared shell is the only navigation and page content may scroll. */
-  html:has(.reminders-app-standalone),
-  body:has(.reminders-app-standalone),
-  #root:has(.reminders-app-standalone),
-  .app-shell:has(.reminders-app-standalone) {
-    height: auto !important;
-    min-height: 100dvh !important;
-    overflow-x: clip !important;
-    overflow-y: auto !important;
-  }
-  .app-shell:has(.reminders-app-standalone) .app-main,
-  .app-shell:has(.reminders-app-standalone) .app-content,
-  .app-shell:has(.reminders-app-standalone) .future-route-stage {
-    height: auto !important;
-    min-height: 0 !important;
-    overflow-x: clip !important;
-    overflow-y: visible !important;
-  }
-  .app-shell:has(.reminders-app-standalone) .reminders-app-standalone {
-    height: auto !important;
-    min-height: calc(100dvh - var(--app-mobile-header-height) - env(safe-area-inset-top)) !important;
-    max-height: none !important;
-    overflow: visible !important;
-    padding-bottom: 12px !important;
-  }
-  .app-shell:has(.reminders-app-standalone) .reminders-mobile-nav { display: none !important; }
 
   /* Short labels and two compact columns preserve the 375px layout without truncating data. */
   .customs-home-tagline { display: none !important; }
