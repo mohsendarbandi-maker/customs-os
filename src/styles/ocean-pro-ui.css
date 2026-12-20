@@ -123,7 +123,7 @@ html[data-theme] .app-shell .customs-shortcut:hover {
 html[data-theme] .app-shell .customs-shortcut > svg:first-child { color:var(--primary-2)!important; }
 
 /* Adaptive desktop/tablet/mobile breakpoints. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   html[data-theme] .app-shell .customs-home { min-height:100dvh; }
   html[data-theme] .app-shell .customs-home > div {
     padding:12px 11px calc(var(--cos-tab-reserve) + 28px)!important;
@@ -226,7 +226,7 @@ html[data-theme] .app-shell .customs-shortcut > svg:first-child { color:var(--pr
 
 
 /* Mobile workspace: structure and interaction surfaces, not a color-only skin. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   html[data-theme] .app-main { min-width:0; width:100%; padding:0!important; }
   html[data-theme] .app-content { min-width:0; width:100%; padding:12px 10px calc(92px + env(safe-area-inset-bottom))!important; }
   html[data-theme] .app-mobilebar {
@@ -284,7 +284,7 @@ html[data-layout-preset="adaptive"] .app-shell .customs-status-board {
   border-radius:18px;
 }
 html[data-layout-preset="adaptive"] .app-shell .customs-stat { min-height:100px; }
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   html[data-layout-preset="adaptive"] .app-shell .customs-widget-grid {
     grid-template-columns:minmax(0,1fr)!important;
     gap:11px!important;
