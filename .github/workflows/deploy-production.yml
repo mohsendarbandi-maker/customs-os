@@ -801,6 +801,15 @@ jobs:
           set -euo pipefail
           npm install --no-save playwright@1.55.0
           npx playwright install chromium
+          cat > live-runtime-playwright.config.mjs <<'EOF'
+          export default {
+            testDir: '.',
+            testMatch: 'live-runtime-smoke.spec.mjs',
+            fullyParallel: false,
+            reporter: 'line',
+            use: { browserName: 'chromium', headless: true },
+          };
+          EOF
           mkdir -p artifacts/mobile-viewport-matrix
           cat > live-runtime-smoke.spec.mjs <<'EOF'
           import { test, expect } from 'playwright/test';
@@ -1512,8 +1521,8 @@ jobs:
             });
           }
           EOF
-          npx playwright test live-runtime-smoke.spec.mjs --reporter=line
-          rm -f live-runtime-smoke.spec.mjs
+          npx playwright test --config=live-runtime-playwright.config.mjs --reporter=line
+          rm -f live-runtime-smoke.spec.mjs live-runtime-playwright.config.mjs
 
       - name: Upload mobile viewport screenshots
         if: always() && steps.freshness.outputs.is_latest == 'true'
