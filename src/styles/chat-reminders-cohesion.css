@@ -869,28 +869,9 @@
   padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
 }
 @media (max-width: 767px) {
-  .app-shell:has(.chat-standalone[data-chat-selected="true"]) .app-content {
-    display: flex !important;
-    flex-direction: column;
-    min-height: 0 !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-  }
-  .app-shell:has(.chat-standalone[data-chat-selected="true"]) .future-route-stage {
-    display: flex !important;
-    flex: 1 1 0%;
-    flex-direction: column;
-    min-height: 0 !important;
-    height: 100% !important;
-    overflow: hidden !important;
-  }
-  .chat-standalone[data-chat-selected="true"] {
-    display: flex;
-    height: 100dvh !important;
-    min-height: 0 !important;
-    max-height: 100dvh !important;
-    overflow: hidden !important;
-  }
+  
+  
+  
   .chat-standalone .chat-conversation-view { flex: 1 1 0%; min-height: 0 !important; height: 0; }
   .chat-standalone .chat-message-area { flex: 1 1 0%; min-height: 0 !important; padding: 10px 10px 12px !important; }
   .chat-standalone .chat-composer { padding-inline: 8px !important; }
