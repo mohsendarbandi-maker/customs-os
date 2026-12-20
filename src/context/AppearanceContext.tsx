@@ -1,144 +1,174 @@
-import React,{createContext,useContext,useEffect,useMemo,useState}from'react';
-import{useAuth}from'./AuthContext';
-import{readUserSettings,writeUserSettings}from'../lib/userSettingsStorage';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useAuth } from './AuthContext';
+import { readUserSettings, writeUserSettings } from '../lib/userSettingsStorage';
 
-type ThemeMode='light'|'dark';
-type ComfortMode='normal'|'soft'|'warm'|'reading';
-type Density='comfortable'|'compact';
-type LayoutPreset='adaptive'|'standard'|'cards'|'compact';
-type VisualStyle='ocean'|'aurora'|'glass'|'emerald'|'sunset'|'minimal';
-type AppearanceState={
- theme:ThemeMode;
- accentColor:string;
- comfort:ComfortMode;
- density:Density;
- layoutPreset:LayoutPreset;
- visualStyle:VisualStyle;
- sidebarCollapsed:boolean;
- setTheme:(v:ThemeMode)=>void;
- setAccentColor:(v:string)=>void;
- setComfort:(v:ComfortMode)=>void;
- setDensity:(v:Density)=>void;
- setLayoutPreset:(v:LayoutPreset)=>void;
- setVisualStyle:(v:VisualStyle)=>void;
- setSidebarCollapsed:(v:boolean)=>void;
+export type ThemeMode = 'light' | 'dark';
+export type ThemePreference = 'system' | ThemeMode;
+
+type AppearanceState = {
+  theme: ThemeMode;
+  themePreference: ThemePreference;
+  sidebarCollapsed: boolean;
+  toggleTheme: () => void;
+  setTheme: (theme: ThemeMode) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
 };
 
-type StoredAppearance={
- theme:ThemeMode;
- accentColor:string;
- comfort:ComfortMode;
- density:Density;
- layoutPreset:LayoutPreset;
- layoutPresetVersion:number;
- visualStyle:VisualStyle;
- sidebarCollapsed:boolean;
+const AppearanceContext = createContext<AppearanceState | null>(null);
+const THEME_PREFERENCE_KEY = 'customs-theme-preference';
+const LEGACY_APPEARANCE_KEYS = [
+  'theme',
+  'accentColor',
+  'comfort',
+  'density',
+  'layoutPreset',
+  'layoutPresetVersion',
+  'visualStyle',
+] as const;
+
+const isThemeMode = (value: unknown): value is ThemeMode =>
+  value === 'light' || value === 'dark';
+
+const readSystemTheme = (): ThemeMode =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
+
+function readLegacyTheme(userId?: string | null): ThemeMode | null {
+  try {
+    const settings = readUserSettings<Record<string, unknown>>(userId, {});
+    return isThemeMode(settings.theme) ? settings.theme : null;
+  } catch {
+    return null;
+  }
+}
+
+function readThemePreference(userId?: string | null): ThemePreference {
+  try {
+    const stored = localStorage.getItem(THEME_PREFERENCE_KEY);
+    if (stored === 'light' || stored === 'dark') return stored;
+
+    // Migrate a former standalone theme key before removing obsolete appearance keys.
+    const legacyStored = localStorage.getItem('theme');
+    const legacy = isThemeMode(legacyStored) ? legacyStored : readLegacyTheme(userId);
+    if (legacy) {
+      localStorage.setItem(THEME_PREFERENCE_KEY, legacy);
+      localStorage.removeItem('theme');
+      return legacy;
+    }
+  } catch {
+    // System preference remains available when local storage is disabled.
+  }
+  return 'system';
+}
+
+function removeLegacyAppearanceSettings(userId?: string | null): void {
+  try {
+    for (const key of ['theme', 'accentColor', 'comfort', 'density', 'layoutPreset', 'layoutPresetVersion', 'visualStyle']) {
+      localStorage.removeItem(key);
+    }
+    const existing = readUserSettings<Record<string, unknown>>(userId, {});
+    const cleaned = { ...existing };
+    let changed = false;
+    for (const key of LEGACY_APPEARANCE_KEYS) {
+      if (key in cleaned) {
+        delete cleaned[key];
+        changed = true;
+      }
+    }
+    if (changed) writeUserSettings(userId, cleaned);
+  } catch {
+    // The global theme preference still works when user settings are unavailable.
+  }
+}
+
+function readSidebarCollapsed(userId?: string | null): boolean {
+  return readUserSettings<Record<string, unknown>>(userId, {}).sidebarCollapsed === true;
+}
+
+export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => readThemePreference(user?.id));
+  const [systemTheme, setSystemTheme] = useState<ThemeMode>(readSystemTheme);
+  const [sidebarCollapsed, setSidebarCollapsedState] = useState<boolean>(() => readSidebarCollapsed(user?.id));
+  const theme = themePreference === 'system' ? systemTheme : themePreference;
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const updateSystemTheme = () => setSystemTheme(media.matches ? 'dark' : 'light');
+    updateSystemTheme();
+    media.addEventListener?.('change', updateSystemTheme);
+    return () => media.removeEventListener?.('change', updateSystemTheme);
+  }, []);
+
+  useEffect(() => {
+    setThemePreference(readThemePreference(user?.id));
+    setSidebarCollapsedState(readSidebarCollapsed(user?.id));
+    removeLegacyAppearanceSettings(user?.id);
+  }, [user?.id]);
+
+  useEffect(() => {
+    const onSettingsLoaded = () => {
+      setThemePreference(readThemePreference(user?.id));
+      setSidebarCollapsedState(readSidebarCollapsed(user?.id));
+      removeLegacyAppearanceSettings(user?.id);
+    };
+    window.addEventListener('customs-settings-loaded', onSettingsLoaded);
+    return () => window.removeEventListener('customs-settings-loaded', onSettingsLoaded);
+  }, [user?.id]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.style.colorScheme = theme;
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColor) themeColor.content = theme === 'dark' ? '#1A232D' : '#F5F7FA';
+    const manifestLink = document.querySelector<HTMLLinkElement>('link#app-manifest[rel="manifest"]');
+    if (manifestLink) {
+      manifestLink.href = theme === 'dark' ? '/manifest-dark.webmanifest' : '/manifest.webmanifest';
+    }
+  }, [theme]);
+
+  const setTheme = useCallback((nextTheme: ThemeMode) => {
+    setThemePreference(nextTheme);
+    try {
+      localStorage.setItem(THEME_PREFERENCE_KEY, nextTheme);
+    } catch {
+      // The selected theme remains active for the current session.
+    }
+    removeLegacyAppearanceSettings(user?.id);
+  }, [user?.id]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme(theme === 'dark' ? 'light' : 'dark');
+  }, [setTheme, theme]);
+
+  const setSidebarCollapsed = useCallback((collapsed: boolean) => {
+    setSidebarCollapsedState(collapsed);
+    try {
+      const existing = readUserSettings<Record<string, unknown>>(user?.id, {});
+      const cleaned = { ...existing };
+      for (const key of LEGACY_APPEARANCE_KEYS) delete cleaned[key];
+      writeUserSettings(user?.id, { ...cleaned, sidebarCollapsed: collapsed });
+    } catch {
+      // Sidebar preference is non-critical and does not block navigation.
+    }
+  }, [user?.id]);
+
+  const value = useMemo(() => ({
+    theme,
+    themePreference,
+    sidebarCollapsed,
+    toggleTheme,
+    setTheme,
+    setSidebarCollapsed,
+  }), [theme, themePreference, sidebarCollapsed, toggleTheme, setTheme, setSidebarCollapsed]);
+
+  return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;
 };
 
-const AppearanceContext=createContext<AppearanceState|null>(null);
-
-const defaults:StoredAppearance={
- theme:'dark',
- accentColor:'#168BD2',
- comfort:'normal',
- density:'comfortable',
- layoutPreset:'adaptive',
- layoutPresetVersion:2,
- visualStyle:'ocean',
- sidebarCollapsed:false,
-};
-
-const readAppearance=(userId:string|null|undefined):StoredAppearance=>{
- try{
-  const settings=readUserSettings<Record<string,unknown>>(userId,{});
-  return{
-   theme:settings.theme==='light'?'light':'dark',
-   accentColor:typeof settings.accentColor==='string'&&/^#[0-9a-fA-F]{6}$/.test(settings.accentColor)?settings.accentColor:defaults.accentColor,
-   comfort:settings.comfort==='reading'||settings.comfort==='soft'||settings.comfort==='warm'||settings.comfort==='normal'
-    ? settings.comfort
-    : defaults.comfort,
-   density:settings.density==='compact'?'compact':'comfortable',
-   layoutPreset:settings.layoutPresetVersion===2&&['adaptive','cards','compact','standard'].includes(String(settings.layoutPreset))
-    ?settings.layoutPreset as LayoutPreset
-    :settings.layoutPreset==='cards'||settings.layoutPreset==='compact'?settings.layoutPreset:'adaptive',
-   layoutPresetVersion:2,
-   visualStyle:['ocean','aurora','glass','emerald','sunset','minimal'].includes(String(settings.visualStyle))?settings.visualStyle as VisualStyle:defaults.visualStyle,
-   sidebarCollapsed:settings.sidebarCollapsed===true,
-  };
- }catch{
-  return defaults;
- }
-};
-
-export const AppearanceProvider:React.FC<{children:React.ReactNode}>=({children})=>{
- const{user}=useAuth();
- const[appearance,setAppearance]=useState<StoredAppearance>(()=>readAppearance(user?.id));
-
- useEffect(()=>{
-  setAppearance(readAppearance(user?.id));
- },[user?.id]);
-
- useEffect(()=>{
-  const onSettingsLoaded=()=>{
-   setAppearance(readAppearance(user?.id));
-  };
-  window.addEventListener('customs-settings-loaded',onSettingsLoaded);
-  return()=>window.removeEventListener('customs-settings-loaded',onSettingsLoaded);
- },[user?.id]);
-
- const persist=(patch:Partial<StoredAppearance>)=>{
-  setAppearance(current=>{
-   const next={...current,...patch};
-   const existing=readUserSettings<Record<string,unknown>>(user?.id,{});
-   writeUserSettings(user?.id,{...existing,...next});
-   return next;
-  });
- };
-
- const setTheme=(v:ThemeMode)=>persist({theme:v});
- const setAccentColor=(v:string)=>persist({accentColor:/^#[0-9a-fA-F]{6}$/.test(v)?v:defaults.accentColor});
- const setComfort=(v:ComfortMode)=>persist({comfort:v});
- const setDensity=(v:Density)=>persist({density:v});
- const setLayoutPreset=(v:LayoutPreset)=>persist({
-  layoutPreset:['adaptive','standard','cards','compact'].includes(v)?v:'adaptive',
-  layoutPresetVersion:2,
- });
- const setVisualStyle=(v:VisualStyle)=>{const palettes:Record<VisualStyle,string>={ocean:'#168BD2',aurora:'#A78BFA',glass:'#38BDF8',emerald:'#10B981',sunset:'#FB923C',minimal:'#475569'};const selected=['ocean','aurora','glass','emerald','sunset','minimal'].includes(v)?v:'ocean';persist({visualStyle:selected,accentColor:palettes[selected]});};
- const setSidebarCollapsed=(v:boolean)=>persist({sidebarCollapsed:v});
-
- useEffect(()=>{
-  document.documentElement.style.setProperty('--primary',appearance.accentColor);
-  document.documentElement.style.setProperty('--hero-b',appearance.accentColor);
-  document.documentElement.dataset.theme=appearance.theme;
-  document.documentElement.dataset.comfort=appearance.comfort;
-  document.documentElement.dataset.density=appearance.density;
-  document.documentElement.dataset.layoutPreset=appearance.layoutPreset;
-  document.documentElement.dataset.visualStyle=appearance.visualStyle;
-  document.documentElement.dataset.sidebar=appearance.sidebarCollapsed?'collapsed':'expanded';
- },[appearance]);
-
- const value=useMemo(()=>({
-  theme:appearance.theme,
-  accentColor:appearance.accentColor,
-  comfort:appearance.comfort,
-  density:appearance.density,
-  layoutPreset:appearance.layoutPreset,
-  visualStyle:appearance.visualStyle,
-  sidebarCollapsed:appearance.sidebarCollapsed,
-  setTheme,
-  setAccentColor,
-  setComfort,
-  setDensity,
-  setLayoutPreset,
-  setVisualStyle,
-  setSidebarCollapsed,
- }),[appearance]);
-
- return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;
-};
-
-export const useAppearance=()=>{
- const value=useContext(AppearanceContext);
- if(!value)throw new Error('useAppearance must be used within AppearanceProvider');
- return value;
+export const useAppearance = (): AppearanceState => {
+  const value = useContext(AppearanceContext);
+  if (!value) throw new Error('useAppearance must be used within AppearanceProvider');
+  return value;
 };
