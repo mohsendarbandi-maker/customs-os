@@ -10,6 +10,13 @@ interface UploadEnvironment extends MessengerWorkerEnv {
   MIGRATION_DB: FileManagerD1Database;
 }
 
+interface MessengerArchiveDestinationRow {
+  external_chat_id: string;
+  connection_id: string;
+  shipment_id: string | null;
+  client_id: string | null;
+}
+
 interface ArchiveDestinationRow {
   eligible_records: number;
   distinct_chat_ids: number;
@@ -452,23 +459,64 @@ export const handleFileManagerUpload = async (
     let destination: { chatId: string; connectionId: string } | null = null;
     let telegramToken = env.TELEGRAM_BOT_TOKEN || '';
     if (messengerPortEnabled) {
-      if (!UUID.test(requestedConnectionId) || !/^-?\d{1,20}$/.test(requestedChatId)) {
+      // The shipment-document page intentionally sends only the folder and file.
+      // Resolve its archive route from this organization's enabled D1 settings.
+      // Explicit destination overrides are accepted only as a complete pair.
+      if (Boolean(requestedConnectionId) !== Boolean(requestedChatId)) {
         return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
       }
-      const allowedDestination = await env.MIGRATION_DB.prepare(
-        "SELECT ch.external_chat_id,ch.connection_id,ch.shipment_id,ch.client_id FROM messenger_worker_chats ch " +
-        "JOIN messenger_worker_connections conn ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
-        "WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive' " +
-        "AND ch.enabled=1 AND conn.enabled=1 AND conn.platform='telegram' LIMIT 1",
-      ).bind(profile.organization_id,requestedConnectionId,requestedChatId)
-        .first<{ external_chat_id: string; connection_id: string; shipment_id: string | null; client_id: string | null }>();
-      if (!allowedDestination) return fail('FILE_ARCHIVE_CHAT_NOT_ALLOWED',403);
-      if (
-        (allowedDestination.shipment_id && allowedDestination.shipment_id !== folder.shipment_id) ||
-        (allowedDestination.client_id && allowedDestination.client_id !== folder.client_id) ||
-        (!allowedDestination.shipment_id && !allowedDestination.client_id && (folder.folder_type !== 'root' || folder.shipment_id || folder.client_id))
-      ) return fail('FILE_ARCHIVE_FOLDER_SCOPE_MISMATCH',403);
-      destination = { chatId: allowedDestination.external_chat_id, connectionId: allowedDestination.connection_id };
+
+      if (requestedConnectionId && requestedChatId) {
+        if (!UUID.test(requestedConnectionId) || !/^-?\d{1,20}$/.test(requestedChatId)) {
+          return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
+        }
+        const allowedDestination = await env.MIGRATION_DB.prepare(
+          "SELECT ch.external_chat_id,ch.connection_id,ch.shipment_id,ch.client_id FROM messenger_worker_chats ch " +
+          "JOIN messenger_worker_connections conn ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
+          "WHERE ch.organization_id=? AND ch.connection_id=? AND ch.external_chat_id=? AND ch.purpose='file_archive' " +
+          "AND ch.enabled=1 AND conn.enabled=1 AND conn.platform='telegram' LIMIT 1",
+        ).bind(profile.organization_id,requestedConnectionId,requestedChatId)
+          .first<MessengerArchiveDestinationRow>();
+        if (!allowedDestination) return fail('FILE_ARCHIVE_CHAT_NOT_ALLOWED',403);
+        if (
+          (allowedDestination.shipment_id && allowedDestination.shipment_id !== folder.shipment_id) ||
+          (allowedDestination.client_id && allowedDestination.client_id !== folder.client_id)
+        ) return fail('FILE_ARCHIVE_FOLDER_SCOPE_MISMATCH',403);
+        if (!/^-?\d{1,20}$/.test(allowedDestination.external_chat_id) || !UUID.test(allowedDestination.connection_id)) {
+          return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
+        }
+        destination = { chatId: allowedDestination.external_chat_id, connectionId: allowedDestination.connection_id };
+      } else {
+        const archiveChats = await env.MIGRATION_DB.prepare(
+          "SELECT ch.external_chat_id,ch.connection_id,ch.shipment_id,ch.client_id FROM messenger_worker_chats ch " +
+          "JOIN messenger_worker_connections conn ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
+          "WHERE ch.organization_id=? AND ch.purpose='file_archive' AND ch.enabled=1 " +
+          "AND conn.enabled=1 AND conn.platform='telegram' " +
+          "AND (ch.shipment_id IS NULL OR ch.shipment_id=?) " +
+          "AND (ch.client_id IS NULL OR ch.client_id=?)",
+        ).bind(profile.organization_id,shipmentId,clientId).all<MessengerArchiveDestinationRow>();
+
+        const candidates = archiveChats.results
+          .map((chat) => ({
+            chat,
+            priority: chat.shipment_id ? 0 : chat.client_id ? 1 : 2,
+          }));
+        const bestPriority = candidates.reduce(
+          (best, candidate) => Math.min(best, candidate.priority),
+          Number.POSITIVE_INFINITY,
+        );
+        const preferred = candidates.filter((candidate) => candidate.priority === bestPriority);
+        if (preferred.length !== 1) return fail('FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS',409);
+
+        const selected = preferred[0].chat;
+        if (
+          !selected.external_chat_id ||
+          !/^-?\d{1,20}$/.test(selected.external_chat_id) ||
+          !selected.connection_id ||
+          !UUID.test(selected.connection_id)
+        ) return fail('FILE_ARCHIVE_DESTINATION_INVALID',400);
+        destination = { chatId: selected.external_chat_id, connectionId: selected.connection_id };
+      }
       telegramToken = resolveMessengerSecret(env,'telegram','access') || '';
     } else {
       destination = await resolveDestination(env.MIGRATION_DB,profile.organization_id);

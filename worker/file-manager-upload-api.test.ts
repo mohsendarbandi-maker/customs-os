@@ -57,6 +57,12 @@ class FakeStatement implements FileManagerD1Statement {
 }
 
 class FakeD1 implements FileManagerD1Database {
+  archiveChats: Array<{
+    external_chat_id: string;
+    connection_id: string;
+    shipment_id: string | null;
+    client_id: string | null;
+  }> = [];
   destination: Record<string, unknown> = {
     eligible_records: 84,
     distinct_chat_ids: 1,
@@ -77,12 +83,19 @@ class FakeD1 implements FileManagerD1Database {
   storedFile: Record<string, unknown> | null = null;
   runs: Array<{ sql: string; values: unknown[] }> = [];
   firstQueries: Array<{ sql: string; values: unknown[] }> = [];
+  allQueries: Array<{ sql: string; values: unknown[] }> = [];
   batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
 
   prepare(sql: string) { return new FakeStatement(sql, this); }
 
   async first<T>(sql: string, values: unknown[]): Promise<T | null> {
     this.firstQueries.push({ sql, values });
+    if (sql.includes('FROM messenger_worker_archive_topics')) return null;
+    if (sql.includes('FROM messenger_worker_chats') && sql.includes('connection_id=?')) {
+      return (this.archiveChats.find((chat) =>
+        chat.connection_id === String(values[1]) && chat.external_chat_id === String(values[2])
+      ) || null) as T | null;
+    }
     if (sql.includes('COUNT(DISTINCT')) return this.destination as T;
     if (sql.includes('FROM file_manager_folders WHERE id=?')) return this.folder as T;
     if (sql.includes('FROM file_manager_upload_jobs WHERE organization_id=?')) return this.job as T | null;
@@ -90,7 +103,9 @@ class FakeD1 implements FileManagerD1Database {
     throw new Error('Unexpected first query: ' + sql);
   }
 
-  async all<T>(): Promise<{ results: T[] }> {
+  async all<T>(sql: string, values: unknown[] = []): Promise<{ results: T[] }> {
+    this.allQueries.push({ sql, values });
+    if (sql.includes('FROM messenger_worker_chats')) return { results: this.archiveChats as T[] };
     return { results: [] };
   }
 
@@ -260,6 +275,104 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(fileInsert?.values[13]).toBe(db.storedFile?.id);
     expect(db.batches[0].some((statement) => statement.sql.includes('INSERT OR IGNORE INTO customs_documents'))).toBe(true);
     expect(db.batches[0].some((statement) => statement.sql.includes('INSERT OR IGNORE INTO shipment_documents'))).toBe(false);
+  });
+
+  it('resolves the enabled organization archive destination for shipment uploads without client-supplied chat IDs', async () => {
+    const db = new FakeD1();
+    db.archiveChats = [{
+      external_chat_id:'-1001234567890',
+      connection_id:'11111111-1111-4111-8111-111111111111',
+      shipment_id:null,
+      client_id:null,
+    }];
+    let telegramCalled = false;
+    const uploadRequest = makeRequest(new TextEncoder().encode('%PDF-test'));
+    const response = await handleFileManagerUpload(
+      uploadRequest,
+      {MIGRATION_DB:db,TELEGRAM_BOT_TOKEN:'TEST_TOKEN',MESSENGER_PORT_ENABLED:'true'},
+      new URL(uploadRequest.url),
+      profile,
+      async (input, init) => {
+        telegramCalled = true;
+        expect(String(input)).toContain('/botTEST_TOKEN/sendDocument');
+        const form = init?.body as FormData;
+        expect(form.get('chat_id')).toBe('-1001234567890');
+        return new Response(JSON.stringify({
+          ok:true,
+          result:{
+            message_id:777,
+            chat:{id:-1001234567890},
+            document:{file_id:'telegram-file-worker-mode',file_unique_id:'telegram-unique-worker-mode'},
+          },
+        }),{status:200,headers:{'content-type':'application/json'}});
+      },
+    );
+    const body = await response.json() as {ok:boolean;fileAssetId:string;externalMessageId:string};
+    expect(response.status, 'Worker-mode upload response: ' + JSON.stringify(body)).toBe(201);
+    expect(body.ok).toBe(true);
+    expect(body.externalMessageId).toBe('777');
+    expect(telegramCalled).toBe(true);
+    expect(db.job?.status).toBe('stored');
+    expect(db.job?.telegram_chat_id).toBe('-1001234567890');
+    expect(db.job?.telegram_connection_id).toBe('11111111-1111-4111-8111-111111111111');
+    const destinationQuery = db.allQueries.find((query) => query.sql.includes('FROM messenger_worker_chats'));
+    expect(destinationQuery?.values).toEqual(['org-a','33333333-3333-4333-8333-333333333333','client-a']);
+    expect(destinationQuery?.sql).toContain("ch.purpose='file_archive'");
+    expect(destinationQuery?.sql).toContain('ch.enabled=1');
+    expect(destinationQuery?.sql).toContain('conn.enabled=1');
+    expect(destinationQuery?.sql).toContain("conn.platform='telegram'");
+    expect(destinationQuery?.sql).toContain('ch.shipment_id IS NULL OR ch.shipment_id=?');
+    const routedQuery = db.runs.find((item) => item.sql.startsWith('INSERT OR IGNORE INTO file_manager_upload_jobs'));
+    expect(routedQuery).toBeDefined();
+    expect(db.batches.some((batch) => batch.some((item) => item.sql.includes('messenger_worker_messages')))).toBe(true);
+  });
+
+  it('prefers a shipment-specific archive destination over client and organization defaults', async () => {
+    const db = new FakeD1();
+    db.archiveChats = [
+      {external_chat_id:'-100111',connection_id:'11111111-1111-4111-8111-111111111111',shipment_id:null,client_id:null},
+      {external_chat_id:'-100222',connection_id:'22222222-2222-4222-8222-222222222222',shipment_id:null,client_id:'client-a'},
+      {external_chat_id:'-100333',connection_id:'33333333-3333-4333-8333-333333333333',shipment_id:'33333333-3333-4333-8333-333333333333',client_id:'client-a'},
+    ];
+    let selectedChat = '';
+    const uploadRequest = makeRequest(new TextEncoder().encode('%PDF-test'));
+    const response = await handleFileManagerUpload(
+      uploadRequest,
+      {MIGRATION_DB:db,TELEGRAM_BOT_TOKEN:'TEST_TOKEN',MESSENGER_PORT_ENABLED:'true'},
+      new URL(uploadRequest.url),
+      profile,
+      async (_input, init) => {
+        selectedChat = String((init?.body as FormData).get('chat_id'));
+        return new Response(JSON.stringify({
+          ok:true,
+          result:{message_id:778,chat:{id:-100333},document:{file_id:'telegram-file-specific'}},
+        }),{status:200,headers:{'content-type':'application/json'}});
+      },
+    );
+    expect(response.status).toBe(201);
+    expect(selectedChat).toBe('-100333');
+  });
+
+  it('does not send a file when the best matching archive destination is ambiguous', async () => {
+    const db = new FakeD1();
+    db.archiveChats = [
+      {external_chat_id:'-100111',connection_id:'11111111-1111-4111-8111-111111111111',shipment_id:'33333333-3333-4333-8333-333333333333',client_id:'client-a'},
+      {external_chat_id:'-100222',connection_id:'22222222-2222-4222-8222-222222222222',shipment_id:'33333333-3333-4333-8333-333333333333',client_id:'client-a'},
+    ];
+    let called = false;
+    const uploadRequest = makeRequest(new TextEncoder().encode('%PDF-test'));
+    const response = await handleFileManagerUpload(
+      uploadRequest,
+      {MIGRATION_DB:db,TELEGRAM_BOT_TOKEN:'TEST_TOKEN',MESSENGER_PORT_ENABLED:'true'},
+      new URL(uploadRequest.url),
+      profile,
+      async () => { called=true; throw new Error('must not send'); },
+    );
+    const body = await response.json() as {error:string};
+    expect(response.status).toBe(409);
+    expect(body.error).toBe('FILE_ARCHIVE_NOT_CONFIGURED_OR_AMBIGUOUS');
+    expect(called).toBe(false);
+    expect(db.runs.some((item) => item.sql.startsWith('INSERT OR IGNORE INTO file_manager_upload_jobs'))).toBe(false);
   });
 
   it('refuses an ambiguous legacy Telegram destination before sending any bytes', async () => {
