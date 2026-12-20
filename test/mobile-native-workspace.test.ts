@@ -9,7 +9,6 @@ const gridCss = read('src/styles/app-shell-grid.css');
 const main = read('src/main.tsx');
 const shell = read('src/components/AppShell.tsx');
 const dashboard = read('src/pages/DesktopHomePage.tsx');
-const operations = read('src/pages/OperationsPage.tsx');
 const shipment = read('src/pages/ShipmentFirstPage.tsx');
 const pdf = read('src/pages/PdfStudioPage.tsx');
 const fileManager = read('src/pages/FileManagerPage.tsx');
@@ -46,7 +45,7 @@ describe('native mobile and tablet workspace screens', () => {
     expect(nativeCss).toContain('.mobile-dashboard-actions > a');
   });
 
-  it('keeps the legacy operations screen disabled while preserving the dedicated new-shipment layout', () => {
+  it('preserves the dedicated new-shipment responsive layout', () => {
     expect(shipment).toContain('className="shipment-first-page');
     expect(nativeCss).toContain('.shipment-first-page');
     expect(nativeCss).toContain('min-width: 0 !important');
