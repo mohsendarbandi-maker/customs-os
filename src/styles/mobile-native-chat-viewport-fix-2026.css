@@ -3,7 +3,7 @@
  * The bottom dock is the final grid row inside AppShell.
  * This file only styles chat internals; the shared grid owns shell and dock geometry.
  */
-@media (max-width: 1023px), (display-mode: standalone) {
+@media (max-width: 1365px), (display-mode: standalone) {
   
 
   
