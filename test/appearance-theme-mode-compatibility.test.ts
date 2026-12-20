@@ -104,7 +104,7 @@ describe('two-mode day/night appearance', () => {
     expect(html).toContain("localStorage.getItem('customs-theme-preference')");
     expect(html).toContain("window.matchMedia('(prefers-color-scheme: dark)')");
     expect(html.indexOf('app-theme-color')).toBeLessThan(html.indexOf('/src/main.tsx'));
-    expect(context).toContain("document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')");
+    expect(context).toContain(`document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')`);
     expect(manifest.theme_color).toBe('#F5F7FA');
     expect(manifest.background_color).toBe('#F5F7FA');
   });
