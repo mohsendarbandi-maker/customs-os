@@ -37,115 +37,24 @@
   /* Shared keyboard viewport for every mobile route. The shell's content
      scroller shrinks to the visible area and the in-flow dock moves
      to the keyboard edge; navigation stays visible instead of being hidden. */
-  .app-shell.is-touch-layout.is-mobile-keyboard-open {
-    position: fixed !important;
-    inset-inline: 0 !important;
-    top: var(--mobile-visible-viewport-top, 0px) !important;
-    bottom: auto !important;
-    width: 100% !important;
-    height: var(--mobile-visible-viewport-height, 100dvh) !important;
-    min-height: 0 !important;
-    max-height: var(--mobile-visible-viewport-height, 100dvh) !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-touch-layout.is-mobile-keyboard-open .app-content {
-    min-height: 0 !important;
-    scroll-padding-block-end: var(--cos-tab-reserve, 90px) !important;
-  }
-  .app-shell.is-touch-layout .app-content {
-    overscroll-behavior-y: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-  .app-shell.is-touch-layout .app-content :is(.overflow-x-auto, [data-horizontal-scroll]) {
-    max-width: 100% !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
-    overscroll-behavior-x: contain !important;
-    -webkit-overflow-scrolling: touch !important;
-    touch-action: pan-x pan-y;
-  }
+  
+  
+  
+  
   .app-shell.is-touch-layout .app-content :is(input, textarea, select, [contenteditable="true"]) {
     scroll-margin-block: 18px;
   }
 
   /* iOS Safari shrinks visualViewport when the software keyboard opens.
-     Resize the chat shell to that visible area and move the body-portal dock
-     to the same bottom edge. The composer stays in the final flex row above it. */
-  .app-shell.is-chat-route {
-    position: fixed !important;
-    inset-inline: 0 !important;
-    top: var(--chat-visible-top, 0px) !important;
-    bottom: auto !important;
-    width: 100% !important;
-    height: var(--chat-visible-height, 100dvh) !important;
-    min-height: 0 !important;
-    max-height: var(--chat-visible-height, 100dvh) !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .app-main {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 0 !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .app-content {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    flex-direction: column !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 0 !important;
-    box-sizing: border-box !important;
-    padding: 0 0 calc(var(--cos-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .future-route-stage {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 0 !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .chat-standalone {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    width: 100% !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    max-height: 100% !important;
-    margin: 0 !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .chat-conversation-view {
-    flex: 1 1 0% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: 0 !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .chat-message-area {
-    flex: 1 1 0% !important;
-    min-height: 0 !important;
-    height: 0 !important;
-    overflow-y: auto !important;
-    overscroll-behavior-y: contain !important;
-    -webkit-overflow-scrolling: touch !important;
-  }
-  .app-shell.is-chat-route .chat-composer {
-    position: relative !important;
-    z-index: 5 !important;
-    display: block !important;
-    flex: 0 0 auto !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    margin: 0 !important;
-    padding: 7px 9px max(8px, env(safe-area-inset-bottom)) !important;
-    border-top: 1px solid var(--cos-line) !important;
-    background: #fff !important;
-  }
+     Resize the chat shell to that visible area while the shared dock stays in its own grid row. The composer remains in the final chat flex row above the message scroller. */
+  
+  
+  
+  
+  
+  
+  
+  
   .app-shell.is-chat-route .chat-composer [data-unsaved="true"] {
     max-height: min(24dvh, 170px) !important;
     overflow-y: auto !important;
