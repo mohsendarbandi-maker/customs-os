@@ -1,7 +1,7 @@
 
 /* Customs OS — final unified native mobile layer.
    Mobile-only: desktop ERP layout and data/workflow logic are untouched. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   :root {
     --cos-navy:var(--text); --cos-navy-deep:var(--text); --cos-blue:var(--primary);
     --cos-blue-soft:var(--surface-2); --cos-canvas:var(--bg); --cos-paper:var(--surface);
@@ -28,9 +28,10 @@
   }
   body,button,input,textarea,select {font-family:Vazirmatn,IRANSans,system-ui,sans-serif}
   body {color:var(--cos-ink)}
-  .app-shell.is-touch-layout {
-    position:relative!important;display:flex!important;flex-direction:column!important;
-    width:100%!important;height:100dvh!important;min-height:100dvh!important;
+   .app-shell.is-touch-layout {
+    position:relative!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;
+    grid-template-rows:calc(var(--cos-header-height) + env(safe-area-inset-top,0px)) minmax(0,1fr) var(--cos-tab-reserve)!important;
+    width:100%!important;height:100dvh!important;min-height:0!important;
     max-height:100dvh!important;overflow:hidden!important;
     background:var(--cos-canvas)!important;color:var(--cos-ink)!important;
     isolation:isolate;
@@ -330,7 +331,7 @@
   }
 }
 
-@media(max-width:1023px),(pointer:coarse) {
+@media(max-width:1023px),(display-mode:standalone) {
  html[data-theme="dark"] {--cos-canvas:#091a29;--cos-paper:#102a3d;--cos-ink:#e4f0f5;--cos-muted:#a3bac8;--cos-line:#294355;color-scheme:dark}
  html[data-theme="dark"] .app-shell.is-touch-layout .app-content,
  html[data-theme="dark"] .app-shell.is-touch-layout .app-main {background:var(--cos-canvas)!important}
