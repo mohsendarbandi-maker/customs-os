@@ -8,6 +8,7 @@ const referenceCss = read('src/styles/mobile-reference-redesign.css');
 const main = read('src/main.tsx');
 const shell = read('src/components/AppShell.tsx');
 const detail = read('src/pages/CaseStagePage.tsx');
+const transfer = read('src/components/CloudflareTransferNotice.tsx');
 const shipment = read('src/pages/ShipmentFirstPage.tsx');
 const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
 
@@ -37,14 +38,18 @@ describe('reference-led ocean mobile redesign', () => {
     expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
     expect(referenceCss).toContain('.reminders-app-standalone');
     expect(referenceCss).toContain('.chat-standalone');
-    expect(referenceCss).toContain('.visual-theme-options');
+    expect(referenceCss).not.toContain('.visual-theme-options');
     expect(referenceCss).toContain('.shipment-detail-page');
     expect(shipment).toContain('className="shipment-mobile-stepper"');
     expect(shipment).toContain('اطلاعات پایه');
     expect(shipment).toContain('تأیید نهایی');
   });
 
-  it('marks the case detail view for its dedicated mobile card layout', () => {
-    expect(detail).toContain('className="shipment-detail-page');
+  it('keeps the case detail view on the read-only Cloudflare D1 API', () => {
+    expect(detail).not.toMatch(/supabase|@supabase/i);
+    expect(detail).toContain('cloudflareCasesApi.list');
+    expect(detail).toContain('cloudflareCasesApi.get');
+    expect(detail).toContain('بازکردن عملیات محموله');
+    expect(transfer).toContain('در حال انتقال به Cloudflare');
   });
 });
