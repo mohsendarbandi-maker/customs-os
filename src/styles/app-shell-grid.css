@@ -339,3 +339,15 @@ body { overflow-x: clip; }
   flex: 0 0 auto !important;
   min-width: 0 !important;
 }
+
+
+/* Chat's legacy viewport rule sets .app-main to 100dvh with higher specificity.
+   In the shared touch shell, that makes the content row extend behind the dock.
+   Keep the chat main constrained to grid row 1 (the area above the dock). */
+.app-shell.is-touch-layout.is-chat-route > .app-main.is-chat-main {
+  grid-row: 1 !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  box-sizing: border-box !important;
+}
