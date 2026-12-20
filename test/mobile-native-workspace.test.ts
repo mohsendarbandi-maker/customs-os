@@ -67,7 +67,7 @@ describe('native mobile and tablet workspace screens', () => {
     expect(gridCss).toContain('.app-shell.is-touch-layout.is-chat-route');
     expect(gridCss).toContain('.chat-message-area');
     expect(gridCss).toContain('overflow-y: auto !important');
-    expect(gridCss).toContain('touch-action: pan-y !important');
+    expect(gridCss).toContain('touch-action: pan-x pan-y !important');
     expect(shell).toContain('window.visualViewport');
   });
 });
