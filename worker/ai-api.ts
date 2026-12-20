@@ -157,7 +157,7 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
   const schema = parseSchema(input);
   const prompt = promptFor(input, schema, extraction);
   const model = provider === 'cloudflare' ? (env.AI_DEFAULT_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct')
-    : provider === 'grok' ? (env.AI_GROK_MODEL || 'grok-2-vision-latest')
+    : provider === 'grok' ? (env.AI_GROK_MODEL || 'grok-4.7')
     : provider === 'openai' ? (env.AI_OPENAI_MODEL || 'gpt-4.1-mini')
     : (env.AI_GEMINI_MODEL || 'gemini-2.5-flash');
   try {
