@@ -856,9 +856,6 @@
     max-width: 100% !important;
     margin: 0 !important;
   }
-  .app-content {
-    padding-bottom: calc(94px + env(safe-area-inset-bottom)) !important;
-  }
 }
 
 /* iOS/PWA final consistency layer (2026-10-18).
