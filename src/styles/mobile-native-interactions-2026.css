@@ -86,31 +86,3 @@
 }
 
 
-/* Final clearance correction: legacy premium docking used a floating 66px inset
-   dock, while the chat viewport reserved the full 70px safe-area-aware dock.
-   Give the body-portal dock the exact same box and bottom edge as the chat reserve. */
-@media (max-width: 1023px), (display-mode: standalone) {
-  .app-shell.is-touch-layout.is-chat-route .app-content.is-chat-content {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    flex-direction: column !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    box-sizing: border-box !important;
-    padding: 0 0 calc(var(--cos-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow: hidden !important;
-  }
-
-  .app-shell.is-touch-layout.is-chat-route .chat-standalone {
-    padding: 0 !important;
-    box-sizing: border-box !important;
-    height: 100% !important;
-    min-height: 0 !important;
-    max-height: 100% !important;
-  }
-
-  .app-shell.is-touch-layout.is-chat-route .chat-standalone[data-chat-selected="true"] .chat-composer {
-    margin: 0 !important;
-    margin-block-end: 0 !important;
-  }
-}
