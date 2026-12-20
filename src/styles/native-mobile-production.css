@@ -23,8 +23,8 @@
   /* The document itself never scrolls; only the current module viewport does. */
   html, body, #root {
     width: 100% !important;
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
+    overflow-x: clip !important;
+    overscroll-behavior-x: none !important;
   }
   .app-shell.is-touch-layout {
     position: relative !important;
