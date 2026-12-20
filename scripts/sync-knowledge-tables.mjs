@@ -75,6 +75,7 @@ function quoteId(value) {
 }
 function paramValue(value) {
   if (value === null || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") return value;
   if (value instanceof JsonNumber) return value.raw;
   if (typeof value === "string") return value;
   if (Array.isArray(value) || (value && typeof value === "object")) {
@@ -189,11 +190,19 @@ async function main() {
   console.log(`Mode: ${apply ? "APPLY" : "DRY_RUN"}; D1 database: ${cfg.databaseId}`);
   console.log("Source auth: short-lived GitHub Actions OIDC; no Supabase writes.");
   const reports = [];
+  const sourceStatusCounts = new Map();
+  const sourceTotals = new Map();
   for (const table of TABLES) {
     console.log(`\nChecking ${table} ...`);
     const source = await fetchAllSource(table);
     const targetRows = await fetchAllD1(table, cfg);
     const targetById = new Map(targetRows.map(row => [String(row.id), row]));
+    sourceTotals.set(table, source.total);
+    if (table === "knowledge_sources") {
+      const split = {};
+      for (const row of source.rows) split[String(row.status ?? "null")] = (split[String(row.status ?? "null")] ?? 0) + 1;
+      sourceStatusCounts.set(table, split);
+    }
     let newRows = 0, changedRows = 0, unchangedRows = 0;
     for (const row of source.rows) {
       const old = targetById.get(String(row.id));
@@ -201,7 +210,7 @@ async function main() {
       else if (changed(row, old)) changedRows++;
       else unchangedRows++;
     }
-    const report = { table, source_rows: source.total, d1_before: targetRows.length, new_rows: newRows, changed_rows: changedRows, unchanged_rows: unchangedRows, mode: apply ? "apply" : "dry-run" };
+    const report = { table, source_rows: source.total, d1_before: targetRows.length, new_rows: newRows, changed_rows: changedRows, unchanged_rows: unchangedRows, ...(table === "knowledge_sources" ? { source_status_split: sourceStatusCounts.get(table) } : {}), mode: apply ? "apply" : "dry-run" };
     reports.push(report);
     console.log(JSON.stringify(report));
     if (apply) await writeRows(table, source.rows, cfg);
@@ -211,9 +220,19 @@ async function main() {
     const rows = await countAndSplit(table, cfg);
     if (table === "knowledge_sources") {
       const split = Object.fromEntries(rows.map(row => [row.status, Number(row.count)]));
-      console.log(JSON.stringify({ table, total: rows.reduce((sum, row) => sum + Number(row.count), 0), active: split.active ?? 0, pending_review: split.pending_review ?? 0, statuses: split }));
+      const total = rows.reduce((sum, row) => sum + Number(row.count), 0);
+      const expected = sourceStatusCounts.get(table) ?? {};
+      const sourceTotal = sourceTotals.get(table) ?? 0;
+      const statusMatch = Object.keys({ ...split, ...expected }).every(status => (split[status] ?? 0) === (expected[status] ?? 0));
+      const matches = total === sourceTotal && statusMatch;
+      if (!matches) finalMismatch = true;
+      console.log(JSON.stringify({ table, total, active: split.active ?? 0, pending_review: split.pending_review ?? 0, statuses: split, source_total: sourceTotal, source_statuses: expected, match: matches }));
     } else {
-      console.log(JSON.stringify({ table, count: Number(rows[0]?.count ?? 0) }));
+      const count = Number(rows[0]?.count ?? 0);
+      const sourceTotal = sourceTotals.get(table) ?? 0;
+      const matches = count === sourceTotal;
+      if (!matches) finalMismatch = true;
+      console.log(JSON.stringify({ table, count, source_total: sourceTotal, match: matches }));
     }
   }
   if (!apply) console.log("\nDRY RUN ONLY: no D1 statements were written; no source rows were modified.");
