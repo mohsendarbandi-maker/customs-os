@@ -26,7 +26,9 @@ describe('native mobile and tablet workspace screens', () => {
 
   it('uses a safe-area-aware sticky header and an in-flow bottom navigation row', () => {
     expect(nativeCss).toContain('.app-shell.is-touch-layout .app-mobilebar');
-    expect(nativeCss).toContain('position: sticky !important');
+    expect(gridCss).toContain('grid-row: 1');
+    expect(gridCss).toContain('position: relative !important');
+    expect(nativeCss).not.toContain('.app-shell.is-touch-layout .app-mobilebar {');
     expect(shell).toContain('aria-label="پیمایش اصلی برنامه"');
     expect(shell).toContain('native-bottom-tabs');
     expect(shell).not.toContain('createPortal');
