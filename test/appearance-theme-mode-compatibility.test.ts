@@ -13,6 +13,10 @@ const manifest = JSON.parse(read('public/manifest.webmanifest')) as {
   theme_color: string;
   background_color: string;
 };
+const darkManifest = JSON.parse(read('public/manifest-dark.webmanifest')) as {
+  theme_color: string;
+  background_color: string;
+};
 
 function tokenBlock(selector: string): Record<string, string> {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -107,8 +111,13 @@ describe('two-mode day/night appearance', () => {
     expect(html).toContain("window.matchMedia('(prefers-color-scheme: dark)')");
     expect(html.indexOf('app-theme-color')).toBeLessThan(html.indexOf('/src/main.tsx'));
     expect(context).toContain(`document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')`);
+    expect(html).toContain("document.createElement('link')");
+    expect(html).toContain("'/manifest-dark.webmanifest'");
+    expect(context).toContain("manifestLink.href = theme === 'dark' ? '/manifest-dark.webmanifest' : '/manifest.webmanifest'");
     expect(manifest.theme_color).toBe('#F5F7FA');
     expect(manifest.background_color).toBe('#F5F7FA');
+    expect(darkManifest.theme_color).toBe('#1A232D');
+    expect(darkManifest.background_color).toBe('#1A232D');
   });
 
   it('keeps Persian text at a readable base size and line height', () => {
