@@ -9,6 +9,7 @@ import { handleRegistrationOrdersApi, type RegistrationOrderD1Database } from '.
 import { handleFileManagerApi, type FileManagerD1Database } from './file-manager-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
+import { handleAiApi } from './ai-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -16,6 +17,7 @@ export interface Env {
   TURN_API_TOKEN_V2?: string;
   TURN_KEY_ID_V2?: string;
   TELEGRAM_BOT_TOKEN?: string;
+  GEMINI_API_KEY?: string;
 }
 
 const BUILD_SIGNATURE = '20261107-ocean-adaptive-mobile-v5';
@@ -465,6 +467,18 @@ export default {
           'X-Customs-OS-Canonical-Redirect': '1',
         },
       });
+    }
+
+    // Gemini requests stay on the authenticated first-party Worker. Uploaded documents
+    // are processed in-memory for this request and are never persisted by this endpoint.
+    if (url.pathname === '/api/ai') {
+      try {
+        const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile || !profile.is_active) return json({ error: 'UNAUTHORIZED' }, 401);
+        return handleAiApi(request, { GEMINI_API_KEY: env.GEMINI_API_KEY });
+      } catch {
+        return json({ error: 'AI_API_UNAVAILABLE' }, 503);
+      }
     }
 
     // Authenticated shipment CRUD is served by D1; never fall through to SPA assets.
