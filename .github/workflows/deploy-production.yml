@@ -876,6 +876,12 @@ jobs:
                   const appShell = document.createElement('div');
                   appShell.className = 'app-shell is-touch-layout';
                   appShell.dataset.ciMobileShellFixture = 'main';
+                  // The real app shell starts at the viewport origin. This fixture
+                  // is appended after the live #root, so anchor it to the viewport
+                  // rather than measuring it one document-height below the app.
+                  appShell.style.position = 'fixed';
+                  appShell.style.inset = '0';
+                  appShell.style.zIndex = '1100';
                   const appHeader = document.createElement('header');
                   appHeader.className = 'app-mobilebar native-app-header';
                   const appMain = document.createElement('main');
@@ -1243,6 +1249,30 @@ jobs:
               await expect(remindersPage.locator('.app-topbar')).toHaveCount(0);
               await expect(remindersPage.locator('.app-mobilebar')).toHaveCount(1);
               await expect(remindersPage.locator('.app-mobile-dock')).toHaveCount(1);
+              const liveShellGeometry = await remindersPage.evaluate(() => {
+                const shell = document.querySelector('.app-shell');
+                const dock = document.querySelector('.app-mobile-dock.native-bottom-tabs');
+                const shellRect = shell?.getBoundingClientRect();
+                const dockRect = dock?.getBoundingClientRect();
+                return {
+                  viewportHeight: document.documentElement.clientHeight,
+                  shellTop: shellRect ? Math.round(shellRect.top) : -1,
+                  shellHeight: shellRect ? Math.round(shellRect.height) : -1,
+                  dockTop: dockRect ? Math.round(dockRect.top) : -1,
+                  dockBottom: dockRect ? Math.round(dockRect.bottom) : -1,
+                  dockPosition: dock ? getComputedStyle(dock).position : 'missing',
+                  shellRows: shell ? getComputedStyle(shell).gridTemplateRows : 'missing',
+                };
+              });
+              if (
+                liveShellGeometry.shellTop !== 0 ||
+                liveShellGeometry.shellHeight !== liveShellGeometry.viewportHeight ||
+                liveShellGeometry.dockBottom !== liveShellGeometry.viewportHeight ||
+                liveShellGeometry.dockPosition !== 'relative'
+              ) {
+                throw new Error(`Live mobile shell viewport geometry regression: ${JSON.stringify(liveShellGeometry)}`);
+              }
+              console.log('Live mobile shell and dock are anchored to the viewport:', JSON.stringify(liveShellGeometry));
               const phoneLayout = await remindersPage.evaluate(() => ({
                 viewportWidth: window.innerWidth,
                 mobileHeaderDisplay: getComputedStyle(document.querySelector('.app-mobilebar')).display,
