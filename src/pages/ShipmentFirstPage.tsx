@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AIWorkspace } from '../components/AIWorkspace';
 import { Plus, RefreshCw, Save, Ship } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -332,6 +333,12 @@ export const ShipmentFirstPage: React.FC = () => {
             {error || message}
           </div>
         )}
+
+        <section className="rounded-2xl border border-sky-500/25 bg-[var(--surface)] p-4">
+          <div className="mb-2 font-black">استخراج اطلاعات محموله با هوش مصنوعی</div>
+          <p className="mb-3 text-xs app-muted">سند بارنامه یا اسناد حمل را انتخاب کنید؛ اطلاعات پیشنهادی پس از بررسی شما در فرم اعمال می‌شوند و خودکار ذخیره نخواهند شد.</p>
+          <AIWorkspace pageContext="operations/shipment مرحله ۱ ثبت محموله، صاحب کالا، کشتی، سفر، وضعیت کشتی و اسناد حمل" />
+        </section>
 
         <section className="rounded-2xl border app-border bg-[var(--surface)] p-4 md:p-5">
           <div className="mb-4 flex items-center gap-2"><Ship size={19} /><h2 className="font-black">{selected ? 'ویرایش محموله' : 'اطلاعات محموله جدید'}</h2></div>
