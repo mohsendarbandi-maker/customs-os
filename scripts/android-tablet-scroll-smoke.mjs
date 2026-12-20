@@ -38,12 +38,20 @@ async function runCase({ label, width, height, standalone }) {
     const header = shell?.querySelector('.app-mobilebar');
     const dock = shell?.querySelector('.app-mobile-dock');
     if (!shell || !content || !header || !dock) throw new Error('Shared AppShell scroll elements are missing');
+    const horizontal = document.createElement('div');
+    horizontal.className = 'overflow-x-auto';
+    horizontal.style.cssText = 'width:100%;height:44px;margin-bottom:12px';
+    const wideTable = document.createElement('div');
+    wideTable.style.cssText = 'width:1100px;height:40px';
+    horizontal.append(wideTable);
+    content.append(horizontal);
     const filler = document.createElement('div');
     filler.dataset.tabletScrollFixture = 'true';
     filler.style.cssText = 'height:1800px;min-height:1800px;width:100%;pointer-events:none';
     content.append(filler);
     const shellStyle = getComputedStyle(shell);
     const contentStyle = getComputedStyle(content);
+    const horizontalStyle = getComputedStyle(horizontal);
     const headerStyle = getComputedStyle(header);
     const dockStyle = getComputedStyle(dock);
     return {
@@ -54,6 +62,11 @@ async function runCase({ label, width, height, standalone }) {
       contentTouchAction: contentStyle.touchAction,
       contentClientHeight: content.clientHeight,
       contentScrollHeight: content.scrollHeight,
+      horizontalOverflowX: horizontalStyle.overflowX,
+      horizontalOverflowY: horizontalStyle.overflowY,
+      horizontalTouchAction: horizontalStyle.touchAction,
+      horizontalScrollWidth: horizontal.scrollWidth,
+      horizontalClientWidth: horizontal.clientWidth,
       headerDisplay: headerStyle.display,
       dockDisplay: dockStyle.display,
       dockPosition: dockStyle.position,
@@ -68,6 +81,10 @@ async function runCase({ label, width, height, standalone }) {
   assert.equal(setup.contentOverflowY, 'auto', label + ': app-content must own vertical scroll');
   assert.equal(setup.contentTouchAction, 'pan-x pan-y', label + ': vertical and horizontal touch gestures must be allowed');
   assert.ok(setup.contentScrollHeight > setup.contentClientHeight, label + ': fixture must overflow vertically');
+  assert.equal(setup.horizontalOverflowX, 'auto', label + ': wide table wrapper must scroll horizontally');
+  assert.equal(setup.horizontalOverflowY, 'hidden', label + ': horizontal wrapper must not steal vertical scrolling');
+  assert.equal(setup.horizontalTouchAction, 'pan-x pan-y', label + ': horizontal and vertical pan must coexist');
+  assert.ok(setup.horizontalScrollWidth > setup.horizontalClientWidth, label + ': table fixture must overflow horizontally');
   assert.notEqual(setup.headerDisplay, 'none', label + ': shared header must remain visible');
   assert.notEqual(setup.dockDisplay, 'none', label + ': bottom tabs must remain visible');
   assert.equal(setup.dockPosition, 'relative', label + ': bottom tabs must stay in the grid, not overlay content');
