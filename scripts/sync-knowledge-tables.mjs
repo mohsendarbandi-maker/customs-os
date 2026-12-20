@@ -216,6 +216,7 @@ async function main() {
     if (apply) await writeRows(table, source.rows, cfg);
   }
   console.log("\nFinal D1 counts:");
+  let finalMismatch = false;
   for (const table of TABLES) {
     const rows = await countAndSplit(table, cfg);
     if (table === "knowledge_sources") {
@@ -236,7 +237,10 @@ async function main() {
     }
   }
   if (!apply) console.log("\nDRY RUN ONLY: no D1 statements were written; no source rows were modified.");
-  else console.log("\nSync finished. No DELETE statements were issued; knowledge_chunks used INSERT OR IGNORE.");
+  else {
+    console.log("\nSync finished. No DELETE statements were issued; knowledge_chunks used INSERT OR IGNORE.");
+    if (finalMismatch) { console.error("Final D1 counts/statuses do not yet match the Supabase source."); process.exitCode = 1; }
+  }
   console.log("\nDIFF_SUMMARY " + JSON.stringify(reports));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
