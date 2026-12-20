@@ -27,6 +27,7 @@ function cleanLegacySettings(userId?: string | null): Record<string, unknown> {
     if (key in cleaned) { delete cleaned[key]; changed = true; }
   }
   if (changed) writeUserSettings(userId, cleaned);
+  try { for (const key of LEGACY_KEYS) localStorage.removeItem(key); } catch { /* Optional storage cleanup. */ }
   return cleaned;
 }
 function readPreference(userId?: string | null): ThemePreference {
@@ -79,6 +80,7 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     root.style.colorScheme = theme;
     const color = theme === 'dark' ? '#202832' : '#f1f4f8';
     document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', color);
+    document.getElementById('app-manifest')?.setAttribute('href', theme === 'dark' ? '/manifest-dark.webmanifest' : '/manifest-light.webmanifest');
   }, [theme]);
 
   const setTheme = useCallback((next: ThemeMode) => {
