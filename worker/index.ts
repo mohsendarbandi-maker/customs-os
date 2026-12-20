@@ -18,6 +18,14 @@ export interface Env {
   TURN_KEY_ID_V2?: string;
   TELEGRAM_BOT_TOKEN?: string;
   GEMINI_API_KEY?: string;
+  XAI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  AI_DEFAULT_PROVIDER?: string;
+  AI_DEFAULT_MODEL?: string;
+  AI_GROK_MODEL?: string;
+  AI_OPENAI_MODEL?: string;
+  AI_GEMINI_MODEL?: string;
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
 }
 
 const BUILD_SIGNATURE = '20261107-ocean-adaptive-mobile-v5';
@@ -475,7 +483,7 @@ export default {
       try {
         const profile = await resolveCloudflareAuthProfile(request, env.CUSTOMS_AUTH_DB);
         if (!profile || !profile.is_active) return json({ error: 'UNAUTHORIZED' }, 401);
-        return handleAiApi(request, { GEMINI_API_KEY: env.GEMINI_API_KEY });
+        return handleAiApi(request, env);
       } catch {
         return json({ error: 'AI_API_UNAVAILABLE' }, 503);
       }
