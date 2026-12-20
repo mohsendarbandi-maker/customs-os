@@ -3,7 +3,6 @@ import{CheckCircle2,Download,ExternalLink,Eye,FileText,Loader2,Plus,RefreshCw,Sa
 import{Link,useNavigate,useSearchParams}from'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib/appFileTransfer';
 import{supabase}from'../lib/supabase';
-import{invokeEdgeFunction}from'../lib/edgeFunction';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc=workerUrl;
@@ -46,7 +45,6 @@ const sameShipmentUniqueKey=(row:Pick<Row,'id'|'shipping_line'|'bill_of_lading_n
 };
 const SHIPMENT_ROW_SELECT='id,registration_order_id,client_id,vessel_id,shipping_line,bill_of_lading_no,bill_of_lading_year,voyage_no,origin_port,destination_port,cargo_count,cargo_count_unit,net_weight_kg,gross_weight_kg,current_status,current_location,display_name,case_id,customs_office_id,transport_documents_status,release_invoice_payment_status,ship_passed,ship_passed_at,ship_passed_by';
 const statuses=[['draft','پیش‌نویس'],['booking_confirmed','تأیید رزرو'],['loading','در حال بارگیری'],['loaded','بارگیری کامل'],['departed','حرکت'],['in_transit','در مسیر'],['approaching_destination','نزدیک مقصد'],['anchorage','لنگرگاه'],['berthing','پهلوگیری'],['discharging','در حال تخلیه'],['discharged','تخلیه کامل'],['completed','تکمیل'],['delayed','تأخیر'],['cancelled','لغو']];
-const LOCAL_AI_DOCUMENT_LIMIT=4*1024*1024;
 const fileToBase64=async(file:File)=>{const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary)};
 const BUCKET='customs_documents';
 
@@ -61,6 +59,7 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[clients,setClients]=useState<any[]>([]),[vessels,setVessels]=useState<Vessel[]>([]),[lines,setLines]=useState<ShippingLine[]>([]),[rows,setRows]=useState<Row[]>([]),[registrationOrders,setRegistrationOrders]=useState<RegistrationOrderOption[]>([]),[shipmentCases,setShipmentCases]=useState<ShipmentCaseRef[]>([]),[docs,setDocs]=useState<Doc[]>([]),[customsOffices,setCustomsOffices]=useState<Office[]>([]);const[uploadTagInput,setUploadTagInput]=useState('');const uploadTags=[...new Set(uploadTagInput.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20);
  const[selected,setSelected]=useState(''),[form,setForm]=useState<Form>(empty),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[message,setMessage]=useState('');
   const[duplicateShipment,setDuplicateShipment]=useState<Row|null>(null);
+ const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare');
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
@@ -282,26 +281,122 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
   });
  },[incomingShipmentFileTransferId,profile?.id,setSearchParams,storePendingShipmentDocument]);
  const extractSelectedBillOfLading=async()=>{
-   const document=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
-   if(!document){setMessage('ابتدا فایل بارنامه را انتخاب کن.');return;}
-   setExtractingBillOfLadingId(document.id);
-   setMessage(document.sizeBytes<=LOCAL_AI_DOCUMENT_LIMIT?'بارنامه مستقیماً از فایل انتخاب‌شده در مرورگر برای استخراج فرستاده می‌شود؛ ذخیره سایت هم مستقل ادامه دارد...':'فایل بزرگ است؛ پس از تکمیل ذخیره امن سایت، استخراج از نسخه ذخیره‌شده انجام می‌شود...');
+   const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
+   if(!selectedDocument){setMessage('ابتدا فایل بارنامه یا سند حمل را انتخاب کن.');return;}
+   setExtractingBillOfLadingId(selectedDocument.id);
+   setMessage('فایل در مرورگر آماده‌سازی می‌شود و فقط برای همین درخواست به Worker امن Cloudflare فرستاده خواهد شد...');
    try{
-    const localDocumentData=document.sizeBytes<=LOCAL_AI_DOCUMENT_LIMIT?await fileToBase64(document.file):'';
-    if(!localDocumentData&&(document.uploadStatus!=='ready'||!document.storagePath))throw new Error('فایل بیش از ۴ مگابایت است؛ ابتدا صبر کن ذخیره امن سایت کامل شود.');
-    const {data,error}=await invokeEdgeFunction('ai-assistant',{body:{
-     query:'از تمام صفحات فایل بارنامه انتخاب‌شده اطلاعات واقعی موردنیاز برای ثبت محموله دریایی را استخراج کن. هیچ داده‌ای را حدس نزن. اگر فیلدی در سند وجود ندارد، مقدار آن را خالی برگردان. اعداد و شناسه‌ها را دقیقاً مطابق سند حفظ کن.',
-     extract_fields:true,shipment_extract:true,
-      ...(localDocumentData?{document_data:localDocumentData}:{document_storage_path:document.storagePath}),
-     document_mime_type:document.mimeType,document_size_bytes:document.sizeBytes,
-     page_context:'ثبت محموله جدید - استخراج از فایل انتخاب‌شده در مرورگر و نسخه امن Storage'
-    }});
-    if(error)throw error;
-    const raw=String(data?.answer||'').replace(/^\`\`\`(?:json)?/i,'').replace(/\`\`\`$/,'').trim();
-    const parsed=JSON.parse(raw) as Record<string,unknown>;
-    const val=(key:string)=>{const value=String(parsed[key]??'').trim();return value&&!/^x{2,}$/i.test(value)&&value!=='—'&&value!=='-'?value:''};
+    const fields=[
+     {key:'ownerName',label:'نام صاحب کالا (فقط در صورت تصریح صریح مالک/صاحب کالا در سند)',options:clients.map(client=>String(client.name||'').trim()).filter(Boolean).slice(0,100)},
+     {key:'shippingLine',label:'شرکت کشتیرانی'},
+     {key:'billOfLading',label:'شماره بارنامه'},
+     {key:'billOfLadingYear',label:'سال بارنامه'},
+     {key:'voyageNo',label:'شماره سفر یا Voyage'},
+     {key:'vesselName',label:'نام کشتی'},
+     {key:'imo',label:'شماره IMO کشتی'},
+     {key:'flag',label:'کد دوحرفی پرچم کشتی'},
+     {key:'originPort',label:'بندر مبدأ'},
+     {key:'destinationPort',label:'بندر مقصد'},
+     {key:'count',label:'تعداد یا مقدار محموله'},
+     {key:'unit',label:'واحد تعداد یا مقدار'},
+     {key:'net',label:'وزن خالص'},
+     {key:'gross',label:'وزن ناخالص'},
+     {key:'currentStatus',label:'وضعیت فعلی کشتی یا محموله',options:statuses.map(item=>String(item[0]))},
+     {key:'currentLocation',label:'موقعیت فعلی کشتی'},
+     {key:'transportDocumentsStatus',label:'آمادگی اسناد حمل',options:['ready','not_ready']},
+     {key:'releaseInvoicePaymentStatus',label:'وضعیت پرداخت صورتحساب ترخیصیه',options:['paid','unpaid']},
+    ];
+    const requestAi=async(payload:Record<string,unknown>)=>{
+     const response=await fetch('/api/ai',{
+      method:'POST',
+      credentials:'same-origin',
+      headers:{'Content-Type':'application/json','Accept':'application/json'},
+      cache:'no-store',
+      body:JSON.stringify({
+       provider:aiProvider,
+       extraction:true,
+       shipmentExtraction:true,
+       query:'از سند بارگذاری‌شده مشخصات واقعی لازم برای ثبت شروع عملیات را استخراج کن. هیچ مقدار را حدس نزن.',
+       formSchema:fields,
+       page_context:'مرحله ۱ ثبت محموله Customs OS. استخراج صاحب کالا، مشخصات محموله، کشتی، سفر، وضعیت کشتی و اطلاعات سند. فایل فقط در حافظه همین درخواست پردازش می‌شود؛ هیچ ذخیره خودکاری انجام نده.',
+       ...payload,
+      }),
+     });
+     const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;status?:string;provider?:string;model?:string};
+     if(!response.ok){
+      const messages:Record<string,string>={
+       UNAUTHORIZED:'نشست ورود معتبر نیست؛ دوباره وارد شو.',
+       AI_AUTH_NOT_CONFIGURED:'اتصال احراز هویت D1 در Worker آماده نیست.',
+       AI_NOT_CONFIGURED:'کلید ارائه‌دهنده انتخاب‌شده در Cloudflare تنظیم نشده است. برای استفاده فوری، Cloudflare AI را انتخاب کن.',
+       AI_RATE_LIMITED:'سهمیه درخواست هوش مصنوعی موقتاً تمام شده است؛ کمی بعد دوباره تلاش کن.',
+       AI_TIMEOUT:'پردازش سند بیش از زمان مجاز طول کشید؛ دوباره تلاش کن.',
+       AI_INVALID_JSON:'خروجی مدل ساختار قابل‌خواندن نداشت.',
+       AI_INVALID_DOCUMENT_IMAGES:'تصاویر صفحات PDF معتبر نبودند.',
+       DOCUMENT_TOO_LARGE:'حجم داده ارسالی برای پردازش بیش از حد مجاز است.',
+       TOO_MANY_DOCUMENT_PAGES:'تعداد صفحات ارسالی از حد مجاز هر درخواست بیشتر است.',
+       UNSUPPORTED_DOCUMENT_TYPE:'نوع فایل برای استخراج پشتیبانی نمی‌شود.',
+       AI_PROVIDER_INVALID:'مدل هوش مصنوعی انتخاب‌شده معتبر نیست.',
+      };
+      throw new Error(messages[result.error||'']||result.message||'پردازش سند در Cloudflare Worker ناموفق بود. ('+(result.error||response.status)+')');
+     }
+     if(result.status!=='completed'||!result.data||typeof result.data!=='object')throw new Error(result.answer||'مدل هیچ فیلد قابل‌استفاده‌ای برنگرداند.');
+     return result;
+    };
+    const merged:Record<string,string>={};
+    const conflicts=new Set<string>();
+    const summaries:string[]=[];
+    const mergeResult=(result:{answer?:string;data?:Record<string,string>|null},pageLabel:string)=>{
+     if(result.answer?.trim())summaries.push(pageLabel+': '+result.answer.trim());
+     for(const [key,rawValue] of Object.entries(result.data||{})){
+      const value=String(rawValue||'').trim();
+      if(!value||value==='-'||value==='—'||/^x{2,}$/i.test(value)||conflicts.has(key))continue;
+      if(merged[key]&&merged[key].localeCompare(value,'fa',{sensitivity:'base'})!==0){
+       conflicts.add(key);
+       delete merged[key];
+      }else merged[key]=value;
+     }
+    };
+    if(selectedDocument.mimeType==='application/pdf'){
+     const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await selectedDocument.file.arrayBuffer())}).promise;
+     try{
+      if(pdf.numPages>48)throw new Error('این سند '+pdf.numPages+' صفحه دارد. برای حفظ دقت، در این مرحله حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود؛ صفحات ضروری را در PDF Studio جدا کن.');
+      const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
+      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
+       const page=await pdf.getPage(pageNumber);
+       const baseViewport=page.getViewport({scale:1});
+       const scale=Math.min(1.25,1700/baseViewport.width,2200/baseViewport.height);
+       const viewport=page.getViewport({scale});
+       const canvas=window.document.createElement('canvas');
+       canvas.width=Math.max(1,Math.ceil(viewport.width));
+       canvas.height=Math.max(1,Math.ceil(viewport.height));
+       const context=canvas.getContext('2d');
+       if(!context)throw new Error('مرورگر نتوانست تصویر صفحه PDF را آماده کند.');
+       await page.render({canvasContext:context,viewport}).promise;
+       let encoded=canvas.toDataURL('image/jpeg',0.68).split(',')[1]||'';
+       if(encoded.length>2_200_000)encoded=canvas.toDataURL('image/jpeg',0.48).split(',')[1]||'';
+       if(!encoded)throw new Error('تبدیل صفحه '+pageNumber+' به تصویر ناموفق بود.');
+       pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:pageNumber});
+       canvas.width=0;canvas.height=0;page.cleanup();
+       if(pageBatch.length===6||pageNumber===pdf.numPages){
+        setMessage('در حال تحلیل صفحات '+(pageBatch[0].page_number)+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' با Cloudflare Worker...');
+        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۱ ثبت محموله. صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' سند PDF. فقط اطلاعاتی را ثبت کن که در همین صفحات دیده می‌شود.'});
+        mergeResult(response,'صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number);
+        pageBatch.length=0;
+       }
+      }
+     }finally{await pdf.destroy();}
+    }else{
+     if(!['image/jpeg','image/png','image/webp'].includes(selectedDocument.mimeType))throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج پشتیبانی می‌شوند.');
+     if(selectedDocument.sizeBytes>12*1024*1024)throw new Error('برای پردازش مستقیم تصویر، حجم فایل باید حداکثر ۱۲ مگابایت باشد. تصویر را کوچک‌تر کن یا از سند PDF استفاده کن.');
+     const encoded=await fileToBase64(selectedDocument.file);
+     const response=await requestAi({document_data:encoded,document_mime_type:selectedDocument.mimeType,document_file_name:selectedDocument.name});
+     mergeResult(response,'سند انتخاب‌شده');
+    }
+    const val=(key:string)=>String(merged[key]||'').trim();
     const ownerName=val('ownerName');
-    const owner=ownerName?clients.find(client=>same(client.name,ownerName)):null;
+    const owner=ownerName?clients.find(client=>same(String(client.name||''),ownerName)):null;
+    const extractedTransportStatus=val('transportDocumentsStatus');
+    const extractedReleasePaymentStatus=val('releaseInvoicePaymentStatus');
     setForm(previous=>({
      ...previous,
      shippingLine:val('shippingLine')||previous.shippingLine,
@@ -310,19 +405,26 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      voyage:val('voyageNo')||previous.voyage,
      vessel:val('vesselName')||previous.vessel,
      imo:val('imo')||previous.imo,
+     flag:val('flag')||previous.flag,
      originPort:val('originPort')||previous.originPort,
      destinationPort:val('destinationPort')||previous.destinationPort,
      count:val('count')||previous.count,
      unit:val('unit')||previous.unit,
      net:val('net')||previous.net,
      gross:val('gross')||previous.gross,
+     status:statuses.some(item=>String(item[0])===val('currentStatus'))?val('currentStatus'):previous.status,
+     location:val('currentLocation')||previous.location,
+     transportDocumentsStatus:extractedTransportStatus==='ready'||extractedTransportStatus==='not_ready'?extractedTransportStatus as 'ready'|'not_ready':previous.transportDocumentsStatus,
+     releaseInvoicePaymentStatus:extractedReleasePaymentStatus==='paid'||extractedReleasePaymentStatus==='unpaid'?extractedReleasePaymentStatus as 'paid'|'unpaid':previous.releaseInvoicePaymentStatus,
     }));
-    setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{...item,extractedFields:Object.fromEntries(Object.entries(parsed).filter(([,v])=>typeof v==='string'&&String(v).trim()).map(([k,v])=>[k,String(v)]))}:item));
-    const missingOwner=ownerName&&!owner;
-     const ownerConflict=!!owner&&owner.id!==form.ownerId;
-    setMessage('استخراج انجام شد؛ اطلاعات قابل تشخیص از بارنامه به‌صورت پیش‌نویس در فرم قرار گرفت. '+(ownerConflict?'نام صاحب کالا روی بارنامه با صاحب کالای انتخاب‌شده متفاوت است؛ بررسی دستی لازم است. ':missingOwner?'نام صاحب کالا دقیقاً در فهرست مشتریان پیدا نشد؛ لطفاً دستی بررسی کن. ':'')+'قبل از ذخیره، تمام مقادیر را با خود بارنامه تطبیق بده.');
-   }catch(error:any){
-    setMessage(error?.message||'استخراج بارنامه ناموفق بود. فایل در مرورگر و آرشیو تلگرام باقی مانده است؛ دوباره تلاش کن.');
+    setPendingDocuments(previous=>previous.map(item=>item.id===selectedDocument.id?{...item,extractedFields:merged}:item));
+    const missingOwner=!!ownerName&&!owner;
+    const ownerConflict=!!owner&&owner.id!==form.ownerId;
+    const conflictLabel=conflicts.size?' چند فیلد بین صفحات سند اختلاف داشتند و برای جلوگیری از انتخاب حدسی خالی گذاشته شدند: '+Array.from(conflicts).join('، ')+'.':'';
+    const summaryText=summaries.join(' · ').slice(0,500);
+    setMessage('استخراج از مسیر Cloudflare انجام شد؛ '+Object.keys(merged).length+' فیلد به‌صورت پیش‌نویس در فرم قرار گرفت. '+(ownerConflict?'نام صاحب کالا با صاحب کالای انتخاب‌شده تفاوت دارد؛ بررسی دستی لازم است. ':missingOwner?'نام صاحب کالا در فهرست مشتریان دقیقاً پیدا نشد؛ لطفاً دستی انتخاب و بررسی کن. ':'')+conflictLabel+(summaryText?'خلاصه AI: '+summaryText+' ':'')+'هیچ محموله‌ای خودکار ذخیره نشد؛ پس از تطبیق با اصل سند، دکمه ذخیره را بزن.');
+   }catch(error){
+    setMessage(error instanceof Error?error.message:'استخراج سند ناموفق بود. فایل انتخاب‌شده و نسخه در حال آرشیو دست‌نخورده باقی مانده‌اند؛ دوباره تلاش کن.');
    }finally{setExtractingBillOfLadingId('');}
   };
  const save=async()=>{
@@ -620,8 +722,17 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      {previewBillOfLadingId===document.id&&document.mimeType!=="application/pdf"&&<img alt={document.name} src={previewBillOfLadingUrl||document.previewUrl} className="mt-3 max-h-[420px] w-full rounded-xl border app-border bg-white object-contain"/>}
     </div>)}
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-2)] p-3">
-     <div className="text-xs app-muted">انتخاب و پیش‌نمایش فوراً انجام می‌شود. فایل‌های کوچک‌تر مستقیماً از مرورگر برای استخراج اطلاعات استفاده می‌شوند؛ آرشیو تلگرام پس از ثبت محموله در پس‌زمینه ادامه می‌یابد.</div>
-     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId||((pendingDocuments.find(item=>item.id===selectedBillOfLadingId)?.sizeBytes||0)>LOCAL_AI_DOCUMENT_LIMIT&&pendingDocuments.find(item=>item.id===selectedBillOfLadingId)?.uploadStatus!=='ready')} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
+     <div className="min-w-[220px] flex-1 text-xs app-muted">فایل اصلی در جریان عادی ذخیره محموله به فایل‌منیجر و آرشیو تلگرام متصل می‌شود. AI فقط برای استخراج موقت استفاده می‌شود و چیزی را خودکار ذخیره نمی‌کند.</div>
+     <label className="flex min-w-[220px] items-center gap-2 text-xs">
+      <span className="app-muted shrink-0">مدل هوش مصنوعی</span>
+      <select value={aiProvider} onChange={event=>setAiProvider(event.target.value as 'cloudflare'|'grok'|'openai'|'gemini')} disabled={!!extractingBillOfLadingId} className="min-h-10 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2">
+       <option value="cloudflare">Cloudflare AI · Mistral Vision (رایگان)</option>
+       <option value="grok">Grok · xAI (نیازمند کلید API)</option>
+       <option value="openai">OpenAI (نیازمند کلید API)</option>
+       <option value="gemini">Google Gemini (نیازمند کلید API)</option>
+      </select>
+     </label>
+     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
       {extractingBillOfLadingId?<><Loader2 className="inline ml-1 animate-spin" size={16}/>در حال تحلیل سند...</>:<><Sparkles className="inline ml-1" size={16}/>استخراج اطلاعات محموله با AI</>}
      </button>
     </div>

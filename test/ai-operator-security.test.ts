@@ -137,7 +137,7 @@ describe('AI Operator security invariants',()=>{
    expect(workspace).toContain(String.raw`ثبت\s*`);
    expect(workspace).not.toContain(String.raw`\\b(create`);
  });
-  it('shows the B/L immediately, persists it securely, and extracts small files locally',()=>{
+  it('shows the B/L immediately, persists it securely, and extracts files through the authenticated Cloudflare Worker',()=>{
     const shipment=readFileSync(new URL('../src/pages/ShipmentFirstPage.tsx',import.meta.url),'utf8');
     const assistant=readFileSync(new URL('../supabase/functions/ai-assistant/index.ts',import.meta.url),'utf8');
     expect(shipment).toContain('URL.createObjectURL(file)');
@@ -145,12 +145,18 @@ describe('AI Operator security invariants',()=>{
      expect(shipment).toContain("uploadStatus:'uploading'");
      expect(shipment).toContain('void storePendingShipmentDocument(pending)');
      expect(shipment).toContain('supabase.storage.from(BUCKET).upload(storagePath,document.file');
-     expect(shipment).toContain('document_storage_path:document.storagePath');
+     expect(shipment).toContain("fetch('/api/ai'");
+     expect(shipment).toContain("credentials:'same-origin'");
+     expect(shipment).toContain('provider:aiProvider');
+     expect(shipment).toContain('shipmentExtraction:true');
+     expect(shipment).toContain('document_images:pageBatch');
+     expect(shipment).toContain("pdf.numPages>48");
+     expect(shipment).not.toContain("invokeEdgeFunction('ai-assistant'");
      expect(shipment).toContain('telegram_archive_requested:true');
      expect(shipment).toContain('getDefaultShipmentUploadFolder(selected)');
-    expect(shipment).toContain('fileToBase64(document.file)');
-    expect(shipment).toContain('document_data:localDocumentData');
-    expect(shipment).toContain('LOCAL_AI_DOCUMENT_LIMIT=4*1024*1024');
+    expect(shipment).toContain('fileToBase64(selectedDocument.file)');
+    expect(shipment).toContain('document_data:encoded');
+    expect(shipment).toContain('fileToBase64(selectedDocument.file)');
      expect(shipment).toContain("storage_path:staged.storagePath!,storage_backend:'supabase'");
      expect(shipment).toContain('update({telegram_archive_requested:true})');
      expect(shipment).toContain('supabase.storage.from(BUCKET).upload(storagePath,file');

@@ -3,6 +3,7 @@
   "name": "customs",
   "main": "worker/index.ts",
   "compatibility_date": "2026-09-26",
+  "ai": { "binding": "AI" },
   "d1_databases": [
     {
       "binding": "CUSTOMS_AUTH_DB",
@@ -16,7 +17,8 @@
     "MESSENGER_PORT_ENABLED": "true",
     "CRON_MESSENGER_OUTBOX_ENABLED": "false",
     "CRON_MESSENGER_DAILY_REPORT_ENABLED": "false",
-    "CRON_MESSENGER_ARCHIVE_ENABLED": "false"
+    "CRON_MESSENGER_ARCHIVE_ENABLED": "false",
+    "AI_DEFAULT_PROVIDER": "cloudflare"
   },
   "assets": {
     "directory": "./dist",
