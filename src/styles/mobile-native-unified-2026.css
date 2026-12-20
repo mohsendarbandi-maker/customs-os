@@ -18,35 +18,12 @@
     --native-shell-header-height:var(--cos-header-height);
     
     
-    color-scheme:light;
   }
-  html,body,#root {
-    width:100%!important;min-height:100%!important;
-    overflow-x:clip!important;
-    overscroll-behavior-x:none;background:var(--cos-canvas)!important;
-    -webkit-tap-highlight-color:transparent;
-  }
+  
   body,button,input,textarea,select {font-family:Vazirmatn,IRANSans,system-ui,sans-serif}
   body {color:var(--cos-ink)}
-   .app-shell.is-touch-layout {
-    position:relative!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;
-    grid-template-rows:calc(var(--cos-header-height) + env(safe-area-inset-top,0px)) minmax(0,1fr) var(--cos-tab-reserve)!important;
-    width:100%!important;height:100dvh!important;min-height:0!important;
-    max-height:100dvh!important;overflow:hidden!important;
-    background:var(--cos-canvas)!important;color:var(--cos-ink)!important;
-    isolation:isolate;
-  }
-  .app-shell.is-touch-layout .app-mobilebar.native-app-header {
-    grid-row:1;position:relative!important;inset:auto!important;z-index:20!important;
-    display:flex!important;flex:0 0 var(--cos-header-height)!important;align-items:center!important;
-    gap:11px!important;width:100%!important;height:var(--cos-header-height)!important;
-    min-height:var(--cos-header-height)!important;max-height:var(--cos-header-height)!important;margin:0!important;
-    padding:7px 14px!important;border:0!important;border-bottom:1px solid var(--cos-line)!important;
-    border-radius:0!important;background:rgba(255,255,255,.98)!important;
-    color:var(--cos-ink)!important;box-shadow:0 2px 9px rgba(16,47,80,.035)!important;
-    -webkit-backdrop-filter:blur(18px) saturate(130%)!important;
-    backdrop-filter:blur(18px) saturate(130%)!important;
-  }
+   
+  
   .app-shell.is-touch-layout .native-header-mark {
     display:grid!important;place-items:center!important;flex:0 0 40px!important;
     width:40px!important;height:40px!important;overflow:hidden;
@@ -72,27 +49,12 @@
     padding:0!important;border:1px solid var(--cos-line)!important;border-radius:14px!important;
     background:#f8fafc!important;color:var(--cos-navy)!important;box-shadow:none!important;
   }
-  .app-shell.is-touch-layout .app-main,
-  .app-shell.is-touch-layout .app-main.sidebar-compact {
-    grid-row:2;display:flex!important;flex:1 1 auto!important;flex-direction:column!important;
-    width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;
-    margin:0!important;overflow:hidden!important;background:var(--cos-canvas)!important;
-  }
-  .app-shell.is-touch-layout .app-content {
-    position:relative!important;display:block!important;flex:1 1 auto!important;
-    width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;
-    margin:0!important;padding:12px 12px var(--cos-tab-reserve)!important;
-    overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:contain!important;
-    -webkit-overflow-scrolling:touch!important;scrollbar-width:none;background:var(--cos-canvas)!important;
-  }
+  
+  
   .app-shell.is-touch-layout .app-content::-webkit-scrollbar,
   .app-shell.is-touch-layout .chat-hierarchy-panel::-webkit-scrollbar,
   .app-shell.is-touch-layout .chat-message-area::-webkit-scrollbar {display:none!important}
-  .app-shell.is-touch-layout .future-route-stage {
-    display:flex!important;flex-direction:column!important;width:100%!important;
-    min-width:0!important;min-height:100%!important;margin:0!important;padding:0!important;
-    overflow:visible!important;animation:cosNativeEnter .22s cubic-bezier(.2,.72,.25,1) both!important;
-  }
+  
   /* Neutralize the conflicting ocean/gradient overrides from previous mobile experiments. */
   .app-shell.is-touch-layout .customs-home,
   .app-shell.is-touch-layout .reminders-page,
@@ -225,10 +187,10 @@
   .app-shell.is-touch-layout .reminders-open-task[data-state=future] .reminders-open-status {background:var(--cos-green-bg)!important;color:var(--cos-green)!important}
   .app-shell.is-touch-layout .reminders-home-empty,.app-shell.is-touch-layout .reminders-hub-empty {display:flex!important;align-items:center!important;gap:9px!important;min-height:68px!important;padding:13px!important;border:1px solid var(--cos-line)!important;border-radius:15px!important;background:#fff!important;color:var(--cos-muted)!important}
   /* Chat inbox and conversation use the same card language as the rest of the app. */
-  .app-shell.is-chat-route .app-content {display:flex!important;flex:1 1 auto!important;flex-direction:column!important;min-height:0!important;padding:0 0 var(--cos-tab-reserve)!important;overflow:hidden!important}
-  .app-shell.is-chat-route .future-route-stage {flex:1 1 auto!important;min-height:0!important;overflow:hidden!important;animation:none!important}
+  
+  
   .app-shell.is-chat-route .chat-safe-top,.app-shell.is-chat-route .chat-app-header {display:none!important}
-  .app-shell.is-chat-route .chat-standalone {display:flex!important;flex:1 1 auto!important;width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important;margin:0!important;padding:0 0 1px!important;overflow:hidden!important;border:0!important;border-radius:0!important;background:var(--cos-canvas)!important;color:var(--cos-ink)!important}
+  .app-shell.is-chat-route .chat-standalone {display:flex!important;flex:1 1 auto!important;width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;border:0!important;border-radius:0!important;background:var(--cos-canvas)!important;color:var(--cos-ink)!important}
   .app-shell.is-chat-route .chat-conversation-view {display:flex!important;flex:1 1 auto!important;flex-direction:column!important;min-width:0!important;min-height:0!important;height:0!important;border:0!important;border-radius:0!important;background:#fff!important}
   .app-shell.is-chat-route .chat-conversation-panel-heading,.app-shell.is-chat-route .chat-conversation-header {display:flex!important;align-items:center!important;min-height:58px!important;padding:7px 13px!important;border-bottom:1px solid var(--cos-line)!important;background:#fff!important;color:var(--cos-ink)!important}
   .app-shell.is-chat-route .chat-conversation-panel-title b,.app-shell.is-chat-route .chat-conversation-header b {color:var(--cos-navy)!important;font-size:14px!important;font-weight:900!important}
