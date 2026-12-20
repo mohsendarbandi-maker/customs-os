@@ -1522,7 +1522,7 @@ jobs:
           }
           EOF
           npx playwright test --config=live-runtime-playwright.config.mjs --reporter=line
-          rm -f live-runtime-smoke.spec.mjs
+          rm -f live-runtime-smoke.spec.mjs live-runtime-playwright.config.mjs
 
       - name: Upload mobile viewport screenshots
         if: always() && steps.freshness.outputs.is_latest == 'true'
