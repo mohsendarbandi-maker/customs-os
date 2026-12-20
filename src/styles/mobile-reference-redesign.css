@@ -10,14 +10,6 @@
     --mobile-deep: #062b57;
   }
 
-  html[data-visual-style="ocean"] body,
-  html[data-visual-style="ocean"] #root {
-    background:
-      radial-gradient(ellipse at 18% 8%, rgba(110, 196, 255, .44), transparent 30%),
-      radial-gradient(ellipse at 86% 28%, rgba(7, 119, 214, .28), transparent 36%),
-      linear-gradient(160deg, #eaf6ff 0%, #b8dcfa 28%, #1678bc 64%, #063c72 100%) !important;
-  }
-
   .app-shell.is-touch-layout:not(.is-chat-route) {
     background: transparent !important;
   }
