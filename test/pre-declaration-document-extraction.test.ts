@@ -26,7 +26,8 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).toContain('resolveRegistrationOrderDate(linkedOrder?.order_date,saved?.registration_order_date_shamsi)');
   expect(source).toContain('regDate:serverOrderDate');
   expect(source).toContain('resolveRegistrationOrderDate(registrationOrderDateRef.current,previous.regDate)');
-  expect(registrationOrderDate).toContain("raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/)");
+  expect(registrationOrderDate).toContain('new Date(Date.UTC(year, month - 1, day))');
+  expect(registrationOrderDate).toContain("Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn'");
   expect(source).toContain("تاریخ ثبت سفارش: '+v('regDate')");
   expect(source).toContain('billOfLading:previous.billOfLading||s.bill_of_lading_no||');
  });
