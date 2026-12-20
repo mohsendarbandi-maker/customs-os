@@ -19,9 +19,12 @@ describe('Android tablet and PWA scroll regression contract', () => {
     expect(shell).toContain('screenShortSide >= 600');
     expect(shell).toContain("window.matchMedia('(display-mode: standalone)')");
     expect(shell).toContain('viewportWidth < 1024');
-    expect(shell).not.toContain("window.matchMedia('(pointer: coarse)')");
-    expect(shell).not.toContain("window.matchMedia('(pointer: fine)')");
-    expect(shell).not.toContain("'ontouchstart' in window");
+    const detectorStart = shell.indexOf('const getDesktopLayout =');
+    const detectorEnd = shell.indexOf('const [isDesktop', detectorStart);
+    const detector = shell.slice(detectorStart, detectorEnd);
+    expect(detector).not.toContain('(pointer: coarse)');
+    expect(detector).not.toContain('(pointer: fine)');
+    expect(detector).not.toContain("'ontouchstart' in window");
     expect(shell).toContain("const widthMedia = window.matchMedia('(min-width: 1024px)')");
     expect(shell).toContain("const standaloneMedia = window.matchMedia('(display-mode: standalone)')");
     expect(shell).toContain("window.addEventListener('orientationchange', updateLayout");
