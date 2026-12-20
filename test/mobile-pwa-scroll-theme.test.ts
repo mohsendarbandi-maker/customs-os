@@ -8,6 +8,7 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
   const css = read('../src/styles/final-viewport-theme-contract.css');
   const appearance = read('../src/context/AppearanceContext.tsx');
   const worker = read('../src/sw.ts');
+  const settings = read('../src/pages/SettingsEnterprisePage.tsx');
   const entry = read('../src/main.tsx');
   const compactCss = css.replace(/\s+/g, '');
 
@@ -39,6 +40,9 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
       expect(appearance).toContain(legacy);
     }
     expect(css).toContain(':root[data-theme="dark"]');
+    expect(settings).not.toContain('visual-theme-options');
+    expect(settings).not.toContain('layout-preset-options');
+    expect(settings).not.toContain('setAccentColor');
   });
 
   it('loads the shared contract after legacy styles and rotates the navigation cache', () => {
@@ -46,5 +50,6 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
       .toBeGreaterThan(entry.lastIndexOf("import './styles/reminders-timeline.css'"));
     expect(worker).toContain('customs-os-navigation-v7');
     expect(shell).not.toContain('createPortal');
+    expect(shell).toContain('native-header-theme-toggle');
   });
 });
