@@ -10,16 +10,6 @@
     --mobile-deep: #062b57;
   }
 
-  .app-shell.is-touch-layout:not(.is-chat-route) {
-    background: transparent !important;
-  }
-
-  .app-shell.is-touch-layout .app-mobilebar {
-    background: linear-gradient(115deg, rgba(5, 42, 87, .97), rgba(6, 105, 173, .92)) !important;
-    color: #fff !important;
-    border: 0 !important;
-    box-shadow: 0 8px 24px rgba(0, 35, 82, .22) !important;
-  }
   .app-shell.is-touch-layout .app-mobilebar .mobile-current-page__title,
   .app-shell.is-touch-layout .app-mobilebar .mobile-current-page__eyebrow { color: #fff !important; }
   .app-shell.is-touch-layout .app-mobilebar .icon-btn {
@@ -29,10 +19,6 @@
   }
 
   /* Home screen: the blue maritime hero is the visual anchor. */
-  .app-shell[data-route="/"] .app-mobilebar { display: none !important; }
-  .app-shell.is-touch-layout .app-content {
-    padding: 0 12px calc(78px + env(safe-area-inset-bottom)) !important;
-  }
   .app-shell.is-touch-layout .customs-home {
     position: relative;
     isolation: isolate;
