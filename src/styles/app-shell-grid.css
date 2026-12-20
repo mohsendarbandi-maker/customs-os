@@ -207,6 +207,9 @@ body { overflow-x: clip; }
 .app-shell.is-touch-layout.is-chat-route {
   grid-template-rows: minmax(0, 1fr) var(--cos-tab-reserve) !important;
 }
+.app-shell.is-touch-layout.is-chat-route > .app-mobile-dock.native-bottom-tabs {
+  grid-row: 2 !important;
+}
 .app-shell.is-touch-layout.is-chat-route > .app-mobilebar.native-app-header {
   display: none !important;
 }
@@ -255,6 +258,15 @@ body { overflow-x: clip; }
 }
 .app-shell.is-touch-layout.is-mobile-keyboard-open .app-content {
   scroll-padding-block-end: 14px !important;
+}
+.app-shell.is-touch-layout.is-chat-route.is-mobile-keyboard-open {
+  grid-template-rows: minmax(0, 1fr) var(--cos-tab-height) !important;
+}
+.app-shell.is-touch-layout.is-chat-route.is-mobile-keyboard-open > .app-main {
+  grid-row: 1 !important;
+}
+.app-shell.is-touch-layout.is-chat-route.is-mobile-keyboard-open > .app-mobile-dock.native-bottom-tabs {
+  grid-row: 2 !important;
 }
 .app-shell.is-touch-layout.is-mobile-keyboard-open > .app-mobile-dock.native-bottom-tabs {
   height: var(--cos-tab-height) !important;
