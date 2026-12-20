@@ -3,7 +3,7 @@
  * Route-specific native presentation. Shared viewport geometry lives in app-shell-grid.css.
  * This file no longer owns shell height or scroll behavior.
  */
-@media (max-width: 1023px), (display-mode: standalone) {
+@media (max-width: 1365px), (display-mode: standalone) {
   :root {
     --native-shell-header-height: var(--cos-header-height, 62px);
     --native-shell-tab-height: var(--cos-tab-height, 52px);
