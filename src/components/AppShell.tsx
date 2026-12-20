@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, MessageCircle, Landmark, ChevronLeft, ChevronRight,
@@ -166,7 +165,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navigate = useNavigate();
   const { profile, signOut } = useAuth();
   const cloudflareMode = isCloudflareMode();
-  const { theme, setTheme, comfort, setComfort, sidebarCollapsed, setSidebarCollapsed } = useAppearance();
+  const { theme, toggleTheme, sidebarCollapsed, setSidebarCollapsed } = useAppearance();
   const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
   const [pwaUpdating, setPwaUpdating] = useState(false);
   const [chatUnreadCount, setChatUnreadCount] = useState(() => {
@@ -229,12 +228,25 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   // use phone layout even when Safari requests a desktop viewport.
   const getDesktopLayout = () => {
     if (typeof window === 'undefined') return true;
-    if (window.location.hostname.toLowerCase() === 'mobile.darbandicommercial.ir') return false;
-    if (getNarrowDevice()) return false;
-    const wideViewport = window.matchMedia('(min-width: 1024px)').matches;
-    const finePointer = window.matchMedia('(pointer: fine)').matches;
-    const hasTouch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
-    return wideViewport && finePointer && !hasTouch;
+    const host = window.location.hostname.toLowerCase();
+    const viewportWidth = window.visualViewport?.width || window.innerWidth;
+    const screenWidth = window.screen?.width || viewportWidth;
+    const isAppleTablet =
+      /iPad/i.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' &&
+        (navigator.maxTouchPoints || 0) > 1 &&
+        Math.max(window.screen?.width || 0, window.screen?.height || 0) <= 1600);
+
+    // Standalone PWAs use the app shell at every tablet size. Browser windows
+    // use viewport breakpoints; touch capability alone never forces mobile UI.
+    if (
+      host === 'mobile.darbandicommercial.ir' ||
+      isStandalonePwa() ||
+      isAppleTablet ||
+      Math.min(viewportWidth, screenWidth) < 1024
+    ) return false;
+
+    return true;
   };
   const [isDesktop, setIsDesktop] = useState(getDesktopLayout);
 
@@ -403,7 +415,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     const widthMedia = window.matchMedia('(min-width: 1024px)');
-    const pointerMedia = window.matchMedia('(pointer: fine)');
+    const standaloneMedia = window.matchMedia('(display-mode: standalone)');
     const updateLayout = () => {
       const nextIsDesktop = getDesktopLayout();
       setIsDesktop(nextIsDesktop);
@@ -411,13 +423,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     };
     updateLayout();
     widthMedia.addEventListener('change', updateLayout);
-    pointerMedia.addEventListener('change', updateLayout);
+    standaloneMedia.addEventListener('change', updateLayout);
     window.addEventListener('resize', updateLayout, { passive: true });
     window.addEventListener('orientationchange', updateLayout, { passive: true });
     window.visualViewport?.addEventListener('resize', updateLayout, { passive: true });
     return () => {
       widthMedia.removeEventListener('change', updateLayout);
-      pointerMedia.removeEventListener('change', updateLayout);
+      standaloneMedia.removeEventListener('change', updateLayout);
       window.removeEventListener('resize', updateLayout);
       window.removeEventListener('orientationchange', updateLayout);
       window.visualViewport?.removeEventListener('resize', updateLayout);
@@ -564,23 +576,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ? new URLSearchParams(location.search).get('tab') === tab
       : !new URLSearchParams(location.search).get('tab');
   };
-
-  const cycleTheme = () => {
-    if (comfort === 'reading') {
-      setComfort('normal');
-      setTheme('dark');
-      return;
-    }
-    if (theme === 'dark') {
-      setTheme('light');
-      setComfort('normal');
-      return;
-    }
-    setComfort('reading');
-  };
-
-  const appearanceLabel =
-    comfort === 'reading' ? 'کتابخوان' : theme === 'light' ? 'روز' : 'شب';
 
   const closeMobile = () => {
     setMobileSearch('');
@@ -742,7 +737,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           Theme settings live in More > ظاهر و شخصی‌سازی. */}
       {!isDesktop && (
         <>
-          <div className="native-system-status" aria-hidden="true" />
           <header className="app-mobilebar native-app-header" aria-label="هدر اصلی برنامه">
             {showMobileBack ? (
               <button type="button" className="native-header-back" aria-label="بازگشت" title="بازگشت" onClick={goBack}>
@@ -756,6 +750,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <span className="mobile-current-page__eyebrow">CUSTOMS OS · عملیات گمرکی و لجستیک</span>
                 <span className="mobile-current-page__title">{currentPageLabel}</span>
               </span>
+              <button
+                type="button"
+                className="native-header-theme-toggle"
+                aria-label={theme === 'dark' ? 'فعال‌سازی تم روز' : 'فعال‌سازی تم شب'}
+                title={theme === 'dark' ? 'تم روز' : 'تم شب'}
+                onClick={toggleTheme}
+              >
+                {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              </button>
             </div>
             <button
               type="button"
@@ -810,15 +813,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </button>
               )}
               {!cloudflareMode && <CloudSyncStatus online={online} enabled={Boolean(profile)} />}
-              <button className="theme-cycle-btn" title="تغییر حالت نمایش" onClick={cycleTheme}>
-                {comfort === 'reading' ? (
-                  <BookOpen size={16} />
-                ) : theme === 'light' ? (
-                  <Sun size={16} />
-                ) : (
-                  <Moon size={16} />
-                )}
-                <span className="hidden sm:inline">{appearanceLabel}</span>
+              <button type="button" className="theme-cycle-btn" aria-label={theme === 'dark' ? 'فعال‌سازی تم روز' : 'فعال‌سازی تم شب'} title={theme === 'dark' ? 'تم روز' : 'تم شب'} onClick={toggleTheme}>
+                {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
               </button>
               <div className="relative">
                 <button
@@ -923,7 +919,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </button>
         </div>
       )}
-      {!isDesktop && createPortal(<nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs" aria-label="پیمایش اصلی برنامه" dir="rtl">
+      {!isDesktop && <nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs" aria-label="پیمایش اصلی برنامه" dir="rtl">
         <button type="button" className={location.pathname === '/' ? 'is-active' : ''} aria-current={location.pathname === '/' ? 'page' : undefined} onClick={() => goMobileTab('/')}>
           <Home size={22} strokeWidth={1.75} /><span>خانه</span>
         </button>
@@ -940,7 +936,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <button type="button" className={isMoreTab ? 'is-active' : ''} aria-current={isMoreTab ? 'page' : undefined} onClick={() => { if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(10); go('/more'); }}>
           <Layers3 size={22} strokeWidth={1.75} /><span>بیشتر</span>
         </button>
-      </nav>, document.body)}
+      </nav>}
       {!cloudflareMode && !location.pathname.startsWith('/chat') && <AIWorkspace pageContext={location.pathname + location.search} />}
     </div>
   );
