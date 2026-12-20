@@ -126,8 +126,11 @@ function equivalent(source, target) {
   }
   return JSON.stringify(stable(source)) === JSON.stringify(stable(target));
 }
+function changedColumns(source, target) {
+  return Object.keys(source).filter(column => !equivalent(source[column], target?.[column])).sort();
+}
 function changed(source, target) {
-  return Object.keys(source).some(column => !equivalent(source[column], target?.[column]));
+  return changedColumns(source, target).length > 0;
 }
 function d1Url(cfg) {
   return `https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/d1/database/${cfg.databaseId}/query`;
@@ -205,13 +208,42 @@ async function main() {
       sourceStatusCounts.set(table, split);
     }
     let newRows = 0, changedRows = 0, unchangedRows = 0;
+    const changedRowsDetail = [];
+    const changedColumnCounts = {};
     for (const row of source.rows) {
       const old = targetById.get(String(row.id));
       if (!old) newRows++;
-      else if (changed(row, old)) changedRows++;
-      else unchangedRows++;
+      else {
+        const columns = changedColumns(row, old);
+        if (columns.length) {
+          changedRows++;
+          changedRowsDetail.push({ id: String(row.id), columns });
+          for (const column of columns) changedColumnCounts[column] = (changedColumnCounts[column] ?? 0) + 1;
+        } else unchangedRows++;
+      }
     }
-    const report = { table, source_rows: source.total, d1_before: targetRows.length, new_rows: newRows, changed_rows: changedRows, unchanged_rows: unchangedRows, ...(table === "knowledge_sources" ? { source_status_split: sourceStatusCounts.get(table) } : {}), mode: apply ? "apply" : "dry-run" };
+    const d1StatusSplit = table === "knowledge_sources"
+      ? targetRows.reduce((split, row) => {
+          const status = String(row.status ?? "null");
+          split[status] = (split[status] ?? 0) + 1;
+          return split;
+        }, {})
+      : undefined;
+    const report = {
+      table,
+      source_total: source.total,
+      d1_total: targetRows.length,
+      new_rows: newRows,
+      changed_rows: changedRows,
+      changed_columns: changedColumnCounts,
+      changed_rows_detail: changedRowsDetail,
+      unchanged_rows: unchangedRows,
+      ...(table === "knowledge_sources" ? {
+        source_status_split: sourceStatusCounts.get(table),
+        d1_status_split: d1StatusSplit,
+      } : {}),
+      mode: apply ? "apply" : "dry-run",
+    };
     reports.push(report);
     console.log(JSON.stringify(report));
     if (apply) await writeRows(table, source.rows, cfg);
@@ -247,4 +279,4 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch(error => { console.error(`Knowledge sync aborted: ${error instanceof Error ? error.message : String(error)}`); process.exitCode = 1; });
 }
-export { buildInsert, equivalent, changed };
+export { buildInsert, equivalent, changed, changedColumns };
