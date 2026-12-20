@@ -71,6 +71,10 @@ async function runCase({ label, width, height, standalone }) {
       horizontalTouchAction: horizontalStyle.touchAction,
       horizontalScrollWidth: horizontal.scrollWidth,
       horizontalClientWidth: horizontal.clientWidth,
+      horizontalBoundsWidth: horizontal.getBoundingClientRect().width,
+      horizontalChildWidth: horizontal.firstElementChild?.getBoundingClientRect().width ?? -1,
+      contentBoundsWidth: content.getBoundingClientRect().width,
+      viewportWidth: window.innerWidth,
       headerDisplay: getComputedStyle(header).display,
       dockDisplay: dockStyle.display,
       dockPosition: dockStyle.position,
@@ -87,7 +91,7 @@ async function runCase({ label, width, height, standalone }) {
   assert.equal(setup.horizontalOverflowX, 'auto', label + ': wide table must scroll horizontally');
   assert.equal(setup.horizontalOverflowY, 'hidden', label + ': table wrapper must not steal vertical scrolling');
   assert.equal(setup.horizontalTouchAction, 'pan-x pan-y', label + ': table must allow both pan axes');
-  assert.ok(setup.horizontalScrollWidth > setup.horizontalClientWidth, label + ': table fixture must overflow horizontally');
+  assert.ok(setup.horizontalScrollWidth > setup.horizontalClientWidth, label + ': table fixture must overflow horizontally ' + JSON.stringify(setup));
   assert.notEqual(setup.headerDisplay, 'none', label + ': header must remain visible');
   assert.notEqual(setup.dockDisplay, 'none', label + ': dock must remain visible');
   assert.equal(setup.dockPosition, 'relative', label + ': dock must stay inside the grid');
