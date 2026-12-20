@@ -32,7 +32,7 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
     expect(css).toContain('min-height: 0 !important');
     expect(css).toContain('overflow-y: auto !important');
     expect(css).toContain('overscroll-behavior-y: contain !important');
-    expect(css).toContain('touch-action: pan-y !important');
+    expect(css).toContain('touch-action: pan-x pan-y !important');
     expect(css).toContain('-webkit-overflow-scrolling: touch !important');
     expect(css).toContain('grid-row: 1');
     expect(css).toContain('grid-row: 2');
