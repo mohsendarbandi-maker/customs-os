@@ -43,6 +43,7 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
   it('loads the shared contract after legacy styles and rotates the navigation cache', () => {
     expect(entry.lastIndexOf("import './styles/final-viewport-theme-contract.css'"))
       .toBeGreaterThan(entry.lastIndexOf("import './styles/app-shell-grid.css'"));
-    expect(worker).toContain('customs-os-navigation-v8');
+    expect(worker).toContain('customs-os-navigation-v7');
+    expect(shell).not.toContain('createPortal');
   });
 });
