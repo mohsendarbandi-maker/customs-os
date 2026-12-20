@@ -28,7 +28,7 @@ describe('Reminders responsive redesign contract', () => {
   });
 
   it('keeps theme choices readable and reflects the selected theme', () => {
-    expect(css).toContain('.reminders-theme-options button.is-active');
+    expect(css).not.toContain('.reminders-theme-options');
     expect(css).toContain('.reminders-app-standalone[data-theme="dark"]');
     expect(css).toContain('grid-template-columns: minmax(0, 1fr) !important');
   });
@@ -38,7 +38,8 @@ describe('Reminders responsive redesign contract', () => {
     expect(css).toContain('@media (min-width: 768px) and (max-width: 1023px)');
     expect(css).toContain('@media (min-width: 1024px)');
     expect(css).toContain('@media (max-height: 520px) and (orientation: landscape)');
-    expect(css).toContain('@media (min-width: 1024px) and (pointer: coarse)');
+    expect(css).not.toContain('pointer: coarse');
+    expect(css).toContain('@media (min-width: 1024px) and (display-mode: standalone)');
   });
 
   it('stacks the composer and date sheets above the shared mobile navigation', () => {
