@@ -1,7 +1,7 @@
 
 /* Customs OS — final unified native mobile layer.
    Mobile-only: desktop ERP layout and data/workflow logic are untouched. */
-@media (max-width: 1023px), (display-mode: standalone) {
+@media (max-width: 1365px), (display-mode: standalone) {
   :root {
     --cos-navy:var(--text); --cos-navy-deep:var(--text); --cos-blue:var(--primary);
     --cos-blue-soft:var(--surface-2); --cos-canvas:var(--bg); --cos-paper:var(--surface);
