@@ -58,8 +58,8 @@ describe('native unified viewport shell', () => {
 
   it('keeps the global quick-create behavior and text-chat capability', () => {
     expect(shell).toContain("go('/operations?tab=pre-declaration')");
-    expect(shell).toContain("go('/reminders')");
-    expect(shell).toContain("go('/chat')");
+    expect(shell).toContain("goMobileTab('/reminders')");
+    expect(shell).toContain("goMobileTab('/chat')");
     expect(read('src/features/reminders/RemindersPage.tsx')).toContain('cloudflareRemindersApi.create');
     const chat = read('src/features/chat/ChatPage.tsx');
     expect(chat).toContain('chat-composer');
