@@ -5,21 +5,21 @@
  */
 @media (max-width: 1023px), (display-mode: standalone) {
   :root {
-    --native-navy: #09294d;
-    --native-navy-2: #123a66;
-    --native-blue: #347fcb;
-    --native-blue-soft: #e8f2ff;
-    --native-canvas: #f3f6fa;
-    --native-paper: #ffffff;
-    --native-ink: #172b43;
-    --native-muted: #718096;
-    --native-border: #e3eaf2;
-    --native-green: #15966b;
-    --native-amber: #bd7a17;
-    --native-red: #c94d54;
-    --native-card-shadow: 0 4px 16px rgba(18, 45, 76, .055);
+    --native-navy: var(--text);
+    --native-navy-2: var(--text);
+    --native-blue: var(--primary);
+    --native-blue-soft: var(--surface-2);
+    --native-canvas: var(--bg);
+    --native-paper: var(--surface);
+    --native-ink: var(--text);
+    --native-muted: var(--text-muted);
+    --native-border: var(--border);
+    --native-green: var(--success);
+    --native-amber: var(--warning);
+    --native-red: var(--danger);
+    --native-card-shadow: var(--shadow);
     --native-card-radius: 20px;
-    --native-tab-height: 72px;
+    --native-tab-height: var(--cos-tab-height, 52px);
   }
 
   html, body, #root {
@@ -39,60 +39,15 @@
   button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   button { touch-action: manipulation; }
 
-  /* Fixed viewport shell: status safe-area, contextual header, one content viewport. */
-  .app-shell.is-touch-layout {
-    position: relative !important;
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    height: 100dvh !important;
-    min-height: 100dvh !important;
-    max-height: 100dvh !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-    isolation: isolate;
-    background: var(--native-canvas) !important;
-    color: var(--native-ink) !important;
-  }
-  .app-shell.is-touch-layout .app-main {
-    position: relative !important;
-    display: flex !important;
-    flex: 1 1 auto !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: auto !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-    background: var(--native-canvas) !important;
-  }
+  /* The shared AppShell grid owns viewport rows and scrolling. */
 
   /* Persistent, contextual header — never re-created per module. */
   .app-shell.is-touch-layout .app-mobilebar.native-app-header {
-    position: relative !important;
-    inset: auto !important;
-    z-index: 90 !important;
-    display: flex !important;
-    flex: 0 0 62px !important;
-    align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 11px !important;
-    width: 100% !important;
-    min-height: 62px !important;
-    height: 62px !important;
-    max-height: 62px !important;
-    margin: 0 !important;
-    padding: 7px 15px !important;
-    border: 0 !important;
-    border-bottom: 1px solid rgba(13, 48, 84, .08) !important;
-    border-radius: 0 !important;
-    background: #fff !important;
-    color: var(--native-ink) !important;
-    box-shadow: 0 2px 8px rgba(20, 47, 75, .035) !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
+    z-index: 20 !important;
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border-bottom: 1px solid var(--border) !important;
+    box-shadow: var(--shadow) !important;
   }
   .native-header-mark {
     display: grid;
@@ -160,44 +115,7 @@
   }
   .app-shell.is-touch-layout .app-mobile-settings { display: none !important; }
 
-  /* One vertically-scrollable module viewport. Chat owns only its message scroller. */
-  .app-shell.is-touch-layout .app-content {
-    position: relative !important;
-    display: block !important;
-    flex: 1 1 auto !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    height: auto !important;
-    margin: 0 !important;
-    padding: 0 0 calc(var(--native-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-    overscroll-behavior-y: contain !important;
-    -webkit-overflow-scrolling: touch !important;
-    scrollbar-width: none;
-    background: var(--native-canvas) !important;
-  }
-  .app-shell.is-touch-layout .app-content::-webkit-scrollbar { display: none !important; }
-  .app-shell.is-touch-layout .future-route-stage {
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    animation: nativeModuleEnter .24s cubic-bezier(.2,.72,.25,1) both !important;
-  }
-  .app-shell.is-touch-layout .future-route-stage > * { min-width: 0; }
-  .app-shell.is-touch-layout .app-content input,
-  .app-shell.is-touch-layout .app-content select,
-  .app-shell.is-touch-layout .app-content textarea {
-    scroll-margin-top: 82px !important;
-    scroll-margin-bottom: calc(var(--native-tab-height) + 28px + env(safe-area-inset-bottom)) !important;
-  }
-
+  /* Scroll ownership is centralized in app-shell-grid.css. */
   /* Remove old floating-drawer behavior: More is now a real tab/screen in the shell. */
   .app-shell.is-touch-layout .app-more-scrim { display: none !important; }
   .native-more-page {
