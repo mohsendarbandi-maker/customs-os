@@ -1,8 +1,7 @@
 /* Mobile actions are rendered in the DOM for all screen sizes, but are touch-only UI. */
 .mobile-dashboard-actions { display: none; }
 
-/* Native-feeling mobile workspace. This file is imported last intentionally:
-   mobile routes use their own screen rhythm; desktop styles remain untouched. */
+/* Phone-sized page density only. AppShell viewport geometry is centralized. */
 
 @media (max-width: 767px) {
   :root {
@@ -26,38 +25,9 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .app-shell.is-touch-layout:not(.is-chat-route) {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    min-height: 100dvh;
-    overflow: clip;
-    background:
-      radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--primary) 9%, transparent), transparent 38%),
-      var(--bg);
-  }
+  
 
-  .app-shell.is-touch-layout .app-mobilebar {
-    position: sticky !important;
-    inset-block-start: 0 !important;
-    z-index: 80 !important;
-    display: flex !important;
-    flex: 0 0 auto;
-    width: 100%;
-    min-height: calc(var(--mobile-header-height) + env(safe-area-inset-top)) !important;
-    height: calc(var(--mobile-header-height) + env(safe-area-inset-top)) !important;
-    padding: env(safe-area-inset-top) 13px 0 !important;
-    gap: 9px;
-    align-items: center;
-    border: 0 !important;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent) !important;
-    border-radius: 0 !important;
-    background: color-mix(in srgb, var(--surface) 90%, transparent) !important;
-    color: var(--text);
-    box-shadow: 0 5px 22px rgba(0, 8, 20, .10);
-    -webkit-backdrop-filter: blur(24px) saturate(155%);
-    backdrop-filter: blur(24px) saturate(155%);
-  }
+  
 
   .app-mobile-title {
     min-width: 0;
@@ -105,41 +75,11 @@
     color: var(--text);
   }
 
-  .app-shell.is-touch-layout .app-main,
-  .app-shell.is-touch-layout .app-main.sidebar-compact {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    min-height: 0;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible;
-    background: transparent;
-  }
+  
 
-  .app-shell.is-touch-layout .app-content {
-    flex: 1 1 auto;
-    width: 100% !important;
-    min-width: 0 !important;
-    min-height: 0;
-    padding: 12px var(--mobile-page-gutter) var(--cos-tab-reserve) !important;
-    overflow-x: clip !important;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    -webkit-overflow-scrolling: touch;
-    background: transparent !important;
-  }
+  
 
-  .app-shell.is-touch-layout .future-route-stage {
-    width: 100%;
-    min-width: 0;
-    min-height: 100%;
-    margin: 0;
-    animation: mobile-native-enter .22s ease-out both;
-  }
+  
 
   .app-more-scrim {
     position: fixed !important;
@@ -663,29 +603,14 @@
     font-size: 11px;
   }
   .settings-enterprise-page aside > div > div { grid-column: 1/-1; }
-  .settings-enterprise-page .visual-theme-options {
-    grid-template-columns: repeat(2,minmax(0,1fr)) !important;
-  }
-  .settings-enterprise-page .layout-preset-options {
-    grid-template-columns: repeat(2,minmax(0,1fr)) !important;
-  }
+  
+  
   .settings-enterprise-page :is(input, select, textarea) { min-width: 0; max-width: 100%; }
   .settings-enterprise-page section { padding: 14px !important; border-radius: 19px !important; }
 
-  /* Chat and keyboard: native-height viewport; keep composer above home indicator. */
-  .app-shell.is-chat-route,
-  .app-shell.is-chat-route .app-main,
-  .app-shell.is-chat-route .app-content,
-  .app-shell.is-chat-route .future-route-stage,
-  .app-shell.is-chat-route .chat-standalone {
-    min-width: 0 !important;
-    min-height: 0 !important;
-  }
-  .app-shell.is-chat-route .chat-standalone {
-    width: 100% !important;
-    height: var(--chat-visible-height, 100dvh) !important;
-    max-height: var(--chat-visible-height, 100dvh);
-  }
+  /* Chat controls only; the shared shell owns the chat viewport. */
+  
+  
   .app-shell.is-chat-route .chat-app-header {
     padding-inline: 12px !important;
     padding-block-start: env(safe-area-inset-top);
@@ -694,10 +619,7 @@
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
-  .app-shell.is-chat-route .chat-composer,
-  .app-shell.is-chat-route .chat-composer-form {
-    padding-bottom: max(8px, env(safe-area-inset-bottom)) !important;
-  }
+  
 
   /* Keep keyboard focus from causing horizontal zoom or clipped controls. */
   .app-shell.is-touch-layout :is(input, textarea, select, [contenteditable="true"]) {
@@ -706,9 +628,7 @@
 }
 
 @media (min-width: 768px) and (max-width: 1023px) {
-  .app-shell.is-touch-layout .app-content {
-    padding: 16px 18px var(--cos-tab-reserve) !important;
-  }
+  
   .app-shell.is-touch-layout .customs-widget-grid {
     grid-template-columns: repeat(2,minmax(0,1fr)) !important;
   }
