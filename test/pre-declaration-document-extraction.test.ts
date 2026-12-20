@@ -5,6 +5,7 @@ import path from 'node:path';
 const source=fs.readFileSync(path.resolve(__dirname,'../src/pages/PreDeclarationPage.tsx'),'utf8');
 const api=fs.readFileSync(path.resolve(__dirname,'../worker/pre-declaration-api.ts'),'utf8');
 const extraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarationLocalExtraction.ts'),'utf8');
+const registrationOrderDate=fs.readFileSync(path.resolve(__dirname,'../src/lib/preDeclarationRegistrationDate.ts'),'utf8');
 const textExtraction=fs.readFileSync(path.resolve(__dirname,'../src/lib/documentTextExtraction.ts'),'utf8');
 const documentsPage=fs.readFileSync(path.resolve(__dirname,'../src/pages/CustomsDocumentManagerPage.tsx'),'utf8');
 
@@ -22,7 +23,10 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
  });
  it('uses a Jalali issue date and always fills an empty bill of lading from stage 1',()=>{
   expect(source).toContain("['regDate','تاریخ ثبت سفارش']");
-  expect(source).toContain('gregorianOrderDateToJalali(linkedOrder?.order_date)');
+  expect(source).toContain('resolveRegistrationOrderDate(linkedOrder?.order_date,saved?.registration_order_date_shamsi)');
+  expect(source).toContain('regDate:serverOrderDate');
+  expect(source).toContain('resolveRegistrationOrderDate(registrationOrderDateRef.current,previous.regDate)');
+  expect(registrationOrderDate).toContain("raw.match(/^(\\\\d{4})-(\\\\d{2})-(\\\\d{2})(?:$|T|\\\\s)/)");
   expect(source).toContain("تاریخ ثبت سفارش: '+v('regDate')");
   expect(source).toContain('billOfLading:previous.billOfLading||s.bill_of_lading_no||');
  });
