@@ -1,7 +1,7 @@
 /* Customs OS — Phase 3: screen-level mobile composition.
    All rules are touch/mobile scoped. The app shell owns the only viewport
    edges; individual screens never extend beneath the fixed five-tab dock. */
-@media (max-width: 1023px), (display-mode: standalone) {
+@media (max-width: 1365px), (display-mode: standalone) {
   /* A strict viewport contract: header and dock are external to this scroll region. */
   .app-shell.is-touch-layout,
   .app-shell.is-touch-layout .app-main,
