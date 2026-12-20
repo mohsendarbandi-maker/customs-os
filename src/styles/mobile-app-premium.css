@@ -1495,7 +1495,7 @@
 
 
 /* The dashboard's legacy wrapper used a horizontal scroll viewport on phones. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell.is-touch-layout .customs-shipments-section,
   .app-shell.is-touch-layout .customs-status-board,
   .app-shell.is-touch-layout .customs-status-board > section {
