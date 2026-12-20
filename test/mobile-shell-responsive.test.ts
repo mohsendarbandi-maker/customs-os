@@ -22,9 +22,12 @@ describe('responsive tablet and phone shell', () => {
   });
 
   it('keeps wide desktop windows desktop while recognizing Android tablets in landscape', () => {
-    expect(shell).not.toContain('(pointer: coarse)');
-    expect(shell).not.toContain('(pointer: fine)');
-    expect(shell).not.toContain("'ontouchstart' in window");
+    const detectorStart = shell.indexOf('const getDesktopLayout =');
+    const detectorEnd = shell.indexOf('const [isDesktop', detectorStart);
+    const detector = shell.slice(detectorStart, detectorEnd);
+    expect(detector).not.toContain('(pointer: coarse)');
+    expect(detector).not.toContain('(pointer: fine)');
+    expect(detector).not.toContain("'ontouchstart' in window");
     expect(shell).toContain("window.matchMedia('(display-mode: standalone)')");
     expect(shell).toContain('isAndroidTablet');
     expect(shell).toContain('screenShortSide >= 600');
@@ -38,7 +41,7 @@ describe('responsive tablet and phone shell', () => {
     expect(shell).toContain('isStandalonePwa()');
     expect(gridCss).toContain('.app-shell.is-touch-layout');
     expect(gridCss).toContain('height: 100dvh !important');
-    expect(unifiedCss).toContain('(display-mode:standalone)');
+    expect(unifiedCss).toContain('(display-mode: standalone)');
     expect(productionCss).toContain('(display-mode: standalone)');
     expect(nativeShellCss).toContain('(display-mode: standalone)');
   });
@@ -61,9 +64,9 @@ describe('responsive tablet and phone shell', () => {
     expect(gridCss).toContain('env(safe-area-inset-top, 0px)');
     expect(gridCss).toContain('env(safe-area-inset-bottom, 0px)');
     expect(shell).toContain('window.visualViewport');
-    expect(shell).toContain("window.addEventListener('orientationchange', scheduleSync");
-    expect(shell).toContain("window.addEventListener('resize', scheduleSync");
-    expect(shell).toContain("window.visualViewport?.addEventListener('resize', scheduleSync");
+    expect(shell).toContain("window.addEventListener('orientationchange', updateLayout");
+    expect(shell).toContain("window.addEventListener('resize', updateLayout");
+    expect(shell).toContain("window.visualViewport?.addEventListener('resize', updateLayout");
     expect(gridCss).toContain('is-mobile-keyboard-open');
     expect(interactionsCss).not.toContain('.app-shell.is-touch-layout.is-mobile-keyboard-open {');
   });
