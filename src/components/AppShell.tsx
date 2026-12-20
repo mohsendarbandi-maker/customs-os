@@ -238,7 +238,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     const isAppleTablet =
       /iPad/i.test(navigator.userAgent || '') ||
       (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
-    if (isAppleTablet || standalone) return false;
+    const androidStandalone = standalone && /android/i.test(navigator.userAgent || '');
+    if (isAppleTablet || androidStandalone) return false;
     return effectiveWidth >= 1024;
   };
   const [isDesktop, setIsDesktop] = useState(getDesktopLayout);
