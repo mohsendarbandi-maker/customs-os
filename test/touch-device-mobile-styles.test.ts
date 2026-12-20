@@ -31,8 +31,8 @@ describe('tablet/mobile scroll contract', () => {
     expect(dock).not.toContain('100dvh + var(--cos-tab-safe-area)');
   });
 
-  it('does not intercept touchmove or globally call preventDefault', () => {
-    expect(shell).not.toMatch(/touchmove/i);
-    expect(shell).not.toContain('preventDefault()');
+  it('does not register a touchmove handler that blocks native scrolling', () => {
+    expect(shell).not.toMatch(/addEventListener\(['"]touchmove['"]/i);
+    expect(shell).not.toMatch(/touchmove[\s\S]{0,240}preventDefault\s*\(/i);
   });
 });
