@@ -29,7 +29,7 @@ describe('Customs OS shared tablet/mobile viewport', () => {
     expect(shellCss).toContain('grid-row: 3');
     expect(shellCss).toContain('min-height: 0 !important');
     expect(shellCss).toContain('overflow-y: auto !important');
-    expect(shellCss).toContain('touch-action: pan-y !important');
+    expect(shellCss).toContain('touch-action: pan-x pan-y !important');
     expect(shellCss).toContain('-webkit-overflow-scrolling: touch !important');
     expect(production).not.toContain('overflow: hidden !important;\n    overscroll-behavior: none !important');
     expect(production).not.toContain('.app-shell.is-touch-layout {');
