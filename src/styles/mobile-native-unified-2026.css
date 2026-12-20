@@ -307,7 +307,7 @@
 
 /* Dock must remain visible even while a conversation is open.
    Older premium-chat rules hid the dock with a higher-specificity :has() selector. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   /* The AI launcher sits above, not on top of, the five-tab dock. */
   .app-shell.is-touch-layout .ai-launcher {
     bottom:calc(var(--cos-tab-reserve) + 14px)!important;
@@ -326,46 +326,6 @@
   }
 }
 
-@media(max-width:1023px),(display-mode:standalone) {
- html[data-theme="dark"] {--cos-canvas:#091a29;--cos-paper:#102a3d;--cos-ink:#e4f0f5;--cos-muted:#a3bac8;--cos-line:#294355;color-scheme:dark}
- html[data-theme="dark"] .app-shell.is-touch-layout .app-content,
- html[data-theme="dark"] .app-shell.is-touch-layout .app-main {background:var(--cos-canvas)!important}
- html[data-theme="dark"] .mobile-command-brand-mark,
- html[data-theme="dark"] .mobile-command-settings,
- html[data-theme="dark"] .mobile-command-metric,
- html[data-theme="dark"] .mobile-command-action {border-color:#29495b;background:#102a3d;color:#d9e9ef}
- html[data-theme="dark"] .mobile-command-brand-copy b,
- html[data-theme="dark"] .mobile-command-section-heading h2,
- html[data-theme="dark"] .mobile-command-metric-copy strong,
- html[data-theme="dark"] .mobile-command-action-copy b,
- html[data-theme="dark"] .mobile-command-shipments .shipment-board-title h2,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-identity h3,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-progress-head b,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-facts b,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-detail-grid b {color:#e4f0f5}
- html[data-theme="dark"] .mobile-command-metric-icon,
- html[data-theme="dark"] .mobile-command-action-icon,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-facts,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-detail-grid span {border-color:#29495b;background:#173449;color:#87c8cc}
- html[data-theme="dark"] .mobile-command-metric-copy small,
- html[data-theme="dark"] .mobile-command-action-copy small,
- html[data-theme="dark"] .mobile-command-section-heading>div>span,
- html[data-theme="dark"] .mobile-command-shipments .shipment-board-title small,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-meta,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-progress-head span,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-facts span,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-step-label {color:#a3bac8}
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-card,
- html[data-theme="dark"] .mobile-command-shipments .shipment-board-search,
- html[data-theme="dark"] .mobile-command-shipments .shipment-board-search input,
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-details {border-color:#29495b;background:#102a3d;color:#e0edf2}
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-steps:before {background:linear-gradient(to left,#13a99a 0 var(--shipment-progress),#315065 var(--shipment-progress) 100%)}
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-step-dot {border-color:#456275;background:#102a3d;box-shadow:0 0 0 3px #102a3d;color:#a3bac8}
- html[data-theme="dark"] .mobile-command-shipments .shipment-premium-step.current .shipment-premium-step-dot {background:#102a3d;border-color:#46c7b5;color:#7be0d2}
-}
 
 /* Compact phones use the same shared token, so the dock and every clearance
    calculation shrink together rather than receiving independent 64px fixes. */
-@media (max-width:767px) and (max-height:620px), (pointer:coarse) and (max-height:620px) {
-  :root {  }
-}
