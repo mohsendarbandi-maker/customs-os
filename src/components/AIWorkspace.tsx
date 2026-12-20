@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, CheckCircle2, FileText, Loader2, Paperclip, Send, Sparkles, X } from 'lucide-react';
-import { generateWithCloudflareAi, type CloudflareAiFormField } from '../lib/cloudflareAi';
+import { generateWithCloudflareAi, type CloudflareAiFormField, type CloudflareAiProvider } from '../lib/cloudflareAi';
 
 type Message = { id: string; role: 'user' | 'assistant'; text: string };
 type FormControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -136,6 +136,7 @@ const isExtractedObject = (value: unknown): value is Record<string, string> =>
 export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = '' }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [provider, setProvider] = useState<CloudflareAiProvider>('cloudflare');
   const [file, setFile] = useState<File | null>(null);
   const [isBillOfLading, setIsBillOfLading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -191,7 +192,7 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
     }
     setBusy(true);
     setError('');
-    setStatus(mode === 'extract' ? 'در حال استخراج اطلاعات سند با Gemini…' : 'در حال دریافت پاسخ Gemini…');
+    setStatus(mode === 'extract' ? 'در حال استخراج اطلاعات سند با هوش مصنوعی…' : 'در حال دریافت پاسخ هوش مصنوعی…');
     setReview(null);
     setSelected({});
     if (text) addMessage('user', text);
@@ -201,6 +202,7 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
       const schema = mode === 'extract' ? collectCurrentFormSchema() : [];
       const data = file ? await fileToBase64(file) : undefined;
       const response = await generateWithCloudflareAi({
+        provider,
         query: text || (mode === 'extract'
           ? 'فیلدهای قابل مشاهده را از سند استخراج کن. هیچ مقداری را حدس نزن.'
           : 'سند پیوست‌شده را توصیف کن.'),
@@ -282,7 +284,7 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
                 <span className="ai-chat-avatar"><Bot size={20} /></span>
                 <div>
                   <div className="ai-chat-title">دستیار هوشمند Customs OS</div>
-                  <div className="ai-chat-subtitle">Gemini از مسیر امن Cloudflare Worker</div>
+                  <div className="ai-chat-subtitle">پردازش امن از طریق Cloudflare Worker</div>
                 </div>
               </div>
               <div className="ai-chat-header-actions">
@@ -292,6 +294,18 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
                 <button type="button" className="ai-header-icon" onClick={() => setOpen(false)} aria-label="بستن"><X size={17} /></button>
               </div>
             </header>
+            <div className="px-3 py-2 border-b app-border">
+              <label className="flex items-center gap-2 text-xs">
+                <span className="app-muted shrink-0">موتور هوش مصنوعی</span>
+                <select value={provider} onChange={event => setProvider(event.target.value as CloudflareAiProvider)}
+                  disabled={busy} className="min-h-9 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2 text-xs">
+                  <option value="cloudflare">Cloudflare Workers AI (پیش‌فرض)</option>
+                  <option value="grok">Grok (xAI)</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Google Gemini</option>
+                </select>
+              </label>
+            </div>
             <div className="ai-chat-messages" ref={scrollRef}>
               <div className="ai-chat-column">
                 {messages.length === 0 && (
@@ -375,7 +389,7 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
                 </button>
               </div>
               <div className="ai-composer-hint">
-                درخواست از Worker به Gemini ارسال می‌شود. فایل فقط برای همین درخواست پردازش می‌شود؛ در D1 یا File Manager ذخیره نمی‌شود.
+                درخواست از مسیر امن Cloudflare به موتور انتخاب‌شده ارسال می‌شود. فایل فقط برای همین درخواست پردازش می‌شود؛ در D1 یا File Manager ذخیره نمی‌شود.
               </div>
             </div>
           </section>
