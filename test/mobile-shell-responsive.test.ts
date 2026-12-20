@@ -57,7 +57,8 @@ describe('responsive tablet and phone shell', () => {
     expect(shell).toContain("window.addEventListener('orientationchange', scheduleSync");
     expect(shell).toContain("window.addEventListener('resize', scheduleSync");
     expect(shell).toContain("window.visualViewport?.addEventListener('resize', scheduleSync");
-    expect(interactionsCss).toContain('is-mobile-keyboard-open');
+    expect(gridCss).toContain('is-mobile-keyboard-open');
+    expect(interactionsCss).not.toContain('.app-shell.is-touch-layout.is-mobile-keyboard-open {');
   });
 
   it('allows vertical and horizontal gestures to coexist on wide tables', () => {
