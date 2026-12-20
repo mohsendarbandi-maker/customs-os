@@ -36,13 +36,8 @@
     background:var(--cos-canvas)!important;color:var(--cos-ink)!important;
     isolation:isolate;
   }
-  .app-shell.is-touch-layout .native-system-status {
-    display:block!important;flex:0 0 env(safe-area-inset-top)!important;
-    height:env(safe-area-inset-top)!important;min-height:env(safe-area-inset-top)!important;
-    background:var(--cos-canvas)!important;
-  }
   .app-shell.is-touch-layout .app-mobilebar.native-app-header {
-    position:relative!important;inset:auto!important;z-index:20!important;
+    grid-row:1;position:relative!important;inset:auto!important;z-index:20!important;
     display:flex!important;flex:0 0 var(--cos-header-height)!important;align-items:center!important;
     gap:11px!important;width:100%!important;height:var(--cos-header-height)!important;
     min-height:var(--cos-header-height)!important;max-height:var(--cos-header-height)!important;margin:0!important;
@@ -79,7 +74,7 @@
   }
   .app-shell.is-touch-layout .app-main,
   .app-shell.is-touch-layout .app-main.sidebar-compact {
-    display:flex!important;flex:1 1 auto!important;flex-direction:column!important;
+    grid-row:2;display:flex!important;flex:1 1 auto!important;flex-direction:column!important;
     width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;
     margin:0!important;overflow:hidden!important;background:var(--cos-canvas)!important;
   }
