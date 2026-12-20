@@ -37,7 +37,6 @@ describe('multi-provider Cloudflare AI route', () => {
     expect(response.status).toBe(415);
     expect(await response.json()).toMatchObject({ error: 'UNSUPPORTED_DOCUMENT_TYPE' });
   });
-});
 
   it('rejects unknown provider names before making outbound calls', async () => {
     const response = await handleAiApi(new Request('https://customs.test/api/ai', {
@@ -68,3 +67,4 @@ describe('multi-provider Cloudflare AI route', () => {
     expect(response.status).toBe(415);
     expect(await response.json()).toMatchObject({ error: 'AI_DOCUMENT_UNSUPPORTED' });
   });
+});
