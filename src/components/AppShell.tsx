@@ -224,10 +224,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return Math.min(viewportWidth, deviceWidth) < 768;
   };
 
-  // Layout follows the available viewport and install display mode, never pointer type.
-  // This keeps a landscape Android tablet in the tablet shell without treating
-  // every coarse-pointer desktop as a phone.
-  // Device layout follows the available viewport and standalone app mode.
+  // Layout follows the available viewport and standalone app mode.
   // Pointer/hover capability alone never turns a wide desktop browser into mobile UI.
   const getDesktopLayout = () => {
     if (typeof window === 'undefined') return true;
@@ -337,8 +334,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   // Track the visible mobile viewport for every route, not only chat. iOS Safari
   // keeps the layout viewport behind its software keyboard; without this shared
-  // contract, forms lose their final controls and the body-portal dock stays hidden
-  // underneath the keyboard. Chat keeps its legacy variables for its composer.
+  // contract, forms lose their final controls while the shared in-flow navigation stays reachable. Chat keeps its legacy variables for its composer.
   useEffect(() => {
     if (isDesktop) return;
     const shell = appShellRef.current;
@@ -372,7 +368,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       shell.classList.toggle('is-mobile-keyboard-open', keyboardOpen);
 
       if (isChatRoute) {
-        // The chat shell and its body-portal dock use the same measured geometry.
+        // The chat shell uses the same measured visual viewport geometry.
         shell.style.setProperty('--chat-visible-height', `${visibleHeight}px`);
         shell.style.setProperty('--chat-visible-top', `${visibleTop}px`);
         shell.style.setProperty('--chat-visual-bottom-inset', `${visibleBottomInset}px`);
