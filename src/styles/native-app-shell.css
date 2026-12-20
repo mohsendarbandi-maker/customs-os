@@ -3,7 +3,7 @@
  * One viewport, one contextual header, one scroll region and one five-tab dock.
  * This layer intentionally runs after all historic mobile styles.
  */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 1023px) {
   :root {
     --native-navy: #09294d;
     --native-navy-2: #123a66;
