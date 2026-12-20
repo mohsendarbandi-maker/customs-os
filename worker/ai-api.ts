@@ -1,166 +1,184 @@
+export type AiProvider = 'cloudflare' | 'grok' | 'openai' | 'gemini';
 export interface AiApiEnvironment {
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
+  AI_DEFAULT_PROVIDER?: string;
+  AI_DEFAULT_MODEL?: string;
+  AI_GROK_MODEL?: string;
+  AI_OPENAI_MODEL?: string;
+  AI_GEMINI_MODEL?: string;
+  XAI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
   GEMINI_API_KEY?: string;
 }
-
 type FormField = { key: string; label: string; options?: string[] };
-
+type Parsed = { answer: string; data: Record<string, string> | null };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status,
-  headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
-
 const allowedMimeTypes = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
 const MAX_DOCUMENT_BASE64_CHARS = 16 * 1024 * 1024;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function cleanFields(value: unknown, schema: FormField[]): Record<string, string> | null {
-  if (!isRecord(value)) return null;
-  const allowed = new Set(schema.map(field => field.key));
-  const result: Record<string, string> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (!allowed.has(key) || typeof item !== 'string') continue;
-    result[key] = item.trim().slice(0, 2000);
-  }
-  return result;
-}
-
-function parseModelJson(text: string): { answer: string; data: Record<string, string> | null } | null {
-  const cleaned = text.trim().replace(/^\u0060\u0060\u0060(?:json)?\s*/i, '').replace(/\s*\u0060\u0060\u0060$/, '');
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+function parseModelJson(text: string): Parsed | null {
+  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try {
-    const value = JSON.parse(cleaned) as unknown;
+    const value: unknown = JSON.parse(cleaned);
     if (!isRecord(value) || typeof value.answer !== 'string') return null;
-    return {
-      answer: value.answer.slice(0, 12000),
-      data: isRecord(value.data) ? Object.fromEntries(
-        Object.entries(value.data).filter((entry): entry is [string, string] => typeof entry[1] === 'string').slice(0, 100),
-      ) : null,
-    };
-  } catch {
-    return null;
-  }
+    const data = isRecord(value.data)
+      ? Object.fromEntries(Object.entries(value.data).filter((entry): entry is [string, string] => typeof entry[1] === 'string').slice(0, 100))
+      : null;
+    return { answer: value.answer.slice(0, 12000), data };
+  } catch { return null; }
 }
-
-export async function handleAiApi(
-  request: Request,
-  env: AiApiEnvironment,
-): Promise<Response> {
-  if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
-  if (!env.GEMINI_API_KEY) return json({ error: 'AI_NOT_CONFIGURED', message: 'کلید Gemini در تنظیمات Cloudflare Worker موجود نیست.' }, 503);
-
-  let input: Record<string, unknown>;
+function cleanFields(value: Record<string, string> | null, schema: FormField[]): Record<string, string> | null {
+  if (!value) return null;
+  const allowed = new Set(schema.map(field => field.key));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => allowed.has(key)).map(([key, item]) => [key, item.trim().slice(0, 2000)]));
+}
+function extractText(payload: unknown): string {
+  if (!isRecord(payload)) return '';
+  if (typeof payload.output_text === 'string') return payload.output_text;
+  if (typeof payload.response === 'string') return payload.response;
+  const candidates = Array.isArray(payload.candidates) ? payload.candidates : [];
+  const candidate = isRecord(candidates[0]) ? candidates[0] : null;
+  const content = candidate && isRecord(candidate.content) ? candidate.content : null;
+  const parts = content && Array.isArray(content.parts) ? content.parts : [];
+  if (parts.length) return parts.map(part => isRecord(part) && typeof part.text === 'string' ? part.text : '').join('\n');
+  const choices = Array.isArray(payload.choices) ? payload.choices : [];
+  const choice = isRecord(choices[0]) ? choices[0] : null;
+  const message = choice && isRecord(choice.message) ? choice.message : null;
+  return message && typeof message.content === 'string' ? message.content : '';
+}
+async function providerFetch(url: string, apiKey: string, body: unknown): Promise<unknown> {
+  let response: Response;
   try {
-    const parsed: unknown = await request.json();
-    if (!isRecord(parsed)) return json({ error: 'INVALID_REQUEST' }, 400);
-    input = parsed;
-  } catch {
-    return json({ error: 'INVALID_REQUEST' }, 400);
-  }
-
-  const query = typeof input.query === 'string' ? input.query.trim().slice(0, 6000) : '';
-  const extraction = input.extraction === true;
-  const shipmentExtraction = input.shipmentExtraction === true;
-  const documentData = typeof input.document_data === 'string' ? input.document_data : '';
-  const mimeType = typeof input.document_mime_type === 'string' ? input.document_mime_type.toLowerCase() : '';
-  if (extraction && !documentData) return json({ error: 'AI_DOCUMENT_REQUIRED' }, 400);
-  if (documentData && (!allowedMimeTypes.has(mimeType) || documentData.length > MAX_DOCUMENT_BASE64_CHARS)) {
-    return json({ error: documentData.length > MAX_DOCUMENT_BASE64_CHARS ? 'DOCUMENT_TOO_LARGE' : 'UNSUPPORTED_DOCUMENT_TYPE' }, 413);
-  }
-
-  const rawSchema = Array.isArray(input.formSchema) ? input.formSchema : [];
-  const schema: FormField[] = rawSchema.slice(0, 100).flatMap((item): FormField[] => {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + apiKey },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(25000),
+    });
+  } catch { throw new Error('AI_TIMEOUT'); }
+  if (response.status === 429) throw new Error('AI_RATE_LIMITED');
+  if (!response.ok) throw new Error('AI_PROVIDER_ERROR');
+  try { return await response.json(); } catch { throw new Error('AI_EMPTY_RESPONSE'); }
+}
+function promptFor(input: Record<string, unknown>, schema: FormField[], extraction: boolean): string {
+  const context = typeof input.page_context === 'string' ? input.page_context.slice(0, 3000) : '';
+  if (!extraction) return [
+    'You are the Customs OS assistant. Answer in Persian unless the user writes in another language.',
+    'Do not claim access to live Customs OS records. Use only this request context and attached document.',
+    'Page context: ' + context,
+    'User request: ' + (typeof input.query === 'string' ? input.query.slice(0, 6000) : ''),
+  ].join('\n');
+  return [
+    'You extract facts from customs and shipping documents for a customs operations system.',
+    'Never guess or fabricate identifiers, dates, weights, vessel status, owner identity, or port names. Omit unknown/unreadable values.',
+    'Return only valid JSON with exactly two top-level keys: answer (short Persian review summary) and data (object mapping only supplied form field keys to string values).',
+    'Preserve source values faithfully. Distinguish cargo owner from consignee, shipper, notify party, carrier and agent.',
+    input.shipmentExtraction === true
+      ? 'This is initial shipment registration: extract cargo/shipment data, cargo owner, vessel identity and voyage, vessel/cargo status, and document details. Do not assign a party as owner unless the document clearly establishes it.'
+      : 'Extract only values relevant to the supplied form schema.',
+    'If documents conflict, describe the conflict in answer and do not select a value automatically.',
+    'Form schema: ' + JSON.stringify(schema),
+    'Page context: ' + context,
+  ].join('\n');
+}
+function parseSchema(input: Record<string, unknown>): FormField[] {
+  return (Array.isArray(input.formSchema) ? input.formSchema : []).slice(0, 100).flatMap((item): FormField[] => {
     if (!isRecord(item) || typeof item.key !== 'string' || typeof item.label !== 'string') return [];
-    const key = item.key.trim().slice(0, 120);
-    const label = item.label.trim().slice(0, 200);
+    const key = item.key.trim().slice(0, 120), label = item.label.trim().slice(0, 200);
     if (!key || !label) return [];
     return [{ key, label, ...(Array.isArray(item.options) ? { options: item.options.filter((v): v is string => typeof v === 'string').slice(0, 30) } : {}) }];
   });
-
-  const context = typeof input.page_context === 'string' ? input.page_context.slice(0, 3000) : '';
-  const systemPrompt = extraction
-    ? [
-        'You extract facts from customs and shipping documents for a customs operations system.',
-        'Never guess, infer missing values, or fabricate identifiers, dates, weights, vessel status, owner identity, or port names.',
-        'Return only valid JSON with exactly two top-level keys: answer (short Persian review summary) and data (object mapping only supplied form field keys to string values).',
-        'Use only keys in the supplied schema. Omit unknown or unreadable values. Preserve source values faithfully; normalize digits only when unambiguous.',
-        shipmentExtraction
-          ? 'This is initial shipment registration. Identify cargo/shipment data, cargo owner, vessel identity and voyage, vessel/cargo status, and document details. Distinguish the cargo owner from consignee, shipper, notify party, carrier, and agent; do not assign a party to the owner field unless the document clearly establishes it.'
-          : 'Extract only values relevant to the supplied form schema.',
-        'If documents conflict, mention the conflict in answer and do not choose a value automatically.',
-        'Form schema: ' + JSON.stringify(schema),
-        'Page context: ' + context,
-      ].join('\n')
-    : [
-        'You are the Customs OS assistant. Answer in Persian unless the user writes in another language.',
-        'Do not claim access to live Customs OS records. Use only this request context and attached document.',
-        'Page context: ' + context,
-        'User request: ' + query,
-      ].join('\n');
-
-  const parts: Array<Record<string, unknown>> = [{ text: systemPrompt }];
-  if (documentData) parts.push({ inline_data: { mime_type: mimeType, data: documentData } });
-  if (!extraction && query) parts.push({ text: query });
-
-  let upstream: Response;
-  try {
-    upstream = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: extraction
-          ? { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 }
-          : { temperature: 0.2, maxOutputTokens: 2048 },
-      }),
-      signal: AbortSignal.timeout(25000),
-    });
-  } catch {
-    return json({ error: 'AI_TIMEOUT', message: 'ارتباط با سرویس Gemini برقرار نشد یا زمان پردازش تمام شد.' }, 504);
-  }
-
-  if (upstream.status === 429) return json({ error: 'AI_RATE_LIMITED' }, 429);
-  if (!upstream.ok) {
-    // Do not return provider response bodies; they can contain operational details.
-    return json({ error: 'AI_PROVIDER_ERROR', message: 'سرویس Gemini پاسخ موفق نداد.' }, 502);
-  }
-
-  let providerPayload: Record<string, unknown>;
-  try {
-    providerPayload = await upstream.json() as Record<string, unknown>;
-  } catch {
-    return json({ error: 'AI_EMPTY_RESPONSE' }, 502);
-  }
-  const candidates = Array.isArray(providerPayload.candidates) ? providerPayload.candidates : [];
-  const first = isRecord(candidates[0]) ? candidates[0] : null;
-  const candidateContent = first && isRecord(first.content) ? first.content : null;
-  const responseParts = candidateContent && Array.isArray(candidateContent.parts) ? candidateContent.parts : [];
-  const modelText = responseParts.map(part => isRecord(part) && typeof part.text === 'string' ? part.text : '').join('\n').trim();
-  if (!modelText) return json({ error: 'AI_EMPTY_RESPONSE' }, 502);
-
-  if (extraction) {
-    const parsed = parseModelJson(modelText);
-    if (!parsed) return json({ error: 'AI_INVALID_JSON' }, 502);
-    const data = cleanFields(parsed.data, schema);
-    return json({
-      answer: parsed.answer,
-      data,
-      provider: 'Gemini',
-      model: 'gemini-2.5-flash',
-      status: 'completed',
-      context_loaded: false,
-      persisted: false,
-    });
-  }
-
-  return json({
-    answer: modelText.slice(0, 12000),
-    data: null,
-    provider: 'Gemini',
-    model: 'gemini-2.5-flash',
-    status: 'completed',
-    context_loaded: false,
-    persisted: false,
+}
+async function callCloudflare(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string): Promise<string> {
+  if (!env.AI) throw new Error('AI_NOT_CONFIGURED');
+  if (mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
+  const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
+  if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
+  const result = await env.AI.run(model, {
+    messages: [{ role: 'user', content }],
+    max_tokens: 4096,
+    temperature: 0,
   });
+  return extractText(result);
+}
+async function callGemini(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string): Promise<string> {
+  if (!env.GEMINI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  if (data) parts.push({ inline_data: { mime_type: mime, data } });
+  const result = await providerFetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY),
+    '', // Gemini authenticates with its query key; providerFetch's Bearer header is ignored.
+    { contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 } },
+  ).catch(async error => {
+    if (error instanceof Error && error.message === 'AI_PROVIDER_ERROR') throw error;
+    throw error;
+  });
+  return extractText(result);
+}
+async function callOpenAi(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string, fileName: string): Promise<string> {
+  if (!env.OPENAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
+  const content: Array<Record<string, unknown>> = [{ type: 'input_text', text: prompt }];
+  if (data && mime === 'application/pdf') content.push({ type: 'input_file', filename: fileName || 'document.pdf', file_data: 'data:application/pdf;base64,' + data });
+  else if (data) content.push({ type: 'input_image', image_url: 'data:' + mime + ';base64,' + data });
+  const result = await providerFetch('https://api.openai.com/v1/responses', env.OPENAI_API_KEY, {
+    model, input: [{ role: 'user', content }], temperature: 0, max_output_tokens: 4096,
+  });
+  return extractText(result);
+}
+async function callGrok(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string): Promise<string> {
+  if (!env.XAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
+  if (mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
+  const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
+  if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
+  const result = await providerFetch('https://api.x.ai/v1/chat/completions', env.XAI_API_KEY, {
+    model, messages: [{ role: 'user', content }], temperature: 0, max_tokens: 4096,
+  });
+  return extractText(result);
+}
+export async function handleAiApi(request: Request, env: AiApiEnvironment): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'METHOD_NOT_ALLOWED' }, 405);
+  let input: Record<string, unknown>;
+  try {
+    const value: unknown = await request.json();
+    if (!isRecord(value)) return json({ error: 'INVALID_REQUEST' }, 400);
+    input = value;
+  } catch { return json({ error: 'INVALID_REQUEST' }, 400); }
+  const extraction = input.extraction === true;
+  const data = typeof input.document_data === 'string' ? input.document_data : '';
+  const mime = typeof input.document_mime_type === 'string' ? input.document_mime_type.toLowerCase() : '';
+  if (extraction && !data) return json({ error: 'AI_DOCUMENT_REQUIRED' }, 400);
+  if (data && !allowedMimeTypes.has(mime)) return json({ error: 'UNSUPPORTED_DOCUMENT_TYPE' }, 415);
+  if (data.length > MAX_DOCUMENT_BASE64_CHARS) return json({ error: 'DOCUMENT_TOO_LARGE' }, 413);
+  const provider = (typeof input.provider === 'string' ? input.provider : env.AI_DEFAULT_PROVIDER || 'cloudflare') as AiProvider;
+  if (!['cloudflare', 'grok', 'openai', 'gemini'].includes(provider)) return json({ error: 'AI_PROVIDER_INVALID' }, 400);
+  const schema = parseSchema(input);
+  const prompt = promptFor(input, schema, extraction);
+  const model = provider === 'cloudflare' ? (env.AI_DEFAULT_MODEL || '@cf/meta/llama-3.2-11b-vision-instruct')
+    : provider === 'grok' ? (env.AI_GROK_MODEL || 'grok-2-vision-latest')
+    : provider === 'openai' ? (env.AI_OPENAI_MODEL || 'gpt-4.1-mini')
+    : (env.AI_GEMINI_MODEL || 'gemini-2.5-flash');
+  try {
+    let output = '';
+    if (provider === 'cloudflare') output = await callCloudflare(env, model, prompt, mime, data);
+    else if (provider === 'grok') output = await callGrok(env, model, prompt, mime, data);
+    else if (provider === 'openai') output = await callOpenAi(env, model, prompt, mime, data, typeof input.document_file_name === 'string' ? input.document_file_name.slice(0, 160) : 'document.pdf');
+    else output = await callGemini(env, model, prompt, mime, data);
+    if (!output) return json({ error: 'AI_EMPTY_RESPONSE' }, 502);
+    if (extraction) {
+      const parsed = parseModelJson(output);
+      if (!parsed) return json({ error: 'AI_INVALID_JSON' }, 502);
+      return json({ answer: parsed.answer, data: cleanFields(parsed.data, schema), provider, model, status: 'completed', context_loaded: false, persisted: false });
+    }
+    return json({ answer: output.slice(0, 12000), data: null, provider, model, status: 'completed', context_loaded: false, persisted: false });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'AI_PROVIDER_ERROR';
+    const status = code === 'AI_NOT_CONFIGURED' ? 503 : code === 'AI_RATE_LIMITED' ? 429 : code === 'AI_TIMEOUT' ? 504 : code === 'AI_DOCUMENT_UNSUPPORTED' ? 415 : 502;
+    return json({ error: code, message: code === 'AI_DOCUMENT_UNSUPPORTED'
+      ? 'این ارائه‌دهنده PDF را مستقیم نمی‌پذیرد؛ برای PDF از Gemini یا OpenAI استفاده کنید.'
+      : code === 'AI_NOT_CONFIGURED' ? 'ارائه‌دهنده انتخاب‌شده در Cloudflare پیکربندی نشده است.'
+      : 'پردازش درخواست هوش مصنوعی ناموفق بود.' }, status);
+  }
 }
