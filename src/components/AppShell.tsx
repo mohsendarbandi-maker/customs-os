@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, MessageCircle, Landmark, ChevronLeft, ChevronRight,
@@ -926,7 +925,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </button>
         </div>
       )}
-      {!isDesktop && createPortal(<nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs" aria-label="پیمایش اصلی برنامه" dir="rtl">
+      {!isDesktop && <nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs" aria-label="پیمایش اصلی برنامه" dir="rtl">
         <button type="button" className={location.pathname === '/' ? 'is-active' : ''} aria-current={location.pathname === '/' ? 'page' : undefined} onClick={() => goMobileTab('/')}>
           <Home size={22} strokeWidth={1.75} /><span>خانه</span>
         </button>
@@ -943,7 +942,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <button type="button" className={isMoreTab ? 'is-active' : ''} aria-current={isMoreTab ? 'page' : undefined} onClick={() => { if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(10); go('/more'); }}>
           <Layers3 size={22} strokeWidth={1.75} /><span>بیشتر</span>
         </button>
-      </nav>, document.body)}
+      </nav>}
       {!cloudflareMode && !location.pathname.startsWith('/chat') && <AIWorkspace pageContext={location.pathname + location.search} />}
     </div>
   );
