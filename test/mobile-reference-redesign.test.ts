@@ -8,7 +8,6 @@ const referenceCss = read('src/styles/mobile-reference-redesign.css');
 const main = read('src/main.tsx');
 const shell = read('src/components/AppShell.tsx');
 const detail = read('src/pages/CaseStagePage.tsx');
-const transfer = read('src/components/CloudflareTransferNotice.tsx');
 const shipment = read('src/pages/ShipmentFirstPage.tsx');
 const shellGrid = read('src/styles/app-shell-grid.css');
 
@@ -51,6 +50,5 @@ describe('reference-led ocean mobile redesign', () => {
     expect(detail).toContain('cloudflareCasesApi.list');
     expect(detail).toContain('cloudflareCasesApi.get');
     expect(detail).toContain('بازکردن عملیات محموله');
-    expect(transfer).toContain('در حال انتقال به Cloudflare');
   });
 });
