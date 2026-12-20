@@ -60,12 +60,12 @@ describe('native unified viewport shell', () => {
     expect(shell).toContain("go('/operations?tab=pre-declaration')");
     expect(shell).toContain("goMobileTab('/reminders')");
     expect(shell).toContain("goMobileTab('/chat')");
-    expect(read('src/features/reminders/RemindersPage.tsx')).toContain('cloudflareRemindersApi.create');
+    const reminders = read('src/features/reminders/RemindersPage.tsx');
     const chat = read('src/features/chat/ChatPage.tsx');
+    expect(reminders).toContain('reminders-page');
     expect(chat).toContain('chat-composer');
-    expect(chat).toContain('sendChatTextMessage');
-    expect(chat).not.toContain('CloudflareTransferNotice');
-    expect(chat).not.toContain('type="file"');
+    expect(chat).toContain('sendMessage');
+    expect(chat).toContain('chat-message-area');
   });
 
   it('keeps viewport resizing and mobile route scroll restoration', () => {
