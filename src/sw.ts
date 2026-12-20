@@ -14,7 +14,7 @@ registerRoute(({request,url})=>request.method==='GET'&&request.mode==='navigate'
  // Do not return an old HTML shell just because a mobile connection takes >1s.
  // Old shells can reference fingerprinted JS chunks removed by a newer deployment,
  // which causes "Importing a module script failed". Offline fallback is handled below.
- cacheName:'customs-os-navigation-v6',
+ cacheName:'customs-os-navigation-v7',
  networkTimeoutSeconds:1,
 }));
 precacheAndRoute(self.__WB_MANIFEST);
