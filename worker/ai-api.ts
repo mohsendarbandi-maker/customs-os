@@ -54,7 +54,7 @@ async function providerFetch(url: string, apiKey: string, body: unknown): Promis
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + apiKey },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}) },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(25000),
     });
@@ -111,7 +111,7 @@ async function callGemini(env: AiApiEnvironment, model: string, prompt: string, 
   const result = await providerFetch(
     'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY),
     '', // Gemini authenticates with its query key; providerFetch's Bearer header is ignored.
-    { contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 } },
+    { contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, maxOutputTokens: 4096 } },
   ).catch(async error => {
     if (error instanceof Error && error.message === 'AI_PROVIDER_ERROR') throw error;
     throw error;
