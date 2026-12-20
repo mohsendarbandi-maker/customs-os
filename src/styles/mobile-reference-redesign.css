@@ -10,12 +10,14 @@
     --mobile-deep: #062b57;
   }
 
-  .app-shell.is-touch-layout .app-mobilebar .mobile-current-page__title,
-  .app-shell.is-touch-layout .app-mobilebar .mobile-current-page__eyebrow { color: #fff !important; }
-  .app-shell.is-touch-layout .app-mobilebar .icon-btn {
-    color: #fff !important;
-    border-color: rgba(255,255,255,.24) !important;
-    background: rgba(255,255,255,.13) !important;
+  /* Header text inherits the active day/night tokens; it sits on a surface, not the hero. */
+  .app-shell.is-touch-layout .app-mobilebar .mobile-current-page__title { color: var(--text) !important; }
+  .app-shell.is-touch-layout .app-mobilebar .mobile-current-page__eyebrow { color: var(--text-muted) !important; }
+  .app-shell.is-touch-layout .app-mobilebar .native-header-action,
+  .app-shell.is-touch-layout .app-mobilebar .native-header-back {
+    color: var(--text) !important;
+    border-color: var(--border) !important;
+    background: var(--surface-2) !important;
   }
 
   /* Home screen: the blue maritime hero is the visual anchor. */
