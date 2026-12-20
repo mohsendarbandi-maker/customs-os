@@ -33,7 +33,7 @@ async function runCase({ label, width, height, standalone }) {
           <main class="app-main">
             <section class="app-content">
               <div class="overflow-x-auto" style="width:100%;height:52px;margin-bottom:12px">
-                <div style="width:1100px;height:40px"></div>
+                <div style="width:1800px;height:40px"></div>
               </div>
               <div style="height:1800px;min-height:1800px;width:100%"></div>
             </section>
