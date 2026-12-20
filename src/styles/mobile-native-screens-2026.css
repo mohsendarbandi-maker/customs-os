@@ -1,7 +1,7 @@
 /* Customs OS — Phase 3: screen-level mobile composition.
    All rules are touch/mobile scoped. The app shell owns the only viewport
    edges; individual screens never extend beneath the fixed five-tab dock. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   /* A strict viewport contract: header and dock are external to this scroll region. */
   .app-shell.is-touch-layout,
   .app-shell.is-touch-layout .app-main,
@@ -513,7 +513,7 @@
 }
 
 /* Mobile Command Center: a separate data-driven operational layout, not a desktop widget grid. */
-@media (max-width:1023px),(pointer:coarse) {
+@media (max-width:1023px) {
  .app-shell.is-touch-layout .mobile-command-dashboard {display:grid;gap:17px;width:100%;min-width:0;max-width:100%;padding:0 0 8px;color:var(--cos-ink)}
  .mobile-command-dashboard,.mobile-command-dashboard * {box-sizing:border-box}
  .mobile-command-dashboard :is(h1,h2,h3,p) {margin-block:0}
