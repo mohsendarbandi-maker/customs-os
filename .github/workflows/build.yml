@@ -320,3 +320,11 @@ jobs:
           set -euo pipefail
           grep -R -F -q "$VITE_SUPABASE_ANON_KEY" dist/assets
           grep -R -F -q "location.origin" dist/assets
+      - name: Android tablet and PWA touch-scroll smoke test
+        if: github.ref == 'refs/heads/fix/android-pwa-scroll-theme-main-2026' || github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          node scripts/android-tablet-scroll-smoke.mjs
+
