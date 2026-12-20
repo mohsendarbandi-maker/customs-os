@@ -64,7 +64,7 @@ function readThemePreference(userId?: string | null): ThemePreference {
 
 function removeLegacyAppearanceSettings(userId?: string | null): void {
   try {
-    for (const key of ['accentColor', 'comfort', 'density', 'layoutPreset', 'layoutPresetVersion', 'visualStyle']) {
+    for (const key of ['theme', 'accentColor', 'comfort', 'density', 'layoutPreset', 'layoutPresetVersion', 'visualStyle']) {
       localStorage.removeItem(key);
     }
     const existing = readUserSettings<Record<string, unknown>>(userId, {});
