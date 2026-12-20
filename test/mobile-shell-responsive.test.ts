@@ -21,11 +21,17 @@ describe('responsive tablet and phone shell', () => {
     expect(gridCss).toContain('display: grid !important');
   });
 
-  it('does not force a wide browser window into mobile layout just because it has a touch screen', () => {
+  it('keeps wide desktop windows desktop while recognizing Android tablets in landscape', () => {
     expect(shell).not.toContain('(pointer: coarse)');
     expect(shell).not.toContain('(pointer: fine)');
     expect(shell).not.toContain("'ontouchstart' in window");
     expect(shell).toContain("window.matchMedia('(display-mode: standalone)')");
+    expect(shell).toContain('isAndroidTablet');
+    expect(shell).toContain('screenShortSide >= 600');
+    expect(shell).toContain('! /Mobile/i.test(userAgent)'.replace('! ', '!'));
+    expect(nativeShellCss).toContain('@media (max-width: 1365px), (display-mode: standalone)');
+    expect(productionCss).toContain('@media (max-width: 1365px), (display-mode: standalone)');
+    expect(unifiedCss).toContain('@media (max-width: 1365px), (display-mode: standalone)');
   });
 
   it('uses the same grid shell in an installed PWA wider than the browser breakpoint', () => {
