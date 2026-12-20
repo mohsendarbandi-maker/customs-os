@@ -15,6 +15,10 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
     theme_color: string;
     background_color: string;
   };
+  const darkManifest = JSON.parse(read('../public/manifest-dark.webmanifest')) as {
+    theme_color: string;
+    background_color: string;
+  };
 
   it('selects browser layout by viewport and installed display mode rather than pointer type', () => {
     expect(shell).toContain("window.visualViewport?.width || window.innerWidth");
@@ -61,8 +65,13 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
     expect(html).toContain("window.matchMedia('(prefers-color-scheme: dark)')");
     expect(html.indexOf('app-theme-color')).toBeLessThan(html.indexOf('/src/main.tsx'));
     expect(appearance).toContain(`document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')`);
+    expect(html).toContain("document.createElement('link')");
+    expect(html).toContain("'/manifest-dark.webmanifest'");
+    expect(appearance).toContain("manifestLink.href = theme === 'dark' ? '/manifest-dark.webmanifest' : '/manifest.webmanifest'");
     expect(manifest.theme_color).toBe('#F5F7FA');
     expect(manifest.background_color).toBe('#F5F7FA');
+    expect(darkManifest.theme_color).toBe('#1A232D');
+    expect(darkManifest.background_color).toBe('#1A232D');
   });
 
   it('loads the shared contract after legacy styles and rotates the navigation cache', () => {
