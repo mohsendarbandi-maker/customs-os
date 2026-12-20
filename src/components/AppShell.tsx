@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, MessageCircle, Landmark, ChevronLeft, ChevronRight,
-  FileText, FileSearch, History, LayoutDashboard, Palette,
-  Settings2, Ship, Waves, Users, X, LogOut, Sun, Moon, BookOpen, Wallet,
+  FileText, FileSearch, History, LayoutDashboard,
+  Settings2, Ship, Waves, Users, X, LogOut, Sun, Moon, Wallet,
   ClipboardList, LibraryBig, ShieldCheck, Layers3, Search,
   Contact, Folder, ClipboardCheck, GitBranch, Receipt, Network, FileStack, FileSignature,
   Home, CalendarDays, RefreshCw
@@ -165,7 +165,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navigate = useNavigate();
   const { profile, signOut } = useAuth();
   const cloudflareMode = isCloudflareMode();
-  const { theme, setTheme, comfort, setComfort, sidebarCollapsed, setSidebarCollapsed } = useAppearance();
+  const { theme, setTheme, sidebarCollapsed, setSidebarCollapsed } = useAppearance();
   const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
   const [pwaUpdating, setPwaUpdating] = useState(false);
   const [chatUnreadCount, setChatUnreadCount] = useState(() => {
@@ -567,22 +567,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       : !new URLSearchParams(location.search).get('tab');
   };
 
-  const cycleTheme = () => {
-    if (comfort === 'reading') {
-      setComfort('normal');
-      setTheme('dark');
-      return;
-    }
-    if (theme === 'dark') {
-      setTheme('light');
-      setComfort('normal');
-      return;
-    }
-    setComfort('reading');
-  };
-
-  const appearanceLabel =
-    comfort === 'reading' ? 'کتابخوان' : theme === 'light' ? 'روز' : 'شب';
+  const cycleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
+  const appearanceLabel = theme === 'light' ? 'روز' : 'شب';
 
   const closeMobile = () => {
     setMobileSearch('');
@@ -723,10 +709,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             })}
           </nav>
           <div className="p-2">
-            <button type="button" className="app-nav-item w-full" onClick={() => navigate('/settings/appearance')}>
-              <Palette size={18} />
-              {!sidebarCollapsed && <span>ظاهر و شخصی‌سازی</span>}
-            </button>
             <button
               type="button"
               className="app-nav-item w-full"
@@ -761,6 +743,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
             <button
               type="button"
+              className="native-header-theme-toggle"
+              aria-label={theme === 'dark' ? 'فعال‌کردن تم روز' : 'فعال‌کردن تم شب'}
+              title={theme === 'dark' ? 'تم روز' : 'تم شب'}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <button
+              type="button"
               className="native-header-action"
               disabled={location.pathname.startsWith('/reminders') || location.pathname.startsWith('/chat')}
               aria-label={location.pathname.startsWith('/operations') ? 'ثبت محموله جدید' : location.pathname.startsWith('/reminders') ? 'یادآورها در حال انتقال' : location.pathname.startsWith('/chat') ? 'چت در حال انتقال' : 'تنظیمات'}
@@ -773,7 +764,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 } else if (location.pathname.startsWith('/chat')) {
                   go('/chat');
                 } else {
-                  go('/settings/appearance');
+                  go('/settings');
                 }
               }}
             >
@@ -813,13 +804,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               )}
               {!cloudflareMode && <CloudSyncStatus online={online} enabled={Boolean(profile)} />}
               <button className="theme-cycle-btn" title="تغییر حالت نمایش" onClick={cycleTheme}>
-                {comfort === 'reading' ? (
-                  <BookOpen size={16} />
-                ) : theme === 'light' ? (
-                  <Sun size={16} />
-                ) : (
-                  <Moon size={16} />
-                )}
+                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                 <span className="hidden sm:inline">{appearanceLabel}</span>
               </button>
               <div className="relative">
