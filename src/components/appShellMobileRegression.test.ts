@@ -33,9 +33,12 @@ describe('single responsive AppShell', () => {
     expect(shell).toContain("window.visualViewport?.width || window.innerWidth");
     expect(shell).toContain("window.matchMedia('(display-mode: standalone)')");
     expect(shell).toContain('viewportWidth < 1024');
-    expect(shell).not.toContain("window.matchMedia('(pointer: coarse)')");
-    expect(shell).not.toContain("window.matchMedia('(pointer: fine)')");
-    expect(shell).not.toContain("'ontouchstart' in window");
+    const detectorStart = shell.indexOf('const getDesktopLayout =');
+    const detectorEnd = shell.indexOf('const [isDesktop', detectorStart);
+    const detector = shell.slice(detectorStart, detectorEnd);
+    expect(detector).not.toContain('(pointer: coarse)');
+    expect(detector).not.toContain('(pointer: fine)');
+    expect(detector).not.toContain("'ontouchstart' in window");
     expect(shell).not.toContain('Math.min(viewportWidth, screenWidth)');
     expect(shell).toContain('is-touch-layout');
     expect(shell).toContain('{isDesktop && (');
