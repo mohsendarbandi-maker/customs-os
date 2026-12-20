@@ -6,19 +6,19 @@ export const registrationOrderDateToJalali = (value: unknown): string => {
   const raw = normalizeDigits(String(value ?? '').trim());
   if (!raw) return '';
 
-  const jalali = raw.match(/^(\\d{3,4})[\\/.-](\\d{1,2})[\\/.-](\\d{1,2})$/);
+  const jalali = raw.match(/^(\d{3,4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);
   if (jalali) {
     const year = Number(jalali[1]);
     const month = Number(jalali[2]);
     const day = Number(jalali[3]);
     return year >= 1200 && year <= 1600 && month >= 1 && month <= 12 && day >= 1 && day <= 31
-      ? `${year}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`
+      ? String(year) + '/' + String(month).padStart(2, '0') + '/' + String(day).padStart(2, '0')
       : '';
   }
 
   // D1 stores order_date as a date-only ISO string. Accept ISO timestamps too,
   // but use the calendar date prefix to avoid timezone shifts.
-  const gregorian = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})(?:$|T|\\s)/);
+  const gregorian = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/);
   if (!gregorian) return '';
 
   const year = Number(gregorian[1]);
@@ -39,7 +39,7 @@ export const registrationOrderDateToJalali = (value: unknown): string => {
     day: 'numeric',
   }).formatToParts(date);
   const get = (kind: string) => Number(parts.find(part => part.type === kind)?.value || 0);
-  return `${get('year')}/${String(get('month')).padStart(2, '0')}/${String(get('day')).padStart(2, '0')}`;
+  return String(get('year')) + '/' + String(get('month')).padStart(2, '0') + '/' + String(get('day')).padStart(2, '0');
 };
 
 /** The linked D1 registration order is authoritative over a stale browser draft. */
