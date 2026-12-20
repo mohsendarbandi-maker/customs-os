@@ -44,7 +44,7 @@ describe('Customs OS Phase 4 native mobile interactions', () => {
     expect(css).toContain('.app-shell.is-chat-route .chat-composer');
     expect(css).toContain('.chat-composer [data-unsaved="true"]');
     expect(css).toContain('max-height: min(24dvh, 170px) !important');
-    expect(read('src/styles/mobile-native-chat-viewport-fix-2026.css')).toContain('.app-shell.is-touch-layout.is-chat-route .chat-message-area');
+    expect(grid).toContain('.app-shell.is-touch-layout.is-chat-route .chat-message-area');
     expect(grid).toContain('.chat-message-area');
     expect(grid).toContain('overflow-y: auto !important');
   });
