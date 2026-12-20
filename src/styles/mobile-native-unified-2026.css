@@ -20,9 +20,9 @@
     color-scheme:light;
   }
   html,body,#root {
-    width:100%!important;height:100%!important;min-height:100%!important;
-    max-height:100dvh!important;overflow:hidden!important;
-    overscroll-behavior:none;background:var(--cos-canvas)!important;
+    width:100%!important;min-height:100%!important;
+    overflow-x:clip!important;
+    overscroll-behavior-x:none;background:var(--cos-canvas)!important;
     -webkit-tap-highlight-color:transparent;
   }
   body,button,input,textarea,select {font-family:Vazirmatn,IRANSans,system-ui,sans-serif}
