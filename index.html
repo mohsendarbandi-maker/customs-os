@@ -87,23 +87,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" id="app-theme-color" content="#F5F7FA" />
     <script>
-      // Apply the stored theme before React or the first styled frame is rendered.
+      // Apply a user override before React; otherwise follow the OS preference.
+      // Legacy per-user settings are migrated after the authenticated user is known.
       (() => {
         let preference = null;
         try {
           preference = localStorage.getItem('customs-theme-preference');
-          if (preference !== 'light' && preference !== 'dark') {
-            for (let index = 0; index < localStorage.length; index += 1) {
-              const key = localStorage.key(index);
-              if (!key || !key.startsWith('customs-settings:')) continue;
-              const settings = JSON.parse(localStorage.getItem(key) || '{}');
-              if (settings && (settings.theme === 'light' || settings.theme === 'dark')) {
-                preference = settings.theme;
-                localStorage.setItem('customs-theme-preference', preference);
-                break;
-              }
-            }
-          }
         } catch {
           preference = null;
         }
