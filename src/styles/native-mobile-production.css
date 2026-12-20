@@ -6,6 +6,7 @@
 @media (max-width: 1023px), (display-mode: standalone) {
   :root {
     --native-shell-header-height: var(--cos-header-height, 62px);
+    --native-shell-tab-height: var(--cos-tab-height, 52px);
     
     --native-shell-canvas: var(--bg);
     --native-shell-paper: var(--surface);
