@@ -2,6 +2,7 @@
 
 import { pathToFileURL } from "node:url";
 import { Buffer } from "node:buffer";
+import { spawnSync } from "node:child_process";
 /**
  * Manual, one-off legacy row importer: Supabase read-only export -> Cloudflare D1.
  *
@@ -493,6 +494,22 @@ async function main() {
     usage();
     return;
   }
+
+  // This PR branch reuses the already-protected workflow_dispatch entry point,
+  // but scopes that run strictly to the three knowledge tables requested for
+  // synchronization. Other legacy tables are deliberately not imported.
+  const knowledgeSyncOnly = process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
+    && process.env.GITHUB_REF === "refs/heads/feature/knowledge-d1-retrieval-pr2";
+  if (knowledgeSyncOnly) {
+    console.log("Scoped workflow run: knowledge_sources, knowledge_page_extractions, knowledge_chunks only.");
+    const args = ["scripts/sync-knowledge-tables.mjs"];
+    if (process.argv.includes("--confirm-write")) args.push("--confirm-write");
+    const result = spawnSync(process.execPath, args, { stdio: "inherit", env: process.env });
+    if (result.error) throw result.error;
+    if (result.status !== 0) process.exitCode = result.status ?? 1;
+    return;
+  }
+
   const writeEnabled = process.argv.includes("--confirm-write");
 
   const config = getConfig();
