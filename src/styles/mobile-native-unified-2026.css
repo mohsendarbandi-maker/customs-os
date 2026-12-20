@@ -1,7 +1,7 @@
 
 /* Customs OS — final unified native mobile layer.
    Mobile-only: desktop ERP layout and data/workflow logic are untouched. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   :root {
     --cos-navy:#102f50; --cos-navy-deep:#092744; --cos-blue:#2877b8;
     --cos-blue-soft:#eaf3fb; --cos-canvas:#f4f7fb; --cos-paper:#fff;
@@ -310,7 +310,7 @@
 
 /* Dock must remain visible even while a conversation is open.
    Older premium-chat rules hid the dock with a higher-specificity :has() selector. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   /* The AI launcher sits above, not on top of, the five-tab dock. */
   .app-shell.is-touch-layout .ai-launcher {
     bottom:calc(var(--cos-tab-reserve) + 14px)!important;
@@ -329,7 +329,7 @@
   }
 }
 
-@media(max-width:1023px),(pointer:coarse) {
+@media(max-width:1023px) {
  html[data-theme="dark"] {--cos-canvas:#091a29;--cos-paper:#102a3d;--cos-ink:#e4f0f5;--cos-muted:#a3bac8;--cos-line:#294355;color-scheme:dark}
  html[data-theme="dark"] .app-shell.is-touch-layout .app-content,
  html[data-theme="dark"] .app-shell.is-touch-layout .app-main {background:var(--cos-canvas)!important}
@@ -369,6 +369,6 @@
 
 /* Compact phones use the same shared token, so the dock and every clearance
    calculation shrink together rather than receiving independent 64px fixes. */
-@media (max-width:767px) and (max-height:620px), (pointer:coarse) and (max-height:620px) {
+@media (max-width:767px) and (max-height:620px), (max-width:767px) and (max-height:620px) {
   :root {  }
 }
