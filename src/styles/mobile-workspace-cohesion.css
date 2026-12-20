@@ -1,5 +1,5 @@
 /* Mobile polish: compact File Manager, consistent reminders appearance, readable shipment cards. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .customs-home {
     padding-bottom: calc(136px + env(safe-area-inset-bottom)) !important;
   }
@@ -320,7 +320,7 @@
 
 /* Mobile UI review refinements.
    These selectors require the app shell, so sign-in/onboarding remain untouched. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
 
   .app-shell .app-content .future-route-stage .overflow-x-auto {
     max-width: 100%;
@@ -583,7 +583,7 @@ html[data-layout-preset="compact"] .app-shell .app-content .future-route-stage .
   gap: 6px !important;
   padding: 7px !important;
 }
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   html[data-layout-preset="cards"] .app-shell .app-content { padding-inline: 12px; }
   html[data-layout-preset="cards"] .app-shell .app-content .future-route-stage .customs-home header { gap: 12px; }
   html[data-layout-preset="cards"] .app-shell .app-content .future-route-stage .customs-home .customs-stat > span {
@@ -851,7 +851,7 @@ html[data-layout-preset="compact"] .app-shell .app-content .future-route-stage .
 
 /* Compact mobile density pass — preserve content and behavior while removing oversized
    vertical spacing from the dashboard, shipment progress cards and shared navigation. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell .app-mobilebar {
     min-height: calc(56px + env(safe-area-inset-top)) !important;
     height: calc(56px + env(safe-area-inset-top)) !important;
@@ -1109,7 +1109,7 @@ html[data-layout-preset="compact"] .app-shell .app-content .future-route-stage .
   background: linear-gradient(145deg, var(--hero-a), var(--hero-b)) !important;
   box-shadow: 0 8px 24px var(--ocean-glow, rgba(22,139,210,.18));
 }
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell .customs-home > div { padding-top: 12px !important; }
   .app-shell .customs-home header {
     display: grid !important;
