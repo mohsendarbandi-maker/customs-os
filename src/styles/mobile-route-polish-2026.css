@@ -1,6 +1,6 @@
 /* Darbandi Commercial — cohesive mobile route finishing layer.
    Touch/mobile only. Business logic and desktop layouts remain unchanged. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   :root { --cos-route-radius:18px; --cos-route-gap:12px; --cos-route-line:#e2e9f1; --cos-route-card:#fff; }
   .app-shell.is-touch-layout .app-content { min-width:0!important; max-width:100%!important; overflow-x:hidden!important; overflow-y:auto!important; overscroll-behavior-inline:none!important; }
   .app-shell.is-touch-layout .future-route-stage,
@@ -206,7 +206,7 @@
 
 /* Phase 2 — keyboard-aware chat and reminder workspaces.
    This is the existing final mobile cascade, not another competing stylesheet. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   /* Route-entry animation applies a transform to the stage. A fixed modal inside
      that transformed containing block is positioned relative to the stage, not
      the visual viewport. Suspend only the route transform while quick-create is
