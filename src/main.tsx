@@ -10,7 +10,6 @@ import './styles/chat-reminders-cohesion.css';
 import './styles/ai-workspace.css';
 import './styles/mobile-workspace-cohesion.css';
 import './styles/mobile-chat-calendar-fix.css';
-import './styles/ocean-pro-ui.css';
 import './styles/mobile-native-workspace.css';
 import './styles/mobile-reference-redesign.css';
 import './styles/mobile-app-premium.css';
