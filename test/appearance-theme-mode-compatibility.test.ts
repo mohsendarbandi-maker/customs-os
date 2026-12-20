@@ -77,7 +77,7 @@ describe('day/night appearance contract', () => {
     expect(appearancePage).not.toContain('layout-preset-options');
     expect(appearancePage).not.toContain('appearance-color-swatch');
     expect(appearancePage).toContain('appearance.setTheme');
-    expect(settings).toContain('/settings/messengers');
+    expect(settings).toContain("id:'messengers'");
     expect(settings).toContain('appearance.setSidebarCollapsed');
     expect(settings).toContain('legacyAppearanceKeys');
   });
