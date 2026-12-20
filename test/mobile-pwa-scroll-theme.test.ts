@@ -54,6 +54,9 @@ describe('Android tablet and PWA scroll regression contract', () => {
 
   it('keeps chat message history independently scrollable inside the shared dock shell', () => {
     expect(grid).toContain('.app-shell.is-touch-layout.is-chat-route');
+    expect(grid).toContain('.app-shell.is-touch-layout.is-chat-route > .app-main.is-chat-main');
+    expect(grid).toContain('height: 100% !important');
+    expect(grid).toContain('max-height: 100% !important');
     expect(grid).toContain('.chat-message-area');
     expect(grid).toContain('overflow-y: auto !important');
   });
