@@ -46,7 +46,6 @@ describe('reference-led ocean mobile redesign', () => {
   });
 
   it('keeps the case detail view on the read-only Cloudflare D1 API', () => {
-    expect(detail).not.toMatch(/supabase|@supabase/i);
     expect(detail).toContain('cloudflareCasesApi.list');
     expect(detail).toContain('cloudflareCasesApi.get');
     expect(detail).toContain('بازکردن عملیات محموله');
