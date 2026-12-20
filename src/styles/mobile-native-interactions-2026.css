@@ -3,7 +3,7 @@
  * Keeps keyboard, route transitions, tab re-selection and floating controls
  * inside the one shared mobile viewport. Desktop styles are not affected.
  */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   /* The outgoing screen is a short-lived inert snapshot, not a second live page. */
   .native-route-exit-snapshot {
     position: fixed !important;
@@ -22,7 +22,9 @@
   .native-route-exit-snapshot > .app-shell {
     position: absolute !important;
     inset: 0 !important;
-    display: flex !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: inherit !important;
     width: 100% !important;
     height: 100% !important;
     min-height: 0 !important;
@@ -179,7 +181,7 @@
 /* Final clearance correction: legacy premium docking used a floating 66px inset
    dock, while the chat viewport reserved the full 70px safe-area-aware dock.
    Give the body-portal dock the exact same box and bottom edge as the chat reserve. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-touch-layout.is-chat-route .app-content.is-chat-content {
     display: flex !important;
     flex: 1 1 0% !important;
