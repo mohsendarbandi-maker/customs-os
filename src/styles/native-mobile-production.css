@@ -3,7 +3,7 @@
  * This is the final mobile cascade after native-app-shell.css.
  * It corrects legacy route exceptions without changing shipment/business logic.
  */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   :root {
     --native-shell-header-height: var(--cos-header-height, 62px);
     
