@@ -1,6 +1,5 @@
 /* Customs OS — one canonical mobile navigation and safe-area layout.
-   The dock is a 52px accessible tap row plus the device's real safe-area inset.
-   Every route (including chat) uses the same geometry. */
+   The dock is a 52px accessible tap row; AppShell owns its viewport row and safe area. */
 :root {
   --cos-tab-height: 52px;
   --cos-tab-safe-area: env(safe-area-inset-bottom, 0px);
@@ -13,67 +12,6 @@
 }
 
 @media (max-width: 1023px) {
-  /*
-   * iOS standalone PWA: 100dvh can stop at the edge of the content viewport,
-   * while the bottom safe area remains outside it. The dock is portaled to body;
-   * extend the clipped document boxes through that safe area so the dock is not
-   * cut off before the physical bottom edge.
-   */
-  html,
-  body,
-  #root {
-    height: calc(100dvh + var(--cos-tab-safe-area)) !important;
-    min-height: calc(100dvh + var(--cos-tab-safe-area)) !important;
-    max-height: calc(100dvh + var(--cos-tab-safe-area)) !important;
-  }
-
-  .app-shell.is-touch-layout .app-main {
-    flex: 1 1 0%;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .app-shell.is-touch-layout .app-content,
-  .app-shell.is-touch-layout.is-chat-route .app-content.is-chat-content {
-    box-sizing: border-box;
-    min-width: 0;
-    padding-bottom: var(--cos-tab-reserve) !important;
-    scroll-padding-block-end: var(--cos-tab-reserve) !important;
-  }
-
-  /* Background reaches the screen edge; controls stop above the Home Indicator. */
-  .app-mobile-dock.native-bottom-tabs {
-    position: fixed;
-    inset-inline: 0;
-    inset-block-end: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 900;
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    align-items: stretch;
-    gap: 0;
-    width: 100%;
-    max-width: none;
-    height: var(--cos-tab-reserve);
-    min-height: var(--cos-tab-reserve);
-    max-height: var(--cos-tab-reserve);
-    margin: 0;
-    padding: 0 6px var(--cos-tab-safe-area);
-    box-sizing: border-box;
-    overflow: visible;
-    isolation: isolate;
-    border: 0;
-    border-radius: 18px 18px 0 0;
-    background: rgba(7, 29, 51, .97);
-    color: #f8fbff;
-    /* Draw the divider without consuming one pixel of the 52px tap row. */
-    box-shadow: 0 -8px 26px rgba(7, 28, 48, .18), inset 0 1px 0 rgba(255, 255, 255, .12);
-    -webkit-backdrop-filter: blur(20px) saturate(160%);
-    backdrop-filter: blur(20px) saturate(160%);
-  }
-
   .app-mobile-dock.native-bottom-tabs > button {
     position: relative;
     display: flex;
@@ -155,21 +93,6 @@
     font-size: 9px;
     font-weight: 900;
     line-height: 1;
-  }
-
-  /* On every route, the dock sits just above the software keyboard. */
-  html:has(.app-shell.is-touch-layout.is-mobile-keyboard-open) {
-    --cos-tab-reserve: calc(var(--cos-tab-height) + var(--mobile-keyboard-bottom-inset, 0px));
-  }
-
-  html:has(.app-shell.is-touch-layout.is-mobile-keyboard-open) .app-mobile-dock.native-bottom-tabs {
-    inset-block-end: var(--mobile-keyboard-bottom-inset, 0px);
-    bottom: var(--mobile-keyboard-bottom-inset, 0px);
-    height: var(--cos-tab-height);
-    min-height: var(--cos-tab-height);
-    max-height: var(--cos-tab-height);
-    padding-bottom: 0;
-    border-radius: 18px 18px 0 0;
   }
 
   .app-shell.is-touch-layout .ai-launcher { bottom: calc(var(--cos-tab-reserve) + 14px); }
