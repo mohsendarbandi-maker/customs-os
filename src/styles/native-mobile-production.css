@@ -118,32 +118,12 @@
   }
 
   /* Reminders no longer expands the document or turns the app shell into a web page. */
-  html:has(.reminders-app-standalone),
-  body:has(.reminders-app-standalone),
-  #root:has(.reminders-app-standalone),
-  .app-shell:has(.reminders-app-standalone) {
-    width: 100% !important;
-    height: 100dvh !important;
-    min-height: 100dvh !important;
-    max-height: 100dvh !important;
-    overflow: hidden !important;
-  }
   .app-shell:has(.reminders-app-standalone) .app-main {
     display: flex !important;
     flex: 1 1 auto !important;
     height: auto !important;
     min-height: 0 !important;
     overflow: hidden !important;
-  }
-  .app-shell:has(.reminders-app-standalone) .app-content {
-    display: block !important;
-    flex: 1 1 auto !important;
-    height: auto !important;
-    min-height: 0 !important;
-    padding: 0 0 calc(var(--native-shell-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-    overscroll-behavior-y: contain !important;
   }
   .app-shell:has(.reminders-app-standalone) .future-route-stage {
     display: flex !important;
