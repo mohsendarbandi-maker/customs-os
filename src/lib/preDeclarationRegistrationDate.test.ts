@@ -16,6 +16,7 @@ describe('registration order date restoration', () => {
   it('normalizes Persian and Arabic digits in legacy Jalali values', () => {
     expect(registrationOrderDateToJalali('۱۴۰۴/۰۱/۰۲')).toBe('1404/01/02');
     expect(registrationOrderDateToJalali('١٤٠٤/٠١/٠٢')).toBe('1404/01/02');
+    expect(registrationOrderDateToJalali('1404-01-02')).toBe('1404/01/02');
   });
 
   it('prefers the D1 registration order date over an older local draft', () => {
