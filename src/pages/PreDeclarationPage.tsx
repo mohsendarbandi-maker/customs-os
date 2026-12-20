@@ -21,6 +21,14 @@ const emptyForm=():FormState=>({
   grossWeightKg:'',billOfLading:'',insuranceIrr:'',requiredDocuments:'',sataCode:'',sourceText:'',
 });
 const display=(value:unknown)=>value===null||value===undefined?'':String(value);
+const toPersianDate=(value:string|null|undefined)=>{
+  if(!value)return '';
+  const date=new Date(value);
+  if(Number.isNaN(date.getTime()))return value;
+  const parts=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+  const part=(type:Intl.DateTimeFormatPartTypes)=>parts.find(item=>item.type===type)?.value||'';
+  return part('year')+'/'+part('month')+'/'+part('day');
+};
 const numberValue=(value:string):number|null=>{
   const normalized=value.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g,'').trim();
@@ -43,7 +51,7 @@ const fromResponse=(data:ShipmentCustomsResponse):FormState=>{
     customsOfficeId:data.customsOfficeId||'',customsRegime:data.customsRegime||'',
     registrationOrderId:order?.id||data.shipment.registration_order_id||'',
     registrationOrderNo:d?.registration_order_no||order?.order_number||data.shipment.case_registration_order_no||'',
-    registrationOrderDateShamsi:d?.registration_order_date_shamsi||'',
+    registrationOrderDateShamsi:d?.registration_order_date_shamsi||toPersianDate(order?.order_date),
     proformaDate:d?.proforma_date||'',invoiceDate:d?.invoice_date||'',
     vesselType:d?.vessel_type||'',
     packageCount:display(d?.package_count??data.shipment.cargo_count),
@@ -143,6 +151,7 @@ export const PreDeclarationPage:React.FC=()=>{
     const order=data?.registrationOrders.find(item=>item.id===id);
     setForm(previous=>({...previous,registrationOrderId:id,
       registrationOrderNo:order?.order_number||previous.registrationOrderNo,
+      registrationOrderDateShamsi:toPersianDate(order?.order_date)||previous.registrationOrderDateShamsi,
       invoiceCurrency:order?.currency||previous.invoiceCurrency,
       bankName:order?.bank_name||'',bankBranch:order?.bank_branch||'',
       bankBranchCode:order?.bank_branch_code||'',lcNumber:order?.payment_instrument_code||''}));
