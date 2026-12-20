@@ -259,17 +259,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [isDesktop, setIsDesktop] = useState(getDesktopLayout);
 
   useEffect(() => {
-    const syncLayout = () => setIsDesktop(getDesktopLayout());
-    const standaloneQuery = window.matchMedia('(display-mode: standalone)');
-    window.addEventListener('resize', syncLayout, { passive: true });
-    window.addEventListener('orientationchange', syncLayout, { passive: true });
-    window.visualViewport?.addEventListener('resize', syncLayout, { passive: true });
-    standaloneQuery.addEventListener?.('change', syncLayout);
+    const updateLayout = () => setIsDesktop(getDesktopLayout());
+    const widthMedia = window.matchMedia('(min-width: 1024px)');
+    const standaloneMedia = window.matchMedia('(display-mode: standalone)');
+    window.addEventListener('resize', updateLayout, { passive: true });
+    window.addEventListener('orientationchange', updateLayout, { passive: true });
+    window.visualViewport?.addEventListener('resize', updateLayout, { passive: true });
+    widthMedia.addEventListener?.('change', updateLayout);
+    standaloneMedia.addEventListener?.('change', updateLayout);
     return () => {
-      window.removeEventListener('resize', syncLayout);
-      window.removeEventListener('orientationchange', syncLayout);
-      window.visualViewport?.removeEventListener('resize', syncLayout);
-      standaloneQuery.removeEventListener?.('change', syncLayout);
+      window.removeEventListener('resize', updateLayout);
+      window.removeEventListener('orientationchange', updateLayout);
+      window.visualViewport?.removeEventListener('resize', updateLayout);
+      widthMedia.removeEventListener?.('change', updateLayout);
+      standaloneMedia.removeEventListener?.('change', updateLayout);
     };
   }, []);
 
@@ -946,7 +949,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </button>
         </div>
       )}
-      {!isDesktop && (<nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs" aria-label="پیمایش اصلی برنامه" dir="rtl">
+      {!isDesktop && <nav className="app-mobile-dock app-mobile-viewport-dock native-bottom-tabs" aria-label="پیمایش اصلی برنامه" dir="rtl">
         <button type="button" className={location.pathname === '/' ? 'is-active' : ''} aria-current={location.pathname === '/' ? 'page' : undefined} onClick={() => goMobileTab('/')}>
           <Home size={22} strokeWidth={1.75} /><span>خانه</span>
         </button>
@@ -963,7 +966,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <button type="button" className={isMoreTab ? 'is-active' : ''} aria-current={isMoreTab ? 'page' : undefined} onClick={() => { if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(10); go('/more'); }}>
           <Layers3 size={22} strokeWidth={1.75} /><span>بیشتر</span>
         </button>
-      </nav>)}
+      </nav>}
       {!isRecoveryStaging && !location.pathname.startsWith('/chat') && <AIWorkspace pageContext={location.pathname + location.search} />}
     </div>
   );
