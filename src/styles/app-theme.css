@@ -9,11 +9,15 @@
   --text-muted: #475467;
   --border: #667085;
   --primary: #075A9C;
+  --primary-fill: #075A9C;
   --primary-2: #0B6672;
   --success: #067647;
   --warning: #854D0E;
   --danger: #9B1C1C;
   --danger-text: #9B1C1C;
+  --success-fill: #067647;
+  --warning-fill: #854D0E;
+  --danger-fill: #9B1C1C;
   --shadow: 0 8px 26px rgba(16, 24, 40, .08);
   --hero-a: #D7E8F7;
   --hero-b: #DAEEF0;
@@ -33,11 +37,15 @@
   --text: #F7F9FC;
   --text-muted: #C7D0DA;
   --border: #718096;
-  --primary: #155E91;
+  --primary: #84C5F4;
+  --primary-fill: #155E91;
   --primary-2: #65C8C1;
   --success: #6FE0B6;
+  --success-fill: #067647;
   --warning: #F0C36A;
+  --warning-fill: #854D0E;
   --danger: #FF8A80;
+  --danger-fill: #9B1C1C;
   --danger-text: #FF9B93;
   --shadow: 0 10px 30px rgba(0, 0, 0, .24);
   --hero-a: #263F56;
@@ -128,22 +136,61 @@ body {
 #root :is(button, a)[class*="bg-indigo-"],
 #root :is(button, a)[class*="bg-violet-"],
 #root :is(button, a)[class*="bg-purple-"] {
-  background: var(--primary) !important;
+  background: var(--primary-fill) !important;
   background-image: none !important;
   color: #FFFFFF !important;
   border-color: var(--primary) !important;
 }
 #root :is(button, a)[class*="bg-red-"] {
-  background: var(--danger) !important;
+  background: var(--danger-fill) !important;
   color: #FFFFFF !important;
 }
 #root :is(button, a)[class*="bg-green-"],
 #root :is(button, a)[class*="bg-emerald-"] {
-  background: var(--success) !important;
+  background: var(--success-fill) !important;
   color: #FFFFFF !important;
 }
 #root :is(button, a)[class*="bg-amber-"],
 #root :is(button, a)[class*="bg-yellow-"] {
-  background: var(--warning) !important;
+  background: var(--warning-fill) !important;
   color: #FFFFFF !important;
+}
+
+#root :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  min-height: 44px;
+  font-size: 16px !important;
+  line-height: 1.6;
+}
+#root button, #root a[role="button"], #root [role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-theme="dark"] #root :is(
+  .app-surface, .app-card, .customs-widget-frame, .customs-stat,
+  .shipment-premium-card, .shipment-premium-expanded, .native-more-module,
+  .reminders-home-stat, .reminders-open-task, .reminders-selected-day-item,
+  .settings-enterprise-page > section, .file-manager-page .fm-panel,
+  .pdf-studio-page section, .finance-page section, .operations-page section,
+  .operations-page article, .shipment-first-page section.rounded-2xl
+) {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html[data-theme="dark"] #root :is(
+  .app-mobilebar, .app-topbar, .app-sidebar, .app-mobile-dock,
+  .app-more-sheet, .native-more-profile, .native-more-search,
+  .chat-conversation-row, .chat-owner-card, .chat-composer,
+  .reminders-compose-sheet, .reminders-composebar
+) {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html[data-theme="dark"] #root :is(
+  button[class*="bg-[var(--primary)]"], a[class*="bg-[var(--primary)]"],
+  .customs-primary-button, .shipment-premium-enter
+) {
+  background: var(--primary-fill) !important;
+  color: #FFFFFF !important;
+  border-color: var(--primary-fill) !important;
 }
