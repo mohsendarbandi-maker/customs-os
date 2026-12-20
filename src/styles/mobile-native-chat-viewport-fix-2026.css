@@ -1,11 +1,10 @@
 /*
  * Customs OS — Chat viewport reservation fix.
- * The fixed dock is rendered under document.body, outside .app-content.
- * Reserving its height on .app-content alone is insufficient when the chat
- * route fills that parent's 100% height. Reserve the dock inside chat itself,
- * and let .app-content provide the full remaining shell height.
+ * The bottom dock is rendered as the final grid row inside AppShell.
+ * The chat route uses an internal message scroller while the shared grid reserves
+ * a separate bottom navigation row.
  */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-chat-route .app-content {
     box-sizing: border-box !important;
     padding-bottom: 0 !important;
@@ -44,7 +43,7 @@
  * Make every flex item in the chat vertical chain use a zero height basis and
  * let flexbox distribute only the shell's remaining viewport above the dock.
  */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-touch-layout.is-chat-route .app-main.is-chat-main {
     display: flex !important;
     flex: 1 1 0% !important;
@@ -117,8 +116,8 @@
   }
 }
 
-/* Final authoritative geometry: the portal dock remains floating even while iOS resizes visualViewport for the keyboard. */
-@media (max-width:1023px),(pointer:coarse) {
+/* The shared shell owns dock geometry while the visual viewport changes. */
+@media (max-width:1023px),(display-mode:standalone) {
 }
 
 
@@ -126,7 +125,7 @@
    FINAL MOBILE NAV + CHAT INBOX POLISH
    One physical bottom edge, one safe-area application, one scroll reservation.
    -------------------------------------------------------------------------- */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   :root {
     
     
@@ -155,8 +154,7 @@
   .app-shell.is-touch-layout .app-content,
   .app-shell.is-touch-layout.is-chat-route .app-content.is-chat-content {
     box-sizing: border-box !important;
-    padding-bottom: var(--cos-bottom-nav-reserve) !important;
-    scroll-padding-bottom: var(--cos-bottom-nav-reserve) !important;
+    scroll-padding-bottom: 14px !important;
   }
 
   .app-shell.is-touch-layout.is-chat-route .chat-standalone {
@@ -480,7 +478,7 @@
 
 /* Higher-specificity correction for legacy chat dock rules. The chat dock is
    edge-to-edge at rest too; the keyboard inset is the only bottom offset. */
-@media (max-width:1023px),(pointer:coarse) {
+@media (max-width:1023px),(display-mode:standalone) {
 
   .app-shell.is-touch-layout.is-chat-route .chat-composer {
     padding-bottom:8px!important;
@@ -557,12 +555,12 @@
 }
 
 
-@media (max-width:1023px),(pointer:coarse) {
+@media (max-width:1023px),(display-mode:standalone) {
 }
 
 
 /* Final specificity pass: override the earlier unified-ocean chat rules. */
-@media (max-width:1023px),(pointer:coarse) {
+@media (max-width:1023px),(display-mode:standalone) {
 
   .app-shell.is-touch-layout.is-chat-route .chat-standalone .chat-folder-strip {
     display:flex!important;
