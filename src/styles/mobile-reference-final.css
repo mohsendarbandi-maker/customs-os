@@ -3,7 +3,7 @@
  * Final mobile layer for the six-screen ocean-first design supplied by the user.
  * Intentionally scoped to touch/mobile layouts; desktop ERP layout remains intact.
  */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   :root {
     --maritime-navy: #06244d;
     --maritime-blue: #075fae;
@@ -624,7 +624,7 @@
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell.is-touch-layout .shipment-detail-progress {
     grid-column:1 / -1;
     display:grid;
@@ -669,7 +669,7 @@
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell.is-touch-layout .shipment-showcase-page .showcase-hero {
     margin:-12px -12px 14px !important;
     padding:calc(14px + env(safe-area-inset-top)) 14px 17px !important;
@@ -711,5 +711,5 @@
   .app-shell.is-touch-layout .shipment-showcase-page .showcase-card h3 { color:#143756 !important; }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
 }
