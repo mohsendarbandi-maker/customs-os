@@ -74,7 +74,9 @@ describe('Android tablet and PWA scroll regression contract', () => {
     expect(worker).toContain('clientsClaim()');
     expect(worker).toContain('cleanupOutdatedCaches()');
     expect(worker).toContain('precacheAndRoute(self.__WB_MANIFEST)');
-    expect(worker).not.toContain('caches.delete(');
+    expect(worker).toContain('oldNavigationCaches.map((name) => caches.delete(name))');
+    expect(worker).toContain('/^customs-os-navigation-v\\d+$/');
+    expect(worker).not.toContain("caches.keys()).filter(() => true");
     expect(html).toContain("localStorage.getItem('customs-theme-preference')");
     expect(html.indexOf('app-theme-color')).toBeLessThan(html.indexOf('/src/main.tsx'));
   });
