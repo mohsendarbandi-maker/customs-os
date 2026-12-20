@@ -10,11 +10,7 @@
     box-sizing: border-box !important;
     min-width: 0 !important;
   }
-  .app-shell.is-touch-layout .app-content {
-    min-height: 0 !important;
-    padding-bottom: 14px !important;
-    scroll-padding-bottom: 14px;
-  }
+  
   .app-shell.is-touch-layout .future-route-stage > * {
     box-sizing: border-box;
     min-width: 0;
@@ -338,61 +334,26 @@
     background: #fff !important; box-shadow: 0 24px 70px rgba(0,0,0,.24) !important;
   }
 
-  /* 3. CHAT — the route gets the entire content viewport. The bottom dock is a sibling,
-     and the composer is always the last flex row above it (never beneath it). */
-  .app-shell.is-chat-route { min-height: 0 !important; }
-  .app-shell.is-chat-route .app-mobilebar.native-app-header { flex: 0 0 62px !important; height: 62px !important; min-height: 62px !important; }
-  .app-shell.is-chat-route:has(.chat-standalone[data-chat-selected="true"]) .app-content {
-    display: flex !important; flex: 1 1 auto !important; flex-direction: column !important;
-    min-height: 0 !important; height: auto !important;
-    padding: 0 0 var(--cos-tab-reserve) !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .app-content {
-    display: flex !important; flex: 1 1 auto !important; flex-direction: column !important;
-    min-height: 0 !important; height: auto !important;
-    padding: 0 0 calc(var(--cos-tab-height) + env(safe-area-inset-bottom)) !important;
-    overflow: hidden !important;
-  }
-  .app-shell.is-chat-route .future-route-stage {
-    display: flex !important; flex: 1 1 auto !important; flex-direction: column !important;
-    width: 100% !important; min-height: 0 !important; height: 100% !important;
-    overflow: hidden !important; animation: none !important;
-  }
+  /* 3. CHAT — message viewport and dock geometry live in app-shell-grid.css. */
+  
+  
+  
+  
+  
   .app-shell.is-chat-route .chat-safe-top,
   .app-shell.is-chat-route .chat-app-header { display: none !important; }
-  .app-shell.is-chat-route .chat-standalone {
-    display: flex !important; flex: 1 1 auto !important; flex-direction: column !important;
-    width: 100% !important; height: 100% !important; min-height: 0 !important;
-    max-height: 100% !important; margin: 0 !important; padding: 0 !important;
-    overflow: hidden !important; border: 0 !important; border-radius: 0 !important;
-    background: var(--cos-canvas) !important; color: var(--cos-ink) !important;
-  }
-  .app-shell.is-chat-route .chat-conversation-view {
-    display: flex !important; flex: 1 1 auto !important; flex-direction: column !important;
-    width: 100% !important; min-width: 0 !important; min-height: 0 !important;
-    height: 0 !important; overflow: hidden !important; border: 0 !important; border-radius: 0 !important;
-    background: #fff !important;
-  }
+  
+  
   .app-shell.is-chat-route .chat-conversation-header {
     flex: 0 0 58px !important; min-height: 58px !important; max-height: 58px !important;
     padding: 6px 10px !important; border-bottom: 1px solid var(--cos-line) !important;
     background: #fff !important;
   }
-  .app-shell.is-chat-route .chat-message-area {
-    position: relative !important; flex: 1 1 0% !important; min-height: 0 !important;
-    height: 0 !important; padding: 10px 11px !important;
-    overflow-x: hidden !important; overflow-y: auto !important;
-    overscroll-behavior-y: contain !important; -webkit-overflow-scrolling: touch !important;
-    background: #f2f6fa !important;
-  }
+  
   .app-shell.is-chat-route .chat-composer {
-    position: relative !important; z-index: 5 !important;
-    display: block !important; flex: 0 0 auto !important; min-width: 0 !important;
-    margin: 0 !important; padding: 7px 9px 8px !important;
-    padding-bottom: 8px !important;
+    padding: 7px 9px 8px !important;
     border-top: 1px solid var(--cos-line) !important; border-radius: 0 !important;
-    background: #fff !important; box-shadow: 0 -3px 12px rgba(16,47,80,.04) !important;
+    background: var(--surface) !important; box-shadow: var(--shadow) !important;
   }
   .app-shell.is-chat-route .chat-composer :is(textarea,input:not([type=file])) {
     min-height: 42px !important; max-height: 116px !important;
