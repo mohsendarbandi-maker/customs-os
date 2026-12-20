@@ -24,7 +24,6 @@
     inset: 0 !important;
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: inherit !important;
     width: 100% !important;
     height: 100% !important;
     min-height: 0 !important;
@@ -36,7 +35,7 @@
   }
 
   /* Shared keyboard viewport for every mobile route. The shell's content
-     scroller shrinks to the visible area and the single body-portal dock moves
+     scroller shrinks to the visible area and the in-flow dock moves
      to the keyboard edge; navigation stays visible instead of being hidden. */
   .app-shell.is-touch-layout.is-mobile-keyboard-open {
     position: fixed !important;
