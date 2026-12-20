@@ -109,7 +109,7 @@
   .app-shell.is-touch-layout .shipment-board-eyebrow {color:var(--cos-muted)!important;font-size:10px!important;font-weight:700!important}
   .app-shell.is-touch-layout .shipment-board-search {
     display:flex!important;align-items:center!important;gap:9px!important;min-height:46px!important;margin:0 0 11px!important;
-    padding:0 12px!important;border:1px solid var(--cos-line)!important;border-radius:14px!important;background:#fff!important;color:var(--cos-muted)!important;
+    padding:0 12px!important;border:1px solid var(--cos-line)!important;border-radius:14px!important;background:var(--surface)!important;color:var(--cos-muted)!important;
   }
   .app-shell.is-touch-layout .shipment-board-search input {min-width:0!important;width:100%!important;min-height:42px!important;border:0!important;outline:0!important;background:transparent!important;color:var(--cos-ink)!important;font-size:14px!important}
   .app-shell.is-touch-layout .shipment-board-grid {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
@@ -144,7 +144,7 @@
   .app-shell.is-touch-layout .shipment-premium-details,
   .app-shell.is-touch-layout .shipment-premium-enter {display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;flex:1 1 0!important;min-width:0!important;min-height:42px!important;padding:0 9px!important;border:1px solid var(--cos-line)!important;border-radius:12px!important;background:var(--surface-2)!important;color:var(--cos-navy)!important;font-size:11px!important;font-weight:850!important;text-decoration:none!important}
   .app-shell.is-touch-layout .shipment-premium-enter {border-color:var(--primary-fill)!important;background:var(--primary-fill)!important;color:#fff!important}
-  .app-shell.is-touch-layout .shipment-premium-expanded {padding:11px!important;border:1px solid var(--cos-line)!important;border-radius:13px!important;background:#f9fbfd!important}
+  .app-shell.is-touch-layout .shipment-premium-expanded {padding:11px!important;border:1px solid var(--cos-line)!important;border-radius:13px!important;background:var(--surface-2)!important}
   /* Reminders — cards first, with overdue/today/future grouping. */
   .app-shell.is-touch-layout .reminders-page.reminders-app-standalone {width:100%!important;min-height:100%!important;height:auto!important;margin:0!important;padding:0 0 10px!important;overflow:visible!important;background:var(--cos-canvas)!important;color:var(--cos-ink)!important}
   .app-shell.is-touch-layout .reminders-hub-header {margin:0 0 12px!important;padding:3px 0 11px!important;border:0!important;border-bottom:1px solid var(--cos-line)!important;border-radius:0!important;background:transparent!important;color:var(--cos-ink)!important;box-shadow:none!important}
@@ -196,10 +196,10 @@
   .app-shell.is-chat-route .chat-conversation-panel-title b,.app-shell.is-chat-route .chat-conversation-header b {color:var(--cos-navy)!important;font-size:14px!important;font-weight:900!important}
   .app-shell.is-chat-route .chat-header-action {display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;min-height:42px!important;padding:0 11px!important;border:1px solid var(--cos-line)!important;border-radius:12px!important;background:var(--surface-2)!important;color:var(--cos-navy)!important;font-size:11px!important;font-weight:850!important}
   .app-shell.is-chat-route .chat-header-action.is-primary {border-color:var(--primary-fill)!important;background:var(--primary-fill)!important;color:#fff!important}
-  .app-shell.is-chat-route .chat-search-row {padding:9px 12px!important;border-bottom:1px solid var(--cos-line)!important;background:#fff!important}
+  .app-shell.is-chat-route .chat-search-row {padding:9px 12px!important;border-bottom:1px solid var(--cos-line)!important;background:var(--surface)!important}
   .app-shell.is-chat-route .chat-search-row>div {min-height:43px!important;border:1px solid var(--cos-line)!important;border-radius:13px!important;background:var(--surface-2)!important}
   .app-shell.is-chat-route .chat-search-row input {color:var(--cos-ink)!important;font-size:14px!important}
-  .app-shell.is-chat-route .chat-folder-strip {display:flex!important;gap:6px!important;padding:8px 11px!important;border-bottom:1px solid var(--cos-line)!important;background:#fff!important}
+  .app-shell.is-chat-route .chat-folder-strip {display:flex!important;gap:6px!important;padding:8px 11px!important;border-bottom:1px solid var(--cos-line)!important;background:var(--surface)!important}
   .app-shell.is-chat-route .chat-folder-strip button {min-height:36px!important;padding:0 11px!important;border:1px solid var(--cos-line)!important;border-radius:999px!important;background:var(--surface-2)!important;color:var(--text-muted)!important;font-size:10px!important;font-weight:850!important}
   .app-shell.is-chat-route .chat-folder-strip button[aria-pressed=true] {border-color:rgba(40,119,184,.22)!important;background:var(--cos-blue-soft)!important;color:var(--cos-navy)!important}
   .app-shell.is-chat-route .chat-hierarchy-panel {padding:9px 11px 12px!important;background:var(--bg)!important}
@@ -242,7 +242,7 @@
   .app-shell.is-touch-layout .shipment-first-page,.app-shell.is-touch-layout .operations-page {width:100%!important;min-height:100%!important;margin:0!important;padding:0 0 12px!important;background:var(--cos-canvas)!important;color:var(--cos-ink)!important}
   .app-shell.is-touch-layout .shipment-first-page>div>header,.app-shell.is-touch-layout .operations-page>header {margin:0 0 12px!important;padding:13px!important;border:1px solid var(--cos-line)!important;border-radius:17px!important;background:var(--surface)!important;color:var(--cos-ink)!important;box-shadow:var(--cos-shadow)!important}
   .app-shell.is-touch-layout .shipment-first-page>div>header h1,.app-shell.is-touch-layout .shipment-first-page>div>header h2,.app-shell.is-touch-layout .shipment-first-page>div>header p,.app-shell.is-touch-layout .operations-page>header h1,.app-shell.is-touch-layout .operations-page>header p {color:var(--cos-navy)!important}
-  .app-shell.is-touch-layout .shipment-first-page .shipment-mobile-stepper {margin:0 0 12px!important;padding:10px!important;border:1px solid var(--cos-line)!important;border-radius:16px!important;background:#fff!important;box-shadow:var(--cos-shadow)!important}
+  .app-shell.is-touch-layout .shipment-first-page .shipment-mobile-stepper {margin:0 0 12px!important;padding:10px!important;border:1px solid var(--cos-line)!important;border-radius:16px!important;background:var(--surface)!important;box-shadow:var(--cos-shadow)!important}
   .app-shell.is-touch-layout :is(.shipment-first-page,.operations-page) :is(input,textarea,select) {width:100%;max-width:100%;min-height:46px;padding:10px 12px;border:1px solid #dce5ef!important;border-radius:12px!important;background:var(--surface)!important;color:var(--cos-ink)!important;box-shadow:none!important;font-size:16px!important}
   .app-shell.is-touch-layout :is(.shipment-first-page,.operations-page) textarea {min-height:96px;resize:vertical}
   .app-shell.is-touch-layout :is(.shipment-first-page,.operations-page) :is(input,textarea,select):focus {border-color:#7caed5!important;outline:3px solid rgba(40,119,184,.13)!important;outline-offset:1px}
