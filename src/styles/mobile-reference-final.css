@@ -3,7 +3,7 @@
  * Final mobile layer for the six-screen ocean-first design supplied by the user.
  * Intentionally scoped to touch/mobile layouts; desktop ERP layout remains intact.
  */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   :root {
     --maritime-navy: #06244d;
     --maritime-blue: #075fae;
@@ -15,19 +15,14 @@
     --maritime-shadow: 0 12px 30px rgba(4,40,83,.14);
   }
 
-  .app-shell.is-touch-layout:not(.is-chat-route) {
-    background: linear-gradient(180deg,#06417e 0%,#0b74b7 29%,#dceeff 68%,#f5f9ff 100%) !important;
-  }
-  .app-shell.is-touch-layout .app-content {
-    padding: 0 12px var(--cos-tab-reserve) !important;
-  }
 
   /* 01 — Ocean dashboard: ship artwork, deep-blue greeting band and luminous cards. */
   .app-shell.is-touch-layout .customs-home {
     position: relative !important;
     isolation: isolate;
-    min-height: 100dvh !important;
-    overflow: hidden !important;
+    min-height: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
     color: #fff !important;
     background:
       url('/mobile-ocean-hero.svg') center top / 100% 290px no-repeat,
@@ -444,35 +439,6 @@
     color:#173957 !important;
     box-shadow:0 8px 22px rgba(9,59,105,.10) !important;
   }
-  .app-shell.is-touch-layout .settings-enterprise-page .visual-theme-options {
-    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
-    gap:9px !important;
-  }
-  .app-shell.is-touch-layout .settings-enterprise-page .visual-theme-option {
-    min-height:112px;
-    padding:10px !important;
-    border:1px solid #dbe7f2 !important;
-    border-radius:16px !important;
-    background:#f9fcff !important;
-    color:#163655 !important;
-  }
-  .app-shell.is-touch-layout .settings-enterprise-page .visual-theme-option.is-selected {
-    outline:2px solid #0a82dc;
-    background:#edf7ff !important;
-  }
-  .app-shell.is-touch-layout .settings-enterprise-page .visual-theme-swatches {
-    height:43px;
-    padding:5px;
-    border-radius:11px;
-    background:#e8f1fa;
-  }
-  .app-shell.is-touch-layout .settings-enterprise-page .visual-theme-swatches i {
-    flex:1;border-radius:7px;box-shadow:inset 0 1px rgba(255,255,255,.3);
-  }
-  .app-shell.is-touch-layout .settings-enterprise-page .layout-preset-options {
-    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
-  }
-
   /* 05 — Reminders: urgency colors, legible task rows and date controls. */
   .app-shell.is-touch-layout .reminders-page {
     min-height:100dvh !important;
@@ -624,7 +590,7 @@
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell.is-touch-layout .shipment-detail-progress {
     grid-column:1 / -1;
     display:grid;
@@ -669,7 +635,7 @@
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell.is-touch-layout .shipment-showcase-page .showcase-hero {
     margin:-12px -12px 14px !important;
     padding:calc(14px + env(safe-area-inset-top)) 14px 17px !important;
@@ -711,5 +677,5 @@
   .app-shell.is-touch-layout .shipment-showcase-page .showcase-card h3 { color:#143756 !important; }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
 }
