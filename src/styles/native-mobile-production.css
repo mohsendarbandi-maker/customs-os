@@ -3,7 +3,7 @@
  * This is the final mobile cascade after native-app-shell.css.
  * It corrects legacy route exceptions without changing shipment/business logic.
  */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   :root {
     --native-shell-header-height: var(--cos-header-height, 62px);
     
@@ -28,8 +28,12 @@
   }
   .app-shell.is-touch-layout {
     position: relative !important;
-    display: flex !important;
-    flex-direction: column !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows:
+      calc(var(--cos-header-height, 62px) + env(safe-area-inset-top, 0px))
+      minmax(0, 1fr)
+      var(--cos-tab-reserve, 52px) !important;
     width: 100% !important;
     height: 100dvh !important;
     min-height: 100dvh !important;
@@ -37,23 +41,17 @@
     overflow: hidden !important;
     background: var(--native-shell-canvas) !important;
   }
-  .app-shell.is-touch-layout .native-system-status {
-    display: block !important;
-    flex: 0 0 env(safe-area-inset-top) !important;
-    height: env(safe-area-inset-top) !important;
-    min-height: env(safe-area-inset-top) !important;
-    background: var(--native-shell-navy) !important;
-  }
   .app-shell.is-touch-layout .app-mobilebar.native-app-header {
+    grid-row: 1;
     display: flex !important;
     position: relative !important;
-    flex: 0 0 var(--native-shell-header-height) !important;
+    flex: 0 0 auto !important;
     width: 100% !important;
-    height: var(--native-shell-header-height) !important;
-    min-height: var(--native-shell-header-height) !important;
-    max-height: var(--native-shell-header-height) !important;
+    height: calc(var(--native-shell-header-height) + env(safe-area-inset-top, 0px)) !important;
+    min-height: calc(var(--native-shell-header-height) + env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(var(--native-shell-header-height) + env(safe-area-inset-top, 0px)) !important;
     margin: 0 !important;
-    padding: 7px 14px !important;
+    padding: calc(env(safe-area-inset-top, 0px) + 6px) 12px 6px !important;
     border: 0 !important;
     border-bottom: 1px solid rgba(13,48,84,.08) !important;
     border-radius: 0 !important;
@@ -76,6 +74,7 @@
   }
 
   .app-shell.is-touch-layout .app-main {
+    grid-row: 2;
     display: flex !important;
     flex: 1 1 auto !important;
     flex-direction: column !important;
@@ -97,7 +96,7 @@
     min-height: 0 !important;
     height: auto !important;
     margin: 0 !important;
-    padding: 0 0 calc(var(--native-shell-tab-height) + env(safe-area-inset-bottom)) !important;
+    padding: 0 0 14px !important;
     overflow-x: hidden !important;
     overflow-y: auto !important;
     overscroll-behavior-y: contain !important;
