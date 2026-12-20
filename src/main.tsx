@@ -25,6 +25,8 @@ import './styles/mobile-route-polish-2026.css';
 import './styles/mobile-bottom-anchored-shell-2026.css';
 import './styles/reminders-timeline.css';
 import './styles/jalali-calendar-hardening.css';
+import './styles/app-theme.css';
+import './styles/app-shell-grid.css';
 import { startOfflineQueue } from './lib/offlineQueue';
 import { registerSW } from 'virtual:pwa-register';
 

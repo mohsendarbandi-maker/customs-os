@@ -88,9 +88,10 @@ describe('maritime six-screen mobile reference', () => {
     expect(reminders).toContain('reminders-timeline-screen');
     expect(reminderTimeline).toContain('.reminders-timeline-card');
     expect(reminderTimeline).toContain('.reminders-timeline-tabs');
-    expect(settings).toContain('visual-theme-options');
+    expect(settings).toContain('appearance.setTheme');
+    expect(settings).not.toContain('visual-theme-options');
     expect(design).toContain('.shipment-showcase-page .showcase-card');
     expect(design).toContain('.chat-message-area');
-    expect(design).toContain('.visual-theme-option');
+    expect(design).not.toContain('.visual-theme-option');
   });
 });

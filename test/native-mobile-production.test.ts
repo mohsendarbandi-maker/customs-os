@@ -5,71 +5,79 @@ import path from 'node:path';
 const root = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
-describe('Customs OS production native mobile shell', () => {
+describe('Customs OS shared tablet/mobile viewport', () => {
   const main = read('src/main.tsx');
   const shell = read('src/components/AppShell.tsx');
-  const css = read('src/styles/native-mobile-production.css');
+  const production = read('src/styles/native-mobile-production.css');
+  const shellCss = read('src/styles/app-shell-grid.css');
   const reminders = read('src/features/reminders/RemindersPage.tsx');
   const chat = read('src/features/chat/ChatPage.tsx');
-  const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
+  const dockTokens = read('src/styles/mobile-bottom-anchored-shell-2026.css');
 
-  it('loads the production hardening layer after every legacy mobile layer', () => {
-    expect(main.indexOf("import './styles/native-mobile-production.css';"))
-      .toBeGreaterThan(main.indexOf("import './styles/native-app-shell.css';"));
-    expect(main.indexOf("import './styles/native-mobile-production.css';"))
-      .toBeGreaterThan(main.indexOf("import './styles/mobile-reference-final.css';"));
+  it('loads the shared scroll and theme contracts after legacy presentation styles', () => {
+    expect(main.indexOf("import './styles/app-theme.css';")).toBeGreaterThan(main.indexOf("import './styles/native-mobile-production.css';"));
+    expect(main.indexOf("import './styles/app-shell-grid.css';")).toBeGreaterThan(main.indexOf("import './styles/app-theme.css';"));
   });
 
-  it('keeps the native shell at a fixed device height and scrolls only its content viewport', () => {
-    expect(css).toContain('height: 100dvh !important');
-    expect(css).toContain('.app-shell.is-touch-layout .app-content');
-    expect(css).toContain('overflow-y: auto !important');
-    expect(css).toContain('overscroll-behavior-y: contain !important');
-    expect(css).not.toContain('.app-mobile-dock');
-    expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
-    expect(canonicalDock).toContain('grid-template-columns: repeat(5, minmax(0, 1fr));');
+  it('uses a three-row grid and one vertical scroll owner', () => {
+    expect(shellCss).toContain('display: grid !important');
+    expect(shellCss).toContain('minmax(0, 1fr)');
+    expect(shellCss).toContain('height: 100vh !important');
+    expect(shellCss).toContain('height: 100dvh !important');
+    expect(shellCss).toContain('grid-row: 1');
+    expect(shellCss).toContain('grid-row: 2');
+    expect(shellCss).toContain('grid-row: 3');
+    expect(shellCss).toContain('min-height: 0 !important');
+    expect(shellCss).toContain('overflow-y: auto !important');
+    expect(shellCss).toContain('touch-action: pan-x pan-y !important');
+    expect(shellCss).toContain('-webkit-overflow-scrolling: touch !important');
+    expect(production).not.toContain('overflow: hidden !important;\n    overscroll-behavior: none !important');
+    expect(production).not.toContain('.app-shell.is-touch-layout {');
+    expect(production).not.toContain('.app-shell.is-touch-layout .app-content {');
+    expect(read('src/styles/mobile-native-unified-2026.css')).toContain('.app-shell.is-touch-layout .reminders-page.reminders-app-standalone');
   });
 
-  it('overrides the legacy full-document reminders exception without changing reminder data logic', () => {
+  it('keeps the dock in-flow and removes the old body portal and iOS-only height extension', () => {
+    expect(shell).not.toContain('createPortal');
+    expect(shell).toContain('{!isDesktop && <nav className="app-mobile-dock');
+    expect(dockTokens).not.toContain('position: fixed');
+    expect(dockTokens).not.toContain('height: calc(100dvh + var(--cos-tab-safe-area))');
+    expect(shellCss).toContain('.app-mobile-dock.native-bottom-tabs');
+  });
+
+  it('reserves the safe area in header and dock and uses measured keyboard viewport when focused', () => {
+    expect(shellCss).toContain('env(safe-area-inset-top, 0px)');
+    expect(shellCss).toContain('env(safe-area-inset-bottom, 0px)');
+    expect(shell).toContain('window.visualViewport');
+    expect(shell).toContain('is-mobile-keyboard-open');
+    expect(shellCss).toContain('--mobile-visible-viewport-height');
+  });
+
+  it('keeps horizontal tables independently scrollable without suppressing vertical pan', () => {
+    expect(shellCss).toContain('overflow-x: auto !important');
+    expect(shellCss).toContain('touch-action: pan-x pan-y !important');
+    expect(shellCss).toContain('.overflow-x-auto');
+    expect(shellCss).toContain('[data-horizontal-scroll]');
+  });
+
+  it('does not re-enable document scrolling for reminders or add a second navigation bar', () => {
     expect(reminders).toContain('className="reminders-page reminders-app-standalone');
-    expect(css).toContain('html:has(.reminders-app-standalone)');
-    expect(css).toContain('height: 100dvh !important');
-    expect(css).toContain('.app-shell:has(.reminders-app-standalone) .app-content');
-    expect(css).toContain('overflow-y: auto !important');
-    expect(css).toContain('.app-shell:has(.reminders-app-standalone) .reminders-page.reminders-app-standalone');
+    expect(production).not.toContain('html:has(.reminders-app-standalone)');
+    expect(read('src/styles/mobile-polish.css')).not.toContain('html:has(.reminders-app-standalone)');
+    expect(reminders).not.toContain('<nav className="reminders-mobile-nav"');
   });
 
-  it('keeps the shared header and five tabs visible when a chat conversation is open', () => {
-    expect(chat).toContain('className={chatRootClass}');
-    expect(shell).toContain('app-mobilebar native-app-header');
-    expect(css).toContain('.app-shell.is-chat-route .app-mobilebar.native-app-header');
-    expect(css).not.toContain('.app-mobile-dock');
-    expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
-    expect(canonicalDock).toContain('display: grid;');
-    expect(css).toContain('.app-shell.is-chat-route .chat-composer');
-    expect(css).toContain('--chat-visible-height');
-    expect(css).toContain('--chat-visible-top');
+  it('keeps the existing chat composer and message scroller inside the shared dock shell', () => {
+    expect(chat).toContain('chat-composer');
+    expect(chat).toContain('chat-message-area');
+    expect(shellCss).toContain('.chat-message-area');
+    expect(shellCss).toContain('overflow-y: auto !important');
+    expect(shellCss).toContain('grid-row: 3');
   });
 
-  it('uses the composer above the global dock and avoids a second safe-area spacer', () => {
-    expect(css).toContain('padding-bottom: 8px !important');
-    expect(css).not.toContain('padding-bottom: max(8px, env(safe-area-inset-bottom)) !important');
-    expect(canonicalDock).toContain('padding-bottom: var(--cos-tab-reserve) !important;');
-  });
-
-  it('animates both exits and entries while preserving interactive route navigation', () => {
-    expect(shell).toContain('captureNativeRouteExit');
-    expect(shell).toContain('onClickCapture={handleNativeRouteLink}');
-    expect(shell).toContain("snapshot.className = 'native-route-exit-snapshot'");
-    expect(css).toContain('@keyframes nativeProductionEnter');
-    expect(css).toContain('@keyframes nativeProductionExit');
-    expect(css).toContain('.native-route-exit-snapshot');
-    expect(css).toContain('prefers-reduced-motion: reduce');
-  });
-
-  it('uses exactly the five required tab labels in the shared shell', () => {
+  it('keeps the five required navigation tabs in the same shell', () => {
     const start = shell.indexOf('aria-label="پیمایش اصلی برنامه"');
-    const end = shell.indexOf('</nav>, document.body)', start);
+    const end = shell.indexOf('</nav>}', start);
     const dock = shell.slice(start, end);
     const labels = ['خانه', 'یادآورها', 'عملیات', 'چت', 'بیشتر'];
     const indexes = labels.map(label => dock.indexOf('<span>' + label + '</span>'));

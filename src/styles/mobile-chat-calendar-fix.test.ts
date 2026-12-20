@@ -7,7 +7,7 @@ const shell = read('src/components/AppShell.tsx');
 const css = read('src/styles/mobile-chat-calendar-fix.css');
 const main = read('src/main.tsx');
 const chat = read('src/features/chat/ChatPage.tsx');
-const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
+const shellGrid = read('src/styles/app-shell-grid.css');
 
 describe('mobile chat viewport and calendar legibility', () => {
   it('marks chat as a dedicated viewport and removes competing shell chrome', () => {
@@ -24,7 +24,8 @@ describe('mobile chat viewport and calendar legibility', () => {
     expect(css).toContain('.app-shell.is-touch-layout.is-chat-route .chat-standalone');
     const mobilePolish = read('src/styles/mobile-polish.css');
     expect(mobilePolish).not.toContain('.app-mobile-dock');
-    expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
+    expect(shellGrid).toContain('.app-mobile-dock.native-bottom-tabs');
+    expect(shellGrid).toContain('grid-row: 3');
     expect(css).toContain('.app-shell.is-chat-route .app-topbar');
     expect(main).toContain("import './styles/mobile-chat-calendar-fix.css';");
   });
