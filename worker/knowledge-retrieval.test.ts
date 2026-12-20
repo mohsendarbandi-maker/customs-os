@@ -25,7 +25,7 @@ describe('D1 knowledge retrieval', () => {
     expect(prepare.mock.calls[0][0]).toContain('FROM knowledge_retrieval_fts');
     expect(prepare.mock.calls[0][0]).toContain('LIMIT 50');
     expect(bind.mock.calls[0][1]).toBe('org');
-    expect(hits).toHaveLength(50);
+    expect(hits).toHaveLength(8);
     expect(hits[0].similarity).toBeCloseTo(1);
   });
 

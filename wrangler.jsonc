@@ -22,14 +22,49 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/__auth-bridge.html", "/assets/*", "/auth/*", "/rest/*", "/storage/*", "/realtime/*", "/functions/*", "/graphql/*", "/api/*", "/chat", "/chat/*", "/manifest.webmanifest", "/chat-app-v3.webmanifest", "/chat-app-v4.webmanifest", "/chat-manifest.webmanifest", "/chat-subdomain.webmanifest", "/manifest-chat.webmanifest", "/manifest-reminders.webmanifest", "/reminders-subdomain.webmanifest", "/mobile-subdomain.webmanifest", "/webhooks/messenger/*"],
+    "run_worker_first": [
+      "/",
+      "/__auth-bridge.html",
+      "/assets/*",
+      "/auth/*",
+      "/rest/*",
+      "/storage/*",
+      "/realtime/*",
+      "/functions/*",
+      "/graphql/*",
+      "/api/*",
+      "/chat",
+      "/chat/*",
+      "/manifest.webmanifest",
+      "/chat-app-v3.webmanifest",
+      "/chat-app-v4.webmanifest",
+      "/chat-manifest.webmanifest",
+      "/chat-subdomain.webmanifest",
+      "/manifest-chat.webmanifest",
+      "/manifest-reminders.webmanifest",
+      "/reminders-subdomain.webmanifest",
+      "/mobile-subdomain.webmanifest",
+      "/webhooks/messenger/*"
+    ],
     "html_handling": "none",
     "not_found_handling": "single-page-application"
   },
   "routes": [
-    {"pattern":"darbandicommercial.ir","custom_domain":true},
-    {"pattern":"chat.darbandicommercial.ir","custom_domain":true},
-    {"pattern":"reminders.darbandicommercial.ir","custom_domain":true},
-    {"pattern":"mobile.darbandicommercial.ir","custom_domain":true}
+    {
+      "pattern": "darbandicommercial.ir",
+      "custom_domain": true
+    },
+    {
+      "pattern": "chat.darbandicommercial.ir",
+      "custom_domain": true
+    },
+    {
+      "pattern": "reminders.darbandicommercial.ir",
+      "custom_domain": true
+    },
+    {
+      "pattern": "mobile.darbandicommercial.ir",
+      "custom_domain": true
+    }
   ]
 }

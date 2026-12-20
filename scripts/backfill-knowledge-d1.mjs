@@ -35,7 +35,7 @@ function rowsOf(payload) {
   throw new Error('Unexpected Wrangler D1 JSON shape.');
 }
 function quote(v) {
-  return v === null || v === undefined || v === '' ? 'NULL' : "'" + String(v).replace(/'/g, "''") + "'";
+  return v === null || v === undefined ? 'NULL' : "'" + String(v).replace(/'/g, "''") + "'";
 }
 function normalizeFa(v) {
   return String(v ?? '').normalize('NFKC')
