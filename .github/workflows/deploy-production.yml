@@ -879,8 +879,8 @@ jobs:
                   // The real app shell starts at the viewport origin. This fixture
                   // is appended after the live #root, so anchor it to the viewport
                   // rather than measuring it one document-height below the app.
-                  appShell.style.position = 'fixed';
-                  appShell.style.inset = '0';
+                  appShell.style.setProperty('position', 'fixed', 'important');
+                  appShell.style.setProperty('inset', '0', 'important');
                   appShell.style.zIndex = '1100';
                   const appHeader = document.createElement('header');
                   appHeader.className = 'app-mobilebar native-app-header';
