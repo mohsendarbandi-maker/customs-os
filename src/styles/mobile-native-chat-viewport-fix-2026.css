@@ -1,20 +1,16 @@
 /*
  * Customs OS — Chat viewport reservation fix.
- * The bottom dock is rendered as the final grid row inside AppShell.
- * The chat route uses an internal message scroller while the shared grid reserves
- * a separate bottom navigation row.
+ * The bottom dock is the final grid row inside AppShell.
+ * This file only styles chat internals; the shared grid owns shell and dock geometry.
  */
 @media (max-width: 1023px), (display-mode: standalone) {
-  .app-shell.is-chat-route .app-content {
-    box-sizing: border-box !important;
-    padding-bottom: 0 !important;
-  }
+  
 
   .app-shell.is-chat-route .chat-standalone {
     box-sizing: border-box !important;
     min-height: 0 !important;
     max-height: 100% !important;
-    padding-bottom: calc(var(--cos-tab-height) + env(safe-area-inset-bottom)) !important;
+    padding-bottom: 0 !important;
   }
 
   .app-shell.is-chat-route .chat-conversation-view {
@@ -44,35 +40,11 @@
  * let flexbox distribute only the shell's remaining viewport above the dock.
  */
 @media (max-width: 1023px), (display-mode: standalone) {
-  .app-shell.is-touch-layout.is-chat-route .app-main.is-chat-main {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    overflow: hidden !important;
-  }
+  
 
-  .app-shell.is-touch-layout.is-chat-route .app-content.is-chat-content {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    box-sizing: border-box !important;
-    padding: 0 0 var(--cos-tab-reserve) !important;
-    overflow: hidden !important;
-  }
+  
 
-  .app-shell.is-touch-layout.is-chat-route .future-route-stage.is-chat-stage {
-    display: flex !important;
-    flex: 1 1 0% !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    height: 0 !important;
-    min-height: 0 !important;
-    overflow: hidden !important;
-  }
+  
 
   .app-shell.is-touch-layout.is-chat-route .chat-standalone {
     display: flex !important;
@@ -135,19 +107,9 @@
     
   }
 
-  html:has(.app-shell.is-touch-layout),
-  html:has(.app-shell.is-touch-layout) body,
-  html:has(.app-shell.is-touch-layout) #root {
-    height: 100%;
-    min-height: 100%;
-  }
+  
 
-  .app-shell.is-touch-layout {
-    height: 100dvh !important;
-    min-height: 100dvh !important;
-    max-height: 100dvh !important;
-    overflow: hidden !important;
-  }
+  
 
   /* .app-content is the single mobile scroller. Do not add the inset to body,
      chat root and composer again: the fixed dock owns the physical safe area. */
