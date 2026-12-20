@@ -224,8 +224,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return Math.min(viewportWidth, deviceWidth) < 768;
   };
 
-  // Touch-capable devices keep the touch shell, while phone-sized screens always
-  // use phone layout even when Safari requests a desktop viewport.
+  // Layout follows the available viewport and install display mode, never pointer type.
+  // This keeps a landscape Android tablet in the tablet shell without treating
+  // every coarse-pointer desktop as a phone.
   const getDesktopLayout = () => {
     if (typeof window === 'undefined') return true;
     const host = window.location.hostname.toLowerCase();
@@ -236,19 +237,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       (navigator.platform === 'MacIntel' &&
         (navigator.maxTouchPoints || 0) > 1 &&
         Math.max(window.screen?.width || 0, window.screen?.height || 0) <= 1600);
+    const standalone = window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    const effectiveWidth = Math.min(viewportWidth, screenWidth);
 
-    // Standalone PWAs use the app shell at every tablet size. Browser windows
-    // use viewport breakpoints; touch capability alone never forces mobile UI.
-    if (
-      host === 'mobile.darbandicommercial.ir' ||
-      isStandalonePwa() ||
-      isAppleTablet ||
-      Math.min(viewportWidth, screenWidth) < 1024
-    ) return false;
-
-    return true;
+    if (host === 'mobile.darbandicommercial.ir' || isAppleTablet) return false;
+    if (standalone) return false;
+    return effectiveWidth >= 1024;
   };
   const [isDesktop, setIsDesktop] = useState(getDesktopLayout);
+
+  useEffect(() => {
+    const syncLayout = () => setIsDesktop(getDesktopLayout());
+    const standaloneQuery = window.matchMedia('(display-mode: standalone)');
+    window.addEventListener('resize', syncLayout, { passive: true });
+    window.visualViewport?.addEventListener('resize', syncLayout, { passive: true });
+    standaloneQuery.addEventListener?.('change', syncLayout);
+    return () => {
+      window.removeEventListener('resize', syncLayout);
+      window.visualViewport?.removeEventListener('resize', syncLayout);
+      standaloneQuery.removeEventListener?.('change', syncLayout);
+    };
+  }, []);
 
   const appShellRef = useRef<HTMLDivElement | null>(null);
   const routeExitSnapshotRef = useRef<HTMLElement | null>(null);
