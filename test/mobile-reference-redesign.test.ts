@@ -10,7 +10,7 @@ const shell = read('src/components/AppShell.tsx');
 const detail = read('src/pages/CaseStagePage.tsx');
 const transfer = read('src/components/CloudflareTransferNotice.tsx');
 const shipment = read('src/pages/ShipmentFirstPage.tsx');
-const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
+const shellGrid = read('src/styles/app-shell-grid.css');
 
 describe('reference-led ocean mobile redesign', () => {
   it('loads the reference layer after the native mobile foundation', () => {
@@ -35,7 +35,8 @@ describe('reference-led ocean mobile redesign', () => {
     expect(referenceCss).toContain('.customs-home::before');
     expect(referenceCss).toContain('var(--mobile-paper)');
     expect(referenceCss).not.toContain('.app-mobile-dock');
-    expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
+    expect(shellGrid).toContain('.app-mobile-dock.native-bottom-tabs');
+    expect(shellGrid).toContain('grid-row: 3');
     expect(referenceCss).toContain('.reminders-app-standalone');
     expect(referenceCss).toContain('.chat-standalone');
     expect(referenceCss).not.toContain('.visual-theme-options');
