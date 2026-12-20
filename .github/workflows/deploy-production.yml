@@ -876,6 +876,13 @@ jobs:
                   const appShell = document.createElement('div');
                   appShell.className = 'app-shell is-touch-layout';
                   appShell.dataset.ciMobileShellFixture = 'main';
+                  // The real AppShell occupies the app viewport from its origin.
+                  // This fixture is appended after the live React root, so pin it
+                  // to the viewport or its document-space bottom is offset by the
+                  // preceding app and falsely reports a dock overflow.
+                  appShell.style.position = 'fixed';
+                  appShell.style.inset = '0';
+                  appShell.style.zIndex = '1100';
                   const appHeader = document.createElement('header');
                   appHeader.className = 'app-mobilebar native-app-header';
                   const appMain = document.createElement('main');
