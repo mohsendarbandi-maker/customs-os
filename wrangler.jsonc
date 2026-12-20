@@ -16,7 +16,8 @@
     "MESSENGER_PORT_ENABLED": "true",
     "CRON_MESSENGER_OUTBOX_ENABLED": "false",
     "CRON_MESSENGER_DAILY_REPORT_ENABLED": "false",
-    "CRON_MESSENGER_ARCHIVE_ENABLED": "false"
+    "CRON_MESSENGER_ARCHIVE_ENABLED": "false",
+    "KNOWLEDGE_D1_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",

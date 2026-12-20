@@ -57,3 +57,24 @@ test("array-valued source columns are JSON encoded but string-valued columns are
   assert.equal(statement.params[1], "array-case");
   assert.equal(statement.params[2], JSON.stringify(sourceArray));
 });
+
+
+import { buildInsert as buildKnowledgeInsert } from "./sync-knowledge-tables.mjs";
+
+test("knowledge_sources and page_extractions use idempotent UPSERT for every mutable column", () => {
+  for (const table of ["knowledge_sources", "knowledge_page_extractions"]) {
+    const statement = buildKnowledgeInsert(table, { id: "row-1", status: "active", extracted_text: "updated", reviewed_by: null, updated_at: "2026-12-20T00:00:00Z" });
+    assert.match(statement.sql, /^INSERT INTO/);
+    assert.match(statement.sql, /ON CONFLICT\("id"\) DO UPDATE SET/);
+    assert.match(statement.sql, /"status"=excluded\."status"/);
+    assert.match(statement.sql, /"extracted_text"=excluded\."extracted_text"/);
+    assert.match(statement.sql, /"updated_at"=excluded\."updated_at"/);
+    assert.doesNotMatch(statement.sql, /INSERT OR IGNORE/);
+  }
+});
+
+test("knowledge_chunks remain immutable and use INSERT OR IGNORE", () => {
+  const statement = buildKnowledgeInsert("knowledge_chunks", { id: "chunk-1", content: "unchanged", embedding: "[0.1]" });
+  assert.match(statement.sql, /^INSERT OR IGNORE INTO/);
+  assert.doesNotMatch(statement.sql, /ON CONFLICT/);
+});
