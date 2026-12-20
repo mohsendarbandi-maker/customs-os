@@ -1,0 +1,1 @@
+import{j as t}from"./index-3be0ba9e5a95-6dLLQOuY.js";import{C as e}from"./CloudflareTransferNotice-3be0ba9e5a95-Bt0m_-0M.js";const s=()=>t.jsx(e,{title:"تنظیمات پیشرفته و مدیریت دسترسی",description:"مدیریت کاربران، نقش‌ها، منابع و لاگ‌های سازمانی تا انتقال امن APIهای مدیریتی و ثبت ممیزی به Cloudflare D1 موقتاً غیرفعال است."});export{s as AdvancedSettingsPage,s as default};
