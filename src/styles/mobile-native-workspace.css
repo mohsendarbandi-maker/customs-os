@@ -4,7 +4,7 @@
 /* Native-feeling mobile workspace. This file is imported last intentionally:
    mobile routes use their own screen rhythm; desktop styles remain untouched. */
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   :root {
     --mobile-header-height: 62px;
 
