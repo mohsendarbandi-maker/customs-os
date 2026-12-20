@@ -118,6 +118,10 @@ export const AppearanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     root.style.colorScheme = theme;
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (themeColor) themeColor.content = theme === 'dark' ? '#1A232D' : '#F5F7FA';
+    const manifestLink = document.querySelector<HTMLLinkElement>('link#app-manifest[rel="manifest"]');
+    if (manifestLink) {
+      manifestLink.href = theme === 'dark' ? '/manifest-dark.webmanifest' : '/manifest.webmanifest';
+    }
   }, [theme]);
 
   const setTheme = useCallback((nextTheme: ThemeMode) => {
