@@ -521,7 +521,7 @@
 /* Real standalone Reminders screen: phones in landscape can be wider than
    767px, so max-width-only rules accidentally use the desktop layout. These
    overrides target the actual Reminders DOM/classes and short touch viewports. */
-@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1023px) {
   body:has(.reminders-app-standalone) {
     overflow-x: hidden;
     overscroll-behavior-y: none;
@@ -837,7 +837,7 @@
   .reminders-app-standalone .reminders-up-next-row small { font-size: 11px; }
 }
 
-@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1023px) {
   .reminders-app-standalone { padding-bottom: calc(68px + env(safe-area-inset-bottom)) !important; }
   .reminders-app-standalone .reminders-hub-header { padding-block: 6px !important; }
   .reminders-app-standalone .reminders-hub-hero { min-height: 118px; padding: 12px 16px; }
