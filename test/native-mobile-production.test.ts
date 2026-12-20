@@ -34,7 +34,7 @@ describe('Customs OS shared tablet/mobile viewport', () => {
     expect(production).not.toContain('overflow: hidden !important;\n    overscroll-behavior: none !important');
     expect(production).not.toContain('.app-shell.is-touch-layout {');
     expect(production).not.toContain('.app-shell.is-touch-layout .app-content {');
-    expect(production).toContain('.app-shell:has(.reminders-app-standalone) .reminders-page.reminders-app-standalone');
+    expect(read('src/styles/mobile-native-unified-2026.css')).toContain('.app-shell.is-touch-layout .reminders-page.reminders-app-standalone');
   });
 
   it('keeps the dock in-flow and removes the old body portal and iOS-only height extension', () => {
