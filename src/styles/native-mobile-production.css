@@ -7,17 +7,17 @@
   :root {
     --native-shell-header-height: var(--cos-header-height, 62px);
     
-    --native-shell-canvas: #f3f6fa;
-    --native-shell-paper: #fff;
-    --native-shell-navy: #09294d;
-    --native-shell-blue: #347fcb;
-    --native-shell-ink: #172b43;
-    --native-shell-muted: #718096;
-    --native-shell-line: #e3eaf2;
-    --native-shell-green: #15966b;
-    --native-shell-amber: #bd7a17;
-    --native-shell-red: #c94d54;
-    --native-shell-shadow: 0 4px 16px rgba(18,45,76,.055);
+    --native-shell-canvas: var(--bg);
+    --native-shell-paper: var(--surface);
+    --native-shell-navy: var(--text);
+    --native-shell-blue: var(--primary);
+    --native-shell-ink: var(--text);
+    --native-shell-muted: var(--text-muted);
+    --native-shell-line: var(--border);
+    --native-shell-green: var(--success);
+    --native-shell-amber: var(--warning);
+    --native-shell-red: var(--danger);
+    --native-shell-shadow: var(--shadow);
   }
 
   /* The document itself never scrolls; only the current module viewport does. */
