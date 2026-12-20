@@ -20,8 +20,7 @@ body{margin:0;background:var(--bg)!important;color:var(--text);font-family:Vazir
 /* Legacy appearance attributes cannot reintroduce additional palettes. */
 :root[data-comfort],:root[data-density],:root[data-layout-preset],:root[data-visual-style]{--bg:#f1f4f8;--surface:#fff;--surface-2:#e8edf4;--surface-3:#dce4ee;--text:#111827;--text-muted:#465467;--border:#aab7c7;--primary:#075a9c}
 :root[data-theme="dark"][data-comfort],:root[data-theme="dark"][data-density],:root[data-theme="dark"][data-layout-preset],:root[data-theme="dark"][data-visual-style]{--bg:#202832;--surface:#293440;--surface-2:#344250;--surface-3:#405163;--text:#f7f9fc;--text-muted:#c4cfdb;--border:#718196;--primary:#83c5ff}
-@media(max-width:1023px){
- html,body,#root{width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;overscroll-behavior:none!important}
+html:has(.app-shell.is-touch-layout),body:has(.app-shell.is-touch-layout),#root:has(.app-shell.is-touch-layout){width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;overscroll-behavior:none!important}
  .app-shell.is-touch-layout{position:relative!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:calc(62px + env(safe-area-inset-top,0px)) minmax(0,1fr) calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px))!important;width:100%!important;height:100vh!important;height:100dvh!important;min-height:0!important;max-height:none!important;overflow:hidden!important;overscroll-behavior:none;isolation:isolate}
  .app-shell.is-touch-layout>.native-system-status{display:none!important}
  .app-shell.is-touch-layout>.app-mobilebar.native-app-header{grid-row:1!important;position:relative!important;inset:auto!important;width:100%!important;height:calc(62px + env(safe-area-inset-top,0px))!important;min-height:calc(62px + env(safe-area-inset-top,0px))!important;max-height:calc(62px + env(safe-area-inset-top,0px))!important;box-sizing:border-box!important;padding-top:calc(7px + env(safe-area-inset-top,0px))!important;touch-action:auto!important}
@@ -36,6 +35,5 @@ body{margin:0;background:var(--bg)!important;color:var(--text);font-family:Vazir
  .app-shell.is-touch-layout.is-mobile-keyboard-open{height:var(--mobile-visible-viewport-height,100dvh)!important;max-height:var(--mobile-visible-viewport-height,100dvh)!important}
  .app-shell.is-touch-layout.is-mobile-keyboard-open .app-content{scroll-padding-block-end:24px!important}
  .app-shell.is-touch-layout .app-pwa-update-prompt{position:fixed!important;inset-inline:12px!important;bottom:calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px) + 10px)!important;z-index:100!important}
-}
 @media(min-width:1024px){.app-shell.is-desktop-layout{min-width:0}}
 @media(prefers-reduced-motion:reduce){.app-shell.is-touch-layout .app-content{scroll-behavior:auto!important}}
