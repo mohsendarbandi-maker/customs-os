@@ -234,11 +234,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     const isAppleTablet =
       /iPad/i.test(userAgent) ||
       (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    // Android tablets commonly expose 1280px+ CSS width in landscape and in
+    // desktop-site mode. Their UA omits "Mobile"; require a tablet-sized screen
+    // to avoid classifying Android phones as tablets.
+    const screenShortSide = Math.min(window.screen?.width || viewportWidth, window.screen?.height || viewportWidth);
+    const isAndroidTablet =
+      /Android/i.test(userAgent) &&
+      !/Mobile/i.test(userAgent) &&
+      screenShortSide >= 600;
 
     if (
       host === 'mobile.darbandicommercial.ir' ||
       isStandalonePwa() ||
       isAppleTablet ||
+      isAndroidTablet ||
       viewportWidth < 1024
     ) return false;
 
