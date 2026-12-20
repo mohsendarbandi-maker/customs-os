@@ -108,10 +108,10 @@ body { overflow-x: clip; }
   width: 100% !important;
   min-width: 0 !important;
   min-height: 0 !important;
-  height: 100% !important;
+  height: auto !important;
   max-height: none !important;
   margin: 0 !important;
-  padding: 12px 12px 14px !important;
+  padding: 12px var(--mobile-page-gutter, 12px) 14px !important;
   box-sizing: border-box !important;
   overflow-x: hidden !important;
   overflow-y: auto !important;
@@ -289,5 +289,11 @@ body { overflow-x: clip; }
   .app-shell.is-touch-layout > .app-mobile-dock.native-bottom-tabs > button {
     scroll-behavior: auto !important;
     transition: none !important;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-shell.is-touch-layout .app-content {
+    padding-inline: 18px !important;
   }
 }
