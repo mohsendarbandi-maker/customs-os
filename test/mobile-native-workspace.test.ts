@@ -24,8 +24,8 @@ describe('native mobile and tablet workspace screens', () => {
       .toBeGreaterThan(main.indexOf("import './styles/mobile-native-workspace.css';"));
   });
 
-  it('uses a safe-area-aware sticky header and an in-flow bottom navigation row', () => {
-    expect(nativeCss).toContain('.app-shell.is-touch-layout .app-mobilebar');
+  it('uses a safe-area-aware grid header and an in-flow bottom navigation row', () => {
+    expect(gridCss).toContain('.app-shell.is-touch-layout > .app-mobilebar.native-app-header');
     expect(gridCss).toContain('grid-row: 1');
     expect(gridCss).toContain('position: relative !important');
     expect(nativeCss).not.toContain('.app-shell.is-touch-layout .app-mobilebar {');
