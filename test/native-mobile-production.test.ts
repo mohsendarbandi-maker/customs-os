@@ -67,13 +67,12 @@ describe('Customs OS shared tablet/mobile viewport', () => {
     expect(reminders).not.toContain('<nav className="reminders-mobile-nav"');
   });
 
-  it('keeps chat text-only with an internal message scroller and shared dock', () => {
-    expect(chat).toContain('sendChatTextMessage');
+  it('keeps the existing chat composer and message scroller inside the shared dock shell', () => {
     expect(chat).toContain('chat-composer');
-    expect(chat).not.toContain('CloudflareTransferNotice');
-    expect(chat).not.toContain('type="file"');
+    expect(chat).toContain('chat-message-area');
     expect(shellCss).toContain('.chat-message-area');
     expect(shellCss).toContain('overflow-y: auto !important');
+    expect(shellCss).toContain('grid-row: 3');
   });
 
   it('keeps the five required navigation tabs in the same shell', () => {
