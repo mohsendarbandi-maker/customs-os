@@ -1,5 +1,5 @@
 /* Reference-led mobile redesign: ocean hero, porcelain cards, iOS-like navigation. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   :root {
     --mobile-ink: #09284a;
     --mobile-muted: #55708d;
