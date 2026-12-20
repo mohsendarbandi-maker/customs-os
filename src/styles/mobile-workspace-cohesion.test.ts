@@ -52,7 +52,7 @@ describe('mobile workspace and shared theme regressions', () => {
     }
     expect(appearanceContext).toContain("export type ThemeMode = 'light' | 'dark'");
     expect(appearanceContext).toContain("export type ThemePreference = 'system' | ThemeMode");
-    expect(appearanceSettings).toContain('/settings/messengers');
+    expect(appearanceSettings).toContain("id:'messengers'");
   });
 
   it('keeps file manager help collapsed and the search connected to the shipment archive', () => {
