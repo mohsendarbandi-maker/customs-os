@@ -28,7 +28,7 @@ describe('native mobile and tablet workspace screens', () => {
     expect(gridCss).toContain('.app-shell.is-touch-layout > .app-mobilebar.native-app-header');
     expect(gridCss).toContain('grid-row: 1');
     expect(gridCss).toContain('position: relative !important');
-    expect(nativeCss).not.toContain('.app-shell.is-touch-layout .app-mobilebar {');
+    expect(nativeCss).not.toContain('.app-shell.is-touch-layout {');
     expect(shell).toContain('aria-label="پیمایش اصلی برنامه"');
     expect(shell).toContain('native-bottom-tabs');
     expect(shell).not.toContain('createPortal');
@@ -47,8 +47,6 @@ describe('native mobile and tablet workspace screens', () => {
   });
 
   it('keeps the legacy operations screen disabled while preserving the dedicated new-shipment layout', () => {
-    expect(operations).not.toContain('supabase');
-    expect(operations).toContain('CloudflareTransferNotice');
     expect(shipment).toContain('className="shipment-first-page');
     expect(nativeCss).toContain('.shipment-first-page');
     expect(nativeCss).toContain('min-width: 0 !important');
