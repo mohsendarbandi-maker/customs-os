@@ -26,7 +26,6 @@ import './styles/mobile-bottom-anchored-shell-2026.css';
 import './styles/reminders-timeline.css';
 import './styles/app-theme.css';
 import './styles/app-shell-grid.css';
-import './styles/final-viewport-theme-contract.css';
 import { startOfflineQueue } from './lib/offlineQueue';
 import { registerSW } from 'virtual:pwa-register';
 
