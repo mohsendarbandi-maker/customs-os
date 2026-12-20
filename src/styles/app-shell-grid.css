@@ -1,0 +1,341 @@
+/* Customs OS shared shell geometry.
+   The viewport is a three-row grid: header, one scroll owner, bottom navigation. */
+:root {
+  --cos-header-height: 62px;
+  --cos-tab-height: 52px;
+  --cos-tab-safe-area: env(safe-area-inset-bottom, 0px);
+  --cos-tab-reserve: calc(var(--cos-tab-height) + var(--cos-tab-safe-area));
+  --app-mobile-header-height: var(--cos-header-height);
+  --native-shell-header-height: var(--cos-header-height);
+  --app-mobile-tabbar-height: var(--cos-tab-height);
+  --cos-bottom-nav-content-height: var(--cos-tab-height);
+  --cos-bottom-nav-safe-area: var(--cos-tab-safe-area);
+  --cos-bottom-nav-reserve: var(--cos-tab-reserve);
+  --native-shell-tab-height: var(--cos-tab-height);
+}
+
+html, body, #root {
+  min-width: 0;
+  min-height: 100%;
+  max-width: 100%;
+}
+html { overflow-x: clip; }
+body { overflow-x: clip; }
+
+/* Touch layout is selected in AppShell by viewport size, Apple tablet platform,
+   or standalone display mode—not by pointer/hover capability. */
+.app-shell.is-touch-layout {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows:
+    calc(var(--cos-header-height) + env(safe-area-inset-top, 0px))
+    minmax(0, 1fr)
+    var(--cos-tab-reserve) !important;
+  align-content: stretch;
+  width: 100% !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  min-height: 0 !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  isolation: isolate;
+}
+
+/* Safe-area padding belongs to the header row, not a separate spacer row. */
+.app-shell.is-touch-layout > .app-mobilebar.native-app-header {
+  position: relative !important;
+  inset: auto !important;
+  grid-row: 1;
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  gap: 11px !important;
+  width: 100% !important;
+  height: calc(var(--cos-header-height) + env(safe-area-inset-top, 0px)) !important;
+  min-height: calc(var(--cos-header-height) + env(safe-area-inset-top, 0px)) !important;
+  max-height: calc(var(--cos-header-height) + env(safe-area-inset-top, 0px)) !important;
+  margin: 0 !important;
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) 12px 6px !important;
+  box-sizing: border-box !important;
+  z-index: 20;
+  touch-action: auto;
+}
+.app-shell.is-touch-layout .native-header-title {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  min-width: 0 !important;
+  gap: 8px !important;
+}
+.app-shell.is-touch-layout .mobile-current-page { min-width: 0; }
+.app-shell.is-touch-layout .native-header-theme-toggle {
+  display: grid !important;
+  place-items: center !important;
+  flex: 0 0 34px !important;
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  padding: 0 !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 11px !important;
+  background: var(--surface-2) !important;
+  color: var(--primary) !important;
+}
+
+/* The main element is the second grid row; .app-content owns vertical scrolling. */
+.app-shell.is-touch-layout > .app-main,
+.app-shell.is-touch-layout > .app-main.sidebar-compact {
+  grid-row: 2;
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.app-shell.is-touch-layout .app-content {
+  position: relative !important;
+  display: block !important;
+  flex: 1 1 0% !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 12px var(--mobile-page-gutter, 12px) 14px !important;
+  box-sizing: border-box !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain !important;
+  touch-action: pan-x pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+  scroll-padding-block: 14px !important;
+  scrollbar-width: thin;
+}
+.app-shell.is-touch-layout .future-route-stage {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 100% !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  animation: none !important;
+}
+.app-shell.is-touch-layout .app-content :is(.overflow-x-auto, .overflow-x-scroll, [data-horizontal-scroll]) {
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  overscroll-behavior: contain !important;
+  touch-action: pan-x pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+.app-shell.is-touch-layout .app-content :is([role="dialog"], .ds-dialog__body) {
+  max-height: min(88dvh, 820px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* The dock is a real third grid row. It no longer overlays or steals touch input. */
+.app-shell.is-touch-layout > .app-mobile-dock.native-bottom-tabs {
+  position: relative !important;
+  inset: auto !important;
+  grid-row: 3;
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: var(--cos-tab-reserve) !important;
+  min-height: var(--cos-tab-reserve) !important;
+  max-height: var(--cos-tab-reserve) !important;
+  margin: 0 !important;
+  padding: 0 6px var(--cos-tab-safe-area) !important;
+  box-sizing: border-box !important;
+  overflow: visible !important;
+  z-index: 40;
+  border: 0 !important;
+  border-radius: 16px 16px 0 0 !important;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  box-shadow: 0 -4px 18px rgba(16, 24, 40, .12), inset 0 1px 0 var(--border) !important;
+}
+.app-shell.is-touch-layout > .app-mobile-dock.native-bottom-tabs > button {
+  display: flex !important;
+  flex: 1 1 0 !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 44px !important;
+  height: var(--cos-tab-height) !important;
+  margin: 0 !important;
+  padding: 3px 1px !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  font: inherit !important;
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+  touch-action: manipulation;
+}
+.app-shell.is-touch-layout > .app-mobile-dock.native-bottom-tabs > button.is-active,
+.app-shell.is-touch-layout > .app-mobile-dock.native-bottom-tabs > button[aria-current="page"] {
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface)) !important;
+  color: var(--primary) !important;
+}
+.app-shell.is-touch-layout > .app-mobile-dock.native-bottom-tabs .native-tab-badge {
+  border-color: var(--surface);
+}
+
+/* Chat has its own message scroller and conversation header; the dock remains row 2. */
+.app-shell.is-touch-layout.is-chat-route {
+  grid-template-rows: minmax(0, 1fr) var(--cos-tab-reserve) !important;
+}
+.app-shell.is-touch-layout.is-chat-route > .app-mobile-dock.native-bottom-tabs {
+  grid-row: 2 !important;
+}
+.app-shell.is-touch-layout.is-chat-route > .app-mobilebar.native-app-header {
+  display: none !important;
+}
+.app-shell.is-touch-layout.is-chat-route > .app-main {
+  grid-row: 1;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+.app-shell.is-touch-layout.is-chat-route .app-content.is-chat-content {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  touch-action: auto !important;
+}
+.app-shell.is-touch-layout.is-chat-route .future-route-stage.is-chat-stage {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+.app-shell.is-touch-layout.is-chat-route .chat-message-area,
+.app-shell.is-touch-layout.is-chat-route .chat-hierarchy-panel {
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+
+/* The visual viewport contracts only while the software keyboard is actually open. */
+.app-shell.is-touch-layout.is-mobile-keyboard-open {
+  position: fixed !important;
+  inset-inline: 0 !important;
+  top: var(--mobile-visible-viewport-top, 0px) !important;
+  height: var(--mobile-visible-viewport-height, 100dvh) !important;
+  min-height: 0 !important;
+  max-height: var(--mobile-visible-viewport-height, 100dvh) !important;
+  grid-template-rows:
+    calc(var(--cos-header-height) + env(safe-area-inset-top, 0px))
+    minmax(0, 1fr)
+    var(--cos-tab-height) !important;
+}
+.app-shell.is-touch-layout.is-mobile-keyboard-open .app-content {
+  scroll-padding-block-end: 14px !important;
+}
+.app-shell.is-touch-layout.is-chat-route.is-mobile-keyboard-open {
+  grid-template-rows: minmax(0, 1fr) var(--cos-tab-height) !important;
+}
+.app-shell.is-touch-layout.is-chat-route.is-mobile-keyboard-open > .app-main {
+  grid-row: 1 !important;
+}
+.app-shell.is-touch-layout.is-chat-route.is-mobile-keyboard-open > .app-mobile-dock.native-bottom-tabs {
+  grid-row: 2 !important;
+}
+.app-shell.is-touch-layout.is-mobile-keyboard-open > .app-mobile-dock.native-bottom-tabs {
+  height: var(--cos-tab-height) !important;
+  min-height: var(--cos-tab-height) !important;
+  max-height: var(--cos-tab-height) !important;
+  padding-bottom: 0 !important;
+}
+.app-shell.is-touch-layout .ai-launcher {
+  bottom: calc(var(--cos-tab-reserve) + 14px);
+}
+.app-shell.is-touch-layout .app-pwa-update-prompt {
+  bottom: calc(var(--cos-tab-reserve) + 12px);
+}
+
+@media (max-width: 390px) {
+  .app-shell.is-touch-layout .app-content { padding-inline: 10px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.is-touch-layout .app-content,
+  .app-shell.is-touch-layout > .app-mobile-dock.native-bottom-tabs > button {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-shell.is-touch-layout .app-content {
+    padding-inline: 18px !important;
+  }
+}
+
+ .app-shell.is-touch-layout.is-chat-route .chat-standalone {
+  display: flex !important;
+  flex: 1 1 0% !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: var(--bg) !important;
+  color: var(--text) !important;
+}
+.app-shell.is-touch-layout.is-chat-route .chat-conversation-view {
+  display: flex !important;
+  flex: 1 1 0% !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+ .app-shell.is-touch-layout.is-chat-route .chat-message-area {
+  position: relative !important;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  height: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior-y: contain !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+.app-shell.is-touch-layout.is-chat-route .chat-composer {
+  position: relative !important;
+  flex: 0 0 auto !important;
+  min-width: 0 !important;
+}
