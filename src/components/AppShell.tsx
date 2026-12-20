@@ -225,16 +225,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     return Math.min(viewportWidth, deviceWidth) < 768;
   };
 
-  // Touch-capable devices keep the touch shell, while phone-sized screens always
-  // use phone layout even when Safari requests a desktop viewport.
+  // Device layout is based on available viewport and installed display mode.
+  // Touch capability is deliberately not a breakpoint: Android tablets commonly
+  // report coarse pointers and must still receive the tablet shell at wide widths.
   const getDesktopLayout = () => {
     if (typeof window === 'undefined') return true;
-    if (window.location.hostname.toLowerCase() === 'mobile.darbandicommercial.ir') return false;
-    if (getNarrowDevice()) return false;
-    const wideViewport = window.matchMedia('(min-width: 1024px)').matches;
-    const finePointer = window.matchMedia('(pointer: fine)').matches;
-    const hasTouch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
-    return wideViewport && finePointer && !hasTouch;
+    const host = window.location.hostname.toLowerCase();
+    if (host === 'mobile.darbandicommercial.ir') return false;
+    const viewportWidth = window.visualViewport?.width || window.innerWidth;
+    const screenWidth = window.screen?.width || viewportWidth;
+    const effectiveWidth = Math.min(viewportWidth, screenWidth);
+    const standalone = isStandalonePwa();
+    const isAppleTablet =
+      /iPad/i.test(navigator.userAgent || '') ||
+      (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    if (isAppleTablet || standalone) return false;
+    return effectiveWidth >= 1024;
   };
   const [isDesktop, setIsDesktop] = useState(getDesktopLayout);
 
@@ -403,7 +409,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     const widthMedia = window.matchMedia('(min-width: 1024px)');
-    const pointerMedia = window.matchMedia('(pointer: fine)');
     const updateLayout = () => {
       const nextIsDesktop = getDesktopLayout();
       setIsDesktop(nextIsDesktop);
@@ -411,13 +416,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     };
     updateLayout();
     widthMedia.addEventListener('change', updateLayout);
-    pointerMedia.addEventListener('change', updateLayout);
     window.addEventListener('resize', updateLayout, { passive: true });
     window.addEventListener('orientationchange', updateLayout, { passive: true });
     window.visualViewport?.addEventListener('resize', updateLayout, { passive: true });
     return () => {
       widthMedia.removeEventListener('change', updateLayout);
-      pointerMedia.removeEventListener('change', updateLayout);
       window.removeEventListener('resize', updateLayout);
       window.removeEventListener('orientationchange', updateLayout);
       window.visualViewport?.removeEventListener('resize', updateLayout);
