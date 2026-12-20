@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, MessageCircle, Landmark, ChevronLeft, ChevronRight,
   FileText, FileSearch, History, LayoutDashboard, Palette,
-  Settings2, Ship, Waves, Users, X, LogOut, Sun, Moon, BookOpen, Wallet,
+  Settings2, Ship, Waves, Users, X, LogOut, Sun, Moon, Wallet,
   ClipboardList, LibraryBig, ShieldCheck, Layers3, Search,
   Contact, Folder, ClipboardCheck, GitBranch, Receipt, Network, FileStack, FileSignature,
   Home, CalendarDays, RefreshCw
