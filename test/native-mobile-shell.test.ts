@@ -7,7 +7,6 @@ const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
 describe('native unified viewport shell', () => {
   const shell = read('src/components/AppShell.tsx');
-  const app = read('src/App.tsx');
   const main = read('src/main.tsx');
   const nativeStyles = read('src/styles/native-app-shell.css');
   const grid = read('src/styles/app-shell-grid.css');
@@ -32,7 +31,8 @@ describe('native unified viewport shell', () => {
   });
 
   it('uses a shell-owned More module hub with profile and searchable module grid', () => {
-    expect(app).toContain('path="/more"');
+    expect(shell).toContain("go('/more')");
+    expect(shell).toContain('const isMoreTab');
     expect(shell).toContain('native-more-profile');
     expect(shell).toContain('native-more-search');
     expect(shell).toContain('native-more-grid');
