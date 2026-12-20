@@ -61,6 +61,8 @@ describe('two-mode day/night appearance', () => {
     for (const mode of [day, night]) {
       expect(contrast(mode.text, mode.bg)).toBeGreaterThanOrEqual(7);
       expect(contrast(mode.text, mode.surface)).toBeGreaterThanOrEqual(7);
+      expect(contrast(mode.border, mode.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(mode.border, mode.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(mode['text-muted'], mode.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(mode['text-muted'], mode.surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(mode.primary, mode.bg)).toBeGreaterThanOrEqual(4.5);
