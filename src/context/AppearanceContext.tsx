@@ -48,10 +48,12 @@ function readThemePreference(userId?: string | null): ThemePreference {
     const stored = localStorage.getItem(THEME_PREFERENCE_KEY);
     if (stored === 'light' || stored === 'dark') return stored;
 
-    // Migrate the former per-user theme value before removing the old palette data.
-    const legacy = readLegacyTheme(userId);
+    // Migrate a former standalone theme key before removing obsolete appearance keys.
+    const legacyStored = localStorage.getItem('theme');
+    const legacy = isThemeMode(legacyStored) ? legacyStored : readLegacyTheme(userId);
     if (legacy) {
       localStorage.setItem(THEME_PREFERENCE_KEY, legacy);
+      localStorage.removeItem('theme');
       return legacy;
     }
   } catch {
@@ -62,6 +64,9 @@ function readThemePreference(userId?: string | null): ThemePreference {
 
 function removeLegacyAppearanceSettings(userId?: string | null): void {
   try {
+    for (const key of ['accentColor', 'comfort', 'density', 'layoutPreset', 'layoutPresetVersion', 'visualStyle']) {
+      localStorage.removeItem(key);
+    }
     const existing = readUserSettings<Record<string, unknown>>(userId, {});
     const cleaned = { ...existing };
     let changed = false;
