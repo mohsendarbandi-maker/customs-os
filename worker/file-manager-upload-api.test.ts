@@ -83,6 +83,7 @@ class FakeD1 implements FileManagerD1Database {
   storedFile: Record<string, unknown> | null = null;
   runs: Array<{ sql: string; values: unknown[] }> = [];
   firstQueries: Array<{ sql: string; values: unknown[] }> = [];
+  allQueries: Array<{ sql: string; values: unknown[] }> = [];
   batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
 
   prepare(sql: string) { return new FakeStatement(sql, this); }
@@ -102,7 +103,8 @@ class FakeD1 implements FileManagerD1Database {
     throw new Error('Unexpected first query: ' + sql);
   }
 
-  async all<T>(sql: string, _values: unknown[] = []): Promise<{ results: T[] }> {
+  async all<T>(sql: string, values: unknown[] = []): Promise<{ results: T[] }> {
+    this.allQueries.push({ sql, values });
     if (sql.includes('FROM messenger_worker_chats')) return { results: this.archiveChats as T[] };
     return { results: [] };
   }
@@ -313,12 +315,16 @@ describe('Cloudflare D1 Telegram File Manager upload', () => {
     expect(db.job?.status).toBe('stored');
     expect(db.job?.telegram_chat_id).toBe('-1001234567890');
     expect(db.job?.telegram_connection_id).toBe('11111111-1111-4111-8111-111111111111');
-    const destinationQuery = db.firstQueries.find((query) => query.sql.includes('FROM messenger_worker_chats'));
-    expect(destinationQuery).toBeUndefined();
+    const destinationQuery = db.allQueries.find((query) => query.sql.includes('FROM messenger_worker_chats'));
+    expect(destinationQuery?.values).toEqual(['org-a','33333333-3333-4333-8333-333333333333','client-a']);
+    expect(destinationQuery?.sql).toContain("ch.purpose='file_archive'");
+    expect(destinationQuery?.sql).toContain('ch.enabled=1');
+    expect(destinationQuery?.sql).toContain('conn.enabled=1');
+    expect(destinationQuery?.sql).toContain("conn.platform='telegram'");
+    expect(destinationQuery?.sql).toContain('ch.shipment_id IS NULL OR ch.shipment_id=?');
     const routedQuery = db.runs.find((item) => item.sql.startsWith('INSERT OR IGNORE INTO file_manager_upload_jobs'));
     expect(routedQuery).toBeDefined();
-    const archiveLookup = db.batches.flat().find((item) => item.sql.includes('messenger_worker_messages'));
-    expect(archiveLookup).toBeDefined();
+    expect(db.batches.some((batch) => batch.some((item) => item.sql.includes('messenger_worker_messages')))).toBe(true);
   });
 
   it('prefers a shipment-specific archive destination over client and organization defaults', async () => {
