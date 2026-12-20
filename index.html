@@ -110,7 +110,18 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Customs OS" />
     <!-- One canonical install target for every area of Customs OS. -->
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Choose the matching static manifest before the browser reads install metadata.
+      (() => {
+        const manifest = document.createElement('link');
+        manifest.id = 'app-manifest';
+        manifest.rel = 'manifest';
+        manifest.href = document.documentElement.dataset.theme === 'dark'
+          ? '/manifest-dark.webmanifest'
+          : '/manifest.webmanifest';
+        document.head.appendChild(manifest);
+      })();
+    </script>
     <link rel="icon" href="/icon.svg?v=20261014-line-brand" type="image/svg+xml" />
     <!-- iOS Home Screen icons must be PNG; keep a single canonical touch icon. -->
     <link rel="apple-touch-icon" sizes="180x180" href="/pwa/mobile-icon-180.png?v=20261018-single-pwa-v2" />
