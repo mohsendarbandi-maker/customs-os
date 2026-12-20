@@ -395,6 +395,8 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     const val=(key:string)=>String(merged[key]||'').trim();
     const ownerName=val('ownerName');
     const owner=ownerName?clients.find(client=>same(String(client.name||''),ownerName)):null;
+    const extractedTransportStatus=val('transportDocumentsStatus');
+    const extractedReleasePaymentStatus=val('releaseInvoicePaymentStatus');
     setForm(previous=>({
      ...previous,
      shippingLine:val('shippingLine')||previous.shippingLine,
@@ -412,8 +414,8 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      gross:val('gross')||previous.gross,
      status:statuses.some(item=>String(item[0])===val('currentStatus'))?val('currentStatus'):previous.status,
      location:val('currentLocation')||previous.location,
-     transportDocumentsStatus:val('transportDocumentsStatus')==='ready'||val('transportDocumentsStatus')==='not_ready'?val('transportDocumentsStatus'):previous.transportDocumentsStatus,
-     releaseInvoicePaymentStatus:val('releaseInvoicePaymentStatus')==='paid'||val('releaseInvoicePaymentStatus')==='unpaid'?val('releaseInvoicePaymentStatus'):previous.releaseInvoicePaymentStatus,
+     transportDocumentsStatus:extractedTransportStatus==='ready'||extractedTransportStatus==='not_ready'?extractedTransportStatus as 'ready'|'not_ready':previous.transportDocumentsStatus,
+     releaseInvoicePaymentStatus:extractedReleasePaymentStatus==='paid'||extractedReleasePaymentStatus==='unpaid'?extractedReleasePaymentStatus as 'paid'|'unpaid':previous.releaseInvoicePaymentStatus,
     }));
     setPendingDocuments(previous=>previous.map(item=>item.id===selectedDocument.id?{...item,extractedFields:merged}:item));
     const missingOwner=!!ownerName&&!owner;
