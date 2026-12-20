@@ -1,5 +1,7 @@
 export interface CloudflareAiFormField { key: string; label: string; options?: string[]; }
+export type CloudflareAiProvider = 'cloudflare' | 'grok' | 'openai' | 'gemini';
 export interface CloudflareAiRequest {
+  provider?: CloudflareAiProvider;
   query: string;
   pageContext?: string;
   document?: { data: string; mimeType: string; fileName: string };
@@ -23,10 +25,12 @@ export class CloudflareAiError extends Error {
     const messages: Record<string, string> = {
       UNAUTHORIZED: 'نشست ورود معتبر نیست؛ دوباره وارد شوید.',
       ORIGIN_FORBIDDEN: 'درخواست از مبدأ غیرمجاز ارسال شده است.',
-      AI_NOT_CONFIGURED: 'کلید Gemini در محیط Cloudflare تنظیم نشده است.',
-      AI_RATE_LIMITED: 'سهمیهٔ Gemini در حال حاضر در دسترس نیست؛ کمی بعد دوباره تلاش کنید.',
-      AI_PROVIDER_ERROR: 'سرویس Gemini پاسخ موفق نداد.',
-      AI_TIMEOUT: 'پاسخ Gemini بیش از حد طول کشید.',
+      AI_NOT_CONFIGURED: 'ارائه‌دهنده انتخاب‌شده در Cloudflare پیکربندی نشده است.',
+      AI_PROVIDER_INVALID: 'ارائه‌دهنده هوش مصنوعی معتبر نیست.',
+      AI_DOCUMENT_UNSUPPORTED: 'این ارائه‌دهنده PDF را مستقیم نمی‌پذیرد؛ برای PDF از Gemini یا OpenAI استفاده کنید.',
+      AI_RATE_LIMITED: 'سهمیهٔ ارائه‌دهنده در حال حاضر در دسترس نیست؛ کمی بعد دوباره تلاش کنید.',
+      AI_PROVIDER_ERROR: 'سرویس هوش مصنوعی پاسخ موفق نداد.',
+      AI_TIMEOUT: 'پاسخ هوش مصنوعی بیش از حد طول کشید.',
       AI_EMPTY_RESPONSE: 'مدل پاسخ متنی برنگرداند.',
       AI_INVALID_JSON: 'خروجی استخراج ساختار معتبری نداشت.',
       DOCUMENT_TOO_LARGE: 'حجم سند بیشتر از حد مجاز ۱۲ مگابایت است.',
@@ -45,6 +49,7 @@ export class CloudflareAiError extends Error {
 export async function generateWithCloudflareAi(input: CloudflareAiRequest): Promise<CloudflareAiResponse> {
   const body: Record<string, unknown> = {
     query: input.query,
+    provider: input.provider || 'cloudflare',
     page_context: input.pageContext || '',
   };
   if (input.extraction) {
@@ -56,6 +61,7 @@ export async function generateWithCloudflareAi(input: CloudflareAiRequest): Prom
   if (input.document) {
     body.document_data = input.document.data;
     body.document_mime_type = input.document.mimeType;
+    body.document_file_name = input.document.fileName;
   }
 
   let response: Response;
@@ -94,8 +100,8 @@ export async function generateWithCloudflareAi(input: CloudflareAiRequest): Prom
   return {
     answer: payload.answer,
     data: data as Record<string, string> | null,
-    provider: typeof payload.provider === 'string' ? payload.provider : 'Gemini',
-    model: typeof payload.model === 'string' ? payload.model : 'gemini-2.5-flash',
+    provider: typeof payload.provider === 'string' ? payload.provider : (input.provider || 'cloudflare'),
+    model: typeof payload.model === 'string' ? payload.model : 'configured-default',
     status: 'completed',
     context_loaded: false,
     persisted: false,
