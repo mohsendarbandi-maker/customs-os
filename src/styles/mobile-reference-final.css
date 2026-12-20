@@ -15,19 +15,14 @@
     --maritime-shadow: 0 12px 30px rgba(4,40,83,.14);
   }
 
-  .app-shell.is-touch-layout:not(.is-chat-route) {
-    background: linear-gradient(180deg,#06417e 0%,#0b74b7 29%,#dceeff 68%,#f5f9ff 100%) !important;
-  }
-  .app-shell.is-touch-layout .app-content {
-    padding: 0 12px var(--cos-tab-reserve) !important;
-  }
 
   /* 01 — Ocean dashboard: ship artwork, deep-blue greeting band and luminous cards. */
   .app-shell.is-touch-layout .customs-home {
     position: relative !important;
     isolation: isolate;
-    min-height: 100dvh !important;
-    overflow: hidden !important;
+    min-height: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
     color: #fff !important;
     background:
       url('/mobile-ocean-hero.svg') center top / 100% 290px no-repeat,
