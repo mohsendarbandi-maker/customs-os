@@ -43,7 +43,8 @@ describe('responsive tablet and phone shell', () => {
     expect(gridCss).toContain('grid-row: 3');
     expect(gridCss).toContain('min-height: 0 !important');
     expect(gridCss).toContain('overflow-y: auto !important');
-    expect(gridCss).toContain('touch-action: pan-y !important');
+    expect(gridCss).toContain('touch-action: pan-x pan-y !important');
+    expect(gridCss).toContain('.chat-message-area');
     expect(gridCss).toContain('-webkit-overflow-scrolling: touch !important');
     expect(dockTokens).toContain('--cos-tab-height: 52px;');
   });
