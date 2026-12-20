@@ -104,6 +104,9 @@ describe('two-mode day/night appearance', () => {
     }
     expect(context).toContain('removeLegacyAppearanceSettings');
     expect(context).toContain("localStorage.setItem(THEME_PREFERENCE_KEY, legacy)");
+    expect(context).toContain("localStorage.getItem('theme')");
+    expect(context).toContain("localStorage.removeItem('theme')");
+    expect(context).toContain("localStorage.removeItem(key)");
   });
 
   it('sets the first paint theme before React and keeps runtime browser chrome synchronized', () => {
