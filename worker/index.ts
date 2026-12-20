@@ -21,6 +21,7 @@ import { handleFileManagerApi } from './file-manager-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
 import { handleMessengerWorkerApi, handleMessengerWorkerWebhook } from './messenger-worker-gateway';
+import { handleAiApi } from './ai-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -37,6 +38,15 @@ export interface Env {
   CRON_MESSENGER_OUTBOX_ENABLED?: string;
   CRON_MESSENGER_DAILY_REPORT_ENABLED?: string;
   CRON_MESSENGER_ARCHIVE_ENABLED?: string;
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
+  AI_DEFAULT_PROVIDER?: string;
+  AI_DEFAULT_MODEL?: string;
+  AI_GROK_MODEL?: string;
+  AI_OPENAI_MODEL?: string;
+  AI_GEMINI_MODEL?: string;
+  XAI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  GEMINI_API_KEY?: string;
   [key: string]: unknown;
 }
 
@@ -364,6 +374,21 @@ export default {
       } catch (error) {
         console.error('[Pre-declaration D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'PRE_DECLARATION_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Shipment-document extraction uses the authenticated D1 session and in-memory AI processing.
+    // The original upload remains in the existing File Manager / Telegram archive flow.
+    if (url.pathname === '/api/ai') {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ error: 'AI_AUTH_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile || !profile.is_active) return json({ error: 'UNAUTHORIZED' }, 401);
+        return await handleAiApi(request, env);
+      } catch (error) {
+        console.error('[Cloudflare AI] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ error: 'AI_API_UNAVAILABLE' }, 503);
       }
     }
 
