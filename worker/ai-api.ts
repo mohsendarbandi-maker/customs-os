@@ -156,7 +156,7 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
   if (!['cloudflare', 'grok', 'openai', 'gemini'].includes(provider)) return json({ error: 'AI_PROVIDER_INVALID' }, 400);
   const schema = parseSchema(input);
   const prompt = promptFor(input, schema, extraction);
-  const model = provider === 'cloudflare' ? (env.AI_DEFAULT_MODEL || '@cf/meta/llama-3.2-11b-vision-instruct')
+  const model = provider === 'cloudflare' ? (env.AI_DEFAULT_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct')
     : provider === 'grok' ? (env.AI_GROK_MODEL || 'grok-2-vision-latest')
     : provider === 'openai' ? (env.AI_OPENAI_MODEL || 'gpt-4.1-mini')
     : (env.AI_GEMINI_MODEL || 'gemini-2.5-flash');
