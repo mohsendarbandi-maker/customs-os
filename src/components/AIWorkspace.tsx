@@ -299,7 +299,7 @@ export const AIWorkspace: React.FC<{ pageContext?: string }> = ({ pageContext = 
                 <span className="app-muted shrink-0">موتور هوش مصنوعی</span>
                 <select value={provider} onChange={event => setProvider(event.target.value as CloudflareAiProvider)}
                   disabled={busy} className="min-h-9 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2 text-xs">
-                  <option value="cloudflare">Cloudflare AI · Mistral Vision (رایگان)</option>
+                  <option value="cloudflare">Cloudflare AI · Mistral Vision (سهمیه رایگان روزانه)</option>
                   <option value="grok">Grok 4.7 · xAI</option>
                   <option value="openai">OpenAI · GPT-4.1 mini</option>
                   <option value="gemini">Google Gemini · 2.5 Flash</option>
