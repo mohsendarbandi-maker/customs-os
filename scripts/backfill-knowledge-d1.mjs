@@ -9,11 +9,13 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const DB = 'customs-os-production';
+const DB = process.env.CUSTOMS_D1_DATABASE;
+if (!DB) throw new Error('Set CUSTOMS_D1_DATABASE explicitly to the intended D1 database name.');
 const EXPECTED_CHUNKS = 1039;
 const PAGE_SIZE = 40;
 const APPLY = process.argv.includes('--apply');
 const ALLOW_COUNT_MISMATCH = process.argv.includes('--allow-count-mismatch');
+if (APPLY && !process.argv.includes('--confirm-write')) throw new Error('Refusing writes without the explicit --confirm-write acknowledgement.');
 
 function wrangler(args) {
   const r = spawnSync('npx', ['wrangler', 'd1', 'execute', DB, '--remote', '--json', ...args], {
@@ -93,9 +95,9 @@ async function main() {
       throw new Error(`Backfill blocked before writes: expected ${EXPECTED_CHUNKS} chunks but D1 contains ${sourceCount}. Reconcile the inventory or explicitly pass --allow-count-mismatch after review.`);
     }
     if (APPLY) {
-      for (let i = 0; i < statements.length; i += 5) {
+      for (let i = 0; i < statements.length; i += 20) {
         const file = join(temp, `batch-${i}.sql`);
-        await writeFile(file, statements.slice(i, i + 5).join('\n') + '\n', 'utf8');
+        await writeFile(file, statements.slice(i, i + 20).join('\n') + '\n', 'utf8');
         wrangler(['--file', file]);
       }
     }
