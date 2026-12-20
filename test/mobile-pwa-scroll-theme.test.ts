@@ -9,7 +9,7 @@ describe('Android PWA shared shell and two-mode appearance contract', () => {
   const appearance = read('../src/context/AppearanceContext.tsx');
   const worker = read('../src/sw.ts');
   const entry = read('../src/main.tsx');
-  const compactCss = css.replace(/\\s+/g, '');
+  const compactCss = css.replace(/\s+/g, '');
 
   it('selects the touch shell from viewport/display mode rather than pointer capability', () => {
     expect(shell).toContain("matchMedia('(display-mode: standalone)')");
