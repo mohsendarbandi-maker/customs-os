@@ -17,9 +17,6 @@
 html,body,#root{min-width:0;max-width:100%}
 html{background:var(--bg)}
 body{margin:0;background:var(--bg)!important;color:var(--text);font-family:Vazirmatn,IRANSansX,IRANSans,system-ui,sans-serif;font-size:16px;line-height:1.7}
-/* Legacy appearance attributes cannot reintroduce additional palettes. */
-:root[data-comfort],:root[data-density],:root[data-layout-preset],:root[data-visual-style]{--bg:#f1f4f8;--surface:#fff;--surface-2:#e8edf4;--surface-3:#dce4ee;--text:#111827;--text-muted:#465467;--border:#aab7c7;--primary:#075a9c}
-:root[data-theme="dark"][data-comfort],:root[data-theme="dark"][data-density],:root[data-theme="dark"][data-layout-preset],:root[data-theme="dark"][data-visual-style]{--bg:#202832;--surface:#293440;--surface-2:#344250;--surface-3:#405163;--text:#f7f9fc;--text-muted:#c4cfdb;--border:#718196;--primary:#83c5ff}
 html:has(.app-shell.is-touch-layout),body:has(.app-shell.is-touch-layout),#root:has(.app-shell.is-touch-layout){width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;overscroll-behavior:none!important}
  .app-shell.is-touch-layout{position:relative!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:calc(62px + env(safe-area-inset-top,0px)) minmax(0,1fr) calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px))!important;width:100%!important;height:100vh!important;height:100dvh!important;min-height:0!important;max-height:none!important;overflow:hidden!important;overscroll-behavior:none;isolation:isolate}
  .app-shell.is-touch-layout>.native-system-status{display:none!important}
