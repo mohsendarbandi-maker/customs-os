@@ -45,7 +45,7 @@ describe('native unified viewport shell', () => {
     expect(grid).toContain('.app-content');
     expect(grid).toContain('.future-route-stage');
     expect(grid).toContain('overflow-y: auto !important');
-    expect(grid).toContain('touch-action: pan-y !important');
+    expect(grid).toContain('touch-action: pan-x pan-y !important');
   });
 
   it('does not use a portal for global tabs or hide the dock in chat', () => {
