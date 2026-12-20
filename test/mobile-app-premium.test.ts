@@ -11,6 +11,7 @@ const chat = read('src/features/chat/ChatPage.tsx');
 const shipments = read('src/components/LatestShipmentStatuses.tsx');
 const showcase = read('src/pages/ShipmentShowcasePage.tsx');
 const worker = read('worker/index.ts');
+const shellGrid = read('src/styles/app-shell-grid.css');
 const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
 
 describe('premium native mobile workspace', () => {
@@ -23,7 +24,8 @@ describe('premium native mobile workspace', () => {
   it('keeps the chat composer above the keyboard and away from the global dock', () => {
     expect(chat).toContain('data-chat-selected={selectedId?\'true\':\'false\'}');
     expect(css).not.toContain('.app-mobile-dock');
-    expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
+    expect(shellGrid).toContain('.app-mobile-dock.native-bottom-tabs');
+    expect(shellGrid).toContain('grid-row: 3');
     expect(canonicalDock).toContain('--cos-tab-safe-area: env(safe-area-inset-bottom, 0px);');
     expect(css).toContain('.chat-composer textarea');
     expect(css).toContain('env(safe-area-inset-bottom)');
@@ -60,7 +62,8 @@ describe('premium native mobile workspace', () => {
   });
 
   it('keeps the mobile host on the app shell and honors the dedicated hostname', () => {
-    expect(shell).toContain("window.location.hostname.toLowerCase() === 'mobile.darbandicommercial.ir'");
+    expect(shell).toContain("const host = window.location.hostname.toLowerCase()");
+    expect(shell).toContain("host === 'mobile.darbandicommercial.ir'");
     expect(worker).toContain("url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir'");
     expect(worker).toContain('X-Customs-OS-Build');
   });
