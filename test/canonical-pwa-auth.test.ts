@@ -73,7 +73,7 @@ describe('one canonical Customs OS PWA', () => {
     expect(manifest.start_url).toBe('/');
     expect(manifest.scope).toBe('/');
     expect(manifest.display).toBe('standalone');
-    expect(manifest.theme_color).toBe('#0A4D8C');
+    expect(manifest.theme_color).toBe('#F5F7FA');
     expect(manifest.icons.some((icon) => icon.sizes === '180x180' && icon.type === 'image/png')).toBe(true);
     expect(manifest.icons.some((icon) => icon.sizes === '192x192' && icon.type === 'image/png')).toBe(true);
     expect(manifest.icons.some((icon) => icon.sizes === '512x512' && icon.type === 'image/png')).toBe(true);
