@@ -38,7 +38,7 @@ describe('reference-led ocean mobile redesign', () => {
     expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
     expect(referenceCss).toContain('.reminders-app-standalone');
     expect(referenceCss).toContain('.chat-standalone');
-    expect(referenceCss).toContain('.visual-theme-options');
+    expect(referenceCss).not.toContain('.visual-theme-options');
     expect(referenceCss).toContain('.shipment-detail-page');
     expect(shipment).toContain('className="shipment-mobile-stepper"');
     expect(shipment).toContain('اطلاعات پایه');
