@@ -31,11 +31,17 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).toContain("تاریخ ثبت سفارش: '+v('regDate')");
   expect(source).toContain('billOfLading:previous.billOfLading||s.bill_of_lading_no||');
  });
- it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and runs local OCR',()=>{
+ it('downloads Telegram-archived binaries through the D1-authenticated Worker endpoint and analyzes them with Cloudflare AI',()=>{
   expect(source).toContain('const processDocs=docs.filter(d=>Boolean(d.file_asset_id))');
   expect(source).toContain("'/api/files/'+encodeURIComponent(d.file_asset_id)+'/download'");
-  expect(source).toContain('extractDocumentText(file,setStatus)');
-  expect(source).toContain('parsePreDeclarationDocumentText(documentText)');
+  expect(source).toContain("fetch('/api/ai'");
+  expect(source).toContain("credentials:'same-origin'");
+  expect(source).toContain('provider:aiProvider');
+  expect(source).toContain('formSchema:schema');
+  expect(source).toContain('pdfjsLib.getDocument');
+  expect(source).toContain('pageBatch.length===6');
+  expect(source).toContain('document_images:pageBatch');
+  expect(source).not.toContain('extractDocumentText(file,setStatus)');
   expect(source).not.toContain('ai-assistant');
   expect(source).not.toContain('supabase.storage');
  });
