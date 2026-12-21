@@ -139,8 +139,13 @@ const extractAll=async()=>{
    }
    const blob=await fileResponse.blob();
    if(blob.size<=0||blob.size>20*1024*1024)throw new Error('حجم سند باید بین صفر تا ۲۰ مگابایت باشد.');
-   const mime=(blob.type||d.mime_type||((d.original_file_name||d.document_name).toLowerCase().endsWith('.pdf')?'application/pdf':'')).toLowerCase();
-   const file=new File([blob],d.original_file_name||d.document_name,{type:mime});
+   const fileName=d.original_file_name||d.document_name;
+   const supportedMimes=['application/pdf','image/jpeg','image/png','image/webp'];
+   const declaredMime=String(d.mime_type||'').toLowerCase();
+   const blobMime=String(blob.type||'').toLowerCase();
+   const extensionMime=fileName.toLowerCase().endsWith('.pdf')?'application/pdf':/\.jpe?g$/i.test(fileName)?'image/jpeg':fileName.toLowerCase().endsWith('.png')?'image/png':fileName.toLowerCase().endsWith('.webp')?'image/webp':'';
+   const mime=supportedMimes.includes(declaredMime)?declaredMime:supportedMimes.includes(blobMime)?blobMime:extensionMime;
+   const file=new File([blob],fileName,{type:mime});
    const parsed:V={...blank};
    const conflicts=new Set<string>();
    const summaries:string[]=[];
