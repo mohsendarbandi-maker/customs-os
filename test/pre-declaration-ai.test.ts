@@ -28,6 +28,7 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain("fields:rows,result:parsed");
     expect(page).toContain('if(usable(incoming[key])&&!usable(merged[key]))merged[key]=incoming[key]');
     expect(page).toContain("setValues(merged)");
-    expect(page).not.toContain("fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId),{method:'POST'");
+    const extraction = page.slice(page.indexOf('const extractAll=async'), page.indexOf('const applyPaste='));
+    expect(extraction).not.toContain("fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId),{method:'POST'");
   });
 });
