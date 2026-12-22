@@ -45,6 +45,14 @@ class FakeD1 implements PdfRecognitionDatabase {
         source_mime_type, sample_hash, page_count, features_json, created_by, created_at, updated_at, deleted_at: null });
       return { meta: { changes: 1 } };
     }
+    if (sql.includes('UPDATE pdf_document_recognition_samples SET sample_name=?')) {
+      const row = this.rows.find(item => item.id === values[6] && item.organization_id === values[7] && item.deleted_at == null);
+      if (row) {
+        [row.sample_name, row.source_filename, row.source_mime_type, row.page_count, row.features_json, row.updated_at] = values.slice(0, 6);
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 0 } };
+    }
     if (sql.includes('UPDATE pdf_document_recognition_samples SET deleted_at=?')) {
       const row = this.rows.find(item => item.id === values[2] && item.organization_id === values[3] && item.deleted_at == null);
       if (row) { row.deleted_at = values[0]; row.updated_at = values[1]; return { meta: { changes: 1 } }; }
@@ -87,9 +95,17 @@ describe('PDF recognition D1 API', () => {
   it('returns the existing row for an identical document sample without duplicating it', async () => {
     const db = new FakeD1();
     await handlePdfRecognitionApi(request('POST', sample), db, url, profile);
-    const second = await handlePdfRecognitionApi(request('POST', sample), db, url, profile);
+    const revisedSample = {
+      ...sample,
+      sampleName: 'نمونه بارنامه اصلاح‌شده',
+      features: { version: 2, extractionProfile: { stage: 'shipment', fields: ['billOfLading', 'vesselName', 'voyageNo'] } },
+    };
+    const second = await handlePdfRecognitionApi(request('POST', revisedSample), db, url, profile);
     const body = await second.json() as any;
     expect(body.duplicate).toBe(true);
+    expect(body.updated).toBe(true);
+    expect(body.item.sample_name).toBe('نمونه بارنامه اصلاح‌شده');
+    expect(body.item.features.extractionProfile.fields).toContain('voyageNo');
     expect(db.rows).toHaveLength(1);
   });
   it('soft-deletes a sample without physically removing its history', async () => {
