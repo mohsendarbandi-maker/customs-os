@@ -190,6 +190,7 @@ export const PdfStudioPage: React.FC = () => {
   const [sampleFile, setSampleFile] = useState<File | null>(null);
   const [sampleDocumentType, setSampleDocumentType] = useState('warehouse_receipt');
   const [sampleMaskTerms, setSampleMaskTerms] = useState('');
+  const [sampleMaskingReviewed, setSampleMaskingReviewed] = useState(false);
   const [sampleFieldMappings, setSampleFieldMappings] = useState<DraftRecognitionMapping[]>([]);
   const [sampleMapField, setSampleMapField] = useState('warehouseReceiptNo');
   const [sampleMapPage, setSampleMapPage] = useState('1');
@@ -1332,6 +1333,7 @@ export const PdfStudioPage: React.FC = () => {
     if (!sampleFile) return setError('ابتدا یک PDF نمونه انتخاب کنید.');
     if (!RECOGNITION_DOC_TYPES.some(item => item.value === sampleDocumentType)) return setError('نوع سند نمونه معتبر نیست.');
     if (!sampleFieldMappings.length) return setError('حداقل یک فیلد را به صفحه و محل آن در نمونه وصل کن.');
+    if (!sampleMaskingReviewed) return setError('پس از بررسی پیش‌نمایش، پوشاندن نام‌ها، مبالغ و شناسه‌ها را تأیید کن.');
     setTrainingBusy(true);
     setTrainingProgress('آماده‌سازی نمونه در همین دستگاه…');
     setError('');
@@ -1402,7 +1404,7 @@ export const PdfStudioPage: React.FC = () => {
         body: JSON.stringify({
           documentType: sampleDocumentType, pageCount: samplePageCount,
           sourceMimeType: sampleFile.type || (/\\.png$/i.test(sampleFile.name) ? 'image/png' : /\\.jpe?g$/i.test(sampleFile.name) ? 'image/jpeg' : 'application/pdf'),
-          maskingApplied: true, maskTerms,
+          maskingApplied: true, maskingReviewed: sampleMaskingReviewed, maskTerms,
           features: { version: 1, featureSource: 'anonymized-text-and-layout', pages: anonymizedPages },
           fieldMappings: sampleFieldMappings.map(({ field_key, page_number, x, y, width, height }) => ({
             fieldKey: field_key, pageNumber: page_number, x, y, width, height,
@@ -1428,6 +1430,7 @@ export const PdfStudioPage: React.FC = () => {
       const documentTypeLabel = RECOGNITION_DOC_TYPES.find(item => item.value === sampleDocumentType)?.label || sampleDocumentType;
       setStatus('نمونه ناشناس «' + documentTypeLabel + '» در D1 ذخیره شد؛ فایل اصلی و نام آن ارسال نشد. ویژگی‌های حساس نیز قبل از ذخیره پوشانده شدند.');
       setSampleFieldMappings([]);
+      setSampleMaskingReviewed(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'تحلیل یا ذخیره نمونه ناموفق بود.');
     } finally {
@@ -2021,6 +2024,10 @@ export const PdfStudioPage: React.FC = () => {
                   <label className="block text-xs font-bold">اطلاعاتی که باید حتماً پوشانده شوند</label>
                   <input value={sampleMaskTerms} onChange={(event) => setSampleMaskTerms(event.target.value)} placeholder="نام شخص، شرکت، مبلغ یا شناسه اختصاصی را با ویرگول جدا کن" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
                   <p className="text-[10px] leading-5 text-emerald-600">پوشاندن اجباری است؛ اعداد چندرقمی، تلفن، ایمیل و تاریخ‌ها نیز خودکار حذف می‌شوند. نام فایل اصلی و نام دلخواه نمونه ذخیره نمی‌شود.</p>
+                  <label className="mt-2 flex items-start gap-2 rounded-lg border border-emerald-600/30 bg-emerald-600/5 p-2 text-[10px] leading-5">
+                    <input type="checkbox" checked={sampleMaskingReviewed} onChange={event => setSampleMaskingReviewed(event.target.checked)} className="mt-1"/>
+                    <span>پیش‌نمایش نمونه را بررسی کرده‌ام و مطمئنم نام اشخاص/شرکت‌ها، مبالغ و شناسه‌های اختصاصی پوشانده شده‌اند.</span>
+                  </label>
                 </div>
               </div>
               <section className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
