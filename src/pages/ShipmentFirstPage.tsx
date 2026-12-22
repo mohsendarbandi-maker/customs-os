@@ -198,7 +198,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    const inferredType=/(?:بارنامه|bill[\s_-]*of[\s_-]*lading|\bB\.?L\.?\b)/i.test(file.name)?'BILL_OF_LADING':'OTHER';
    const pending:PendingShipmentDocument={id,name:file.name,displayName:buildShipmentDocumentDisplayName(inferredType,file.name),documentType:inferredType,tags:[],operationSections:[],mimeType:mime,sizeBytes:file.size,pageCount:1,file,previewUrl,uploadStatus:'uploading',uploadedBy:profile?.id||''};
    setPendingDocuments(previous=>[...previous,pending]);
-   setSelectedBillOfLadingId(previous=>previous||id);
+   if(inferredType==='BILL_OF_LADING')setSelectedBillOfLadingId(previous=>previous||id);
    setPreviewBillOfLadingId(id);
    setPreviewBillOfLadingUrl(previewUrl);
    setMessage(inferredType==='BILL_OF_LADING'?'بارنامه از نام فایل شناسایی شد؛ ذخیرهٔ امن آغاز و استخراج خودکار آماده می‌شود.':'فایل فوراً انتخاب شد؛ نام نمایشی و نوع سند را کنترل کن. ذخیرهٔ امن در پس‌زمینه آغاز شده است.');
