@@ -94,7 +94,7 @@ const extractAll=async()=>{
  const processDocs=docs.filter(d=>Boolean(d.file_asset_id));
  if(!processDocs.length)return setStatus('برای این محموله هنوز هیچ فایل قابل‌دریافتی در آرشیو تلگرام وجود ندارد. اسناد بدون نسخهٔ آرشیوی باید ابتدا به تلگرام منتقل شوند.');
  if(!profile?.organization_id)return setStatus('سازمان کاربر مشخص نیست.');
- setBusy(true);setRegistered(false);setStatus('در حال آماده‌سازی اسناد قبض انبار برای تحلیل هوش مصنوعی Cloudflare…');
+ setBusy(true);setRegistered(false);setDateWarnings({});setStatus('در حال آماده‌سازی اسناد قبض انبار برای تحلیل هوش مصنوعی Cloudflare…');
  const usable=(value:unknown)=>{const s=String(value??'').trim();return !!s&&!/^x{2,}$/i.test(s)&&s!=='—'&&s!=='-'};
  const schema=fields.map(([key,label])=>({key,label,...(key==='vesselType'?{options:['ایرانی','خارجی']}: {})}));
  const requestAi=async(payload:Record<string,unknown>)=>{
