@@ -214,7 +214,7 @@ const verifyFieldEvidence=async(db:PreDeclarationD1Database,request:Request,prof
   .bind(verificationStatus,confirmedValue,profile.id,now,now,evidenceId,profile.organization_id,shipmentId).run();
  if((updated.meta?.changes??0)!==1)return fail('FIELD_EVIDENCE_NOT_PENDING',409);
  await db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)')
-  .bind(crypto.randomUUID(),profile.organization_id,profile.id,action,'declaration_field_evidence',evidenceId,JSON.stringify({shipment_id:shipmentId,field_key:evidence.field_key,verification_status:verificationStatus,confirmed_value:confirmedValue}),request.headers.get('cf-ray')||crypto.randomUUID()).run();
+  .bind(crypto.randomUUID(),profile.organization_id,profile.id,'update','declaration_field_evidence',evidenceId,JSON.stringify({shipment_id:shipmentId,field_key:evidence.field_key,verification_status:verificationStatus,verification_action:action,confirmed_value:confirmedValue}),request.headers.get('cf-ray')||crypto.randomUUID()).run();
  return json({ok:true,saved:true,evidence:{id:evidenceId,field_key:evidence.field_key,extracted_value:evidence.extracted_value,verification_status:verificationStatus,confirmed_value:confirmedValue,confirmed_by:profile.id,confirmed_at:now}});
 };
 const DOCUMENT_TYPES=new Set(['OTHER','PROFORMA_INVOICE','COMMERCIAL_INVOICE','PACKING_LIST','BILL_OF_LADING','DELIVERY_ORDER','WAREHOUSE_RECEIPT','IMPORT_LICENSE','CERTIFICATE_OF_ORIGIN','INSPECTION_CERTIFICATE','INSURANCE_POLICY','SATA_PAYMENT_DOC','TECHNICAL_SPEC_CATALOG','POWER_OF_ATTORNEY','CUSTOMS_DECLARATION_PRINT']);
