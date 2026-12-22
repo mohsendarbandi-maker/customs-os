@@ -343,29 +343,33 @@ export const PdfStudioPage: React.FC = () => {
         let previewDocument: any = null;
         try {
           previewDocument = previewBytes
-            ? await getDocument({ data: previewBytes }).promise
-            : await getDocument({ url: previewUrl! }).promise;
+            ? await getDocument({ data: previewBytes, disableAutoFetch: true, disableStream: true, rangeChunkSize: 64 * 1024, canvasMaxAreaInBytes: 16 * 1024 * 1024, isOffscreenCanvasSupported: false, useWasm: false, disableFontFace: true, useSystemFonts: true }).promise
+            : await getDocument({ url: previewUrl!, disableAutoFetch: true, disableStream: true, rangeChunkSize: 64 * 1024, canvasMaxAreaInBytes: 16 * 1024 * 1024, isOffscreenCanvasSupported: false, useWasm: false, disableFontFace: true, useSystemFonts: true }).promise;
           const id = 'pdf-' + crypto.randomUUID();
           const nextPages: PageItem[] = [];
           for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1) {
             const page = await previewDocument.getPage(pageNumber);
             // Large PDFs can contain hundreds of pages. Reduce thumbnail raster memory
             // proportionally while keeping every page selectable and in the same order.
-            const previewScale = file.size >= 64 * 1024 * 1024 || previewDocument.numPages > 300
-              ? 0.10
-              : file.size >= 20 * 1024 * 1024 || previewDocument.numPages > 100
-                ? 0.14
-                : 0.22;
+            const maxThumbnailEdge = file.size >= 20 * 1024 * 1024 || previewDocument.numPages > 100 ? 144 : 192;
+            const unitViewport = page.getViewport({ scale: 1 });
+            const previewScale = Math.min(0.22, maxThumbnailEdge / Math.max(unitViewport.width, unitViewport.height));
             const viewport = page.getViewport({ scale: previewScale });
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.ceil(viewport.width));
             canvas.height = Math.max(1, Math.ceil(viewport.height));
             const context = canvas.getContext('2d');
             if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحه وجود ندارد.');
-            await page.render({ canvasContext: context, viewport }).promise;
+            try {
+              await page.render({ canvasContext: context, viewport }).promise;
+            } catch (renderError) {
+              canvas.width = 1;
+              canvas.height = 1;
+              page.cleanup();
+              throw renderError;
+            }
             let pageText = '';
             let pageFeatures: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
-            const unitViewport = page.getViewport({ scale: 1 });
             const pageArea = unitViewport.width * unitViewport.height;
             try {
               const textContent = await page.getTextContent();
@@ -375,11 +379,16 @@ export const PdfStudioPage: React.FC = () => {
               // Image-only or unusual pages fall back to the source filename; do not block import.
             }
             const recognized = pageFeatures.tokens.length ? recognizeDocumentPage(pageFeatures, recognitionSamples) : null;
+            const thumbnailBlob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+              (blob) => blob ? resolve(blob) : reject(new Error('ساخت تصویر بندانگشتی صفحه ناموفق بود.')),
+              'image/jpeg', 0.48,
+            ));
+            const thumbnailUrl = URL.createObjectURL(thumbnailBlob);
             nextPages.push({
               id: id + '-page-' + pageNumber,
               documentId: id,
               pageIndex: pageNumber - 1,
-              thumbnail: canvas.toDataURL('image/jpeg', previewScale <= 0.10 ? 0.42 : previewScale <= 0.14 ? 0.5 : 0.62),
+              thumbnail: thumbnailUrl,
               rotation: 0,
               selected: false,
               label: recognized && recognized.confidence >= 0.2
@@ -391,6 +400,7 @@ export const PdfStudioPage: React.FC = () => {
             canvas.width = 1;
             canvas.height = 1;
             page.cleanup();
+            if (pageNumber % 3 === 0) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
           }
           sourcePdfs.current.set(id, { file: sourceFile });
           setDocuments((previous) => [...previous, { id, file, pageCount: previewDocument.numPages, hasProtectedFeatures, convertedFromImage: isImage }]);
@@ -1518,7 +1528,7 @@ export const PdfStudioPage: React.FC = () => {
                       className={'group overflow-hidden rounded-xl border p-2 transition ' + (page.selected ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30' : 'border-[var(--border)] bg-[var(--surface-2)]')}>
                       <button type="button" onClick={() => toggleSelection(page.id)} className="block w-full text-right" aria-pressed={page.selected}>
                         <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-lg bg-white">
-                          <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/>
+                          <img src={page.thumbnail} loading="lazy" decoding="async" alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/>
                           <span className="absolute bottom-1 left-1 rounded-md bg-slate-950/80 px-2 py-1 text-[10px] text-white">صفحه اصلی {page.pageIndex + 1}</span>
                           {page.selected && <span className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-white"><Check size={14}/></span>}
                         </div>
