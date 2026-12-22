@@ -5,13 +5,24 @@ export type DocumentPageFeatures = {
   numericShapes: string[];
   textLength: number;
 };
+export type RecognitionTargetField = {
+  key: string;
+  label: string;
+  stage: 'shipment' | 'pre_declaration';
+  source_hint?: string;
+};
 export type RecognitionSample = {
   id: string;
   document_type: string;
   sample_name: string;
   source_filename: string;
   page_count: number;
-  features: { version?: number; pages?: DocumentPageFeatures[] };
+  features: {
+    version?: number;
+    pages?: DocumentPageFeatures[];
+    documentTypeCode?: string;
+    targetFields?: RecognitionTargetField[];
+  };
   created_at?: string;
 };
 
