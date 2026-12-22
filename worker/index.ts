@@ -1011,7 +1011,26 @@ export default {
     if (url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir') {
       assetBase.hostname = 'darbandicommercial.ir';
     }
-    const assetRequest = new Request(assetBase, request);
+    const isMobileStaticAssetRequest =
+      url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir' &&
+      isStaticAsset &&
+      ['GET', 'HEAD'].includes(request.method);
+    let assetRequest: Request;
+    if (isMobileStaticAssetRequest) {
+      // The URL is intentionally remapped to the primary origin above. Do not
+      // forward the incoming mobile Host header into ASSETS.fetch: it overrides
+      // that canonical host at the static-asset router and can trigger the SPA
+      // HTML fallback for a real fingerprinted JS/CSS file.
+      const assetHeaders = new Headers(request.headers);
+      assetHeaders.delete('host');
+      assetRequest = new Request(assetBase.toString(), {
+        method: request.method,
+        headers: assetHeaders,
+        redirect: request.redirect,
+      });
+    } else {
+      assetRequest = new Request(assetBase, request);
+    }
     const htmlAssetUrl = new URL('/__builds/' + encodeURIComponent(BUILD_SIGNATURE) + '/index.html', assetBase);
     let response = isHtmlNavigation
       ? await env.ASSETS.fetch(htmlAssetUrl)
