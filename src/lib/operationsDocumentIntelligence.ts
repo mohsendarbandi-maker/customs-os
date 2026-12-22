@@ -65,7 +65,7 @@ export const buildShipmentDocumentDisplayName = (
 };
 
 export const getDocumentExtractionProfile = (
-  samples: Array<{ document_type: string; features?: Record<string, unknown> }>,
+  samples: Array<{ document_type: string; features?: { extractionProfile?: unknown } }>,
   documentType: string,
   stage: DocumentExtractionStage,
 ) => {
