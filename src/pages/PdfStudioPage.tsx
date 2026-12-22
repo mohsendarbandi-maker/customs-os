@@ -7,6 +7,7 @@ import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib
 import { PDFDocument, degrees } from 'pdf-lib';
 import { createWorker } from 'tesseract.js';
 import { supabase } from '../lib/supabase';
+import { OPERATIONS_DOCUMENT_FIELDS, OPERATIONS_DOCUMENT_INTELLIGENCE_ENABLED } from '../lib/operationsDocumentIntelligence';
 import { useAuth } from '../context/AuthContext';
 import { downloadTelegramArchivedFile } from '../lib/fileManager';
 import { PDF_STUDIO_PRESETS, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from '../lib/pdfStudioUtils';
@@ -163,6 +164,9 @@ export const PdfStudioPage: React.FC = () => {
   const [sampleFile, setSampleFile] = useState<File | null>(null);
   const [sampleDocumentType, setSampleDocumentType] = useState('اظهارنامه');
   const [sampleDisplayName, setSampleDisplayName] = useState('');
+  const [sampleTargetStage, setSampleTargetStage] = useState<'shipment' | 'preDeclaration'>('preDeclaration');
+  const [sampleTargetFields, setSampleTargetFields] = useState<string[]>([]);
+  const [sampleInstructions, setSampleInstructions] = useState('');
   const [trainingBusy, setTrainingBusy] = useState(false);
   const [trainingProgress, setTrainingProgress] = useState('');
   const [recognitionProgress, setRecognitionProgress] = useState('');
@@ -448,12 +452,12 @@ export const PdfStudioPage: React.FC = () => {
     }
     setRecognitionLoading(true);
     try {
-      const { data, error: samplesError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .eq('organization_id', organizationId)
-        .order('created_at', { ascending: false });
-      if (samplesError) throw samplesError;
-      setRecognitionSamples((data || []) as RecognitionSample[]);
+      const response = await fetch('/api/pdf-studio/recognition-samples', {
+        credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; items?: RecognitionSample[] };
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص از Cloudflare D1 ناموفق بود.');
+      setRecognitionSamples((payload.items || []) as RecognitionSample[]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'دریافت الگوهای تشخیص ناموفق بود.');
     } finally {
@@ -1339,37 +1343,40 @@ export const PdfStudioPage: React.FC = () => {
       }
       const digest = await crypto.subtle.digest('SHA-256', sourceBytes);
       const sampleHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) throw new Error('نشست معتبر نیست؛ دوباره وارد سامانه شوید.');
       const sampleName = sampleDisplayName.trim() || sampleFile.name;
-      const sampleRecord = {
-        organization_id: organizationId,
-        document_type: sampleDocumentType.trim(),
-        sample_name: sampleName,
-        source_filename: sampleFile.name,
-        source_mime_type: sampleFile.type || 'application/pdf',
-        sample_hash: sampleHash,
-        page_count: samplePageCount,
-        features: { version: 1, featureSource: 'local-text-and-ocr', pages: pageFeatures },
-        created_by: authData.user.id,
+      const extractionProfile = {
+        stage: sampleTargetStage,
+        fields: sampleTargetFields,
+        instructions: sampleInstructions.trim().slice(0, 1200),
       };
-      const { data, error: saveError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .insert(sampleRecord)
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .single();
-      if (saveError && saveError.code !== '23505') throw saveError;
-      let resultSample = data as RecognitionSample | null;
-      if (saveError?.code === '23505') {
-        const { data: existing, error: existingError } = await (supabase as any).from('pdf_document_recognition_samples')
-          .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-          .eq('organization_id', organizationId)
-          .eq('document_type', sampleDocumentType.trim())
-          .eq('sample_hash', sampleHash)
-          .single();
-        if (existingError) throw existingError;
-        resultSample = existing as RecognitionSample;
+      const sampleRecord = {
+        documentType: sampleDocumentType.trim(),
+        sampleName,
+        sourceFilename: sampleFile.name,
+        sourceMimeType: sampleFile.type || 'application/pdf',
+        sampleHash,
+        pageCount: samplePageCount,
+        features: {
+          version: 2,
+          featureSource: 'local-text-and-ocr',
+          pages: pageFeatures,
+          extractionProfile,
+        },
+      };
+      const saveResponse = await fetch('/api/pdf-studio/recognition-samples', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(sampleRecord),
+      });
+      const savePayload = await saveResponse.json().catch(() => ({})) as {
+        ok?: boolean; error?: string; duplicate?: boolean; item?: RecognitionSample;
+      };
+      if (!saveResponse.ok || !savePayload.ok || !savePayload.item) {
+        throw new Error(savePayload.error || 'ذخیره الگوی تشخیص در Cloudflare D1 ناموفق بود.');
       }
-      if (!resultSample) throw new Error('نمونه ذخیره نشد.');
+      const resultSample = savePayload.item as RecognitionSample;
       const savedSample = resultSample;
       setRecognitionSamples((previous) => [savedSample!, ...previous.filter((item) => item.id !== savedSample!.id)]);
       setPages((previous) => previous.map((page) => {
@@ -1378,8 +1385,9 @@ export const PdfStudioPage: React.FC = () => {
           ? { ...page, label: match.documentType }
           : page;
       }));
-      setStatus('نمونه «' + sampleName + '» به الگوی «' + sampleDocumentType.trim() + '» اضافه شد. فقط ویژگی‌های متن و چیدمان ذخیره شدند؛ فایل نمونه روی سرور بارگذاری نشد.');
+      setStatus('نمونه «' + sampleName + '» در Cloudflare D1 ثبت شد و به ' + extractionProfile.fields.length + ' فیلد مرحله ' + (sampleTargetStage === 'shipment' ? '۱' : '۲') + ' متصل شد. باینری فایل فقط در همین دستگاه پردازش شد و روی سرور ذخیره نشد.' + (savePayload.duplicate ? ' نمونه تکراری بود؛ رکورد قبلی حفظ شد.' : ''));
       setSampleDisplayName('');
+      setSampleInstructions('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'تحلیل یا ذخیره نمونه ناموفق بود.');
     } finally {
@@ -1496,11 +1504,13 @@ export const PdfStudioPage: React.FC = () => {
     if (!window.confirm('الگوی «' + sample.document_type + '» حذف شود؟ فایل اصلی نمونه در هیچ‌جا ذخیره نشده است.')) return;
     setRecognitionLoading(true);
     try {
-      const { error: deleteError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .delete().eq('id', sample.id).eq('organization_id', organizationId);
-      if (deleteError) throw deleteError;
+      const response = await fetch('/api/pdf-studio/recognition-samples/' + encodeURIComponent(sample.id), {
+        method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'غیرفعال‌سازی الگوی تشخیص در D1 ناموفق بود.');
       setRecognitionSamples((previous) => previous.filter((item) => item.id !== sample.id));
-      setStatus('الگوی تشخیص حذف شد.');
+      setStatus('الگوی تشخیص در D1 غیرفعال شد؛ رکورد فیزیکی حذف نشد.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'حذف الگو ناموفق بود.');
     } finally {
@@ -1964,15 +1974,34 @@ export const PdfStudioPage: React.FC = () => {
                   <input value={sampleDocumentType} onChange={(event) => setSampleDocumentType(event.target.value)} placeholder="مثلاً قبض انبار پشت" className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
                   <label className="block text-xs font-bold">نام قابل نمایش نمونه (اختیاری)</label>
                   <input value={sampleDisplayName} onChange={(event) => setSampleDisplayName(event.target.value)} placeholder="مثلاً قبض انبار شرکت الف" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
+                  <label className="block text-xs font-bold">این سند داده‌های کدام مرحله را تأمین می‌کند؟</label>
+                  <select value={sampleTargetStage} onChange={(event) => { setSampleTargetStage(event.target.value as 'shipment' | 'preDeclaration'); setSampleTargetFields([]); }} className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm">
+                    <option value="shipment">مرحله ۱ · شروع عملیات / بارنامه</option>
+                    <option value="preDeclaration">مرحله ۲ · قبض انبار و پیش‌اظهار</option>
+                  </select>
                 </div>
               </div>
+              <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                <div className="mb-2 text-xs font-bold">فیلدهایی که باید از این نوع سند استخراج شوند</div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {OPERATIONS_DOCUMENT_FIELDS[sampleTargetStage].map(([key, label]) => (
+                    <label key={key} className="inline-flex items-center gap-2 text-xs">
+                      <input type="checkbox" checked={sampleTargetFields.includes(key)} onChange={(event) => setSampleTargetFields(previous => event.target.checked ? [...new Set([...previous, key])] : previous.filter(item => item !== key))}/>
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <label className="mt-3 block text-xs font-bold">توضیح اختصاصی برای این سند (اختیاری)</label>
+                <textarea value={sampleInstructions} onChange={(event) => setSampleInstructions(event.target.value)} rows={2} maxLength={1200} placeholder="مثلاً وزن خالص را از قسمت Net Weight بخوان، نه Gross Weight." className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-xs"/>
+              </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => void analyzeAndSaveSample()} disabled={!sampleFile || trainingBusy || busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white disabled:opacity-40">
+                <button type="button" onClick={() => void analyzeAndSaveSample()} disabled={!sampleFile || trainingBusy || busy || sampleTargetFields.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white disabled:opacity-40">
                   {trainingBusy ? <Loader2 className="animate-spin" size={15}/> : <Sparkles size={15}/>}
                   تحلیل و ذخیره الگوی تشخیص
                 </button>
                 {trainingProgress && <span className="text-xs text-[var(--muted)]">{trainingProgress}</span>}
               </div>
+              {!OPERATIONS_DOCUMENT_INTELLIGENCE_ENABLED && <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-[11px] leading-5 text-amber-600">اتصال خودکار نقشهٔ فیلدها به عملیات فعلاً خاموش است؛ VITE_OPERATIONS_DOCUMENT_INTELLIGENCE_V2 باید صریحاً فعال شود. ذخیرهٔ نمونه‌ها در D1 و مدیریت کتابخانه مستقل از این پرچم انجام می‌شود.</p>}
               <p className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[11px] leading-5 text-[var(--muted)]">
                 فایل نمونه روی دستگاه پردازش می‌شود. اگر PDF اسکن‌شده باشد، OCR فارسی و انگلیسی در مرورگر اجرا می‌شود؛ فقط ویژگی‌های استخراج‌شده و مختصات نسبی کلمات در فضای خصوصی سازمان ذخیره می‌شوند، نه خود PDF و نه تصویر صفحات.
               </p>
