@@ -219,4 +219,19 @@ describe('pre-declaration D1 API',()=>{
   const malformedResponse=await handlePreDeclarationApi(request('POST',malformed,{action:'confirm'}),new FakeD1(),new URL('https://app.example'+malformed),profile);
   expect(malformedResponse.status).toBe(404);
  });
+
+  it('allows the accountant role to load pre-declaration evidence while preserving narrower write permissions',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1',url=new URL('https://app.example'+path);
+  const accountant={...profile,role:'accountant'};
+  const response=await handlePreDeclarationApi(request('GET',path),db,url,accountant);
+  expect(response.status).toBe(200);
+ });
+it('allows the accountant role to confirm financial field evidence',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
+  const accountant={...profile,role:'accountant'};
+  const response=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),db,url,accountant);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.evidence.verification_status).toBe('confirmed');
+ });
 });

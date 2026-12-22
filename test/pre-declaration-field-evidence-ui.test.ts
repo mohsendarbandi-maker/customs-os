@@ -34,6 +34,7 @@ describe('pre-declaration field evidence review UI', () => {
 
   it('does not offer source confirmation for fields with no source', () => {
     expect(pageSource).toContain("item.verification_status==='no_source'");
+    expect(pageSource).toContain("item.verification_status==='pending'&&['owner','admin','broker','accountant','warehouse'].includes(String(profile?.role||''))");
     expect(pageSource).toContain('منبع دقیق در متن سند پیدا نشد');
   });
 
