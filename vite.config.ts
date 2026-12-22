@@ -1,4 +1,4 @@
-// Production release marker: PDF.js uses a bundled module worker and adaptive large-file thumbnails.
+// Production release marker: PDF.js uses a bundled module worker; Cloudflare serves fingerprinted assets before Worker execution.
 import {defineConfig} from 'vite';
 import react from '@vitejs/plugin-react';
 import {VitePWA} from 'vite-plugin-pwa';
