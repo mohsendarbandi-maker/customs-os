@@ -299,6 +299,33 @@ const listFolders = async (db: FileManagerD1Database, profile: FileManagerApiPro
   return rows.results.map(row => serializeFolder(row, row.file_count));
 };
 
+const listAllFiles = async (
+  db: FileManagerD1Database,
+  profile: FileManagerApiProfile,
+  limit: number,
+  offset: number,
+) => {
+  const clientScope = profile.role === 'client'
+    ? " AND EXISTS (SELECT 1 FROM file_manager_folders scope WHERE scope.id=f.folder_id AND scope.organization_id=f.organization_id AND (scope.folder_type='root' OR scope.client_id=?))"
+    : '';
+  const values: unknown[] = [profile.organization_id];
+  if (profile.role === 'client') values.push(profile.client_id || '');
+  values.push(limit, offset);
+  const rows = await db.prepare(
+    'SELECT f.id,f.folder_id,f.shipment_id,f.client_id,f.file_asset_id,f.original_name,f.mime_type,f.size_bytes,' +
+    'f.external_message_id,f.document_type,f.tags,f.metadata,f.shipment_document_id,f.customs_document_id,' +
+    'f.storage_path,f.operation_sections,f.is_archived,f.created_at,f.organization_id,f.relative_path ' +
+    'FROM file_manager_files f WHERE f.organization_id=? AND COALESCE(f.is_archived,0)=0' + clientScope +
+    ' ORDER BY f.created_at DESC,f.id DESC LIMIT ? OFFSET ?',
+  ).bind(...values).all<FileRow>();
+  const totalValues: unknown[] = [profile.organization_id];
+  if (profile.role === 'client') totalValues.push(profile.client_id || '');
+  const total = await db.prepare(
+    'SELECT COUNT(*) AS total FROM file_manager_files f WHERE f.organization_id=? AND COALESCE(f.is_archived,0)=0' + clientScope,
+  ).bind(...totalValues).first<{ total: number }>();
+  return { items: rows.results.map(serializeFile), total: Number(total?.total || 0), limit, offset };
+};
+
 const listFiles = async (
   db: FileManagerD1Database,
   profile: FileManagerApiProfile,
@@ -641,10 +668,11 @@ export const handleFileManagerApi = async (
     }
     if (pathname === BASE + '/files' && request.method === 'GET') {
       const folderId = url.searchParams.get('folder_id') || '';
-      if (!folderId) return fail('FOLDER_REQUIRED',400);
       const limit = Math.min(200,Math.max(1,Number(url.searchParams.get('limit')||100)));
       const offset = Math.max(0,Number(url.searchParams.get('offset')||0));
       if (!Number.isSafeInteger(limit)||!Number.isSafeInteger(offset)) return fail('INVALID_PAGINATION',400);
+      if (folderId === 'all') return json({ok:true,...await listAllFiles(db,profile,limit,offset)});
+      if (!folderId) return fail('FOLDER_REQUIRED',400);
       const result=await listFiles(db,profile,folderId,limit,offset);
       return result ? json({ok:true,...result}) : fail('FOLDER_NOT_FOUND',404);
     }

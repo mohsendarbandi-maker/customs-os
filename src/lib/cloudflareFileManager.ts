@@ -75,7 +75,7 @@ export async function listCloudflareFileManagerFolders(): Promise<{ folders: Clo
 }
 
 export async function listCloudflareFileManagerFiles(
-  folderId: string,
+  folderId = 'all',
   limit = 100,
   offset = 0,
 ): Promise<{ items: CloudflareFileManagerFile[]; total: number; limit: number; offset: number }> {
