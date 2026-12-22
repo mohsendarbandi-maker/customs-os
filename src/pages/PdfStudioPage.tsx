@@ -1439,6 +1439,8 @@ export const PdfStudioPage: React.FC = () => {
       }));
       setStatus('نمونه «' + sampleName + '» در D1 ذخیره شد. متن OCR، مختصات و نقشه فیلدهای مقصد ذخیره شدند؛ فایل اصلی نمونه بارگذاری نشد.');
       setSampleDisplayName('');
+      setSampleTargetFieldKeys([]);
+      setSampleFieldSourceHints({});
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'تحلیل یا ذخیره نمونه ناموفق بود.');
     } finally {
