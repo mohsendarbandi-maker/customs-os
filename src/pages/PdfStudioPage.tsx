@@ -808,7 +808,7 @@ export const PdfStudioPage: React.FC = () => {
       const grouped = new Map<string, PageItem[]>();
       for (const item of rasterPages) grouped.set(item.documentId, [...(grouped.get(item.documentId) || []), item]);
       const previewDocuments = new Map<string, any>();
-        let preservedBytes = 0;
+      let preservedBytes = 0;
       for (const document of documents) {
         const items = compressionItems.filter((item) => item.documentId === document.id);
         if (!items.length) continue;
@@ -1398,41 +1398,70 @@ export const PdfStudioPage: React.FC = () => {
       for (let index = 0; index < pages.length; index += 1) {
         const pageItem = pages[index];
         let features = pageItem.features;
-        if (withOcr && features.tokens.length < 4) {
+        let pageArea = pageItem.pageArea;
+        const source = sourcePdfs.current.get(pageItem.documentId);
+        if (!withOcr && features.tokens.length < 4 && source) {
+          let preview = previewDocuments.get(pageItem.documentId);
+          if (!preview) {
+            preview = await loadPdfDocumentFromFile(source.file);
+            previewDocuments.set(pageItem.documentId, preview);
+          }
+          setRecognitionProgress('خواندن متن PDF صفحه ' + (index + 1) + ' از ' + pages.length + '…');
+          const sourcePage = await preview.getPage(pageItem.pageIndex + 1);
+          try {
+            const viewport = sourcePage.getViewport({ scale: 1 });
+            pageArea = viewport.width * viewport.height;
+            const textContent = await sourcePage.getTextContent();
+            const boundedItems = (textContent.items as any[])
+              .slice(0, 1200)
+              .map((item: any) => ({
+                ...item,
+                str: typeof item.str === 'string' ? item.str.slice(0, 256) : '',
+              }));
+            features = buildDocumentPageFeatures(boundedItems, viewport.width, viewport.height);
+          } finally {
+            sourcePage.cleanup();
+          }
+        } else if (withOcr && features.tokens.length < 4 && source) {
           if (!worker) {
             setRecognitionProgress('راه‌اندازی OCR فارسی/انگلیسی…');
             worker = await createWorker('fas+eng');
           }
-          const source = sourcePdfs.current.get(pageItem.documentId);
-          if (source) {
-            let preview = previewDocuments.get(pageItem.documentId);
-            if (!preview) {
-              preview = await loadPdfDocumentFromFile(source.file);
-              previewDocuments.set(pageItem.documentId, preview);
-            }
-            setRecognitionProgress('خواندن متن اسکن صفحه ' + (index + 1) + ' از ' + pages.length + '…');
-            const sourcePage = await preview.getPage(pageItem.pageIndex + 1);
+          let preview = previewDocuments.get(pageItem.documentId);
+          if (!preview) {
+            preview = await loadPdfDocumentFromFile(source.file);
+            previewDocuments.set(pageItem.documentId, preview);
+          }
+          setRecognitionProgress('خواندن متن اسکن صفحه ' + (index + 1) + ' از ' + pages.length + '…');
+          const sourcePage = await preview.getPage(pageItem.pageIndex + 1);
+          try {
             const unitViewport = sourcePage.getViewport({ scale: 1 });
+            pageArea = unitViewport.width * unitViewport.height;
             const scale = Math.min(2.4, 1800 / Math.max(unitViewport.width, unitViewport.height));
             const viewport = sourcePage.getViewport({ scale });
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.ceil(viewport.width));
             canvas.height = Math.max(1, Math.ceil(viewport.height));
-            const context = canvas.getContext('2d', { alpha: false });
-            if (!context) throw new Error('امکان آماده‌سازی اسکن برای OCR وجود ندارد.');
-            context.fillStyle = '#fff';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            await sourcePage.render({ canvasContext: context, viewport }).promise;
-            const result = await worker.recognize(canvas);
-            const ocrData = result.data as any;
-            const words = (ocrData.words || []).map((word: any) => ({
-              text: word.text,
-              bbox: word.bbox,
-              confidence: word.confidence,
-            }));
-            features = buildDocumentPageFeaturesFromText(ocrData.text || '', words, canvas.width, canvas.height);
-            canvas.width = 1;
-            canvas.height = 1;
+            try {
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) throw new Error('امکان آماده‌سازی اسکن برای OCR وجود ندارد.');
+              context.fillStyle = '#fff';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              await sourcePage.render({ canvasContext: context, viewport }).promise;
+              const result = await worker.recognize(canvas);
+              const ocrData = result.data as any;
+              const words = (ocrData.words || []).map((word: any) => ({
+                text: word.text,
+                bbox: word.bbox,
+                confidence: word.confidence,
+              }));
+              features = buildDocumentPageFeaturesFromText(ocrData.text || '', words, canvas.width, canvas.height);
+            } finally {
+              canvas.width = 1;
+              canvas.height = 1;
+            }
+          } finally {
+            sourcePage.cleanup();
           }
         }
         const match = recognizeDocumentPage(features, recognitionSamples);
@@ -1440,6 +1469,9 @@ export const PdfStudioPage: React.FC = () => {
         nextPages.push({
           ...pageItem,
           features,
+          pageArea,
+          metadataLoaded: true,
+          metadataSkipped: false,
           ...(match && match.confidence >= 0.2 ? { label: match.documentType } : {}),
         });
       }
