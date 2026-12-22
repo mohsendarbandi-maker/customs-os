@@ -106,6 +106,7 @@ const RECOGNITION_TARGET_FIELDS = [
   { key: 'currentLocation', label: 'موقعیت فعلی کشتی', stage: 'shipment' as const },
   { key: 'transportDocumentsStatus', label: 'آمادگی اسناد حمل', stage: 'shipment' as const },
   { key: 'releaseInvoicePaymentStatus', label: 'وضعیت پرداخت ترخیصیه', stage: 'shipment' as const },
+  { key: 'vesselType', label: 'نوع کشتی (ایرانی/خارجی)', stage: 'pre_declaration' as const },
   { key: 'regNumber', label: 'شماره ثبت سفارش', stage: 'pre_declaration' as const },
   { key: 'regDate', label: 'تاریخ ثبت سفارش', stage: 'pre_declaration' as const },
   { key: 'packageCount', label: 'تعداد بسته قبض انبار', stage: 'pre_declaration' as const },
