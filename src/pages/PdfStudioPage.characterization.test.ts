@@ -11,7 +11,7 @@ const shipmentSource = readFileSync(new URL('./ShipmentFirstPage.tsx', import.me
 const appSource = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 
 describe('PDF Studio page-selection characterization', () => {
-  it('creates a light page record for every PDF page and defers raster previews', () => {
+  it('creates lightweight page records at import and defers PDF page parsing', () => {
     expect(studioSource).toMatch(/for \(let pageNumber = 1; pageNumber <= previewDocument\.numPages; pageNumber \+= 1\)/);
     expect(studioSource).toMatch(/pageIndex: pageNumber - 1/);
     expect(studioSource).toMatch(/const PAGE_PREVIEW_WINDOW_SIZE = 24/);
@@ -19,9 +19,12 @@ describe('PDF Studio page-selection characterization', () => {
     expect(studioSource).toMatch(/canvas\.toBlob\(resolve, 'image\/jpeg', 0\.55\)/);
     expect(studioSource).not.toContain('thumbnail: canvas.toDataURL');
     const importWorkflow = studioSource.slice(studioSource.indexOf('const loadFiles'), studioSource.indexOf('const incomingTransferId'));
+    expect(importWorkflow).toContain('loadPdfDocumentFromFile(sourceFile)');
+    expect(importWorkflow).toContain('metadataLoaded: false');
+    expect(importWorkflow).not.toContain('page.getPage(');
+    expect(importWorkflow).not.toContain('getTextContent()');
     expect(importWorkflow).not.toContain('page.render(');
-    expect(importWorkflow).toMatch(/page\.cleanup\(\)/);
-    expect(studioSource).toMatch(/selected: false/);
+    expect(importWorkflow).toMatch(/selected: false/);
   });
 
   it('renders the active page window with original indices, filenames, labels and selection controls', () => {
