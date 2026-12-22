@@ -63,6 +63,7 @@ export const ShipmentFirstPage:React.FC=()=>{
   const[duplicateShipment,setDuplicateShipment]=useState<Row|null>(null);
  const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare');
  const[recognitionGuides,setRecognitionGuides]=useState<ShipmentRecognitionGuide[]>([]);
+ const[recognitionGuidesLoading,setRecognitionGuidesLoading]=useState(PDF_OPERATION_AUTO_BOL_ENABLED);
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
@@ -138,15 +139,17 @@ const set=(k:keyof Form,v:string)=>{setForm(p=>({...p,[k]:v,...(k==='ownerId'?{r
  };
  useEffect(()=>{void load()},[profile?.organization_id]);
  useEffect(()=>{
-  if(!PDF_OPERATION_AUTO_BOL_ENABLED||!profile?.organization_id){setRecognitionGuides([]);return}
+  if(!PDF_OPERATION_AUTO_BOL_ENABLED||!profile?.organization_id){setRecognitionGuides([]);setRecognitionGuidesLoading(false);return}
   let active=true;
+  setRecognitionGuidesLoading(true);
   void fetch('/api/pdf-recognition/samples',{credentials:'same-origin',cache:'no-store'})
    .then(async response=>{
     const payload=await response.json().catch(()=>({})) as {ok?:boolean;items?:ShipmentRecognitionGuide[]};
     if(!response.ok||!payload.ok)throw new Error('D1 recognition guide unavailable');
     if(active)setRecognitionGuides(Array.isArray(payload.items)?payload.items:[]);
    })
-   .catch(()=>{if(active)setRecognitionGuides([])});
+   .catch(()=>{if(active)setRecognitionGuides([])})
+   .finally(()=>{if(active)setRecognitionGuidesLoading(false)});
   return()=>{active=false};
  },[profile?.organization_id]);
  useEffect(()=>{void loadDocs(selected)},[selected]);
@@ -465,13 +468,13 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    }finally{setExtractingBillOfLadingId('');}
   };
  useEffect(()=>{
-  if(!PDF_OPERATION_AUTO_BOL_ENABLED||!selectedBillOfLadingId)return;
+  if(!PDF_OPERATION_AUTO_BOL_ENABLED||recognitionGuidesLoading||!selectedBillOfLadingId)return;
   const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
   if(!selectedDocument||selectedDocument.documentType!=='BILL_OF_LADING'||selectedDocument.uploadStatus!=='ready')return;
   if(autoExtractedBillOfLadingIds.current.has(selectedDocument.id))return;
   autoExtractedBillOfLadingIds.current.add(selectedDocument.id);
   void extractSelectedBillOfLading();
- },[selectedBillOfLadingId,pendingDocuments]);
+ },[selectedBillOfLadingId,pendingDocuments,recognitionGuidesLoading]);
  const save=async()=>{
   if(!profile?.organization_id)return setMessage('سازمان کاربر مشخص نیست.');
   if(!form.ownerId)return setMessage('صاحب کالا را انتخاب کنید.');
@@ -777,7 +780,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        <option value="gemini">Google Gemini (نیازمند کلید API)</option>
       </select>
      </label>
-     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
+     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId||(PDF_OPERATION_AUTO_BOL_ENABLED&&recognitionGuidesLoading)} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
       {extractingBillOfLadingId?<><Loader2 className="inline ml-1 animate-spin" size={16}/>در حال تحلیل سند...</>:<><Sparkles className="inline ml-1" size={16}/>استخراج اطلاعات محموله با AI</>}
      </button>
     </div>
