@@ -1047,7 +1047,13 @@ export default {
     ) {
       const canonical = new URL(request.url);
       canonical.hostname = 'customs.mohsen-darbandi.workers.dev';
-      response = await fetch(new Request(canonical, request));
+      const fallbackHeaders = new Headers(request.headers);
+      fallbackHeaders.delete('host');
+      response = await fetch(new Request(canonical.toString(), {
+        method: request.method,
+        headers: fallbackHeaders,
+        redirect: request.redirect,
+      }));
     }
 
     // Never let the SPA fallback return HTML for a fingerprinted static asset.
