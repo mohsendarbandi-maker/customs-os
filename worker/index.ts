@@ -22,6 +22,7 @@ import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-man
 import { handleTelegramFileDownload } from './telegram-files-api';
 import { handleMessengerWorkerApi, handleMessengerWorkerWebhook } from './messenger-worker-gateway';
 import { handleAiApi } from './ai-api';
+import { handlePdfRecognitionApi } from './pdf-recognition-api';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -361,6 +362,19 @@ export default {
       } catch (error) {
         console.error('[Broker enrollment] request failed:', error instanceof Error ? error.message : String(error));
         return json({ error: 'BROKER_ENROLLMENT_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/pdf-studio/recognition-samples' || url.pathname.startsWith('/api/pdf-studio/recognition-samples/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'PDF_RECOGNITION_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handlePdfRecognitionApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[PDF recognition D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'PDF_RECOGNITION_API_UNAVAILABLE' }, 503);
       }
     }
 
