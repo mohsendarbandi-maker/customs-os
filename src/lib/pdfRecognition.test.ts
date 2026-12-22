@@ -1,3 +1,4 @@
+import { anonymizeDocumentPageFeatures } from './pdfRecognition';
 import { describe, expect, it } from 'vitest';
 import {
   buildDocumentPageFeatures,
@@ -55,5 +56,40 @@ describe('PDF document recognition features', () => {
     expect(estimate.expected).toBe(33_000);
     expect(estimate.low).toBeLessThan(estimate.expected);
     expect(estimate.high).toBeGreaterThan(estimate.expected);
+  });
+});
+
+
+describe('recognition sample anonymization', () => {
+  it('removes user-provided names and amount tokens while preserving safe layout words', () => {
+    const source = {
+      tokens: ['قبض', 'انبار', 'ACME', 'Ltd', '1250000', 'WH-22', '2026/07/31', 'user@example.com'],
+      anchors: [
+        { token: 'ACME', x: 0.1, y: 0.2, weight: 1 },
+        { token: 'شماره', x: 0.2, y: 0.3, weight: 1 },
+        { token: 'WH-22', x: 0.3, y: 0.4, weight: 1 },
+      ],
+      numericShapes: ['digits_7', 'date'],
+      textLength: 900,
+    };
+    const masked = anonymizeDocumentPageFeatures(source, ['ACME Ltd', '1250000']);
+    expect(masked.tokens).toEqual(['قبض', 'انبار', 'WH-22']);
+    expect(masked.anchors.map(item => item.token)).toEqual(['شماره', 'WH-22']);
+    expect(masked.numericShapes).toEqual([]);
+    expect(masked.textLength).toBe(900);
+  });
+
+  it('drops numeric identifiers and never changes the source feature object', () => {
+    const source = {
+      tokens: ['بارنامه', '12345678', 'کالا'],
+      anchors: [{ token: '12345678', x: 0.4, y: 0.5, weight: 1 }],
+      numericShapes: ['digits_8'],
+      textLength: 30,
+    };
+    const masked = anonymizeDocumentPageFeatures(source, []);
+    expect(masked.tokens).toEqual(['بارنامه', 'کالا']);
+    expect(masked.anchors).toEqual([]);
+    expect(masked.numericShapes).toEqual([]);
+    expect(source.tokens).toContain('12345678');
   });
 });
