@@ -153,8 +153,6 @@ describe('Cloudflare shipment document extraction', () => {
       data: { warehouseReceiptNo: 'WH-1405-7788' },
       evidence: { warehouseReceiptNo: { page: 7, quote: 'شماره قبض انبار: WH-1405-7788' } },
     });
-    const body = await response.clone().json().catch(() => null);
-    expect(body).toBeTruthy();
   });
 
   it('rejects more than the maximum number of page images', async () => {
