@@ -51,7 +51,7 @@ const parseBody = async (request: Request) => {
 const normalizeTerm = (value: string) => value.normalize('NFKC').toLocaleLowerCase('fa').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim();
 const sensitiveToken = (token: string) => {
   const value = token.trim();
-  return !value || /^\d{2,}$/u.test(value) || /\d{4,}/u.test(value) ||
+  return !value || /\d{2,}/u.test(value) ||
     /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/iu.test(value) ||
     /^(?:\+?\d[\d ()-]{7,}\d)$/u.test(value) ||
     /^(?:\d{1,2}[./-]){1,2}\d{2,4}$/u.test(value);
