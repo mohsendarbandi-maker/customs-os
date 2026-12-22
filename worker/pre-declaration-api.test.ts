@@ -49,6 +49,7 @@ const request=(method:string,path:string,body?:unknown,origin='https://app.examp
 describe('pre-declaration D1 API',()=>{
  it('loads shipment, canonical documents, customs offices and linked registration order from D1',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
+  db.fieldEvidence=[{id:'evidence-1',field_key:'warehouseReceiptNo',extracted_value:'WH-1'}];
   const response=await handlePreDeclarationApi(request('GET',url.pathname),db,url,profile);
   const body=await response.json() as any;
   expect(response.status).toBe(200);
@@ -56,7 +57,8 @@ describe('pre-declaration D1 API',()=>{
   expect(body.documents[0].file_asset_id).toBe('asset-1');
   expect(body.offices[0].id).toBe('office-1');
   expect(body.registrationOrder.order_number).toBe('RO-1');
-  db.fieldEvidence=[{id:'evidence-1',field_key:'warehouseReceiptNo',extracted_value:'WH-1'}];
+  expect(body.fieldEvidence).toHaveLength(1);
+  expect(body.fieldEvidence[0].field_key).toBe('warehouseReceiptNo');
  });
  it('saves customs data and synchronizes the shipment and case office in one D1 batch',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
