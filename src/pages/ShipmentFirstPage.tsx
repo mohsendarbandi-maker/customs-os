@@ -62,6 +62,9 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[selected,setSelected]=useState(''),[form,setForm]=useState<Form>(empty),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[message,setMessage]=useState('');
   const[duplicateShipment,setDuplicateShipment]=useState<Row|null>(null);
  const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare'),[aiProviderChosen,setAiProviderChosen]=useState(false);
+ const aiProviderPreferenceKey=profile?.id?'customs-os:shipment-ai-provider:'+profile.id:'';
+ useEffect(()=>{if(!aiProviderPreferenceKey)return;try{const saved=window.localStorage.getItem(aiProviderPreferenceKey);if(saved==='cloudflare'||saved==='grok'||saved==='openai'||saved==='gemini'){setAiProvider(saved);setAiProviderChosen(true);}else{setAiProvider('cloudflare');setAiProviderChosen(false);}}catch{setAiProvider('cloudflare');setAiProviderChosen(false);}},[aiProviderPreferenceKey]);
+ useEffect(()=>{if(!aiProviderPreferenceKey||!aiProviderChosen)return;try{window.localStorage.setItem(aiProviderPreferenceKey,aiProvider);}catch{setMessage('انتخاب ارائه‌دهنده برای این مرورگر ذخیره نشد؛ برای ادامه، ارائه‌دهنده را دوباره انتخاب کن.');}},[aiProviderPreferenceKey,aiProvider,aiProviderChosen]);
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
@@ -75,7 +78,7 @@ export const ShipmentFirstPage:React.FC=()=>{
   setPendingDocuments(updated);
   setSelectedBillOfLadingId(documentId);
   const next=updated.find(item=>item.id===documentId);
-  if(next&&aiProviderChosen)extractBillOfLadingRef.current(next);
+  if(next&&aiProviderChosen){setMessage('بارنامه انتخاب شد؛ استخراج خودکار با ارائه‌دهندهٔ ذخیره‌شده آغاز شد.');extractBillOfLadingRef.current(next);}
   else if(next)setMessage('نوع سند و نام نمایشی بارنامه تنظیم شد؛ برای ارسال به هوش مصنوعی، ابتدا ارائه‌دهنده را انتخاب کنید.');
  };
   const formDraft=useAutosavedDraft(
@@ -214,7 +217,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setPreviewBillOfLadingUrl(previewUrl);
    setMessage('بارنامه فوراً در مرورگر انتخاب شد؛ ذخیره در فضای امن سایت در پس‌زمینه آغاز شده است.');
    void storePendingShipmentDocument(pending);
-   if(autoSelectedDocument&&aiProviderChosen)extractBillOfLadingRef.current(autoSelectedDocument);
+   if(autoSelectedDocument&&aiProviderChosen){setMessage('بارنامه انتخاب شد؛ استخراج خودکار با ارائه‌دهندهٔ ذخیره‌شده آغاز شد.');extractBillOfLadingRef.current(autoSelectedDocument);}
    if(mime==='application/pdf'){
     void (async()=>{
      try{
@@ -316,7 +319,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    const selectedDocument=targetDocument||pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
    if(!selectedDocument){setMessage('ابتدا فایل بارنامه یا سند حمل را انتخاب کن.');return;}
    setExtractingBillOfLadingId(selectedDocument.id);
-   setMessage('فایل در مرورگر آماده‌سازی می‌شود و فقط برای همین درخواست به Worker امن Cloudflare فرستاده خواهد شد...');
+   setMessage('در حال آماده‌سازی بارنامه و ارسال فقط به ارائه‌دهندهٔ انتخاب‌شده ('+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider])+')؛ لطفاً تا پایان استخراج صبر کن.');
    try{
     const fields=[
      {key:'ownerName',label:'نام صاحب کالا (فقط در صورت تصریح صریح مالک/صاحب کالا در سند)',options:clients.map(client=>String(client.name||'').trim()).filter(Boolean).slice(0,100)},
@@ -360,7 +363,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        UNAUTHORIZED:'نشست ورود معتبر نیست؛ دوباره وارد شو.',
        AI_AUTH_NOT_CONFIGURED:'اتصال احراز هویت D1 در Worker آماده نیست.',
        AI_NOT_CONFIGURED:'کلید ارائه‌دهنده انتخاب‌شده در Cloudflare تنظیم نشده است. برای استفاده فوری، Cloudflare AI را انتخاب کن.',
-       AI_RATE_LIMITED:'سهمیه درخواست هوش مصنوعی موقتاً تمام شده است؛ کمی بعد دوباره تلاش کن.',
+       AI_RATE_LIMITED:'سهمیه یا محدودیت درخواست ارائه‌دهندهٔ انتخاب‌شده تمام شده است. هیچ ارائه‌دهندهٔ دیگری خودکار استفاده نمی‌شود؛ سهمیه را بررسی کن یا خودت ارائه‌دهنده را تغییر بده.',
        AI_TIMEOUT:'پردازش سند بیش از زمان مجاز طول کشید؛ دوباره تلاش کن.',
        AI_INVALID_JSON:'خروجی مدل ساختار قابل‌خواندن نداشت.',
        AI_INVALID_DOCUMENT_IMAGES:'تصاویر صفحات PDF معتبر نبودند.',
@@ -410,7 +413,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:pageNumber});
        canvas.width=0;canvas.height=0;page.cleanup();
        if(pageBatch.length===6||pageNumber===pdf.numPages){
-        setMessage('در حال تحلیل صفحات '+(pageBatch[0].page_number)+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' با Cloudflare Worker...');
+        setMessage('در حال استخراج با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider])+' · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+'؛ فایل فقط به همین ارائه‌دهندهٔ انتخاب‌شده ارسال می‌شود.');
         const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۱ ثبت محموله. صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' سند PDF. فقط اطلاعاتی را ثبت کن که در همین صفحات دیده می‌شود.'});
         mergeResult(response,'صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number);
         pageBatch.length=0;
@@ -454,7 +457,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     const ownerConflict=!!owner&&owner.id!==form.ownerId;
     const conflictLabel=conflicts.size?' چند فیلد بین صفحات سند اختلاف داشتند و برای جلوگیری از انتخاب حدسی خالی گذاشته شدند: '+Array.from(conflicts).join('، ')+'.':'';
     const summaryText=summaries.join(' · ').slice(0,500);
-    setMessage('استخراج از مسیر Cloudflare انجام شد؛ '+Object.keys(merged).length+' فیلد به‌صورت پیش‌نویس در فرم قرار گرفت. '+(ownerConflict?'نام صاحب کالا با صاحب کالای انتخاب‌شده تفاوت دارد؛ بررسی دستی لازم است. ':missingOwner?'نام صاحب کالا در فهرست مشتریان دقیقاً پیدا نشد؛ لطفاً دستی انتخاب و بررسی کن. ':'')+conflictLabel+(summaryText?'خلاصه AI: '+summaryText+' ':'')+'هیچ محموله‌ای خودکار ذخیره نشد؛ پس از تطبیق با اصل سند، دکمه ذخیره را بزن.');
+    setMessage('استخراج با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider])+' انجام شد؛ '+Object.keys(merged).length+' فیلد به‌صورت پیش‌نویس در فرم قرار گرفت. '+(ownerConflict?'نام صاحب کالا با صاحب کالای انتخاب‌شده تفاوت دارد؛ بررسی دستی لازم است. ':missingOwner?'نام صاحب کالا در فهرست مشتریان دقیقاً پیدا نشد؛ لطفاً دستی انتخاب و بررسی کن. ':'')+conflictLabel+(summaryText?'خلاصه AI: '+summaryText+' ':'')+'هیچ محموله‌ای خودکار ذخیره نشد؛ پس از تطبیق با اصل سند، دکمه ذخیره را بزن.');
    }catch(error){
     setMessage(error instanceof Error?error.message:'استخراج سند ناموفق بود. فایل انتخاب‌شده و نسخه در حال آرشیو دست‌نخورده باقی مانده‌اند؛ دوباره تلاش کن.');
    }finally{setExtractingBillOfLadingId('');}
