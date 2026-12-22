@@ -10,9 +10,11 @@ export type RecognitionSample = {
   document_type: string;
   sample_name: string;
   source_filename: string;
+  sample_hash?: string;
   page_count: number;
-  features: { version?: number; pages?: DocumentPageFeatures[] };
+  features: { version?: number; pages?: DocumentPageFeatures[]; fieldMappings?: Record<string, string> };
   created_at?: string;
+  updated_at?: string;
 };
 
 const STOP_WORDS = new Set([
@@ -159,4 +161,19 @@ export function estimateJpegBytesFromSamples(samples: Array<{ bytes: number; are
     high: Math.round(expected * 1.28),
     sampledPages: valid.length,
   };
+}
+
+
+/** Bounded-memory deterministic fingerprint for a browser File. */
+export async function fingerprintRecognitionFile(file: File): Promise<string> {
+  const chunkSize = 1024 * 1024;
+  const chunkHashes: string[] = [];
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
+    const bytes = await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    chunkHashes.push(Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(''));
+  }
+  const input = ['customs-os-pdf-recognition-v1', file.name, file.type || 'application/pdf', String(file.size), ...chunkHashes].join('\\n');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }

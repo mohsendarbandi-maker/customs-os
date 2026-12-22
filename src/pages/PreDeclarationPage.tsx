@@ -163,16 +163,17 @@ const extractAll=async()=>{
    const mime=supportedMimes.includes(declaredMime)?declaredMime:supportedMimes.includes(blobMime)?blobMime:extensionMime;
    const file=new File([blob],fileName,{type:mime});
    const parsed:V={...blank};
+   const sourcePages:Record<string,number>={};
    const conflicts=new Set<string>();
    const summaries:string[]=[];
-   const mergePage=(data:Record<string,string>|null|undefined,answer:string)=>{
+   const mergePage=(data:Record<string,string>|null|undefined,answer:string,pageNumber=1)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
      if(!fields.some(([field])=>field===key))continue;
      const value=String(raw||'').trim();
      if(!usable(value)||conflicts.has(key))continue;
-     if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){delete parsed[key];conflicts.add(key);}
-     else parsed[key]=value;
+     if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){delete parsed[key];delete sourcePages[key];conflicts.add(key);}
+     else {parsed[key]=value;if(Number.isSafeInteger(pageNumber)&&pageNumber>0)sourcePages[key]=pageNumber;}
     }
    };
    if(mime==='application/pdf'||(d.original_file_name||d.document_name).toLowerCase().endsWith('.pdf')){
@@ -207,12 +208,12 @@ const extractAll=async()=>{
     if(file.size>12*1024*1024)throw new Error('حجم تصویر برای استخراج مستقیم باید حداکثر ۱۲ مگابایت باشد.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||'');const comma=value.indexOf(',');resolve(comma>=0?value.slice(comma+1):value)};reader.onerror=()=>reject(new Error('خواندن تصویر سند ناموفق بود.'));reader.readAsDataURL(file)});
     const response=await requestAi({document_data:encoded,document_mime_type:mime,document_file_name:file.name},documentSchema);
-    mergePage(response.data,response.answer||'');
+    mergePage(response.data,response.answer||'',1);
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(!Object.values(parsed).some(usable))throw new Error('AI از این سند فیلد قابل‌استفاده‌ای استخراج نکرد. کیفیت تصویر یا نوع سند را بررسی کن.');
    parsed.vesselType=normalizeVesselType(parsed.vesselType);
    parsed.netWeight=weightKg(parsed.netWeight);parsed.grossWeight=weightKg(parsed.grossWeight);
-   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key}));
+   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key,page:sourcePages[row.key]||1,sourceText:row.value,method:'cloudflare-ai'}));
    const saved=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'completed',fields:rows,result:parsed})});
    const savedBody=await saved.json().catch(()=>({}));
    if(!saved.ok||!savedBody.ok)throw new Error(savedBody.error||'ذخیره نتایج استخراج AI در D1 ناموفق بود.');

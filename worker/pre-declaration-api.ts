@@ -84,9 +84,19 @@ const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,
   db.prepare('SELECT id,code,name,city,is_active,organization_id FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?) AND (is_active=1 OR id=?) ORDER BY name').bind(profile.organization_id,shipment.customs_office_id||'').all<Record<string,unknown>>(),
   selectOrder(db,profile.organization_id,shipment,orderNumber),
  ]);
- const canonicalDocs=canonical.results.map(d=>({...d,document_name:d.document_name||d.original_file_name||'سند',original_file_name:d.original_file_name||d.document_name||'سند',source:'shipment_documents'}));
+ const extractionRows=await db.prepare(
+  'SELECT document_id,field_key,field_label,extracted_value,source_text,confidence,page_number,extraction_method FROM shipment_document_extractions WHERE organization_id=? AND shipment_id=? ORDER BY created_at DESC'
+ ).bind(profile.organization_id,shipmentId).all<Record<string,unknown>>();
+ const extractionsByDocument=new Map<string,Record<string,unknown>[]>();
+ for(const row of extractionRows.results){
+  const documentId=String(row.document_id||'');if(!documentId)continue;
+  const current=extractionsByDocument.get(documentId)||[];
+  if(!current.some(item=>String(item.field_key)===String(row.field_key)))current.push(row);
+  extractionsByDocument.set(documentId,current);
+ }
+ const canonicalDocs=canonical.results.map(d=>({...d,document_name:d.document_name||d.original_file_name||'سند',original_file_name:d.original_file_name||d.document_name||'سند',extractions:extractionsByDocument.get(String(d.id))||[],source:'shipment_documents'}));
  const ids=new Set(canonicalDocs.map(d=>String(d.id)));
- const legacyDocs=legacy.results.filter(d=>!ids.has(String(d.id))).map(d=>({...d,document_name:d.display_name||d.original_name||'سند',original_file_name:d.original_name||d.display_name||'سند',extraction:d.extraction_json,source:'customs_documents'}));
+ const legacyDocs=legacy.results.filter(d=>!ids.has(String(d.id))).map(d=>({...d,document_name:d.display_name||d.original_name||'سند',original_file_name:d.original_name||d.display_name||'سند',extraction:d.extraction_json,extractions:extractionsByDocument.get(String(d.id))||[],source:'customs_documents'}));
  return {shipment,clientName:shipment.client_name||'',registrationOrder:order,offices:offices.results.map(o=>({...o,is_active:Boolean(o.is_active)})),saved,documents:[...canonicalDocs,...legacyDocs]};
 };
 const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{

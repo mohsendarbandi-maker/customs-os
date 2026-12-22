@@ -39,7 +39,7 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).toContain('provider:aiProvider');
   expect(source).toContain('formSchema:schema');
   expect(source).toContain('pdfjsLib.getDocument');
-  expect(source).toContain('pageBatch.length===6');
+  expect(source).toContain('pageBatch.length===(PDF_DOCUMENT_WORKFLOW_V2_ENABLED?1:6)');
   expect(source).toContain('document_images:pageBatch');
   expect(source).not.toContain('extractDocumentText(file,setStatus)');
   expect(source).not.toContain('ai-assistant');
@@ -69,6 +69,15 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(documentsPage).not.toContain("from '../lib/supabase'");
   expect(documentsPage).not.toContain('supabase.');
   expect(documentsPage).not.toContain('supabase.storage');
+ });
+ it('provides a D1-backed field-to-source preview and per-document learned schemas when enabled',()=>{
+  expect(source).toContain('loadCloudflarePdfRecognitionSamples');
+  expect(source).toContain('sample.features?.fieldMappings');
+  expect(source).toContain('documentSchema');
+  expect(source).toContain('openExtractionSource');
+  expect(source).toContain('downloadCloudflareFileManagerFile');
+  expect(source).toContain('row.page_number||1');
+  expect(api).toContain('FROM shipment_document_extractions WHERE organization_id=? AND shipment_id=?');
  });
  it('parses Persian and English receipt labels without overwriting manually entered values',()=>{
   expect(extraction).toContain('warehouseReceiptNo');

@@ -168,7 +168,7 @@ export const PdfStudioPage: React.FC = () => {
   const [recognitionSamples, setRecognitionSamples] = useState<RecognitionSample[]>([]);
   const [recognitionLoading, setRecognitionLoading] = useState(false);
   const [sampleFile, setSampleFile] = useState<File | null>(null);
-  const [sampleDocumentType, setSampleDocumentType] = useState('اظهارنامه');
+  const [sampleDocumentType, setSampleDocumentType] = useState('CUSTOMS_DECLARATION_PRINT');
   const [sampleDisplayName, setSampleDisplayName] = useState('');
   const [trainingBusy, setTrainingBusy] = useState(false);
   const [trainingProgress, setTrainingProgress] = useState('');

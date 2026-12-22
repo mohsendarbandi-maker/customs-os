@@ -46,6 +46,20 @@ describe('PDF Studio page-selection characterization', () => {
     expect(studioSource).toMatch(/const clearSelection = \(\) => setPages\(\(previous\) => previous\.map\(\(page\) => \(\{ \.\.\.page, selected: false \}\)\)\)/);
   });
 
+  it('uses Cloudflare D1/Telegram instead of Supabase for its library and learning samples',()=>{
+    expect(studioSource).not.toContain('supabase');
+    expect(studioSource).toContain('loadCloudflarePdfRecognitionSamples');
+    expect(studioSource).toContain('listCloudflareFileManagerFiles');
+    expect(studioSource).toContain('downloadCloudflareFileManagerFile');
+    expect(studioSource).toContain('saveCloudflarePdfRecognitionSample');
+  });
+
+  it('keeps large-PDF thumbnail preview opt-in and range-backed',()=>{
+    expect(studioSource).toContain('PDF_DOCUMENT_WORKFLOW_V2_ENABLED');
+    expect(studioSource).toContain('largePdf ? 320 : 240');
+    expect(studioSource).toContain('loadPdfDocumentFromFile(entry.file, { preview: true })');
+  });
+
   it('recognizes bill-of-lading labels from Persian, English and the BL abbreviation', () => {
     expect(suggestDocumentLabel('بارنامه دریایی', 'scan.pdf', 1)).toBe('بارنامه');
     expect(suggestDocumentLabel('BILL OF LADING', 'scan.pdf', 2)).toBe('بارنامه');
