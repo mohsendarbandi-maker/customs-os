@@ -400,7 +400,7 @@ export const handleShipmentsApi = async (
       return fail('SHIPMENT_LABELS_NOT_READY', 503);
     }
   }
-  const shipPassRoute = url.pathname.match(/^\\/api\\/shipments\\/([^/]+)\\/ship-pass$/);
+  const shipPassRoute = url.pathname.match(/^\/api\/shipments\/([^/]+)\/ship-pass$/);
   if (request.method === 'POST' && shipPassRoute) {
     let shipmentId: string;
     try { shipmentId = decodeURIComponent(shipPassRoute[1]); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
