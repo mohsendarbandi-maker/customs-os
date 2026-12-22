@@ -195,13 +195,18 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    const mime=(file.type||(lowerName.endsWith('.pdf')?'application/pdf':lowerName.endsWith('.png')?'image/png':(lowerName.endsWith('.jpg')||lowerName.endsWith('.jpeg'))?'image/jpeg':'')).toLowerCase();
    if(file.size<=0||file.size>FILE_ARCHIVE_MAX_BYTES||(mime!=='application/pdf'&&!['image/png','image/jpeg'].includes(mime))){rejected++;continue;}
    const id=crypto.randomUUID(),previewUrl=URL.createObjectURL(file);
-   const pending:PendingShipmentDocument={id,name:file.name,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[],mimeType:mime,sizeBytes:file.size,pageCount:1,file,previewUrl,uploadStatus:'uploading',uploadedBy:profile?.id||''};
+   const inferredType=/(?:بارنامه|bill[\s_-]*of[\s_-]*lading|\bB\.?L\.?\b)/i.test(file.name)?'BILL_OF_LADING':'OTHER';
+   const pending:PendingShipmentDocument={id,name:file.name,displayName:buildShipmentDocumentDisplayName(inferredType,file.name),documentType:inferredType,tags:[],operationSections:[],mimeType:mime,sizeBytes:file.size,pageCount:1,file,previewUrl,uploadStatus:'uploading',uploadedBy:profile?.id||''};
    setPendingDocuments(previous=>[...previous,pending]);
    setSelectedBillOfLadingId(previous=>previous||id);
    setPreviewBillOfLadingId(id);
    setPreviewBillOfLadingUrl(previewUrl);
-   setMessage('بارنامه فوراً در مرورگر انتخاب شد؛ ذخیره در فضای امن سایت در پس‌زمینه آغاز شده است.');
+   setMessage(inferredType==='BILL_OF_LADING'?'بارنامه از نام فایل شناسایی شد؛ ذخیرهٔ امن آغاز و استخراج خودکار آماده می‌شود.':'فایل فوراً انتخاب شد؛ نام نمایشی و نوع سند را کنترل کن. ذخیرهٔ امن در پس‌زمینه آغاز شده است.');
    void storePendingShipmentDocument(pending);
+   if(inferredType==='BILL_OF_LADING'&&OPERATIONS_DOCUMENT_INTELLIGENCE_ENABLED&&!autoExtractionAttempted.current.has(id)){
+    autoExtractionAttempted.current.add(id);
+    window.setTimeout(()=>void extractSelectedBillOfLading(id),0);
+   }
    if(mime==='application/pdf'){
     void (async()=>{
      try{
