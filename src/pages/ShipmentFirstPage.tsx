@@ -451,7 +451,8 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     }));
     const ownerLabel=clients.find(client=>client.id===form.ownerId)?.name||val('ownerName');
     const originalExtension=selectedDocument.name.match(/\.[^.]+$/)?.[0]||'';
-    const extractedNameParts=['بارنامه',val('billOfLading'),val('vesselName')||form.vessel,ownerLabel].filter(Boolean);
+    const cargoQuantity=[val('count')||form.count,val('unit')||form.unit].filter(Boolean).join(' ');
+    const extractedNameParts=['بارنامه',val('billOfLading'),cargoQuantity,ownerLabel,val('vesselName')||form.vessel].filter(Boolean);
     const autoDisplayName=(extractedNameParts.length>1?extractedNameParts.join(' - '):'بارنامه - '+selectedDocument.name.replace(/\.[^.]+$/,''))+originalExtension;
     setPendingDocuments(previous=>previous.map(item=>item.id===selectedDocument.id?{...item,extractedFields:merged,displayName:autoDisplayName}:item));
     const missingOwner=!!ownerName&&!owner;
