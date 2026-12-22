@@ -5,12 +5,14 @@ import path from 'node:path';
 const source = fs.readFileSync(path.resolve(__dirname, '../src/pages/PdfStudioPage.tsx'), 'utf8');
 
 describe('PDF Studio prepared output workflow', () => {
-  it('avoids eager whole-file copies when importing large PDFs', () => {
+  it('imports PDFs through bounded byte ranges instead of a full blob response', () => {
     expect(source).toContain('type SourcePdfEntry = { file: File; document?: PDFDocument }');
     expect(source).toContain('const chunkSize = 1024 * 1024');
-    expect(source).toContain('URL.createObjectURL(file)');
-    expect(source).toContain('getDocument({ url: previewUrl! })');
-    expect(source).toContain('entry.document = await PDFDocument.load(await entry.file.arrayBuffer())');
+    expect(source).toContain('loadPdfDocumentFromFile(sourceFile)');
+    expect(source).toContain('metadataLoaded: false');
+    expect(source).not.toContain('getDocument({ url:');
+    expect(source).not.toContain('URL.createObjectURL(file)');
+    expect(source).not.toContain('getTextContent()');
     expect(source).not.toContain("new TextDecoder('latin1').decode(new Uint8Array(fileBytes))");
   });
 
@@ -28,11 +30,16 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).toContain('canvas.toBlob(resolve, \'image/jpeg\', 0.55)');
     expect(source).toContain('URL.revokeObjectURL(url)');
     expect(source).toContain('previewDocument.destroy()');
+    expect(source).toContain('LARGE_PDF_NO_AUTO_PREVIEW_BYTES');
+    expect(source).toContain('page.metadataSkipped || !page.metadataLoaded');
+    expect(source).toContain('loadPdfDocumentFromFile(entry.file)');
     const importWorkflow = source.slice(source.indexOf('const loadFiles'), source.indexOf('const incomingTransferId'));
     expect(importWorkflow).toContain('for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1)');
+    expect(importWorkflow).toContain('metadataLoaded: false');
+    expect(importWorkflow).not.toContain('page.getPage(');
+    expect(importWorkflow).not.toContain('getTextContent()');
     expect(importWorkflow).not.toContain('page.render(');
     expect(importWorkflow).not.toContain('canvas.toDataURL(');
-    expect(importWorkflow).toContain('page.cleanup()');
   });
 
   it('stages outputs and triggers a browser download only from the explicit download handler', () => {
