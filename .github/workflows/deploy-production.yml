@@ -804,7 +804,7 @@ jobs:
           cat > live-runtime-playwright.config.mjs <<'EOF'
           export default {
             testDir: './e2e',
-            testMatch: 'live-runtime-smoke.pw.ts',
+            testMatch: '**/live-runtime-smoke.pw.ts',
             fullyParallel: false,
             reporter: 'line',
             use: { browserName: 'chromium', headless: true },
