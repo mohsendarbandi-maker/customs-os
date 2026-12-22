@@ -5,6 +5,15 @@ export type DocumentPageFeatures = {
   numericShapes: string[];
   textLength: number;
 };
+export type RecognitionFieldMapping = {
+  id?: string;
+  field_key: string;
+  page_number: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 export type RecognitionSample = {
   id: string;
   document_type: string;
@@ -12,8 +21,11 @@ export type RecognitionSample = {
   source_filename: string;
   page_count: number;
   features: { version?: number; pages?: DocumentPageFeatures[] };
+  field_mappings?: RecognitionFieldMapping[];
+  masking_applied?: boolean;
   created_at?: string;
 };
+
 
 const STOP_WORDS = new Set([
   'و', 'در', 'به', 'از', 'با', 'برای', 'این', 'آن', 'می', 'شود', 'شده', 'است', 'را',
@@ -40,6 +52,26 @@ const tokenize = (value: string) => normalizeRecognitionText(value)
   .map((token) => token.trim())
   .filter((token) => token.length > 1 && !STOP_WORDS.has(token))
   .slice(0, 500);
+
+
+export function anonymizeDocumentPageFeatures(
+  features: DocumentPageFeatures,
+  maskTerms: string[] = [],
+): DocumentPageFeatures {
+  const terms = maskTerms.flatMap((term) => normalizeRecognitionText(term).split(/\\s+/u)).filter(Boolean);
+  const shouldMask = (value: string) => {
+    const normalized = normalizeRecognitionText(value);
+    return !normalized || /\\d{2,}/u.test(normalized) ||
+      /^[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}$/iu.test(normalized) ||
+      terms.some((term) => normalized.includes(term));
+  };
+  return {
+    tokens: features.tokens.filter((token) => !shouldMask(token)).slice(0, 500),
+    anchors: features.anchors.filter((anchor) => !shouldMask(anchor.token)).slice(0, 500),
+    numericShapes: [],
+    textLength: Math.max(0, Math.min(100000, Math.floor(features.textLength || 0))),
+  };
+}
 
 function numericShape(value: string): string[] {
   const digits = normalizeRecognitionText(value).match(/\d+/g) || [];
