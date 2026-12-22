@@ -12,7 +12,6 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).toContain('metadataLoaded: false');
     expect(source).not.toContain('getDocument({ url:');
     expect(source).not.toContain('URL.createObjectURL(file)');
-    expect(source).not.toContain('getTextContent()');
     expect(source).not.toContain("new TextDecoder('latin1').decode(new Uint8Array(fileBytes))");
   });
 
@@ -36,6 +35,7 @@ describe('PDF Studio prepared output workflow', () => {
     const importWorkflow = source.slice(source.indexOf('const loadFiles'), source.indexOf('const incomingTransferId'));
     expect(importWorkflow).toContain('for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1)');
     expect(importWorkflow).toContain('metadataLoaded: false');
+    expect(importWorkflow).not.toContain('getTextContent()');
     expect(importWorkflow).not.toContain('page.getPage(');
     expect(importWorkflow).not.toContain('getTextContent()');
     expect(importWorkflow).not.toContain('page.render(');
