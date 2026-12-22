@@ -1393,7 +1393,7 @@ export const PdfStudioPage: React.FC = () => {
       if (!profile?.id) throw new Error('نشست D1 معتبر نیست؛ دوباره وارد سامانه شوید.');
       const sampleName = sampleDisplayName.trim() || sampleFile.name;
       const targetFields = PDF_STUDIO_INTELLIGENCE_V2_ENABLED
-        ? RECOGNITION_TARGET_FIELDS.filter((field) => sampleTargetFieldKeys.includes(field.key)).map((field) => ({
+        ? RECOGNITION_TARGET_FIELDS.filter((field) => sampleTargetFieldKeys.includes(field.stage + ':' + field.key)).map((field) => ({
           key: field.key,
           label: field.label,
           stage: field.stage,
@@ -2035,12 +2035,13 @@ export const PdfStudioPage: React.FC = () => {
                   <p className="mt-1 text-[11px] leading-5 text-[var(--muted)]">فیلدها را دقیق انتخاب کن. راهنمای محل یا عنوانی که مقدار در سند دارد را هم می‌توانی کنار هر فیلد ثبت کنی تا مرحله استخراج بداند چه چیزی را کجا جست‌وجو کند.</p>
                   <div className="mt-3 grid gap-2 sm:grid-cols-2">
                     {RECOGNITION_TARGET_FIELDS.map((field) => {
-                      const checked = sampleTargetFieldKeys.includes(field.key);
+                      const fieldId = field.stage + ':' + field.key;
+                      const checked = sampleTargetFieldKeys.includes(fieldId);
                       return (
-                        <div key={field.key} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2">
+                        <div key={fieldId} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2">
                           <label className="flex items-center gap-2 text-xs font-bold">
                             <input type="checkbox" checked={checked} onChange={(event) => setSampleTargetFieldKeys((previous) =>
-                              event.target.checked ? [...new Set([...previous, field.key])] : previous.filter((key) => key !== field.key)
+                              event.target.checked ? [...new Set([...previous, fieldId])] : previous.filter((key) => key !== fieldId)
                             )}/>
                             <span>{field.label}</span>
                             <span className="mr-auto text-[9px] text-[var(--muted)]">{field.stage === 'shipment' ? 'مرحله ۱' : 'مرحله ۲'}</span>
