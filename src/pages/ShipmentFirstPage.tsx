@@ -420,11 +420,12 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     }));
     setPendingDocuments(previous=>previous.map(item=>item.id===selectedDocument.id?{...item,extractedFields:merged}:item));
     if(selectedDocument.documentType==='BILL_OF_LADING'&&val('billOfLading')){
-     const ownerLabel=owner?.name||ownerName||form.ownerId||'صاحب-کالا';
+     const ownerLabel=owner?.name||ownerName||'صاحب کالا';
      const vesselLabel=val('vesselName')||form.vessel||'کشتی';
      const billLabel=val('billOfLading');
      const yearLabel=val('billOfLadingYear')||form.year;
-     const generatedDisplayName=['بارنامه',ownerLabel,vesselLabel,billLabel,yearLabel].filter(Boolean).join(' - ')+'.pdf';
+     const extension=selectedDocument.mimeType==='application/pdf'?'pdf':selectedDocument.mimeType==='image/png'?'png':'jpg';
+     const generatedDisplayName=['بارنامه',ownerLabel,vesselLabel,billLabel,yearLabel].filter(Boolean).join(' - ')+'.'+extension;
      setPendingDocuments(previous=>previous.map(item=>item.id===selectedDocument.id?{...item,displayName:generatedDisplayName}:item));
     }
     const missingOwner=!!ownerName&&!owner;
