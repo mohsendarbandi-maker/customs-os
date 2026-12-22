@@ -62,7 +62,9 @@ export function anonymizeDocumentPageFeatures(
   const shouldMask = (value: string) => {
     const normalized = normalizeRecognitionText(value);
     return !normalized || /\d{2,}/u.test(normalized) ||
-      /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/iu.test(normalized) ||
+      /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/iu.test(value.trim()) ||
+      /^(?:\+?\d[\d ()-]{7,}\d)$/u.test(value.trim()) ||
+      /^(?:\d{1,2}[./-]){1,2}\d{2,4}$/u.test(value.trim()) ||
       terms.some((term) => normalized.includes(term));
   };
   return {
