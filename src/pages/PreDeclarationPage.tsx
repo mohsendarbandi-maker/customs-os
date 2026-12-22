@@ -128,7 +128,7 @@ const extractAll=async()=>{
    page_context:'مرحله ۲ Customs OS · ورود اطلاعات قبض انبار. محموله: '+String(shipment?.display_name||shipmentId)+' · صاحب کالا: '+String(clientName||'نامشخص')+' · شماره بارنامه: '+String(shipment?.bill_of_lading_no||'نامشخص')+' · شماره ثبت سفارش: '+String(registrationOrder?.order_number||values.regNumber||'نامشخص')+'. اطلاعات بانکی ثبت سفارش مادر را فقط در صورت مشاهده در سند یا وجود در فرم حفظ کن؛ داده‌های موجود فرم نباید بازنویسی شوند. فایل فقط در همین درخواست پردازش می‌شود و ذخیره خودکار انجام نده.'+guidance,
    ...payload,
   })});
-  const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;status?:string;provider?:string;model?:string};
+  const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;source_pages?:Record<string,number>|null;status?:string;provider?:string;model?:string};
   if(!response.ok){
    const messages:Record<string,string>={
     UNAUTHORIZED:'نشست ورود معتبر نیست؛ دوباره وارد شو.',
@@ -180,19 +180,26 @@ const extractAll=async()=>{
    const parsed:V={...blank};
    const conflicts=new Set<string>();
    const summaries:string[]=[];
-   const mergePage=(data:Record<string,string>|null|undefined,answer:string,pageNumber=1)=>{
+   const mergePage=(data:Record<string,string>|null|undefined,answer:string,pageNumber=1,sourcePages?:Record<string,number>|null)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
      if(!fields.some(([field])=>field===key))continue;
      const value=String(raw||'').trim();
      if(!usable(value)||conflicts.has(key))continue;
      if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){delete parsed[key];conflicts.add(key);delete fieldEvidenceByKey[key];}
-     else {parsed[key]=value;fieldEvidenceByKey[key]={page:pageNumber,sourceText:answer.trim().slice(0,3500)};}
+     else {
+      parsed[key]=value;
+      const sourcePage=Number(sourcePages?.[key]);
+      const validPage=Number.isInteger(sourcePage)&&sourcePage>=1&&sourcePage<=pdfPageCount?sourcePage:pageNumber;
+      fieldEvidenceByKey[key]={page:validPage,sourceText:answer.trim().slice(0,3500)};
+     }
     }
    };
    if(mime==='application/pdf'||(d.original_file_name||d.document_name).toLowerCase().endsWith('.pdf')){
+    let pdfPageCount=1;
     const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
     try{
+     pdfPageCount=pdf.numPages;
      if(pdf.numPages>48)throw new Error('این PDF '+pdf.numPages+' صفحه دارد؛ حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود.');
      const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
@@ -213,7 +220,7 @@ const extractAll=async()=>{
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · '+String(d.document_type||'سند')+' · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'},documentSchema,documentGuidance);
-       mergePage(response.data,response.answer||'',pageBatch[0].page_number);
+       mergePage(response.data,response.answer||'',pageBatch[0].page_number,response.source_pages);
        pageBatch.length=0;
       }
      }
@@ -222,7 +229,7 @@ const extractAll=async()=>{
     if(file.size>12*1024*1024)throw new Error('حجم تصویر برای استخراج مستقیم باید حداکثر ۱۲ مگابایت باشد.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||'');const comma=value.indexOf(',');resolve(comma>=0?value.slice(comma+1):value)};reader.onerror=()=>reject(new Error('خواندن تصویر سند ناموفق بود.'));reader.readAsDataURL(file)});
     const response=await requestAi({document_data:encoded,document_mime_type:mime,document_file_name:file.name},documentSchema,documentGuidance);
-    mergePage(response.data,response.answer||'',1);
+    mergePage(response.data,response.answer||'',1,response.source_pages);
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(!Object.values(parsed).some(usable))throw new Error('AI از این سند فیلد قابل‌استفاده‌ای استخراج نکرد. کیفیت تصویر یا نوع سند را بررسی کن.');
    parsed.vesselType=normalizeVesselType(parsed.vesselType);
