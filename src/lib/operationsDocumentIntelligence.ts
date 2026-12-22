@@ -20,6 +20,7 @@ export const OPERATIONS_DOCUMENT_FIELDS = {
   ] as const,
 } as const;
 
+export const DOCUMENT_TYPE_OPTIONS = Object.entries(shipmentDocumentTypeLabels).map(([value, label]) => ({ value, label }));
 export type DocumentExtractionStage = keyof typeof OPERATIONS_DOCUMENT_FIELDS;
 export type DocumentExtractionFieldKey = (typeof OPERATIONS_DOCUMENT_FIELDS)[DocumentExtractionStage][number][0];
 
