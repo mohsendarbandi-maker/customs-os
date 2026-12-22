@@ -733,11 +733,22 @@ export const PdfStudioPage: React.FC = () => {
     setBusy(true);
     setError('');
     try {
-      const originalBytes = await createPdfBytes(compressionItems);
+      // Estimate selected source size by page ratio instead of constructing a full duplicate PDF.
+      const selectedPageCounts = new Map<string, number>();
+      for (const item of compressionItems) {
+        selectedPageCounts.set(item.documentId, (selectedPageCounts.get(item.documentId) || 0) + 1);
+      }
+      const originalBytes = documents.reduce((total, document) => {
+        const selectedCount = selectedPageCounts.get(document.id) || 0;
+        if (!selectedCount) return total;
+        return total + (selectedCount >= document.pageCount
+          ? document.file.size
+          : Math.ceil(document.file.size * selectedCount / Math.max(1, document.pageCount)));
+      }, 0);
       let candidate = await compressDocumentPages(compressionItems, compressionSettings, pagePreservationIds);
       let compressionMode = compressionSettings.mode;
 
-      if (candidate.blob.size >= originalBytes.byteLength && compressionSettings.mode === 'smart') {
+      if (candidate.blob.size >= originalBytes && compressionSettings.mode === 'smart') {
         const confirmed = window.confirm(
           'حالت هوشمند حجم این PDF را کاهش نداد؛ احتمالاً صفحات اسکن‌شده دارای لایه متن هستند. برای کاهش بیشتر می‌توان صفحات غیرمحافظت‌شده را به تصویر تبدیل کرد، اما متن آن صفحات دیگر قابل جست‌وجو یا انتخاب نخواهد بود. فایل اصلی دست‌نخورده می‌ماند. ادامه می‌دهید؟',
         );
@@ -748,7 +759,7 @@ export const PdfStudioPage: React.FC = () => {
         compressionMode = 'raster';
       }
 
-      if (compressionMode === 'raster' && candidate.blob.size >= originalBytes.byteLength) {
+      if (compressionMode === 'raster' && candidate.blob.size >= originalBytes) {
         const rasterAttempts = [
           { dpi: compressionSettings.dpi, quality: compressionSettings.quality },
           { dpi: Math.min(compressionSettings.dpi, 180), quality: Math.min(compressionSettings.quality, 0.82) },
@@ -769,11 +780,11 @@ export const PdfStudioPage: React.FC = () => {
             ...attempt,
           }, pagePreservationIds);
           if (next.blob.size < candidate.blob.size) candidate = next;
-          if (candidate.blob.size < originalBytes.byteLength) break;
+          if (candidate.blob.size < originalBytes) break;
         }
       }
 
-      if (candidate.blob.size >= originalBytes.byteLength) {
+      if (candidate.blob.size >= originalBytes) {
         const actualSize = formatSize(candidate.blob.size);
         if (compressionSettings.mode === 'preserve') {
           setStatus('حالت حفظ کامل متن، حجم فایل را کاهش نداد. برای کاهش واقعی حجم، حالت هوشمند یا تصویری را انتخاب کنید.');
@@ -784,14 +795,14 @@ export const PdfStudioPage: React.FC = () => {
         return;
       }
 
-      const savedPercent = Math.max(0, Math.round((1 - candidate.blob.size / originalBytes.byteLength) * 100));
+      const savedPercent = Math.max(0, Math.round((1 - candidate.blob.size / originalBytes) * 100));
       const profileName = compressionProfileName.trim() || 'تنظیمات فعلی';
       const outputName = 'PDF-Studio-' + safeName(profileName) + '-compressed.pdf';
       queueOutputs([{
         blob: candidate.blob,
         name: outputName,
-        description: 'فشرده‌سازی با پروفایل «' + profileName + '» · از ' +
-          formatSize(originalBytes.byteLength) + ' به ' + formatSize(candidate.blob.size) +
+        description: 'فشرده‌سازی با پروفایل «' + profileName + '» · حجم مبنای تقریبی ' +
+          formatSize(originalBytes) + ' و خروجی ' + formatSize(candidate.blob.size) +
           ' (کاهش ' + savedPercent + '٪) · صفحات حفظشده: ' + candidate.preservedPages +
           ' · صفحات تصویری: ' + candidate.rasterizedPages +
           (pagePreservationIds.size ? ' · صفحات دارای ساختار محافظت‌شده برداری نگه داشته شدند.' : '') +
