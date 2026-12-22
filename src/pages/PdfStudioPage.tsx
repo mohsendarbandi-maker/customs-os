@@ -15,12 +15,11 @@ import {
   recognizeDocumentPage, type DocumentPageFeatures, type RecognitionSample,
 } from '../lib/pdfRecognition';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import PdfJsWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker';
+import pdfJsWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
-// Bundle the PDF.js module worker as a first-class Vite worker asset. Passing the
-// worker port directly avoids PDF.js's dynamic-import fake-worker fallback, which
-// can fail on installed iOS PWAs when a cached .mjs asset is served incorrectly.
-GlobalWorkerOptions.workerPort = new PdfJsWorker();
+// Let PDF.js create its own module Worker from Vite's emitted, fingerprinted URL.
+// This avoids the fake-worker dynamic import path and keeps the .mjs URL explicit.
+GlobalWorkerOptions.workerSrc = pdfJsWorkerUrl;
 
 type SourceDocument = { id: string; file: File; pageCount: number; hasProtectedFeatures: boolean; convertedFromImage: boolean };
 type ShipmentDraftDocumentMeta = {
