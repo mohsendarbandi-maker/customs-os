@@ -17,7 +17,9 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(pageSource).toContain('features: { version: 1, featureSource:');
     expect(pageSource).toContain('pages: anonymizedPages');
     expect(pageSource).toContain('fieldMappings: sampleFieldMappings.map');
-    expect(pageSource).toContain('maskingApplied: true, maskTerms');
+    expect(pageSource).toContain('maskingApplied: true, maskingReviewed: sampleMaskingReviewed, maskTerms');
+    expect(pageSource).toContain('پیش‌نمایش نمونه را بررسی کرده‌ام');
+    expect(apiSource).toContain('body.maskingReviewed !== true');
     expect(pageSource).not.toContain('sampleFile.arrayBuffer(), sampleHash');
     expect(apiSource).toContain("const sourceFilename = 'sample-anonymized.'");
     expect(apiSource).toContain("const sampleName = 'نمونه ناشناس · '");
