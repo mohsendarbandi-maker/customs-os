@@ -1,4 +1,4 @@
-// Production release marker: PDF.js uses a bundled module worker URL; this release ensures the fingerprinted .mjs asset is included in the live production bundle.
+// Production release marker: PDF.js uses a bundled module worker URL; the PDF Studio import path now uses a bounded 24-page preview window to avoid mobile memory exhaustion.
 import {defineConfig} from 'vite';
 import react from '@vitejs/plugin-react';
 import {VitePWA} from 'vite-plugin-pwa';
