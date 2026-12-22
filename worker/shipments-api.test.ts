@@ -239,6 +239,14 @@ class FakeD1 implements ShipmentsD1Database {
         cargo_description, net_weight_kg, gross_weight_kg, sata_code, customs_regime, created_by, created_at, updated_at });
       return 1;
     }
+    if (sql.startsWith('UPDATE shipments SET ship_passed=')) {
+      const [ship_passed, ship_passed_at, ship_passed_by, updated_at, id, org] = values;
+      const row = this.shipments.find(item => item.id === id && item.organization_id === org);
+      if (!row) return 0;
+      Object.assign(row, { ship_passed, ship_passed_at, ship_passed_by, updated_at });
+      return 1;
+    }
+    if (sql.startsWith('INSERT INTO customs_os_audit_events')) return 1;
     if (sql.startsWith('UPDATE shipments SET')) {
       const [registration_order_id, client_id, vessel_id, shipping_line, bill_of_lading_no,
         bill_of_lading_year, voyage_no, origin_port, destination_port, cargo_count, cargo_count_unit,
@@ -361,6 +369,32 @@ describe('Cloudflare D1 shipments API', () => {
     const response = await handleShipmentsApi(request('PATCH', url.pathname, input()), db, url, profile);
     expect(response.status).toBe(404);
     expect(db.shipments[0].bill_of_lading_no).toBe('BL-1');
+  });
+  it('records ship pass changes in D1 and writes an audit event for the active organization', async () => {
+    const db = new FakeD1();
+    db.shipments.push(makeShipment({ id: 'shipment-a', transport_documents_status: 'ready', ship_passed: 0 }));
+    const url = urlFor('/api/shipments/shipment-a/ship-pass');
+    const response = await handleShipmentsApi(request('POST', url.pathname, { passed: true }), db, url, profile);
+    const body = await response.json() as { ok: boolean; changed: boolean; shipment: Record<string, unknown> };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.changed).toBe(true);
+    expect(body.shipment.ship_passed).toBeTruthy();
+    expect(body.shipment.ship_passed_by).toBe(profile.id);
+    expect(db.shipments[0].ship_passed).toBe(1);
+    expect(db.queries.some(query => query.sql.startsWith('INSERT INTO customs_os_audit_events'))).toBe(true);
+    expect(db.queries.some(query => query.sql.includes('WHERE s.id=? AND s.organization_id=?') && query.values.includes(organizationId))).toBe(true);
+  });
+  it('requires completed transport documents before passing a ship and leaves D1 unchanged otherwise', async () => {
+    const db = new FakeD1();
+    db.shipments.push(makeShipment({ id: 'shipment-a', transport_documents_status: 'not_ready', ship_passed: 0 }));
+    const url = urlFor('/api/shipments/shipment-a/ship-pass');
+    const response = await handleShipmentsApi(request('POST', url.pathname, { passed: true }), db, url, profile);
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(409);
+    expect(body.error).toBe('SHIP_PASS_REQUIRES_READY_DOCUMENTS');
+    expect(db.batches).toHaveLength(0);
+    expect(db.shipments[0].ship_passed).toBe(0);
   });
   it('does not expose a delete operation', async () => {
     const db = new FakeD1();
