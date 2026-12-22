@@ -20,7 +20,8 @@ describe('stage 1 bill-of-lading opt-in integration', () => {
 
   it('does not send a document to AI until the user explicitly chooses a provider', () => {
     expect(source).toContain("[aiProviderChosen,setAiProviderChosen]=useState(false)");
-    expect(source).toContain("if(!billOfLadingAutoLabelEnabled||!aiProviderChosen||!selectedBillOfLadingId)return");
+    expect(source).toContain("if(autoSelectedDocument&&aiProviderChosen)extractBillOfLadingRef.current(autoSelectedDocument)");
+    expect(source).toContain("extractBillOfLadingRef.current(selectedDocument,provider)");
     expect(source).toContain("billOfLadingAutoLabelEnabled&&!aiProviderChosen");
     expect(source).toContain("setAiProviderChosen(true)");
   });

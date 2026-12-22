@@ -66,7 +66,7 @@ export const ShipmentFirstPage:React.FC=()=>{
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
  const billOfLadingAutoLabelEnabled=BILL_OF_LADING_AUTOLABEL_ENABLED&&isCloudflareD1AuthHost();
- const extractBillOfLadingRef=React.useRef<(document:PendingShipmentDocument)=>void>(()=>undefined);
+ const extractBillOfLadingRef=React.useRef<(document:PendingShipmentDocument,provider?:'cloudflare'|'grok'|'openai'|'gemini')=>void>(()=>undefined);
  const selectBillOfLadingDocument=(documentId:string)=>{
   const selectedDocument=pendingDocuments.find(item=>item.id===documentId);
   if(!selectedDocument)return;
@@ -75,7 +75,8 @@ export const ShipmentFirstPage:React.FC=()=>{
   setPendingDocuments(updated);
   setSelectedBillOfLadingId(documentId);
   const next=updated.find(item=>item.id===documentId);
-  if(next)setMessage('نوع سند و نام نمایشی بارنامه تنظیم شد؛ برای ارسال به هوش مصنوعی، ابتدا ارائه‌دهنده را انتخاب کنید.');
+  if(next&&aiProviderChosen)extractBillOfLadingRef.current(next);
+  else if(next)setMessage('نوع سند و نام نمایشی بارنامه تنظیم شد؛ برای ارسال به هوش مصنوعی، ابتدا ارائه‌دهنده را انتخاب کنید.');
  };
   const formDraft=useAutosavedDraft(
   formDraftKey(profile?.id,`shipment-first:${profile?.organization_id||''}`,profile?.organization_id),
@@ -199,8 +200,9 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    const id=crypto.randomUUID(),previewUrl=URL.createObjectURL(file);
    const pending:PendingShipmentDocument={id,name:file.name,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[],mimeType:mime,sizeBytes:file.size,pageCount:1,file,previewUrl,uploadStatus:'uploading',uploadedBy:profile?.id||''};
    const autoSelectAsBillOfLading=billOfLadingAutoLabelEnabled&&!hasSelectedBillOfLading;
+   let autoSelectedDocument:PendingShipmentDocument|null=null;
    if(autoSelectAsBillOfLading){
-
+    autoSelectedDocument=assignBillOfLadingDocument([pending],'',id)[0];
     setPendingDocuments(previous=>assignBillOfLadingDocument([...previous,pending],'',id));
     setSelectedBillOfLadingId(id);
     hasSelectedBillOfLading=true;
@@ -212,6 +214,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setPreviewBillOfLadingUrl(previewUrl);
    setMessage('بارنامه فوراً در مرورگر انتخاب شد؛ ذخیره در فضای امن سایت در پس‌زمینه آغاز شده است.');
    void storePendingShipmentDocument(pending);
+   if(autoSelectedDocument&&aiProviderChosen)extractBillOfLadingRef.current(autoSelectedDocument);
    if(mime==='application/pdf'){
     void (async()=>{
      try{
@@ -309,7 +312,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setSearchParams(current=>{const next=new URLSearchParams(current);next.delete('shipmentFileTransfer');return next;},{replace:true});
   });
  },[incomingShipmentFileTransferId,profile?.id,setSearchParams,storePendingShipmentDocument]);
- const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument)=>{
+ const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument,providerOverride?:'cloudflare'|'grok'|'openai'|'gemini')=>{
    const selectedDocument=targetDocument||pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
    if(!selectedDocument){setMessage('ابتدا فایل بارنامه یا سند حمل را انتخاب کن.');return;}
    setExtractingBillOfLadingId(selectedDocument.id);
@@ -342,7 +345,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       headers:{'Content-Type':'application/json','Accept':'application/json'},
       cache:'no-store',
       body:JSON.stringify({
-       provider:aiProvider,
+       provider:providerOverride||aiProvider,
        extraction:true,
        shipmentExtraction:true,
        query:'از سند بارگذاری‌شده مشخصات واقعی لازم برای ثبت شروع عملیات را استخراج کن. هیچ مقدار را حدس نزن.',
@@ -456,12 +459,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     setMessage(error instanceof Error?error.message:'استخراج سند ناموفق بود. فایل انتخاب‌شده و نسخه در حال آرشیو دست‌نخورده باقی مانده‌اند؛ دوباره تلاش کن.');
    }finally{setExtractingBillOfLadingId('');}
   };
- extractBillOfLadingRef.current=(document)=>{void extractSelectedBillOfLading(document)};
- useEffect(()=>{
-  if(!billOfLadingAutoLabelEnabled||!aiProviderChosen||!selectedBillOfLadingId)return;
-  const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
-  if(selectedDocument)extractBillOfLadingRef.current(selectedDocument);
- },[aiProvider,aiProviderChosen,selectedBillOfLadingId,billOfLadingAutoLabelEnabled]);
+ extractBillOfLadingRef.current=(document,provider)=>{void extractSelectedBillOfLading(document,provider)};
  const save=async()=>{
   if(!profile?.organization_id)return setMessage('سازمان کاربر مشخص نیست.');
   if(!form.ownerId)return setMessage('صاحب کالا را انتخاب کنید.');
@@ -760,7 +758,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      <div className="min-w-[220px] flex-1 text-xs app-muted">فایل اصلی در جریان عادی ذخیره محموله به فایل‌منیجر و آرشیو تلگرام متصل می‌شود. AI فقط برای استخراج موقت استفاده می‌شود و چیزی را خودکار ذخیره نمی‌کند.</div>
      <label className="flex min-w-[220px] items-center gap-2 text-xs">
       <span className="app-muted shrink-0">مدل هوش مصنوعی</span>
-      <select value={aiProvider} onChange={event=>{setAiProvider(event.target.value as 'cloudflare'|'grok'|'openai'|'gemini');setAiProviderChosen(true)}} disabled={!!extractingBillOfLadingId} className="min-h-10 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2">
+      <select value={aiProvider} onChange={event=>{const provider=event.target.value as 'cloudflare'|'grok'|'openai'|'gemini';setAiProvider(provider);setAiProviderChosen(true);if(billOfLadingAutoLabelEnabled&&selectedBillOfLadingId){const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);if(selectedDocument)extractBillOfLadingRef.current(selectedDocument,provider)}}} disabled={!!extractingBillOfLadingId} className="min-h-10 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2">
        <option value="cloudflare">Cloudflare AI · Mistral Vision (رایگان)</option>
        <option value="grok">Grok · xAI (نیازمند کلید API)</option>
        <option value="openai">OpenAI (نیازمند کلید API)</option>
