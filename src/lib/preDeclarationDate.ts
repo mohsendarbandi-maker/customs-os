@@ -37,7 +37,7 @@ export function normalizePreDeclarationDate(input: unknown): PreDeclarationDateR
 
   // ISO Gregorian: 2026-07-31 or an ISO timestamp.
   const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[Tt\s])/);
-  if (iso) {
+  if (iso && Number(iso[1]) >= 1700) {
     const converted = gregorianToJalali(Number(iso[1]), Number(iso[2]), Number(iso[3]));
     return { value: converted, raw, valid: Boolean(converted) };
   }
