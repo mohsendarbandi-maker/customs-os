@@ -2021,6 +2021,38 @@ export const PdfStudioPage: React.FC = () => {
                   <input value={sampleDisplayName} onChange={(event) => setSampleDisplayName(event.target.value)} placeholder="مثلاً قبض انبار شرکت الف" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
                 </div>
               </div>
+              {PDF_STUDIO_INTELLIGENCE_V2_ENABLED ? (
+                <section className="mt-4 rounded-xl border border-blue-500/20 bg-blue-500/5 p-3">
+                  <div className="font-bold text-sm">این سند باید کدام فیلدهای عملیات را تأمین کند؟</div>
+                  <p className="mt-1 text-[11px] leading-5 text-[var(--muted)]">فیلدها را دقیق انتخاب کن. راهنمای محل یا عنوانی که مقدار در سند دارد را هم می‌توانی کنار هر فیلد ثبت کنی تا مرحله استخراج بداند چه چیزی را کجا جست‌وجو کند.</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {RECOGNITION_TARGET_FIELDS.map((field) => {
+                      const checked = sampleTargetFieldKeys.includes(field.key);
+                      return (
+                        <div key={field.key} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2">
+                          <label className="flex items-center gap-2 text-xs font-bold">
+                            <input type="checkbox" checked={checked} onChange={(event) => setSampleTargetFieldKeys((previous) =>
+                              event.target.checked ? [...new Set([...previous, field.key])] : previous.filter((key) => key !== field.key)
+                            )}/>
+                            <span>{field.label}</span>
+                            <span className="mr-auto text-[9px] text-[var(--muted)]">{field.stage === 'shipment' ? 'مرحله ۱' : 'مرحله ۲'}</span>
+                          </label>
+                          {checked && (
+                            <input value={sampleFieldSourceHints[field.key] || ''} onChange={(event) => setSampleFieldSourceHints((previous) => ({
+                              ...previous, [field.key]: event.target.value,
+                            }))} placeholder="محل/عنوان در سند (اختیاری)" className="mt-2 min-h-8 w-full rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[10px]"/>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 text-[10px] text-[var(--muted)]">{sampleTargetFieldKeys.length} فیلد برای این نوع سند انتخاب شده است.</div>
+                </section>
+              ) : (
+                <p className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-[11px] leading-5 text-[var(--muted)]">
+                  نقشه‌برداری نمونه به فیلدهای عملیات در این نسخه پشت پرچم آزمایشی خاموش قرار دارد؛ تا زمان تأیید، هیچ رفتار جدیدی در سامانه فعال نمی‌شود.
+                </p>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => void analyzeAndSaveSample()} disabled={!sampleFile || trainingBusy || busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white disabled:opacity-40">
                   {trainingBusy ? <Loader2 className="animate-spin" size={15}/> : <Sparkles size={15}/>}
@@ -2051,6 +2083,7 @@ export const PdfStudioPage: React.FC = () => {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-xs font-bold">{sample.document_type}</div>
                         <div className="mt-1 truncate text-[10px] text-[var(--muted)]">{sample.sample_name} · {sample.page_count} صفحه · {sample.source_filename}</div>
+                        <div className="mt-1 text-[10px] text-blue-500">{sample.features?.targetFields?.length || 0} فیلد مقصد · {sample.features?.documentTypeCode || 'نوع عمومی'}</div>
                       </div>
                       <button type="button" onClick={() => void deleteRecognitionSample(sample)} disabled={recognitionLoading || trainingBusy} className="rounded-lg border border-red-500/30 px-2 py-2 text-[10px] text-red-400">حذف</button>
                     </div>
