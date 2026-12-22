@@ -112,7 +112,8 @@ describe('PDF recognition D1 API', () => {
     const db = new FakeD1();
     await handlePdfRecognitionApi(request('POST', sample), db, url, profile);
     const id = String(db.rows[0].id);
-    const deleted = await handlePdfRecognitionApi(request('DELETE', undefined, url.pathname + '/' + id), db, url, profile);
+    const deleteUrl = new URL(url.pathname + '/' + id, url.origin);
+    const deleted = await handlePdfRecognitionApi(request('DELETE', undefined, deleteUrl.pathname), db, deleteUrl, profile);
     expect(deleted.status).toBe(200);
     expect(db.rows).toHaveLength(1);
     expect(db.rows[0].deleted_at).toBeTruthy();
