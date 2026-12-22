@@ -1,3 +1,23 @@
-import {describe,expect,it} from 'vitest';
-const normalize=(value:string)=>{const g=value.match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!g)return'';const d=new Date(Date.UTC(+g[1],+g[2]-1,+g[3]));if(d.getUTCFullYear()!==+g[1]||d.getUTCMonth()+1!==+g[2]||d.getUTCDate()!==+g[3])return'';const p=new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn',{timeZone:'UTC',year:'numeric',month:'numeric',day:'numeric'}).formatToParts(d);const n=(k:string)=>Number(p.find(x=>x.type===k)?.value||0);return n('year')+'/'+String(n('month')).padStart(2,'0')+'/'+String(n('day')).padStart(2,'0')};
-describe('pre-declaration Jalali date',()=>{it('converts ISO 2026-06-15',()=>expect(normalize('2026-06-15')).toBe('1405/03/25'));it('rejects invalid ISO dates',()=>expect(normalize('2026-02-30')).toBe(''));it('uses selected Jalali month',()=>expect(normalize('2026-06-15').slice(0,7)).toBe('1405/03'))});
+import { describe, expect, it } from 'vitest';
+import { normalizePreDeclarationDate } from '../lib/preDeclarationDate';
+
+describe('pre-declaration Jalali date conversion', () => {
+  it('converts Gregorian dd.mm.yyyy from AI', () => {
+    expect(normalizePreDeclarationDate('31.07.2026').value).toBe('1405/05/09');
+  });
+
+  it('converts Gregorian ISO dates and timestamps', () => {
+    expect(normalizePreDeclarationDate('2026-07-31').value).toBe('1405/05/09');
+    expect(normalizePreDeclarationDate('2026-07-31T00:00:00.000Z').value).toBe('1405/05/09');
+  });
+
+  it('keeps already-Jalali dates unchanged after validation', () => {
+    expect(normalizePreDeclarationDate('۱۴۰۵/۰۵/۰۹').value).toBe('1405/05/09');
+  });
+
+  it('leaves invalid dates empty and preserves the raw value for a warning', () => {
+    expect(normalizePreDeclarationDate('31.02.2026')).toEqual({
+      value: '', raw: '31.02.2026', valid: false,
+    });
+  });
+});
