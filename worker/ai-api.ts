@@ -12,7 +12,7 @@ export interface AiApiEnvironment {
 }
 type FormField = { key: string; label: string; options?: string[] };
 type DocumentImage = { data: string; mime_type: string; page_number?: number };
-type Parsed = { answer: string; data: Record<string, string> | null };
+type Parsed = { answer: string; data: Record<string, string> | null; sourcePages: Record<string, number> | null };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
@@ -30,7 +30,11 @@ function parseModelJson(text: string): Parsed | null {
     const data = isRecord(value.data)
       ? Object.fromEntries(Object.entries(value.data).filter((entry): entry is [string, string] => typeof entry[1] === 'string').slice(0, 100))
       : null;
-    return { answer: value.answer.slice(0, 12000), data };
+    const sourcePages = isRecord(value.source_pages)
+      ? Object.fromEntries(Object.entries(value.source_pages).filter((entry): entry is [string, number] =>
+          typeof entry[1] === 'number' && Number.isInteger(entry[1]) && entry[1] > 0 && entry[1] <= 10000).slice(0, 100))
+      : null;
+    return { answer: value.answer.slice(0, 12000), data, sourcePages };
   } catch { return null; }
 }
 function cleanFields(value: Record<string, string> | null, schema: FormField[]): Record<string, string> | null {
@@ -77,13 +81,15 @@ function promptFor(input: Record<string, unknown>, schema: FormField[], extracti
   return [
     'You extract facts from customs and shipping documents for a customs operations system.',
     'Never guess or fabricate identifiers, dates, weights, vessel status, owner identity, or port names. Omit unknown/unreadable values.',
-    'Return only valid JSON with exactly two top-level keys: answer (short Persian review summary) and data (object mapping only supplied form field keys to string values).',
+    'Return only valid JSON with keys answer (short Persian review summary), data (object mapping only supplied form field keys to string values), and source_pages (object mapping each extracted field key to the original source page number).',
+    'Every attached page image carries an original page number. Use that page number in source_pages for each value. If a value is not visible or its page is uncertain, omit its source_pages entry. Do not guess a page.',
     'Preserve source values faithfully. Distinguish cargo owner from consignee, shipper, notify party, carrier and agent.',
     input.shipmentExtraction === true
       ? 'This is initial shipment registration: extract cargo/shipment data, cargo owner, vessel identity and voyage, vessel/cargo status, and document details. Do not assign a party as owner unless the document clearly establishes it.'
       : 'Extract only values relevant to the supplied form schema.',
     'For a field with options, return only one exact option value. Otherwise preserve the source text.',
     'If documents conflict, describe the conflict in answer and do not select a value automatically.',
+    'Attached original page labels: ' + (Array.isArray(input.document_images) ? input.document_images.map((item) => isRecord(item) && typeof item.page_number === 'number' ? item.page_number : null).filter(Boolean).join(', ') : ''),
     'Form schema: ' + JSON.stringify(schema),
     'Page context: ' + context,
   ].join('\n');
@@ -188,7 +194,7 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
     if (extraction) {
       const parsed = parseModelJson(output);
       if (!parsed) return json({ error: 'AI_INVALID_JSON' }, 502);
-      return json({ answer: parsed.answer, data: cleanFields(parsed.data, schema), provider, model, status: 'completed', context_loaded: false, persisted: false });
+      return json({ answer: parsed.answer, data: cleanFields(parsed.data, schema), source_pages: parsed.sourcePages ? Object.fromEntries(Object.entries(parsed.sourcePages).filter(([key]) => schema.some(field => field.key === key))) : null, provider, model, status: 'completed', context_loaded: false, persisted: false });
     }
     return json({ answer: output.slice(0, 12000), data: null, provider, model, status: 'completed', context_loaded: false, persisted: false });
   } catch (error) {
