@@ -64,7 +64,7 @@ const sanitizeFeatures = (value: unknown, terms: string[]): Record<string, unkno
   const masked = (token: unknown) => {
     if (typeof token !== 'string') return true;
     const normalized = normalizeTerm(token);
-    return sensitiveToken(normalized) || normalizedTerms.some(term => normalized.includes(term));
+    return sensitiveToken(token) || sensitiveToken(normalized) || normalizedTerms.some(term => normalized.includes(term));
   };
   const pages = root.pages.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
