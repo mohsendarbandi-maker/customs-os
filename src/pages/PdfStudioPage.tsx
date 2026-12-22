@@ -605,11 +605,8 @@ export const PdfStudioPage: React.FC = () => {
         rasterizedPages,
       };
     } finally {
-      await Promise.all([...previewDocuments.entries()].map(async ([documentId, preview]) => {
-        await preview.destroy().catch(() => undefined);
-        const url = previewUrls.get(documentId);
-        if (url) URL.revokeObjectURL(url);
-      }));
+      await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
+      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
     }
   };
 
@@ -688,11 +685,8 @@ export const PdfStudioPage: React.FC = () => {
           }
         }
       } finally {
-        await Promise.all([...previewDocuments.entries()].map(async ([documentId, preview]) => {
-          await preview.destroy().catch(() => undefined);
-          const url = previewUrls.get(documentId);
-          if (url) URL.revokeObjectURL(url);
-        }));
+        await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
+      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
       }
       const imageEstimate = estimateJpegBytesFromSamples(samples, pageAreas, rasterPages.length * 18_000);
       const overhead = compressionItems.length * 14_000;
@@ -1299,11 +1293,8 @@ export const PdfStudioPage: React.FC = () => {
       setError(reason instanceof Error ? reason.message : 'تشخیص اسناد ناموفق بود.');
     } finally {
       await worker?.terminate();
-      await Promise.all([...previewDocuments.entries()].map(async ([documentId, preview]) => {
-        await preview.destroy().catch(() => undefined);
-        const url = previewUrls.get(documentId);
-        if (url) URL.revokeObjectURL(url);
-      }));
+      await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
+      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
       setBusy(false);
       setRecognitionProgress('');
     }
