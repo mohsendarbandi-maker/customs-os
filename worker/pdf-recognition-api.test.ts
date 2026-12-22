@@ -15,7 +15,7 @@ class FakeD1 implements PdfRecognitionDatabase {
   prepare(sql: string) { return new Statement(sql, this); }
   first<T>(sql: string, values: unknown[]): T | null {
     if (sql.includes('SELECT id FROM pdf_document_recognition_samples')) {
-      return (this.rows.find(row => row.organization_id === values[0] && row.sample_hash === values[1]) || null) as T | null;
+      return (this.rows.find(row => row.organization_id === values[0] && row.document_type === values[1] && row.sample_hash === values[2]) || null) as T | null;
     }
     if (sql.includes('SELECT id FROM pdf_document_recognition_samples WHERE id=?')) {
       return (this.rows.find(row => row.id === values[0] && row.organization_id === values[1] && !row.deleted_at) || null) as T | null;
