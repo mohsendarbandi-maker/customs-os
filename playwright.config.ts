@@ -15,5 +15,9 @@ export default defineConfig({
       name: 'webkit',
       use: { ...devices['iPhone 13'], browserName: 'webkit' },
     },
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'], browserName: 'chromium' },
+    },
   ],
 });
