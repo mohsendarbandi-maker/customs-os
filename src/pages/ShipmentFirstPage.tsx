@@ -33,7 +33,7 @@ const SHIPMENT_OPERATION_SECTIONS=[
 ] as const;
 type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>};
 const PDF_OPERATION_AUTO_BOL_ENABLED = String((import.meta as any).env?.VITE_CUSTOMS_PDF_STUDIO_INTELLIGENCE_V2 || 'false') === 'true';
-type ShipmentRecognitionGuide = { document_type: string; features?: { documentTypeCode?: string; targetFields?: Array<{ key: string; label: string; stage: string; source_hint?: string }> } };
+type ShipmentRecognitionGuide = { document_type: string; features?: { documentTypeCode?: string; targetFields?: Array<{ key: string; label: string; stage: string; source_hint?: string }>; pages?: Array<{ tokens?: string[]; anchors?: Array<{ token: string; x: number; y: number }> }> } };
 const empty:Form={ownerId:'',registrationOrderId:'',shippingLine:'',billOfLading:'',year:String(new Date().getFullYear()),voyage:'',vessel:'',imo:'',flag:'',originPort:'',destinationPort:'',count:'',unit:'رول',net:'',gross:'',status:'draft',location:'',transportDocumentsStatus:'not_ready',releaseInvoicePaymentStatus:'unpaid'};
 const digits=(v:string)=>v.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const num=(v:string)=>{const n=Number(digits(v).replace(/[٬,]/g,''));return Number.isFinite(n)?n:null};
@@ -328,8 +328,16 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      :[];
     const mappedFields=billOfLadingGuides.flatMap(sample=>sample.features?.targetFields||[]).filter(field=>field.stage==='shipment');
     const mappedKeys=new Set(mappedFields.map(field=>field.key));
-    const extractionFields=mappedKeys.size?fields.filter(field=>mappedKeys.has(field.key)):fields;
-    const guideText=mappedFields.map(field=>field.key+' ('+field.label+'): '+(field.source_hint||'مقدار را در بارنامه پیدا کن')).join(' | ');
+    if(PDF_OPERATION_AUTO_BOL_ENABLED&&!mappedKeys.size){
+     throw new Error('برای بارنامه هنوز نمونه آموزشی ثبت نشده است. در PDF Studio ← آزمایشگاه تشخیص، یک نمونه بارنامه اضافه و فیلدهای مرحله ۱ را انتخاب کن.');
+    }
+    const extractionFields=PDF_OPERATION_AUTO_BOL_ENABLED?fields.filter(field=>mappedKeys.has(field.key)):fields;
+    const guideText=PDF_OPERATION_AUTO_BOL_ENABLED?[
+     mappedFields.map(field=>field.key+' ('+field.label+'): '+(field.source_hint||'مقدار را در بارنامه پیدا کن')).join(' | '),
+     ...billOfLadingGuides.flatMap(sample=>(sample.features?.pages||[]).slice(0,2).map((page,index)=>
+      'الگوی صفحه '+(index+1)+': واژه‌ها '+(page.tokens||[]).slice(0,28).join('، ')+'؛ لنگرها '+(page.anchors||[]).slice(0,12).map(anchor=>anchor.token+'@'+anchor.x.toFixed(2)+','+anchor.y.toFixed(2)).join('، ')
+     )),
+    ].join(' || '):'';
     const requestAi=async(payload:Record<string,unknown>)=>{
      const response=await fetch('/api/ai',{
       method:'POST',
@@ -342,7 +350,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        shipmentExtraction:true,
        query:'از سند بارگذاری‌شده مشخصات واقعی لازم برای ثبت شروع عملیات را استخراج کن. هیچ مقدار را حدس نزن.',
        formSchema:extractionFields,
-       page_context:'مرحله ۱ ثبت محموله Customs OS. استخراج صاحب کالا، مشخصات محموله، کشتی، سفر، وضعیت کشتی و اطلاعات سند. فایل فقط در حافظه همین درخواست پردازش می‌شود؛ هیچ ذخیره خودکاری انجام نده. '+(guideText?'نقشه آموزشی بارنامه: '+guideText+'. فقط همین فیلدها را از بارنامه استخراج کن.':'برای بارنامه نقشه آموزشی وجود ندارد؛ فقط مقادیر قابل‌مشاهده را استخراج کن.'),
+       page_context:'مرحله ۱ ثبت محموله Customs OS. فقط مقادیر واقعی قابل مشاهده در سند را استخراج کن. فایل فقط در حافظه همین درخواست پردازش می‌شود؛ هیچ ذخیره خودکاری انجام نده. '+(PDF_OPERATION_AUTO_BOL_ENABLED?'نقشه آموزشی تأییدشده سازمان: '+guideText+'. فقط همین فیلدهای هدف را با توجه به واژه‌ها و مختصات نمونه استخراج کن.':'استخراج کلاسیک بر اساس فهرست فیلدها.'),
        ...payload,
       }),
      });
