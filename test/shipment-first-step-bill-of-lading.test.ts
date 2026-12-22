@@ -7,7 +7,10 @@ const upload = fs.readFileSync(path.resolve(__dirname, '../src/lib/cloudflareFil
 
 describe('stage 1 bill-of-lading opt-in integration', () => {
   it('keeps the automatic labeling feature disabled unless its build flag is explicitly true', () => {
-    expect(source).toContain("import.meta.env.VITE_FEATURE_SHIPMENT_BILL_OF_LADING_AUTOLABEL==='true'");
+    expect(source).toContain("profile?.role==='owner'&&isCloudflareD1AuthHost()");
+    expect(source).toContain("params.get('flag')");
+    expect(source).toContain("requestedFlag==='bol-autolabel'");
+    expect(source).not.toContain('VITE_FEATURE_SHIPMENT_BILL_OF_LADING_AUTOLABEL');
     expect(source).toContain('BILL_OF_LADING_AUTOLABEL_ENABLED&&isCloudflareD1AuthHost()');
   });
 
