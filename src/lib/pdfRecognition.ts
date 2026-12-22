@@ -58,11 +58,11 @@ export function anonymizeDocumentPageFeatures(
   features: DocumentPageFeatures,
   maskTerms: string[] = [],
 ): DocumentPageFeatures {
-  const terms = maskTerms.flatMap((term) => normalizeRecognitionText(term).split(/\\s+/u)).filter(Boolean);
+  const terms = maskTerms.flatMap((term) => normalizeRecognitionText(term).split(/\s+/u)).filter(Boolean);
   const shouldMask = (value: string) => {
     const normalized = normalizeRecognitionText(value);
-    return !normalized || /\\d{2,}/u.test(normalized) ||
-      /^[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}$/iu.test(normalized) ||
+    return !normalized || /\d{2,}/u.test(normalized) ||
+      /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/iu.test(normalized) ||
       terms.some((term) => normalized.includes(term));
   };
   return {
