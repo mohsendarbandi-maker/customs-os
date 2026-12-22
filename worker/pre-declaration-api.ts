@@ -18,8 +18,10 @@ const EVIDENCE_FIELD_KEYS=new Set(['vesselType','regNumber','regDate','packageCo
 const evidenceBoxJson=(value:unknown):string|null=>{
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const box=value as Record<string,unknown>;
- const x=Number(box.x),y=Number(box.y),width=Number(box.width),height=Number(box.height);
- if(![x,y,width,height].every(Number.isFinite)||x<0||y<0||width<=0||height<=0||x+width>100000||y+height>100000)return null;
+ const coordinates=[box.x,box.y,box.width,box.height];
+ if(!coordinates.every(value=>typeof value==='number'&&Number.isFinite(value)))return null;
+ const [x,y,width,height]=coordinates as number[];
+ if(x<0||y<0||width<=0||height<=0||x+width>100000||y+height>100000)return null;
  return JSON.stringify({x,y,width,height,coordinateSystem:'pdfjs-viewport-points'});
 };
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store, private','x-content-type-options':'nosniff','referrer-policy':'same-origin'}});
