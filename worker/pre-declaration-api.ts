@@ -153,16 +153,25 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
  const evidenceProvider=normalize(body.provider,80);
  if(evidenceProvider&&!['cloudflare','grok','openai','gemini'].includes(evidenceProvider))return fail('INVALID_EVIDENCE_PROVIDER',422);
  const seenEvidenceKeys=new Set<string>();
- const preparedEvidence:Array<{key:string;value:string;quote:string;page:number;box:string;method:'pdf_text'|'ocr_word_box'}>=[];
+ const preparedEvidence:Array<{key:string;value:string;quote:string;page:number|null;box:string|null;method:'pdf_text'|'ocr_word_box'|'manual';status:'pending'|'no_source'}>=[];
  for(const item of evidenceItems){
   if(!item||typeof item!=='object'||Array.isArray(item))return fail('INVALID_FIELD_EVIDENCE',422);
   const evidence=item as Record<string,unknown>;
-  const key=normalize(evidence.key,120),value=normalize(evidence.value,4000),quote=normalize(evidence.quotedText,4000);
-  const page=Number(evidence.pageNumber),method=normalize(evidence.sourceMethod,40);
+  const key=normalize(evidence.key,120),value=normalize(evidence.value,4000);
+  const quote=normalize(evidence.quotedText,4000)||'';
+  const pageValue=evidence.pageNumber,method=normalize(evidence.sourceMethod,40);
   const box=evidenceBoxJson(evidence.boundingBox);
-  if(!key||!EVIDENCE_FIELD_KEYS.has(key)||!value||!quote||!Number.isSafeInteger(page)||page<1||page>100000||!box||!(method==='pdf_text'||method==='ocr_word_box'))return fail('INVALID_FIELD_EVIDENCE',422);
+  const evidenceStatus=normalize(evidence.verificationStatus,20)||'pending';
+  if(!key||!EVIDENCE_FIELD_KEYS.has(key)||!value)return fail('INVALID_FIELD_EVIDENCE',422);
   if(seenEvidenceKeys.has(key))return fail('DUPLICATE_FIELD_EVIDENCE',422);
-  seenEvidenceKeys.add(key);preparedEvidence.push({key,value,quote,page,box,method});
+  if(evidenceStatus==='no_source'){
+   if(pageValue!==null||evidence.boundingBox!==null||quote||!(method==='manual'||method===null))return fail('INVALID_FIELD_EVIDENCE',422);
+   seenEvidenceKeys.add(key);preparedEvidence.push({key,value,quote:'',page:null,box:null,method:'manual',status:'no_source'});
+   continue;
+  }
+  const page=Number(pageValue);
+  if(evidenceStatus!=='pending'||!quote||!Number.isSafeInteger(page)||page<1||page>100000||!box||!(method==='pdf_text'||method==='ocr_word_box'))return fail('INVALID_FIELD_EVIDENCE',422);
+  seenEvidenceKeys.add(key);preparedEvidence.push({key,value,quote,page,box,method,status:'pending'});
  }
  const now=new Date().toISOString();
  const statements:PreDeclarationD1Statement[]=[];
@@ -177,8 +186,13 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
    statements.push(db.prepare('INSERT INTO shipment_document_extractions (id,organization_id,shipment_id,document_id,field_key,field_label,extracted_value,source_text,confidence,page_number,extraction_method,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,shipmentId,documentId,key,normalize(f.label,120)||key,value,normalize(f.sourceText,4000),typeof f.confidence==='number'?f.confidence:null,Number.isSafeInteger(f.page)?f.page:1,normalize(f.method,80)||'local-pdf-ocr',now,now));
   }
   for(const item of preparedEvidence){
-   statements.push(db.prepare('DELETE FROM declaration_field_evidence WHERE organization_id=? AND shipment_id=? AND document_id=? AND field_key=? AND verification_status=?').bind(profile.organization_id,shipmentId,documentId,item.key,'pending'));
-   statements.push(db.prepare('INSERT INTO declaration_field_evidence (id,organization_id,shipment_id,declaration_id,document_id,document_source,field_key,extracted_value,quoted_text,page_number,bounding_box_json,source_method,provider,verification_status,confirmed_value,confirmed_by,confirmed_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,shipmentId,null,documentId,canonical?'shipment_documents':'customs_documents',item.key,item.value,item.quote,item.page,item.box,item.method,evidenceProvider,'pending',null,null,null,now,now));
+   if(item.status==='no_source'){
+    statements.push(db.prepare('DELETE FROM declaration_field_evidence WHERE organization_id=? AND shipment_id=? AND document_id IS NULL AND field_key=? AND verification_status=?').bind(profile.organization_id,shipmentId,item.key,'no_source'));
+   }else{
+    statements.push(db.prepare('DELETE FROM declaration_field_evidence WHERE organization_id=? AND shipment_id=? AND document_id=? AND field_key=? AND verification_status=?').bind(profile.organization_id,shipmentId,documentId,item.key,'pending'));
+    statements.push(db.prepare('DELETE FROM declaration_field_evidence WHERE organization_id=? AND shipment_id=? AND document_id IS NULL AND field_key=? AND verification_status=?').bind(profile.organization_id,shipmentId,item.key,'no_source'));
+   }
+   statements.push(db.prepare('INSERT INTO declaration_field_evidence (id,organization_id,shipment_id,declaration_id,document_id,document_source,field_key,extracted_value,quoted_text,page_number,bounding_box_json,source_method,provider,verification_status,confirmed_value,confirmed_by,confirmed_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,shipmentId,null,item.status==='no_source'?null:documentId,canonical?'shipment_documents':'customs_documents',item.key,item.value,item.quote,item.page,item.box,item.method,evidenceProvider,item.status,null,null,null,now,now));
   }
  }
  if(statements.length)await db.batch(statements);

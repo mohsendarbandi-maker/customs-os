@@ -152,4 +152,24 @@ describe('pre-declaration D1 API',()=>{
   expect(response.status).toBe(404);
   expect(db.statements.some(sql=>sql.includes('INSERT INTO declaration_field_evidence'))).toBe(false);
  });
+ it('stores no-source evidence without a document pointer, page or fabricated bounding box',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/extractions',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{
+   documentId:'doc-1',status:'completed',provider:'gemini',fields:[],evidence:[{
+    key:'warehouseReceiptNo',value:'WH-81',quotedText:'',pageNumber:null,
+    boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source',
+   }],
+  }),db,url,profile);
+  const body=await response.json() as any;
+  const insert=db.executed.find(item=>item.sql.includes('INSERT INTO declaration_field_evidence'));
+  expect(response.status).toBe(200);
+  expect(body.evidenceSaved).toBe(1);
+  expect(insert?.values[4]).toBeNull();
+  expect(insert?.values[8]).toBe('');
+  expect(insert?.values[9]).toBeNull();
+  expect(insert?.values[10]).toBeNull();
+  expect(insert?.values[11]).toBe('manual');
+  expect(insert?.values[12]).toBe('gemini');
+  expect(insert?.values[13]).toBe('no_source');
+ });
 });
