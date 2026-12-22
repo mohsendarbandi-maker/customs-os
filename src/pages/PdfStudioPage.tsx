@@ -7,7 +7,7 @@ import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib
 import { PDFDocument, degrees } from 'pdf-lib';
 import { createWorker } from 'tesseract.js';
 import { supabase } from '../lib/supabase';
-import { OPERATIONS_DOCUMENT_FIELDS, OPERATIONS_DOCUMENT_INTELLIGENCE_ENABLED } from '../lib/operationsDocumentIntelligence';
+import { DOCUMENT_TYPE_OPTIONS, OPERATIONS_DOCUMENT_FIELDS, OPERATIONS_DOCUMENT_INTELLIGENCE_ENABLED } from '../lib/operationsDocumentIntelligence';
 import { useAuth } from '../context/AuthContext';
 import { downloadTelegramArchivedFile } from '../lib/fileManager';
 import { PDF_STUDIO_PRESETS, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from '../lib/pdfStudioUtils';
@@ -162,7 +162,7 @@ export const PdfStudioPage: React.FC = () => {
   const [recognitionSamples, setRecognitionSamples] = useState<RecognitionSample[]>([]);
   const [recognitionLoading, setRecognitionLoading] = useState(false);
   const [sampleFile, setSampleFile] = useState<File | null>(null);
-  const [sampleDocumentType, setSampleDocumentType] = useState('اظهارنامه');
+  const [sampleDocumentType, setSampleDocumentType] = useState('BILL_OF_LADING');
   const [sampleDisplayName, setSampleDisplayName] = useState('');
   const [sampleTargetStage, setSampleTargetStage] = useState<'shipment' | 'preDeclaration'>('preDeclaration');
   const [sampleTargetFields, setSampleTargetFields] = useState<string[]>([]);
@@ -1971,7 +1971,9 @@ export const PdfStudioPage: React.FC = () => {
                 </div>
                 <div className="space-y-2">
                   <label className="block text-xs font-bold">نوع سندی که این نمونه نشان می‌دهد</label>
-                  <input value={sampleDocumentType} onChange={(event) => setSampleDocumentType(event.target.value)} placeholder="مثلاً قبض انبار پشت" className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
+                  <select value={sampleDocumentType} onChange={(event) => setSampleDocumentType(event.target.value)} className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm">
+                    {DOCUMENT_TYPE_OPTIONS.filter(item => item.value !== 'OTHER').map(item => <option key={item.value} value={item.value}>{item.label} · {item.value}</option>)}
+                  </select>
                   <label className="block text-xs font-bold">نام قابل نمایش نمونه (اختیاری)</label>
                   <input value={sampleDisplayName} onChange={(event) => setSampleDisplayName(event.target.value)} placeholder="مثلاً قبض انبار شرکت الف" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
                   <label className="block text-xs font-bold">این سند داده‌های کدام مرحله را تأمین می‌کند؟</label>
