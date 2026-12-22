@@ -63,6 +63,7 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
+ const autoExtractedBillOfLadingIds=React.useRef(new Set<string>());
   const formDraft=useAutosavedDraft(
   formDraftKey(profile?.id,`shipment-first:${profile?.organization_id||''}`,profile?.organization_id),
   {selected,form},
@@ -418,6 +419,14 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      releaseInvoicePaymentStatus:extractedReleasePaymentStatus==='paid'||extractedReleasePaymentStatus==='unpaid'?extractedReleasePaymentStatus as 'paid'|'unpaid':previous.releaseInvoicePaymentStatus,
     }));
     setPendingDocuments(previous=>previous.map(item=>item.id===selectedDocument.id?{...item,extractedFields:merged}:item));
+    if(selectedDocument.documentType==='BILL_OF_LADING'&&val('billOfLading')){
+     const ownerLabel=owner?.name||ownerName||form.ownerId||'صاحب-کالا';
+     const vesselLabel=val('vesselName')||form.vessel||'کشتی';
+     const billLabel=val('billOfLading');
+     const yearLabel=val('billOfLadingYear')||form.year;
+     const generatedDisplayName=['بارنامه',ownerLabel,vesselLabel,billLabel,yearLabel].filter(Boolean).join(' - ')+'.pdf';
+     setPendingDocuments(previous=>previous.map(item=>item.id===selectedDocument.id?{...item,displayName:generatedDisplayName}:item));
+    }
     const missingOwner=!!ownerName&&!owner;
     const ownerConflict=!!owner&&owner.id!==form.ownerId;
     const conflictLabel=conflicts.size?' چند فیلد بین صفحات سند اختلاف داشتند و برای جلوگیری از انتخاب حدسی خالی گذاشته شدند: '+Array.from(conflicts).join('، ')+'.':'';
@@ -427,6 +436,15 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     setMessage(error instanceof Error?error.message:'استخراج سند ناموفق بود. فایل انتخاب‌شده و نسخه در حال آرشیو دست‌نخورده باقی مانده‌اند؛ دوباره تلاش کن.');
    }finally{setExtractingBillOfLadingId('');}
   };
+
+ useEffect(()=>{
+  const document=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
+  if(!document||document.documentType!=='BILL_OF_LADING'||document.uploadStatus!=='ready'||document.extractedFields)return;
+  if(autoExtractedBillOfLadingIds.current.has(document.id)||extractingBillOfLadingId)return;
+  autoExtractedBillOfLadingIds.current.add(document.id);
+  void extractSelectedBillOfLading();
+ },[selectedBillOfLadingId,pendingDocuments,extractingBillOfLadingId]);
+
  const save=async()=>{
   if(!profile?.organization_id)return setMessage('سازمان کاربر مشخص نیست.');
   if(!form.ownerId)return setMessage('صاحب کالا را انتخاب کنید.');
@@ -707,7 +725,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        <div className="min-w-0"><b className="block truncate text-sm">{document.name}</b><span className="text-[11px] app-muted">{(document.sizeBytes/1024/1024).toFixed(2)} MB · {document.pageCount} صفحه · {document.uploadStatus==='ready'?'نسخه امن سایت آماده است':document.uploadStatus==='failed'?'ذخیره سایت ناموفق':'در حال ذخیره در سایت'}</span></div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-       <button type="button" onClick={()=>setSelectedBillOfLadingId(document.id)} className={`rounded-lg px-3 py-2 text-xs font-bold ${selectedBillOfLadingId===document.id?'bg-[var(--primary)] text-white':'border app-border'}`}>{selectedBillOfLadingId===document.id?'بارنامه انتخاب‌شده':'انتخاب به‌عنوان بارنامه'}</button>
+       <button type="button" onClick={()=>{setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{...item,documentType:'BILL_OF_LADING'}:item));setSelectedBillOfLadingId(document.id);}} className={`rounded-lg px-3 py-2 text-xs font-bold ${selectedBillOfLadingId===document.id?'bg-[var(--primary)] text-white':'border app-border'}`}>{selectedBillOfLadingId===document.id?'بارنامه انتخاب‌شده':'انتخاب به‌عنوان بارنامه'}</button>
        <button type="button" disabled={document.mimeType==='application/pdf'&&pendingDocuments.some(item=>item.uploadStatus==='uploading')} onClick={()=>void previewPendingBillOfLading(document)} className="rounded-lg border app-border px-3 py-2 text-xs disabled:opacity-40"><Eye size={14} className="inline ml-1"/>{document.mimeType==='application/pdf'?'ویرایش در PDF Studio':'نمایش'}</button>
       </div>
      </div>
