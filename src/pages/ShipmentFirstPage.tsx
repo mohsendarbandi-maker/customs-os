@@ -17,6 +17,7 @@ import { downloadTelegramArchivedFile, FILE_ARCHIVE_MAX_BYTES, getDefaultShipmen
 import { safeStorageFilename } from '../lib/safeStorageFilename';
 import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 import { assignBillOfLadingDocument } from '../lib/shipmentBillOfLadingSelection';
+import { readOwnerBillOfLadingFlag, writeOwnerBillOfLadingFlag } from '../lib/ownerBillOfLadingRuntimeFlag';
 
 type Vessel={id:string;name:string;imo_number?:string|null;flag_code?:string|null;shipping_line_id?:string|null};type ShippingLine={id:string;name:string;name_fa?:string|null};type RegistrationOrderOption={id:string;order_number:string;client_id:string|null;is_closed:boolean;currency:string|null;value_amount:number|null;net_weight_kg:number|null;case_id:string|null};type ShipmentCaseRef={id:string;registration_order_no:string|null};
 type Office={id:string;code:string;name:string;city:string;is_active:boolean};type Row={id:string;registration_order_id:string|null;client_id:string|null;vessel_id:string|null;customs_office_id:string|null;shipping_line:string|null;bill_of_lading_no:string|null;bill_of_lading_year:number|null;voyage_no:string|null;origin_port:string|null;destination_port:string|null;cargo_count:number|null;cargo_count_unit:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;current_status:string;current_location:string|null;display_name:string|null;case_id:string|null;transport_documents_status:'not_ready'|'ready';release_invoice_payment_status:'unpaid'|'paid';ship_passed:boolean;ship_passed_at:string|null;ship_passed_by:string|null};
@@ -33,7 +34,6 @@ const SHIPMENT_OPERATION_SECTIONS=[
  ['loading_permit','مجوز بارگیری'],['exit','درب خروج'],['port_charges','عوارض بندری'],
 ] as const;
 type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>;billOfLadingAutoAssigned?:boolean;billOfLadingPreviousDocumentType?:string;billOfLadingPreviousDisplayName?:string};
-const BILL_OF_LADING_AUTOLABEL_ENABLED=import.meta.env.VITE_FEATURE_SHIPMENT_BILL_OF_LADING_AUTOLABEL==='true';
 const empty:Form={ownerId:'',registrationOrderId:'',shippingLine:'',billOfLading:'',year:String(new Date().getFullYear()),voyage:'',vessel:'',imo:'',flag:'',originPort:'',destinationPort:'',count:'',unit:'رول',net:'',gross:'',status:'draft',location:'',transportDocumentsStatus:'not_ready',releaseInvoicePaymentStatus:'unpaid'};
 const digits=(v:string)=>v.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const num=(v:string)=>{const n=Number(digits(v).replace(/[٬,]/g,''));return Number.isFinite(n)?n:null};
@@ -68,7 +68,27 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
- const billOfLadingAutoLabelEnabled=BILL_OF_LADING_AUTOLABEL_ENABLED&&isCloudflareD1AuthHost();
+ const isBillOfLadingFlagOwner=profile?.role==='owner'&&isCloudflareD1AuthHost();
+ const [ownerRuntimeBillOfLadingEnabled,setOwnerRuntimeBillOfLadingEnabled]=useState(false);
+ const billOfLadingAutoLabelEnabled=isBillOfLadingFlagOwner&&ownerRuntimeBillOfLadingEnabled;
+ useEffect(()=>{
+  if(!isBillOfLadingFlagOwner||!profile?.id){setOwnerRuntimeBillOfLadingEnabled(false);return;}
+  const params=new URLSearchParams(window.location.search);
+  const requestedFlag=params.get('flag');
+  if(requestedFlag==='bol-autolabel'||requestedFlag==='off'){
+   const enabled=requestedFlag==='bol-autolabel';
+   writeOwnerBillOfLadingFlag(window.localStorage,profile.id,enabled);
+   params.delete('flag');
+   const nextQuery=params.toString();
+   window.history.replaceState(window.history.state,'',window.location.pathname+(nextQuery?'?'+nextQuery:'')+window.location.hash);
+  }
+  setOwnerRuntimeBillOfLadingEnabled(readOwnerBillOfLadingFlag(window.localStorage,profile.id));
+ },[isBillOfLadingFlagOwner,profile?.id]);
+ const setOwnerBillOfLadingRuntimeFlag=(enabled:boolean)=>{
+  if(!isBillOfLadingFlagOwner||!profile?.id)return;
+  writeOwnerBillOfLadingFlag(window.localStorage,profile.id,enabled);
+  setOwnerRuntimeBillOfLadingEnabled(enabled);
+ };
  const extractBillOfLadingRef=React.useRef<(document:PendingShipmentDocument,provider?:'cloudflare'|'grok'|'openai'|'gemini')=>void>(()=>undefined);
  const selectBillOfLadingDocument=(documentId:string)=>{
   const selectedDocument=pendingDocuments.find(item=>item.id===documentId);
@@ -731,6 +751,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    <div className="flex flex-wrap items-center justify-between gap-3">
     <div><div className="flex items-center gap-2 font-black"><FileText size={18}/> بارگذاری سند برای ثبت محموله</div><p className="mt-1 text-xs app-muted">مثل PDF Studio فایل فوراً در مرورگر انتخاب و پیش‌نمایش می‌شود؛ هم‌زمان در فضای امن سایت ذخیره می‌شود و پس از ثبت محموله، آرشیو تلگرام از صف سرور و بدون معطل‌کردن صفحه انجام خواهد شد.</p></div>
     <div className="flex items-center gap-2">
+     {isBillOfLadingFlagOwner&&<label className="inline-flex items-center gap-2 rounded-xl border app-border px-3 py-2 text-xs font-bold"><input type="checkbox" checked={ownerRuntimeBillOfLadingEnabled} onChange={event=>setOwnerBillOfLadingRuntimeFlag(event.target.checked)}/>آزمایش خودکار بارنامه (فقط مالک)</label>}
      <button type="button" onClick={()=>shipmentFileInput.current?.click()} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white"><Upload size={16}/> انتخاب فایل بارنامه</button>
      <input ref={shipmentFileInput} type="file" accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png" multiple className="hidden" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';uploadStagedShipmentDocuments(files);}}/>
     </div>
