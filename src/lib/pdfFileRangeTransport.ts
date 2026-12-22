@@ -45,6 +45,7 @@ export class FilePdfRangeTransport extends PDFDataRangeTransport {
  * fetched as a full in-memory response on mobile browsers.
  */
 export async function loadPdfDocumentFromFile(file: File, options: { preview?: boolean } = {}) {
+  // Keep the first read bounded; never replace this with file.arrayBuffer() or a blob URL.
   const initialLength = Math.min(file.size, PDF_RANGE_CHUNK_SIZE);
   const initialData = new Uint8Array(await file.slice(0, initialLength).arrayBuffer());
   const range = new FilePdfRangeTransport(file, initialData);
