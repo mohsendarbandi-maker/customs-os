@@ -10,6 +10,7 @@ describe('Phase 2 — keyboard-aware chat and reminder workspaces', () => {
   const chat = read('src/features/chat/ChatPage.tsx');
   const finalMobileLayer = read('src/styles/mobile-route-polish-2026.css');
   const shell = read('src/components/AppShell.tsx');
+  const shellCss = read('src/styles/app-shell-grid.css');
   const main = read('src/main.tsx');
 
   it('keeps reminder creation as an inline, scrollable D1-backed editor', () => {
@@ -28,7 +29,6 @@ describe('Phase 2 — keyboard-aware chat and reminder workspaces', () => {
     expect(finalMobileLayer).toContain('var(--reminder-visual-top, 0px)');
     expect(finalMobileLayer).toContain('height: var(--reminder-visual-height, 100dvh)');
     expect(finalMobileLayer).toContain('max-height: var(--reminder-visual-height, 100dvh)');
-    expect(finalMobileLayer).toContain('max-height: calc(var(--reminder-visual-height, 100dvh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 18px)');
     expect(finalMobileLayer).toContain('overflow-y: auto !important');
     expect(finalMobileLayer).toContain('overscroll-behavior: contain !important');
     expect(finalMobileLayer).toContain('position: sticky !important;');
@@ -49,15 +49,17 @@ describe('Phase 2 — keyboard-aware chat and reminder workspaces', () => {
     expect(chat).not.toContain('CloudflareTransferNotice');
     expect(reminders).toContain('cloudflareRemindersApi.create');
     expect(reminders).toContain('reminders-app-standalone');
-    expect(finalMobileLayer).toContain('.app-shell.is-chat-route .chat-message-area');
-    expect(finalMobileLayer).toContain('.app-shell.is-chat-route .chat-composer textarea');
+    expect(shellCss).toContain('.app-shell.is-chat-route .chat-message-area');
+    expect(shellCss).toContain('.app-shell.is-chat-route .chat-composer');
   });
 
-  it('uses the shared shell header and keeps the body-portal dock visible during an open chat', () => {
+  it('keeps the header and in-flow dock in the shared shell during an open chat', () => {
     expect(shell).toContain('window.visualViewport');
     expect(shell).toContain('--chat-visible-height');
     expect(shell).toContain('aria-label="پیمایش اصلی برنامه"');
-    expect(finalMobileLayer).toContain('.app-shell.is-chat-route .chat-composer');
+    expect(shell).not.toContain('createPortal');
+    expect(shell).toContain('{!isDesktop && <nav className="app-mobile-dock');
+    expect(shellCss).toContain('grid-row: 3');
     expect(main.indexOf("import './styles/mobile-route-polish-2026.css';"))
       .toBeGreaterThan(main.indexOf("import './styles/mobile-native-chat-viewport-fix-2026.css';"));
   });

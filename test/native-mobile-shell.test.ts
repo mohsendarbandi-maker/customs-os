@@ -5,63 +5,61 @@ import path from 'node:path';
 const root = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
-describe('Customs OS native unified mobile shell', () => {
+describe('native unified viewport shell', () => {
   const shell = read('src/components/AppShell.tsx');
-  const app = read('src/App.tsx');
   const main = read('src/main.tsx');
-  const styles = read('src/styles/native-app-shell.css');
-  const canonicalDock = read('src/styles/mobile-bottom-anchored-shell-2026.css');
+  const nativeStyles = read('src/styles/native-app-shell.css');
+  const grid = read('src/styles/app-shell-grid.css');
 
-  it('keeps a single contextual mobile header and a distinct system safe-area strip', () => {
-    expect(shell).toContain('native-system-status');
+  it('keeps one contextual mobile header and reserves safe area within the header row', () => {
     expect(shell).toContain('native-app-header');
     expect(shell).toContain('{currentPageLabel}');
-    expect(styles).toContain('.native-system-status');
-    expect(styles).toContain('.native-app-header');
+    expect(grid).toContain('grid-row: 1');
+    expect(grid).toContain('env(safe-area-inset-top, 0px)');
+    expect(shell).not.toContain('native-system-status');
   });
 
-  it('renders exactly the five requested primary tabs in the required RTL order', () => {
+  it('renders exactly five primary tabs in the required RTL order', () => {
     const start = shell.indexOf('aria-label="پیمایش اصلی برنامه"');
-    const end = shell.indexOf('</nav>, document.body)', start);
+    const end = shell.indexOf('</nav>}', start);
     const dock = shell.slice(start, end);
     const labels = ['خانه', 'یادآورها', 'عملیات', 'چت', 'بیشتر'];
     const indexes = labels.map(label => dock.indexOf('<span>' + label + '</span>'));
     expect(indexes.every(index => index >= 0)).toBe(true);
     expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
     expect((dock.match(/<button type="button"/g) || []).length).toBe(5);
-    expect(dock).toContain("go('/more')");
   });
 
-  it('uses a shell-owned full-screen More module with profile and searchable module grid', () => {
-    expect(app).toContain('path="/more"');
+  it('uses a shell-owned More module hub with profile and searchable module grid', () => {
+    expect(shell).toContain("go('/more')");
+    expect(shell).toContain('const isMoreTab');
     expect(shell).toContain('native-more-profile');
     expect(shell).toContain('native-more-search');
     expect(shell).toContain('native-more-grid');
-    expect(styles).toContain('.native-more-page');
+    expect(nativeStyles).toContain('.native-more-page');
   });
 
-  it('keeps every module in the same keyed route stage and scroll viewport', () => {
+  it('keeps every module in a single content scroller and keyed route stage', () => {
     expect(shell).toContain('future-route-stage');
     expect(shell).toContain('key={location.pathname + location.search}');
-    expect(styles).toContain('.app-content');
-    expect(styles).toContain('.future-route-stage');
-    expect(styles).not.toContain('.native-bottom-tabs');
-    expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
-    expect(styles).toContain('height: 100dvh');
+    expect(grid).toContain('.app-content');
+    expect(grid).toContain('.future-route-stage');
+    expect(grid).toContain('overflow-y: auto !important');
+    expect(grid).toContain('touch-action: pan-x pan-y !important');
   });
 
-  it('prevents the chat module from creating a second global header or hiding the primary tabs', () => {
-    expect(styles).toContain('.chat-app-header { display: none !important; }');
-    expect(styles).toContain('.app-shell.is-chat-route .chat-composer');
-    expect(styles).not.toContain('.app-mobile-dock');
-    expect(canonicalDock).toContain('.app-mobile-dock.native-bottom-tabs');
+  it('does not use a portal for global tabs or hide the dock in chat', () => {
+    expect(shell).not.toContain('createPortal');
+    expect(shell).toContain('native-bottom-tabs');
+    expect(grid).toContain('.app-shell.is-touch-layout.is-chat-route');
+    expect(grid).toContain('grid-row: 3');
+    expect(grid).toContain('.chat-message-area');
   });
 
-  it('keeps global quick-create disabled while the chat page supports text messages', () => {
+  it('keeps the global quick-create behavior and text-chat capability', () => {
     expect(shell).toContain("go('/operations?tab=pre-declaration')");
     expect(shell).toContain("go('/reminders')");
     expect(shell).toContain("go('/chat')");
-    expect(shell).toContain("disabled={location.pathname.startsWith('/reminders') || location.pathname.startsWith('/chat')}");
     expect(read('src/features/reminders/RemindersPage.tsx')).toContain('cloudflareRemindersApi.create');
     const chat = read('src/features/chat/ChatPage.tsx');
     expect(chat).toContain('chat-composer');
@@ -70,15 +68,15 @@ describe('Customs OS native unified mobile shell', () => {
     expect(chat).not.toContain('type="file"');
   });
 
-  it('restores and remembers scroll in the mobile content viewport rather than the document', () => {
+  it('keeps viewport resizing and mobile route scroll restoration', () => {
+    expect(shell).toContain('window.visualViewport');
+    expect(shell).toContain("window.addEventListener('orientationchange'");
     expect(shell).toContain("document.querySelector<HTMLElement>('.app-shell .app-content')");
     expect(shell).toContain('mobileScroller?.scrollTo');
-    expect(shell).toContain('mobileScroller?.scrollTop');
-    expect(styles).toContain('overflow-y: auto !important');
   });
 
-  it('loads the native shell layer after legacy mobile overrides', () => {
-    expect(main.indexOf("import './styles/native-app-shell.css';"))
-      .toBeGreaterThan(main.indexOf("import './styles/mobile-reference-final.css';"));
+  it('loads the native shell layer before the final grid geometry contract', () => {
+    expect(main.indexOf("import './styles/app-shell-grid.css';"))
+      .toBeGreaterThan(main.indexOf("import './styles/native-app-shell.css';"));
   });
 });

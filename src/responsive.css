@@ -292,18 +292,17 @@
 
 
 /* Independent reminders web app; shared auth/data, independent app chrome. */
-.reminders-app-standalone{box-sizing:border-box;width:100%;max-width:100%;margin:0;min-height:100dvh;padding-bottom:calc(28px + env(safe-area-inset-bottom));background:radial-gradient(circle at 0% 0%,rgba(35,188,218,.11),transparent 28rem),radial-gradient(circle at 100% 0%,rgba(31,93,207,.10),transparent 25rem),var(--bg);color:var(--text)}
+.reminders-app-standalone{box-sizing:border-box;width:100%;max-width:100%;margin:0;min-height:100%;padding-bottom:12px;background:var(--bg);color:var(--text)}
 .reminders-app-standalone>section{width:min(100%,1040px);max-width:1040px;padding-top:max(12px,env(safe-area-inset-top));padding-bottom:22px}
 .reminders-brand-icon{width:48px;height:48px;flex:0 0 48px;object-fit:contain;border-radius:14px;box-shadow:0 5px 16px rgba(6,38,95,.20)}
 .reminders-brand-kicker{font-size:10px;line-height:1.4;color:var(--primary);font-weight:900;letter-spacing:.01em;margin-bottom:2px}
 .reminders-return-button{color:var(--primary)}
-.reminders-mobile-nav{display:none}
 .reminders-app-standalone .reminders-composebar{max-width:100%}
 @media(min-width:768px){.reminders-app-standalone>section{padding-inline:24px!important}.reminders-app-standalone .reminders-standalone-header{border-radius:24px}}
 @media(max-width:767px){
  body:has(.reminders-app-standalone){overflow-x:hidden;overscroll-behavior-y:none;background:var(--bg)}
  #root:has(.reminders-app-standalone),.app-shell:has(.reminders-app-standalone){min-height:100dvh;width:100%}
- .reminders-app-standalone{width:100vw!important;max-width:100vw!important;min-height:100dvh!important;margin:0!important;padding:0 0 calc(88px + env(safe-area-inset-bottom))!important;overflow-x:clip}
+ .reminders-app-standalone{width:100vw!important;max-width:100vw!important;min-height:100dvh!important;margin:0!important;padding:0 0 12px!important;overflow-x:clip}
  .reminders-app-standalone>section{width:100%!important;max-width:none!important;margin:0!important;padding:calc(env(safe-area-inset-top) + 8px) 12px 18px!important}
  .reminders-app-standalone .reminders-standalone-header{top:0!important;display:block;border-radius:0 0 22px 22px!important;margin-inline:-12px!important;padding:12px 13px 13px!important;border-top:0;box-shadow:0 8px 24px rgba(12,45,83,.07)}
  .reminders-brand-icon{width:42px;height:42px;flex-basis:42px;border-radius:13px}
@@ -314,14 +313,8 @@
  .reminders-app-standalone .reminders-overview{margin-top:14px!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
  .reminders-app-standalone .reminder-stat-card{min-height:120px!important;padding:12px!important;border-radius:18px!important}
  .reminders-app-standalone .reminder-stat-value{font-size:24px!important}
- .reminders-mobile-nav{position:fixed;z-index:70;inset-inline:0;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:4px;padding:7px 8px calc(7px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--surface) 94%,transparent);border-top:1px solid var(--border);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);box-shadow:0 -8px 26px rgba(11,35,68,.07)}
- .reminders-mobile-nav>button{display:flex;min-width:0;min-height:48px;align-items:center;justify-content:center;flex-direction:column;gap:4px;border:0;border-radius:14px;background:transparent;color:var(--text-muted);font-family:inherit;font-size:11px;font-weight:800;line-height:1.15;padding:4px 2px}
- .reminders-mobile-nav>button.is-active{color:var(--primary);background:color-mix(in srgb,var(--primary) 9%,transparent)}
- .reminders-mobile-nav .reminders-mobile-add{color:var(--primary);gap:3px}
- .reminders-mobile-nav .reminders-mobile-add>span{display:grid;place-items:center;width:38px;height:32px;border-radius:12px;color:white;background:var(--primary);box-shadow:0 4px 12px color-mix(in srgb,var(--primary) 22%,transparent)}
- .reminders-mobile-nav .reminders-mobile-add small{font-size:10px;font-weight:900}
  .reminders-app-standalone .reminders-composebar{display:none}
- .reminders-app-standalone .reminders-composebar.is-open{display:block;bottom:calc(68px + env(safe-area-inset-bottom))!important;padding:8px 10px 10px!important;border:1px solid var(--border);border-radius:20px 20px 0 0;background:color-mix(in srgb,var(--bg) 96%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 -8px 28px rgba(11,35,68,.10)}
+ .reminders-app-standalone .reminders-composebar.is-open{display:block;bottom:var(--cos-tab-reserve,52px)!important;padding:8px 10px 10px!important;border:1px solid var(--border);border-radius:20px 20px 0 0;background:color-mix(in srgb,var(--bg) 96%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 -8px 28px rgba(11,35,68,.10)}
  .reminders-app-standalone .reminders-composebar.is-open>div{gap:6px!important}
  .reminders-app-standalone .reminders-composebar.is-open button{min-width:42px!important;min-height:46px!important;width:42px;border-radius:14px}
  .reminders-app-standalone .reminders-composebar.is-open input{min-height:48px!important;padding-inline:12px!important;font-size:15px!important}
@@ -329,17 +322,13 @@
  .reminders-app-standalone .reminders-empty-state{padding:28px 18px!important}
 }
 @media(min-width:768px) and (max-width:1023px){
- .reminders-mobile-nav{display:grid;position:fixed;z-index:70;inset-inline:0;bottom:0;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:7px 8px;background:var(--surface);border-top:1px solid var(--border)}
- .reminders-mobile-nav>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:48px;background:transparent;border:0;border-radius:14px;color:var(--text-muted);font-size:11px;font-weight:800}
- .reminders-mobile-nav>button.is-active{color:var(--primary);background:color-mix(in srgb,var(--primary) 9%,transparent)}
- .reminders-mobile-nav .reminders-mobile-add>span{display:grid;place-items:center;width:38px;height:32px;border-radius:12px;color:#fff;background:var(--primary)}
- .reminders-app-standalone{padding-bottom:100px!important}
+ .reminders-app-standalone{padding-bottom:12px!important}
  .reminders-app-standalone .reminders-composebar{display:none}
  .reminders-app-standalone .reminders-composebar.is-open{display:block;bottom:68px!important;padding:8px;border-radius:20px 20px 0 0;background:var(--bg);box-shadow:0 -8px 28px rgba(11,35,68,.10)}
 }
 
 /* Reminders premium app system: mobile-first hierarchy, stable menus and calm motion. */
-.reminders-app-standalone{--reminder-ease:cubic-bezier(.2,.8,.2,1);isolation:isolate;min-height:100dvh;padding-bottom:calc(94px + env(safe-area-inset-bottom))}
+.reminders-app-standalone{--reminder-ease:cubic-bezier(.2,.8,.2,1);isolation:isolate;min-height:100dvh;padding-bottom:12px}
 .reminders-app-standalone>section{max-width:1120px!important;padding-inline:clamp(12px,3vw,28px)!important}
 .reminders-app-standalone .reminders-standalone-header{border-radius:24px!important;padding:clamp(14px,2vw,22px)!important;box-shadow:0 10px 35px rgba(15,47,82,.07)}
 .reminders-brand-kicker{font-size:11px;letter-spacing:.02em}
@@ -404,7 +393,6 @@
  .reminders-clear-date{width:44px}
  .reminders-mic-control{width:48px;padding:0}
  .reminders-submit-button{min-width:124px;padding-inline:12px}
- .reminders-mobile-nav>button{min-height:58px;font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){.reminders-app-standalone *,.reminders-app-standalone *::before,.reminders-app-standalone *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
 
@@ -452,7 +440,6 @@
 .reminders-index-description{margin:0 0 18px;color:var(--text-muted);font-size:14px;line-height:1.85}.reminders-category-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.reminders-category-card{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0;min-height:180px;padding:18px;border:1px solid var(--border);border-radius:22px;background:var(--surface);color:var(--text);text-align:start;box-shadow:0 4px 16px rgba(15,47,82,.04);transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}.reminders-category-card:hover{transform:translateY(-2px);border-color:var(--primary);box-shadow:0 12px 26px rgba(15,47,82,.08)}.reminders-category-card strong{font-size:16px;font-weight:950}.reminders-category-card p{margin:0;color:var(--text-muted);font-size:12px;line-height:1.65}.reminders-category-open{display:flex;align-items:center;gap:4px;margin-top:auto;color:var(--primary);font-size:12px;font-weight:900}
 .reminders-settings-group{overflow:hidden;margin-bottom:16px;border:1px solid var(--border);border-radius:21px;background:var(--surface);box-shadow:0 4px 15px rgba(15,47,82,.03)}.reminders-settings-group-title{padding:13px 15px 8px;color:var(--text-muted);font-size:11px;font-weight:950}.reminders-settings-group>button{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;padding:12px 15px;border:0;border-top:1px solid var(--border);background:transparent;color:var(--text);text-align:start;transition:background .18s ease}.reminders-settings-group>button:hover{background:var(--surface-2)}.reminders-settings-icon{display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:14px;background:color-mix(in srgb,var(--primary) 10%,var(--surface));color:var(--primary)}.reminders-settings-group>button>span:nth-child(2){display:flex;flex:1;flex-direction:column;gap:5px;min-width:0}.reminders-settings-group>button strong{font-size:14px;font-weight:900}.reminders-settings-group>button small{color:var(--text-muted);font-size:12px;line-height:1.5}.reminders-settings-group>button>b{font-size:12px;color:var(--primary);white-space:nowrap}.reminders-settings-note{display:flex;align-items:flex-start;gap:10px;padding:15px;border-radius:17px;background:color-mix(in srgb,var(--primary) 7%,var(--surface));color:var(--primary)}.reminders-settings-note p{margin:0;color:var(--text-muted);font-size:12px;line-height:1.8}
 .reminders-calendar-agenda{overflow:hidden;border:1px solid var(--border);border-radius:21px;background:var(--surface)}.reminders-calendar-agenda-day{display:flex;align-items:center;gap:12px;width:100%;min-height:74px;padding:12px 14px;border:0;border-bottom:1px solid var(--border);background:transparent;color:var(--text);text-align:start;transition:background .16s ease}.reminders-calendar-agenda-day:last-child{border-bottom:0}.reminders-calendar-agenda-day:hover{background:var(--surface-2)}.reminders-calendar-agenda-day.is-today{background:color-mix(in srgb,var(--primary) 6%,var(--surface))}.reminders-calendar-day-icon{display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:14px;background:color-mix(in srgb,var(--primary) 10%,var(--surface));color:var(--primary)}.reminders-calendar-day-copy{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}.reminders-calendar-day-copy strong{font-size:14px;font-weight:900}.reminders-calendar-day-copy small{color:var(--text-muted);font-size:12px}.reminders-calendar-all-link{display:flex;align-items:center;gap:9px;width:100%;min-height:50px;margin-top:13px;padding:0 14px;border:1px solid var(--border);border-radius:15px;background:var(--surface);color:var(--primary);font-size:13px;font-weight:850;text-align:start}
-@media(max-width:1023px){.reminders-mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))!important}.reminders-mobile-nav>button{font-size:10px}}
 @media(max-width:767px){.reminders-hub-screen{gap:15px}.reminders-hub-identity .reminders-brand-icon{width:46px;height:46px;flex-basis:46px}.reminders-hub-identity h1{font-size:26px}.reminders-hub-identity p{font-size:10px}.reminders-hub-actions{gap:4px}.reminders-hub-actions button{width:34px;height:38px;flex-basis:34px;border-radius:12px}.reminders-hub-hero{grid-template-columns:minmax(0,1fr) 88px;min-height:180px;gap:5px;padding:18px 15px;border-radius:22px}.reminders-hub-hero h2{font-size:20px}.reminders-hub-hero p{font-size:12px;line-height:1.7}.reminders-hub-hero p strong{font-size:18px}.reminders-hub-hero-art{min-height:130px;transform:scale(.78);transform-origin:center}.reminders-hub-eyebrow{font-size:10px}.reminders-smart-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.reminders-smart-card{min-height:138px;padding:13px;border-radius:19px}.reminders-smart-icon{width:40px;height:40px;border-radius:13px}.reminders-smart-card>strong{font-size:27px}.reminders-smart-label{font-size:12px}.reminders-smart-card>small{font-size:11px}.reminders-section-title h2{font-size:16px}.reminders-section-title p{font-size:11px}.reminders-category-grid{grid-template-columns:1fr;gap:10px}.reminders-category-card{min-height:142px;padding:16px;border-radius:19px}.reminders-subpage-heading h1{font-size:24px}}
 @media(max-width:370px){.reminders-hub-identity{gap:7px}.reminders-hub-identity .reminders-brand-icon{width:40px;height:40px;flex-basis:40px}.reminders-hub-identity h1{font-size:22px}.reminders-hub-actions button{width:31px;height:36px;flex-basis:31px}.reminders-hub-hero{grid-template-columns:minmax(0,1fr) 60px}.reminders-hub-hero-art{transform:scale(.62)}.reminders-smart-card{padding:10px}}
 @media(prefers-reduced-motion:reduce){.reminders-route-screen,.reminders-smart-card,.reminders-hero-calendar,.reminders-hero-spark,.reminders-up-next-loading i{animation:none!important}.reminders-smart-card,.reminders-category-card,.reminders-hub-actions button,.reminders-hub-search,.reminders-search-launcher{transition:none!important}}
@@ -521,7 +508,7 @@
 /* Real standalone Reminders screen: phones in landscape can be wider than
    767px, so max-width-only rules accidentally use the desktop layout. These
    overrides target the actual Reminders DOM/classes and short touch viewports. */
-@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1023px) {
   body:has(.reminders-app-standalone) {
     overflow-x: hidden;
     overscroll-behavior-y: none;
@@ -531,7 +518,7 @@
     width: 100% !important;
     max-width: 100% !important;
     min-height: 100dvh !important;
-    padding: 0 0 calc(72px + env(safe-area-inset-bottom)) !important;
+    padding: 0 0 12px !important;
     overflow-x: clip;
   }
 
@@ -641,26 +628,22 @@
     line-height: 1.15 !important;
   }
 
-  .reminders-app-standalone .reminders-mobile-nav {
     display: grid !important;
     grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     gap: 3px !important;
     padding: 4px 6px calc(4px + env(safe-area-inset-bottom)) !important;
   }
 
-  .reminders-app-standalone .reminders-mobile-nav > button {
     min-height: 44px !important;
     gap: 2px !important;
     padding: 3px 1px !important;
     font-size: 10px !important;
   }
 
-  .reminders-app-standalone .reminders-mobile-nav > button svg {
     width: 17px;
     height: 17px;
   }
 
-  .reminders-app-standalone .reminders-mobile-nav .reminders-mobile-add > span {
     width: 28px !important;
     height: 25px !important;
     border-radius: 8px !important;
@@ -837,13 +820,12 @@
   .reminders-app-standalone .reminders-up-next-row small { font-size: 11px; }
 }
 
-@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
-  .reminders-app-standalone { padding-bottom: calc(68px + env(safe-area-inset-bottom)) !important; }
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1023px) {
+  .reminders-app-standalone { padding-bottom: 12px !important; }
   .reminders-app-standalone .reminders-hub-header { padding-block: 6px !important; }
   .reminders-app-standalone .reminders-hub-hero { min-height: 118px; padding: 12px 16px; }
   .reminders-app-standalone .reminders-hub-hero-art { min-height: 90px; transform: scale(.72); }
   .reminders-app-standalone .reminders-up-next-row { min-height: 54px; padding-block: 7px; }
-  .reminders-app-standalone .reminders-mobile-nav { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   .reminders-app-standalone .reminders-hub-hero,
@@ -1764,25 +1746,21 @@ html:has(.reminders-app-standalone), body:has(.reminders-app-standalone) {
  .reminders-app-standalone .reminders-open-title{font-size:13px!important;line-height:1.18!important}
  .reminders-app-standalone .reminders-open-status{font-size:10px!important;padding:2px 3px!important}
 }
-.appearance-color-swatch{display:grid;place-items:center;width:100%;min-width:44px;height:52px;border:1px solid color-mix(in srgb,var(--text) 10%,transparent);border-radius:15px;color:#fff;font-size:18px;font-weight:900;box-shadow:0 5px 12px rgba(15,23,42,.12);transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s}
-.appearance-color-swatch:active{transform:scale(.94)}
 @media(max-width:767px){
- .app-content{padding-bottom:calc(94px + env(safe-area-inset-bottom))!important}
+
  .app-content>.future-route-stage{animation:mobileScreenEnter .32s cubic-bezier(.2,.75,.25,1) both}
  .app-content .rounded-2xl{scroll-margin-top:76px}
  .app-content input,.app-content select,.app-content textarea{scroll-margin-bottom:120px}
  .app-mobile-drawer{animation:mobileDrawerIn .24s cubic-bezier(.2,.8,.2,1) both}
- .app-scrim{animation:mobileScrimIn .2s ease both}.appearance-color-swatch:focus-visible{outline:3px solid var(--primary-2);outline-offset:2px}
 }
 @keyframes mobileScreenEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @keyframes mobileDrawerIn{from{opacity:.65;transform:translateX(14px)}to{opacity:1;transform:translateX(0)}}
 @keyframes mobileScrimIn{from{opacity:0}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){.appearance-color-swatch{transition:none!important}.app-content>.future-route-stage,.app-mobile-drawer,.app-scrim{animation:none!important}}
 
 /* Mobile-first app layout overrides */
 @media(max-width:767px){
-.app-shell{min-height:100dvh;padding-top:env(safe-area-inset-top)}
-.app-mobilebar{position:sticky;top:0;z-index:90;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:68px;padding:8px 14px;background:color-mix(in srgb,var(--bg) 84%,transparent);border-bottom:1px solid color-mix(in srgb,var(--border) 72%,transparent);-webkit-backdrop-filter:blur(22px) saturate(1.35);backdrop-filter:blur(22px) saturate(1.35)}
+.app-shell{min-width:0}
+
 .app-mobile-title{display:flex;flex:1;min-width:0;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:4px 10px;border:0;border-radius:17px;background:transparent;text-align:right;-webkit-tap-highlight-color:transparent}
 .mobile-current-page{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
 .mobile-current-page__eyebrow{font-size:9px;letter-spacing:1.5px;line-height:1;color:var(--text-muted);font-weight:800}
@@ -1798,7 +1776,6 @@ html:has(.reminders-app-standalone), body:has(.reminders-app-standalone) {
 .app-content .future-route-stage [class*="grid-cols-3"],.app-content .future-route-stage [class*="grid-cols-4"],.app-content .future-route-stage [class*="grid-cols-5"],.app-content .future-route-stage [class*="grid-cols-6"]{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
 .app-content .future-route-stage form [class*="grid-cols-"],.app-content .future-route-stage [role="dialog"] [class*="grid-cols-"]{grid-template-columns:minmax(0,1fr)!important}
 .app-content .future-route-stage [class*="rounded-2xl"],.app-content .future-route-stage [class*="rounded-3xl"]{border-radius:22px}
-.app-content .future-route-stage button:not(.appearance-color-swatch){min-height:48px;font-size:14px}
 .app-content .future-route-stage input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),.app-content .future-route-stage select,.app-content .future-route-stage textarea{min-height:50px;padding-block:12px;font-size:16px!important;border-radius:15px}
 .app-content .future-route-stage label{line-height:1.55}
 .app-content .future-route-stage [class*="text-[9px]"],.app-content .future-route-stage [class*="text-[10px]"],.app-content .future-route-stage [class*="text-[11px]"]{font-size:12px!important;line-height:1.55!important}
@@ -1821,9 +1798,9 @@ html:has(.reminders-app-standalone), body:has(.reminders-app-standalone) {
 /* Minimal Reminders mobile UI: use the app's single shared dock and one large add action. */
 .reminders-mobile-fab{display:none}
 @media(max-width:767px){
- .reminders-app-standalone{padding-bottom:calc(184px + env(safe-area-inset-bottom))!important}
+ .reminders-app-standalone{padding-bottom:12px!important}
  .reminders-app-standalone>section{padding:calc(env(safe-area-inset-top) + 10px) 12px 20px!important}
- .reminders-mobile-fab{display:grid!important;place-items:center!important;position:fixed!important;z-index:110!important;left:50%!important;bottom:calc(110px + env(safe-area-inset-bottom))!important;transform:translateX(-50%)!important;width:66px!important;height:66px!important;min-width:66px!important;min-height:66px!important;padding:0!important;border:3px solid var(--surface)!important;border-radius:22px!important;background:var(--primary)!important;color:#fff!important;box-shadow:0 8px 22px color-mix(in srgb,var(--primary) 35%,transparent)!important;touch-action:manipulation!important;-webkit-tap-highlight-color:transparent}
+ .reminders-mobile-fab{display:grid!important;place-items:center!important;position:fixed!important;z-index:110!important;left:50%!important;bottom:calc(var(--cos-tab-reserve,52px) + 12px)!important;transform:translateX(-50%)!important;width:66px!important;height:66px!important;min-width:66px!important;min-height:66px!important;padding:0!important;border:3px solid var(--surface)!important;border-radius:22px!important;background:var(--primary)!important;color:#fff!important;box-shadow:0 8px 22px color-mix(in srgb,var(--primary) 35%,transparent)!important;touch-action:manipulation!important;-webkit-tap-highlight-color:transparent}
  .reminders-mobile-fab svg{width:32px!important;height:32px!important;stroke-width:2.8}
  .reminders-mobile-fab:active{transform:translateX(-50%) scale(.94)!important}
  .reminders-mobile-fab:focus-visible{outline:3px solid var(--primary-2)!important;outline-offset:3px!important}

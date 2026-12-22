@@ -15,7 +15,7 @@
   --mobile-app-shadow: 0 8px 26px rgba(25, 61, 99, .075);
 }
 
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   html, body, #root {
     width: 100%;
     max-width: 100%;
@@ -143,7 +143,7 @@
 }
 
 /* Chat gets the full visible viewport; the global dock never covers the composer. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-chat-route,
   .app-shell.is-chat-route .app-main.is-chat-main,
   .app-shell.is-chat-route .app-content.is-chat-content,
@@ -264,7 +264,7 @@
 }
 
 /* One shipment = one complete card, including alerts and expanded stage details. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-touch-layout .shipment-premium-glass {
     overflow: visible !important;
     border: 0 !important;
@@ -654,7 +654,7 @@
 
 
 /* ── Mobile correction: override the legacy 740px table width ────────────── */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-touch-layout .shipment-premium-glass {
     width: 100% !important;
     min-width: 0 !important;
@@ -965,7 +965,7 @@
 }
 
 /* The shipment showcase route also uses independent cards and one natural page scroll. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-touch-layout .shipment-showcase-page {
     width: 100% !important;
     max-width: 100% !important;
@@ -1111,7 +1111,7 @@
 }
 
 /* The dock is portalled to document.body, not nested inside .app-shell. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
 
   .app-shell.is-chat-route .chat-standalone[data-chat-selected="false"] {
     padding-bottom: calc(84px + env(safe-area-inset-bottom)) !important;
@@ -1146,7 +1146,7 @@
 }
 
 /* Always-visible safe update action: the Home Screen hides the normal mobile header. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-pwa-update-prompt {
     position: fixed !important;
     z-index: 950 !important;
@@ -1413,7 +1413,7 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px), (display-mode: standalone) {
   .app-shell.is-touch-layout .shipment-board,
   .app-shell.is-touch-layout .shipment-board-grid,
   .app-shell.is-touch-layout .shipment-premium-card,
@@ -1495,7 +1495,7 @@
 
 
 /* The dashboard's legacy wrapper used a horizontal scroll viewport on phones. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .app-shell.is-touch-layout .customs-shipments-section,
   .app-shell.is-touch-layout .customs-status-board,
   .app-shell.is-touch-layout .customs-status-board > section {

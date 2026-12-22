@@ -14,9 +14,10 @@ describe('mobile route finishing layer', () => {
     expect(polishImport).toBeGreaterThan(lastLegacyImport);
   });
 
-  it('scopes the new visual layer to touch-first and phone layouts', () => {
-    expect(css).toContain('@media (max-width: 1023px), (pointer: coarse)');
+  it('scopes the responsive layer to narrow viewports or installed standalone apps', () => {
+    expect(css).toContain('@media (max-width: 1023px), (display-mode: standalone)');
     expect(css).toContain('.app-shell.is-touch-layout');
+    expect(css).not.toContain('pointer: coarse');
     expect(css).toContain('prefers-reduced-motion: reduce');
   });
 
@@ -33,13 +34,13 @@ describe('mobile route finishing layer', () => {
     ]) expect(css).toContain(selector);
   });
 
-  it('keeps inputs usable on iOS and Latin references isolated in RTL pages', () => {
+  it('keeps inputs usable and Latin references isolated in RTL pages', () => {
     expect(css).toContain('font-size:16px!important');
     expect(css).toContain('min-height:46px');
     expect(css).toContain('unicode-bidi:isolate');
   });
 
-  it('preserves local horizontal scrolling only for explicit data surfaces', () => {
+  it('preserves local horizontal scrolling for explicit data surfaces', () => {
     expect(css).toContain('[data-horizontal-scroll]');
     expect(css).toContain('overscroll-behavior-inline:contain');
   });

@@ -89,8 +89,9 @@ describe('maritime six-screen mobile reference', () => {
     expect(reminders).toContain('cloudflareRemindersApi');
     expect(reminderTimeline).toContain('.reminders-timeline-card');
     expect(reminderTimeline).toContain('.reminders-timeline-tabs');
-    expect(settings).toContain('visual-theme-options');
+    expect(settings).toContain('/settings/messengers');
+    expect(settings).not.toContain('visual-theme-options');
     expect(design).toContain('.shipment-showcase-page .showcase-card');
-    expect(design).toContain('.visual-theme-option');
+    expect(design).not.toContain('.visual-theme-option');
   });
 });
