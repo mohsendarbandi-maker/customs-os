@@ -39,6 +39,9 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).toContain('provider:aiProvider');
   expect(source).toContain('requestAi=async(payload:Record<string,unknown>,formSchema=schema');
   expect(source).toContain('formSchema,');
+  expect(source).toContain('openFieldSource=(fieldKey:string,label:string)=>');
+  expect(source).toContain('manual-source-preview');
+  expect(source).toContain('source_pages?:Record<string,number>|null');
   expect(source).toContain('pdfjsLib.getDocument');
   expect(source).toContain('pageBatch.length===6');
   expect(source).toContain('document_images:pageBatch');
