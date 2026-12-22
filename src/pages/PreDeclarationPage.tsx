@@ -129,10 +129,11 @@ const extractAll=async()=>{
  setBusy(true);setRegistered(false);setStatus('در حال آماده‌سازی اسناد قبض انبار برای تحلیل هوش مصنوعی Cloudflare…');
  const usable=(value:unknown)=>{const s=String(value??'').trim();return !!s&&!/^x{2,}$/i.test(s)&&s!=='—'&&s!=='-'};
  const schema=fields.map(([key,label])=>({key,label,...(key==='vesselType'?{options:['ایرانی','خارجی']}: {})}));
+ let activeExtractionSchema=schema;
  const requestAi=async(payload:Record<string,unknown>)=>{
   const response=await fetch('/api/ai',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},cache:'no-store',body:JSON.stringify({
    provider:aiProvider,extraction:true,query:'از سند قبض انبار و اسناد مرتبط همین محموله فقط مقادیر واقعی فیلدهای فرم مرحله دوم را استخراج کن. هیچ شناسه، تاریخ، وزن، مبلغ یا کد را حدس نزن؛ مقادیر ناخوانا را حذف کن. شماره و تاریخ قبض انبار را در اولویت قرار بده.',
-   formSchema:extractionSchema,
+   formSchema:activeExtractionSchema,
    page_context:'مرحله ۲ Customs OS · ورود اطلاعات قبض انبار. محموله: '+String(shipment?.display_name||shipmentId)+' · صاحب کالا: '+String(clientName||'نامشخص')+' · شماره بارنامه: '+String(shipment?.bill_of_lading_no||'نامشخص')+' · شماره ثبت سفارش: '+String(registrationOrder?.order_number||values.regNumber||'نامشخص')+'. اطلاعات بانکی ثبت سفارش مادر را فقط در صورت مشاهده در سند یا وجود در فرم حفظ کن؛ داده‌های موجود فرم نباید بازنویسی شوند. فایل فقط در همین درخواست پردازش می‌شود و ذخیره خودکار انجام نده. '+(guideText?'نقشه آموزشی همین نوع سند: '+guideText+'. فقط فیلدهای این نقشه را از همین سند استخراج کن.':'برای این نوع سند نقشه آموزشی ثبت نشده؛ هیچ مقدار را حدس نزن و شواهد صفحه را دقیق برگردان.'),
    ...payload,
   })});
@@ -193,6 +194,7 @@ const extractAll=async()=>{
      ? fields.filter(([key])=>allowedFieldKeys.has(key))
      : fields;
    const extractionSchema=extractionFields.map(([key,label])=>({key,label,...(key==='vesselType'?{options:['ایرانی','خارجی']}: {})}));
+   activeExtractionSchema=extractionSchema;
    const guideText=mappedTargetFields.map(field=>field.key+' ('+field.label+') ['+field.stage+']: '+(field.source_hint||'مقدار را در سند پیدا کن')).join(' | ');
    const mergePage=(data:Record<string,string>|null|undefined,answer:string,evidence:Record<string,{page?:number;quote?:string}>={})=>{
     if(answer.trim())summaries.push(answer.trim());
