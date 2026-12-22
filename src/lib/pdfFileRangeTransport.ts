@@ -54,7 +54,6 @@ export async function loadPdfDocumentFromFile(file: File, options: { preview?: b
     rangeChunkSize: PDF_RANGE_CHUNK_SIZE,
     disableAutoFetch: true,
     disableStream: true,
-    useWasm: false,
     ...(options.preview ? {
       canvasMaxAreaInBytes: 16 * 1024 * 1024,
       maxImageSize: 12_000_000,
