@@ -40,7 +40,7 @@ const request = (method: string, path: string, body?: unknown, origin = 'https:/
   new Request('https://app.example' + path, { method, headers: { origin, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const validBody = () => ({
   documentType: 'warehouse_receipt', pageCount: 2, sampleHash: 'a'.repeat(64), sourceMimeType: 'application/pdf',
-  maskingApplied: true, maskTerms: ['ACME Ltd'],
+  maskingApplied: true, maskingReviewed: true, maskTerms: ['ACME Ltd'],
   sampleName: 'Private customer name', sourceFilename: 'Private Warehouse Receipt.pdf',
   features: { version: 1, pages: [{ tokens: ['قبض', 'انبار', 'ACME', '1250000', 'WH-22'], anchors: [{ token: 'انبار', x: .2, y: .3, weight: 1 }, { token: 'ACME', x: .5, y: .4, weight: 2 }], numericShapes: ['digits_7'], textLength: 80 }] },
   fieldMappings: [{ fieldKey: 'warehouseReceiptNo', pageNumber: 1, x: .1, y: .2, width: .3, height: .1 }],
@@ -81,6 +81,8 @@ describe('PDF recognition D1 API', () => {
     const db = new FakeD1();
     const noMask = validBody(); noMask.maskingApplied = false;
     expect((await handlePdfRecognitionApi(request('POST', '/api/pdf-recognition/samples', noMask), db, url('/api/pdf-recognition/samples'), profile)).status).toBe(422);
+    const notReviewed = validBody(); notReviewed.maskingReviewed = false;
+    expect((await handlePdfRecognitionApi(request('POST', '/api/pdf-recognition/samples', notReviewed), db, url('/api/pdf-recognition/samples'), profile)).status).toBe(422);
     const badGeometry = validBody(); badGeometry.fieldMappings[0].x = .9;
     expect((await handlePdfRecognitionApi(request('POST', '/api/pdf-recognition/samples', badGeometry), db, url('/api/pdf-recognition/samples'), profile)).status).toBe(422);
     const badField = validBody(); badField.fieldMappings[0].fieldKey = 'unknown';
