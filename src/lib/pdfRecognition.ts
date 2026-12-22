@@ -11,7 +11,7 @@ export type RecognitionSample = {
   sample_name: string;
   source_filename: string;
   page_count: number;
-  features: { version?: number; pages?: DocumentPageFeatures[] };
+  features: { version?: number; pages?: DocumentPageFeatures[]; extractionProfile?: { stage?: 'shipment' | 'preDeclaration'; fields?: string[]; instructions?: string } };
   created_at?: string;
 };
 
