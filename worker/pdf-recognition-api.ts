@@ -60,7 +60,7 @@ const sanitizeFeatures = (value: unknown, terms: string[]): Record<string, unkno
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const root = value as Record<string, unknown>;
   if (root.version !== 1 || !Array.isArray(root.pages) || root.pages.length < 1 || root.pages.length > 100) return null;
-  const normalizedTerms = terms.map(normalizeTerm).filter(Boolean);
+  const normalizedTerms = terms.flatMap(term => normalizeTerm(term).split(/\\s+/u)).filter(Boolean);
   const masked = (token: unknown) => {
     if (typeof token !== 'string') return true;
     const normalized = normalizeTerm(token);
@@ -145,10 +145,9 @@ const listSamples = async (db: PdfRecognitionD1Database, profile: PdfRecognition
 const saveSample = async (db: PdfRecognitionD1Database, profile: PdfRecognitionProfile, body: Record<string, unknown>) => {
   const documentType = text(body.documentType, 80);
   const pageCount = Number(body.pageCount);
-  const sampleHash = text(body.sampleHash, 64)?.toLowerCase();
   const mimeType = text(body.sourceMimeType, 80) || 'application/pdf';
   if (!documentType || !DOCUMENT_TYPES.has(documentType) || !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 100 ||
-      !sampleHash || !/^[a-f0-9]{64}$/.test(sampleHash) || !['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) return fail('INVALID_PDF_RECOGNITION_SAMPLE', 422);
+      !['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) return fail('INVALID_PDF_RECOGNITION_SAMPLE', 422);
   if (body.maskingApplied !== true) return fail('MASKING_REQUIRED', 422);
   const features = sanitizeFeatures(body.features, Array.isArray(body.maskTerms) ? body.maskTerms.filter((v): v is string => typeof v === 'string').slice(0, 100) : []);
   if (!features) return fail('INVALID_RECOGNITION_FEATURES', 422);
@@ -156,6 +155,9 @@ const saveSample = async (db: PdfRecognitionD1Database, profile: PdfRecognitionP
   if (featuresJson.length > 900_000) return fail('RECOGNITION_FEATURES_TOO_LARGE', 413);
   const mappings = validateMappings(body.fieldMappings, pageCount);
   if (!mappings) return fail('INVALID_FIELD_MAPPINGS', 422);
+  const fingerprint = new TextEncoder().encode(documentType + '\\n' + featuresJson + '\\n' + JSON.stringify(mappings));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', fingerprint));
+  const sampleHash = Array.from(digest).map(byte => byte.toString(16).padStart(2, '0')).join('');
   const existing = await db.prepare(
     'SELECT id, document_type FROM pdf_document_recognition_samples WHERE organization_id=? AND document_type=? AND sample_hash=? AND deleted_at IS NULL LIMIT 1'
   ).bind(profile.organization_id, documentType, sampleHash).first<Record<string, unknown>>();
