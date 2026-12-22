@@ -15,7 +15,7 @@ import {ShipmentStageCosts} from '../features/finance/ShipmentStageCosts';
 import {AddReminderButton} from '../features/reminders/AddReminderButton';
 import { downloadTelegramArchivedFile, FILE_ARCHIVE_MAX_BYTES, getDefaultShipmentUploadFolder } from '../lib/fileManager';
 import { safeStorageFilename } from '../lib/safeStorageFilename';
-import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
+import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile, downloadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 
 type Vessel={id:string;name:string;imo_number?:string|null;flag_code?:string|null;shipping_line_id?:string|null};type ShippingLine={id:string;name:string;name_fa?:string|null};type RegistrationOrderOption={id:string;order_number:string;client_id:string|null;is_closed:boolean;currency:string|null;value_amount:number|null;net_weight_kg:number|null;case_id:string|null};type ShipmentCaseRef={id:string;registration_order_no:string|null};
 type Office={id:string;code:string;name:string;city:string;is_active:boolean};type Row={id:string;registration_order_id:string|null;client_id:string|null;vessel_id:string|null;customs_office_id:string|null;shipping_line:string|null;bill_of_lading_no:string|null;bill_of_lading_year:number|null;voyage_no:string|null;origin_port:string|null;destination_port:string|null;cargo_count:number|null;cargo_count_unit:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;current_status:string;current_location:string|null;display_name:string|null;case_id:string|null;transport_documents_status:'not_ready'|'ready';release_invoice_payment_status:'unpaid'|'paid';ship_passed:boolean;ship_passed_at:string|null;ship_passed_by:string|null};
@@ -676,6 +676,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
  };
  const retryArchiveDocument=async(d:Doc)=>{
   if(d.storage_backend==='telegram'&&d.file_asset_id)return;
+  if(isCloudflareD1AuthHost())return setMessage('این سند هنوز نسخهٔ تلگرامی قابل‌بازیابی ندارد. بازیابی نسخه‌های قدیمی باید از مسیر تعمیر آرشیو Worker انجام شود؛ مسیر Supabase برای آن فراخوانی نمی‌شود و فایل اصلی حذف نشده است.');
   if(!profile?.organization_id)return setMessage('سازمان کاربر مشخص نیست.');
   if(!d.storage_path||d.storage_path.startsWith('telegram://'))return setMessage('نسخه امن سایت برای این سند موجود نیست.');
   setUploading(true);setMessage('در حال بازگرداندن سند به صف آرشیو تلگرام...');
@@ -704,6 +705,18 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
   }finally{setUploading(false)}
  };
  const download=async(d:Doc)=>{
+ if(isCloudflareD1AuthHost()&&d.file_asset_id){
+  try{
+   const blob=await downloadCloudflareFileManagerFile(d.file_asset_id);
+   const url=URL.createObjectURL(blob),a=document.createElement('a');
+   a.href=url;a.download=d.original_file_name||d.document_name||'document.bin';
+   document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
+   return;
+  }catch(error){
+   console.warn('[ShipmentFirstPage] Cloudflare/Telegram download failed:',error);
+   return setMessage('بازیابی فایل از آرشیو تلگرام ناموفق بود؛ در میزبان D1 از مسیر قدیمی Supabase استفاده نمی‌شود.');
+  }
+ }
  if(d.storage_backend==='telegram'&&d.file_asset_id){
   try{
    const blob=await downloadTelegramArchivedFile(d.file_asset_id);
@@ -720,7 +733,33 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
  if(error)return setMessage(error.message||'دریافت نسخه امن فایل ناموفق بود.');
  window.open(data.signedUrl,'_blank','noopener,noreferrer');
 };
- const passShip=async(passed:boolean)=>{if(!selected)return;setBusy(true);setMessage('');try{const{error:e}=await supabase.rpc('set_shipment_ship_pass',{p_shipment_id:selected,p_passed:passed});if(e)throw e;setMessage(passed?'پاس کشتی ثبت شد.':'پاس کشتی لغو شد.');await load()}catch(e:any){setMessage(e?.message||'ثبت پاس کشتی انجام نشد')}finally{setBusy(false)}};
+ const passShip=async(passed:boolean)=>{
+  if(!selected)return;
+  setBusy(true);setMessage('');
+  try{
+   if(isCloudflareD1AuthHost()){
+    const response=await fetch('/api/shipments/'+encodeURIComponent(selected)+'/ship-pass',{
+     method:'POST',credentials:'same-origin',cache:'no-store',
+     headers:{'Content-Type':'application/json','Accept':'application/json'},
+     body:JSON.stringify({passed}),
+    });
+    const result=await response.json().catch(()=>({})) as {ok?:boolean;error?:string};
+    if(!response.ok||!result.ok){
+     const messages:Record<string,string>={
+      SHIP_PASS_REQUIRES_READY_DOCUMENTS:'برای ثبت پاس کشتی ابتدا وضعیت اسناد حمل را «آماده است» کنید.',
+      SHIPMENT_NOT_FOUND:'محموله در سازمان فعلی پیدا نشد.',
+     };
+     throw new Error(messages[result.error||'']||result.error||'ثبت پاس کشتی در D1 ناموفق بود.');
+    }
+   }else{
+    const{error}=await supabase.rpc('set_shipment_ship_pass',{p_shipment_id:selected,p_passed:passed});
+    if(error)throw error;
+   }
+   setMessage(passed?'پاس کشتی ثبت شد.':'پاس کشتی لغو شد.');
+   await load();
+  }catch(e:any){setMessage(e?.message||'ثبت پاس کشتی انجام نشد')}
+  finally{setBusy(false)}
+ };
  const selectedRow=rows.find(r=>r.id===selected);
  const vessel=selectedRow?vessels.find(v=>v.id===selectedRow.vessel_id):vessels.find(v=>same(v.name,form.vessel));
  const openPre=selected?'/operations?tab=pre-declaration&shipmentId='+encodeURIComponent(selected):'/operations';
