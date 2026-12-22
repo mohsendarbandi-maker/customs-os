@@ -597,6 +597,7 @@ jobs:
           base='https://customs-os-migration-staging.mohsen-darbandi.workers.dev'
           work_dir="$(mktemp -d)"
           trap 'rm -rf "$work_dir"' EXIT
+          trap 'status=$?; printf "::error::Staging authenticated smoke failed at script line %s (exit %s). HTTP codes: page=%s asset=%s session=%s unauthenticated=%s login=%s restore=%s cases=%s permits=%s case_detail=%s workflow=%s events=%s orders=%s order_detail=%s allocations=%s case_exit=%s shipments=%s\\n" "${BASH_LINENO[0]:-unknown}" "$status" "${page_code:-unset}" "${asset_code:-unset}" "${session_code:-unset}" "${unauthenticated_code:-unset}" "${login_code:-unset}" "${restore_code:-unset}" "${cases_code:-unset}" "${permits_code:-unset}" "${case_detail_code:-unset}" "${workflow_code:-unset}" "${events_code:-unset}" "${orders_code:-unset}" "${order_detail_code:-unset}" "${allocations_code:-unset}" "${case_exit_code:-unset}" "${shipments_code:-unset}"' ERR
 
           curl --silent --show-error --fail --max-time 30 "$base/health" -o "$work_dir/health.json"
           jq -e '.ok == true and .environment == "staging" and .productionTraffic == false and .productionDataImported == false and .authenticationConfigured == true' "$work_dir/health.json" >/dev/null
