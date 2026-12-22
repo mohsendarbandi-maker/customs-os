@@ -73,8 +73,8 @@ describe('recognition sample anonymization', () => {
       textLength: 900,
     };
     const masked = anonymizeDocumentPageFeatures(source, ['ACME Ltd', '1250000']);
-    expect(masked.tokens).toEqual(['قبض', 'انبار', 'WH-22']);
-    expect(masked.anchors.map(item => item.token)).toEqual(['شماره', 'WH-22']);
+    expect(masked.tokens).toEqual(['قبض', 'انبار']);
+    expect(masked.anchors.map(item => item.token)).toEqual(['شماره']);
     expect(masked.numericShapes).toEqual([]);
     expect(masked.textLength).toBe(900);
   });
