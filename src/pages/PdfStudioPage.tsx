@@ -226,7 +226,7 @@ export const PdfStudioPage: React.FC = () => {
           const largePdf = entry.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES;
           let previewDocument: any = null;
           try {
-            previewDocument = await loadPdfDocumentFromFile(entry.file);
+            previewDocument = await loadPdfDocumentFromFile(entry.file, { preview: true });
             for (const pageItem of documentPages) {
               if (cancelled) break;
               const page = await previewDocument.getPage(pageItem.pageIndex + 1);
