@@ -30,6 +30,7 @@ class FakeD1 implements FileManagerD1Database {
   queries: Array<{ sql: string; values: unknown[] }> = [];
   batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
   searchResults: Array<Record<string, unknown>> = [];
+  allFiles: FileRow[] = [];
   prepare(sql: string) { return new FakeStatement(sql, this); }
   async first<T>(sql: string, values: unknown[]): Promise<T | null> {
     this.queries.push({ sql, values });
@@ -40,6 +41,7 @@ class FakeD1 implements FileManagerD1Database {
       const row = this.folders.find((item) => item.id === values[0] && item.organization_id === values[1]);
       return row ? row as T : null;
     }
+    if (sql.includes('COUNT(*) AS total FROM file_manager_files f')) return { total: this.allFiles.length } as T;
     throw new Error('Unexpected query: ' + sql);
   }
   async all<T>(sql: string, values: unknown[]): Promise<{ results: T[] }> {
@@ -47,6 +49,9 @@ class FakeD1 implements FileManagerD1Database {
     if (sql.includes('customs_os_file_manager_search MATCH ?')) {
       const entityType = sql.includes("SELECT 'file' AS entity_type") ? 'file' : 'folder';
       return { results: this.searchResults.filter((item) => item.entity_type === entityType) as T[] };
+    }
+    if (sql.includes('FROM file_manager_files f WHERE f.organization_id=?')) {
+      return { results: this.allFiles.filter((file) => file.organization_id === values[0]) as T[] };
     }
     return { results: [] };
   }
@@ -81,6 +86,22 @@ const makeRequest = (body: unknown, origin = 'https://staging.example') => new R
 );
 
 describe('Cloudflare D1 File Manager API', () => {
+  it('lists all tenant files through the D1-only all-folders endpoint', async () => {
+    const db = new FakeD1();
+    db.allFiles = [storedFile];
+    const url = new URL('https://staging.example/api/file-manager/files?folder_id=all&limit=200&offset=0');
+    const response = await handleFileManagerApi(
+      new Request(url, { method: 'GET', headers: { 'sec-fetch-site': 'same-origin' } }),
+      db, url, owner,
+    );
+    const body = await response.json() as { items: Array<{ id: string; file_asset_id: string }>; total: number };
+    expect(response.status).toBe(200);
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({ id: 'file-a', file_asset_id: 'asset-a' });
+    expect(body.total).toBe(1);
+    expect(db.queries[0].sql).toContain('FROM file_manager_files f WHERE f.organization_id=?');
+  });
+
   it('moves a file through /files/:id/move and synchronizes linked documents', async () => {
     const db = new FakeD1();
     db.file = storedFile;
