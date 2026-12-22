@@ -454,8 +454,9 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     }));
     const ownerLabel=clients.find(client=>client.id===form.ownerId)?.name||val('ownerName');
     const originalExtension=selectedDocument.name.match(/\.[^.]+$/)?.[0]||'';
+    const cargoCountValue=val('count')||form.count;
     const shipmentDisplayName=buildShipmentDisplayName({
-     cargo_count:num(val('count')||form.count),
+     cargo_count:cargoCountValue.trim()?num(cargoCountValue):null,
      cargo_count_unit:val('unit')||form.unit,
      client_name:ownerLabel,
      vessel_name:val('vesselName')||form.vessel,
