@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const pageSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/PreDeclarationPage.tsx'), 'utf8');
+
+describe('pre-declaration field evidence review UI', () => {
+  it('loads persisted field evidence and restores only uniquely confirmed values', () => {
+    expect(pageSource).toContain('setFieldEvidence(loadedEvidence)');
+    expect(pageSource).toContain("item.verification_status==='confirmed'||item.verification_status==='edited'");
+    expect(pageSource).toContain('if(approved.length===1)verifiedValues[key]=approved[0]');
+    expect(pageSource).toContain('else if(approved.length>1)loadedConflicts[key]=approved');
+  });
+
+  it('never auto-selects different values returned by different documents', () => {
+    expect(pageSource).toContain('if(candidates.length>1)conflictsForUi[key]=candidates');
+    expect(pageSource).toContain('{renderFieldEvidence(k)}');
+    expect(pageSource).toContain('اختلاف بین اسناد؛ مقدار خودکار انتخاب نشد');
+  });
+
+  it('opens the actual PDF source crop and outlines the stored source box', () => {
+    expect(pageSource).toContain('const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)');
+    expect(pageSource).toContain("'/api/files/'+encodeURIComponent(sourceDocument.file_asset_id)+'/download'");
+    expect(pageSource).toContain('page.getViewport({scale:1.75})');
+    expect(pageSource).toContain('cropContext.strokeRect(left-cropLeft,top-cropTop,width,height)');
+    expect(pageSource).toContain('evidenceSourcePreview.quote');
+  });
+
+  it('sends confirm and edit actions to the organization-scoped verification API', () => {
+    expect(pageSource).toContain("'/evidence/'+encodeURIComponent(evidence.id)+'/verify'");
+    expect(pageSource).toContain("JSON.stringify({action,...(action==='edit'?{confirmedValue}: {})})");
+    expect(pageSource).toContain('setValues(previous=>({...previous,[evidence.field_key]:String(updated.confirmed_value||confirmedValue)}))');
+  });
+
+  it('does not offer source confirmation for fields with no source', () => {
+    expect(pageSource).toContain("item.verification_status==='no_source'");
+    expect(pageSource).toContain('منبع دقیق در متن سند پیدا نشد');
+  });
+
+  it('drops evidence from a PDF field when separate pages disagree', () => {
+    expect(pageSource).toContain('conflicts.add(key);evidenceByKey.delete(key)');
+    expect(pageSource).toContain('||conflicts.has(key))continue');
+  });
+});

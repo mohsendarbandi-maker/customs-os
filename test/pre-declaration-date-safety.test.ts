@@ -21,6 +21,7 @@ describe('pre-declaration invalid date safety', () => {
 
   it('does not silently select conflicting dates from different documents', () => {
     expect(source).toContain("const dateConflicts:Record<string,string>={};");
-    expect(source).toContain("if(candidates.length>1)dateConflicts[key]=candidates.join(' | ');");
+    expect(source).toContain("if(candidates.length>1){dateConflicts[key]=candidates.join(' | ');conflictsForUi[key]=candidates;}");
+    expect(source).toContain('setFieldConflicts(conflictsForUi)');
   });
 });
