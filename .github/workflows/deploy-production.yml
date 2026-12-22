@@ -799,12 +799,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --no-save playwright@1.55.0
+          npm install --no-save @playwright/test@1.57.0 playwright@1.57.0
           npx playwright install chromium
           cat > live-runtime-playwright.config.mjs <<'EOF'
           export default {
-            testDir: '.',
-            testMatch: 'live-runtime-smoke.spec.mjs',
+            testDir: './e2e',
+            testMatch: 'live-runtime-smoke.pw.ts',
             fullyParallel: false,
             reporter: 'line',
             use: { browserName: 'chromium', headless: true },
@@ -1552,6 +1552,7 @@ jobs:
             });
           }
           EOF
+          npx playwright test --config=live-runtime-playwright.config.mjs --list
           npx playwright test --config=live-runtime-playwright.config.mjs --reporter=line
           rm -f live-runtime-smoke.spec.mjs live-runtime-playwright.config.mjs
 
