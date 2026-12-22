@@ -1301,6 +1301,7 @@ export const PdfStudioPage: React.FC = () => {
       }
       const pdf = await getDocument({ data: new Uint8Array(pdfBytes.slice(0)) }).promise;
       const samplePageCount = pdf.numPages;
+      if (samplePageCount > 100) throw new Error('برای ساخت الگوی تشخیص، نمونه باید حداکثر ۱۰۰ صفحه داشته باشد.');
       const pageFeatures: DocumentPageFeatures[] = [];
       let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
       try {
