@@ -132,11 +132,11 @@ const extractAll=async()=>{
  const requestAi=async(payload:Record<string,unknown>)=>{
   const response=await fetch('/api/ai',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},cache:'no-store',body:JSON.stringify({
    provider:aiProvider,extraction:true,query:'از سند قبض انبار و اسناد مرتبط همین محموله فقط مقادیر واقعی فیلدهای فرم مرحله دوم را استخراج کن. هیچ شناسه، تاریخ، وزن، مبلغ یا کد را حدس نزن؛ مقادیر ناخوانا را حذف کن. شماره و تاریخ قبض انبار را در اولویت قرار بده.',
-   formSchema:schema,
-   page_context:'مرحله ۲ Customs OS · ورود اطلاعات قبض انبار. محموله: '+String(shipment?.display_name||shipmentId)+' · صاحب کالا: '+String(clientName||'نامشخص')+' · شماره بارنامه: '+String(shipment?.bill_of_lading_no||'نامشخص')+' · شماره ثبت سفارش: '+String(registrationOrder?.order_number||values.regNumber||'نامشخص')+'. اطلاعات بانکی ثبت سفارش مادر را فقط در صورت مشاهده در سند یا وجود در فرم حفظ کن؛ داده‌های موجود فرم نباید بازنویسی شوند. فایل فقط در همین درخواست پردازش می‌شود و ذخیره خودکار انجام نده.',
+   formSchema:extractionSchema,
+   page_context:'مرحله ۲ Customs OS · ورود اطلاعات قبض انبار. محموله: '+String(shipment?.display_name||shipmentId)+' · صاحب کالا: '+String(clientName||'نامشخص')+' · شماره بارنامه: '+String(shipment?.bill_of_lading_no||'نامشخص')+' · شماره ثبت سفارش: '+String(registrationOrder?.order_number||values.regNumber||'نامشخص')+'. اطلاعات بانکی ثبت سفارش مادر را فقط در صورت مشاهده در سند یا وجود در فرم حفظ کن؛ داده‌های موجود فرم نباید بازنویسی شوند. فایل فقط در همین درخواست پردازش می‌شود و ذخیره خودکار انجام نده. '+(guideText?'نقشه آموزشی همین نوع سند: '+guideText+'. فقط فیلدهای این نقشه را از همین سند استخراج کن.':'برای این نوع سند نقشه آموزشی ثبت نشده؛ هیچ مقدار را حدس نزن و شواهد صفحه را دقیق برگردان.'),
    ...payload,
   })});
-  const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;status?:string;provider?:string;model?:string};
+  const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;evidence?:Record<string,{page?:number;quote?:string}>;status?:string;provider?:string;model?:string};
   if(!response.ok){
    const messages:Record<string,string>={
     UNAUTHORIZED:'نشست ورود معتبر نیست؛ دوباره وارد شو.',
@@ -156,7 +156,7 @@ const extractAll=async()=>{
   if(result.status!=='completed'||!result.data||typeof result.data!=='object')throw new Error(result.answer||'مدل هیچ فیلد قابل‌استفاده‌ای برنگرداند.');
   return result;
  };
- const results:Array<{name:string;data:V;answer:string}>=[];
+ const results:Array<{name:string;data:V;answer:string;evidence:Record<string,FieldEvidence>}>=[];
  const failures:string[]=[];
  for(let index=0;index<processDocs.length;index++){
   const d=processDocs[index];
@@ -182,14 +182,37 @@ const extractAll=async()=>{
    const parsed:V={...blank};
    const conflicts=new Set<string>();
    const summaries:string[]=[];
-   const mergePage=(data:Record<string,string>|null|undefined,answer:string)=>{
+   const fieldSources:Record<string,FieldEvidence>={};
+   const documentGuides=PDF_OPERATION_INTELLIGENCE_V2_ENABLED
+     ? recognitionGuides.filter(sample=>sample.features?.documentTypeCode===String(d.document_type||'')
+       || sample.document_type===String(d.document_type||''))
+     : [];
+   const mappedTargetFields=documentGuides.flatMap(sample=>sample.features?.targetFields||[]);
+   const allowedFieldKeys=new Set(mappedTargetFields.map(field=>field.key));
+   const extractionFields=PDF_OPERATION_INTELLIGENCE_V2_ENABLED&&allowedFieldKeys.size
+     ? fields.filter(([key])=>allowedFieldKeys.has(key))
+     : fields;
+   const extractionSchema=extractionFields.map(([key,label])=>({key,label,...(key==='vesselType'?{options:['ایرانی','خارجی']}: {})}));
+   const guideText=mappedTargetFields.map(field=>field.key+' ('+field.label+') ['+field.stage+']: '+(field.source_hint||'مقدار را در سند پیدا کن')).join(' | ');
+   const mergePage=(data:Record<string,string>|null|undefined,answer:string,evidence:Record<string,{page?:number;quote?:string}>={})=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
-     if(!fields.some(([field])=>field===key))continue;
+     if(!extractionFields.some(([field])=>field===key))continue;
      const value=String(raw||'').trim();
      if(!usable(value)||conflicts.has(key))continue;
-     if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){delete parsed[key];conflicts.add(key);}
-     else parsed[key]=value;
+     if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){
+      delete parsed[key];delete fieldSources[key];conflicts.add(key);
+     }else{
+      parsed[key]=value;
+      const proof=evidence[key];
+      fieldSources[key]={
+       documentId:d.id,
+       documentName:d.document_name,
+       page:typeof proof?.page==='number'&&Number.isSafeInteger(proof.page)&&proof.page>0?proof.page:null,
+       quote:String(proof?.quote||'').slice(0,600),
+       method:'ai-vision',
+      };
+     }
     }
    };
    if(mime==='application/pdf'||(d.original_file_name||d.document_name).toLowerCase().endsWith('.pdf')){
@@ -214,8 +237,8 @@ const extractAll=async()=>{
       canvas.width=0;canvas.height=0;page.cleanup();
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
-       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'});
-       mergePage(response.data,response.answer||'');
+       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · '+d.document_name+' · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن. شماره صفحه شواهد باید عین page_number همین تصویر باشد.'});
+       mergePage(response.data,response.answer||'',response.evidence||{});
        pageBatch.length=0;
       }
      }
@@ -224,16 +247,16 @@ const extractAll=async()=>{
     if(file.size>12*1024*1024)throw new Error('حجم تصویر برای استخراج مستقیم باید حداکثر ۱۲ مگابایت باشد.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||'');const comma=value.indexOf(',');resolve(comma>=0?value.slice(comma+1):value)};reader.onerror=()=>reject(new Error('خواندن تصویر سند ناموفق بود.'));reader.readAsDataURL(file)});
     const response=await requestAi({document_data:encoded,document_mime_type:mime,document_file_name:file.name});
-    mergePage(response.data,response.answer||'');
+    mergePage(response.data,response.answer||'',response.evidence||{});
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(!Object.values(parsed).some(usable))throw new Error('AI از این سند فیلد قابل‌استفاده‌ای استخراج نکرد. کیفیت تصویر یا نوع سند را بررسی کن.');
    parsed.vesselType=normalizeVesselType(parsed.vesselType);
    parsed.netWeight=weightKg(parsed.netWeight);parsed.grossWeight=weightKg(parsed.grossWeight);
-   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key}));
+   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key,sourceText:fieldSources[row.key]?.quote||'',page:fieldSources[row.key]?.page??undefined,method:'ai-vision-evidence'}));
    const saved=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'completed',fields:rows,result:parsed})});
    const savedBody=await saved.json().catch(()=>({}));
    if(!saved.ok||!savedBody.ok)throw new Error(savedBody.error||'ذخیره نتایج استخراج AI در D1 ناموفق بود.');
-   results.push({name:d.document_name,data:parsed,answer:summaries.join(' · ')});
+   results.push({name:d.document_name,data:parsed,answer:summaries.join(' · '),evidence:{...fieldSources}});
   }catch(error){
    const message=error instanceof Error?error.message:String(error);
    failures.push(d.document_name+': '+message);
@@ -242,7 +265,8 @@ const extractAll=async()=>{
  }
  if(!results.length){setStatus('هیچ‌کدام از '+processDocs.length+' سند با AI استخراج نشدند. '+failures.slice(0,3).join(' | '));setBusy(false);return;}
  const incoming:V={...blank};
- for(const result of results)fields.forEach(([key])=>{if(!usable(incoming[key])&&usable(result.data?.[key]))incoming[key]=String(result.data[key]).trim()});
+ const incomingEvidence:Record<string,FieldEvidence>={};
+ for(const result of results)fields.forEach(([key])=>{if(!usable(incoming[key])&&usable(result.data?.[key])){incoming[key]=String(result.data[key]).trim();if(result.evidence[key])incomingEvidence[key]=result.evidence[key]}});
  incoming.netWeight=weightKg(incoming.netWeight);incoming.grossWeight=weightKg(incoming.grossWeight);incoming.vesselType=normalizeVesselType(incoming.vesselType);
  if(!incoming.packageCount&&shipment?.cargo_count!=null)incoming.packageCount=String(Math.round(shipment.cargo_count));
  if(!incoming.netWeight&&shipment?.net_weight_kg!=null)incoming.netWeight=weightKg(shipment.net_weight_kg);
@@ -250,7 +274,7 @@ const extractAll=async()=>{
  if(!incoming.billOfLading&&shipment?.bill_of_lading_no)incoming.billOfLading=shipment.bill_of_lading_no;
  const merged:V={...values};
  fields.forEach(([key])=>{if(usable(incoming[key])&&!usable(merged[key]))merged[key]=incoming[key]});
- setValues(merged);setExtracted(incoming);
+ setValues(merged);setExtracted(incoming);setExtractionEvidence(previous=>({...previous,...incomingEvidence}));
  const conflicts=fields.filter(([key])=>new Set(results.map(result=>String(result.data?.[key]||'').trim()).filter(usable)).size>1);
  const aiSummary=results.map(result=>result.answer).filter(Boolean).join(' · ').slice(0,450);
  setStatus(results.length+' سند از '+processDocs.length+' سند با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[aiProvider])+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:''));
