@@ -10,6 +10,7 @@ import {ShipmentStageCosts} from '../features/finance/ShipmentStageCosts';
 import {JalaliDateField} from '../components/JalaliDateField';
 import { registrationOrderDateToJalali as gregorianOrderDateToJalali, resolveRegistrationOrderDate } from '../lib/preDeclarationRegistrationDate';
 import { normalizePreDeclarationDate } from '../lib/preDeclarationDate';
+import { buildPdfPageEvidenceIndex, mapPdfFieldEvidence, type PdfEvidenceTextItem, type PdfPageEvidenceIndex } from '../lib/preDeclarationPdfEvidence';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
@@ -151,6 +152,7 @@ const extractAll=async()=>{
    const invalidDateSources:Record<string,string>={};
    const conflicts=new Set<string>();
    const summaries:string[]=[];
+   const evidenceByKey=new Map<string,Record<string,unknown>>();
    const mergePage=(data:Record<string,string>|null|undefined,answer:string)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
@@ -171,9 +173,16 @@ const extractAll=async()=>{
     try{
      if(pdf.numPages>48)throw new Error('این PDF '+pdf.numPages+' صفحه دارد؛ حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود.');
      const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
+     const pageTextBatch:PdfPageEvidenceIndex[]=[];
      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
       const page=await pdf.getPage(pageNumber);
       const baseViewport=page.getViewport({scale:1});
+      try{
+       const textContent=await page.getTextContent();
+       pageTextBatch.push(buildPdfPageEvidenceIndex(pageNumber,textContent.items as PdfEvidenceTextItem[],baseViewport.transform));
+      }catch{
+       pageTextBatch.push(buildPdfPageEvidenceIndex(pageNumber,[],baseViewport.transform));
+      }
       const scale=Math.min(1.25,1700/baseViewport.width,2200/baseViewport.height);
       const viewport=page.getViewport({scale});
       const canvas=window.document.createElement('canvas');
@@ -189,8 +198,16 @@ const extractAll=async()=>{
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'});
+       const matchedEvidence=new Map(mapPdfFieldEvidence(response.data,pageTextBatch).map(item=>[item.key,item]));
+       for(const [key,raw] of Object.entries(response.data||{})){
+        if(!fields.some(([field])=>field===key)||!usable(raw))continue;
+        const match=matchedEvidence.get(key);
+        if(match)evidenceByKey.set(key,{...match,verificationStatus:'pending'});
+        else if(!evidenceByKey.has(key))evidenceByKey.set(key,{key,value:String(raw).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+       }
        mergePage(response.data,response.answer||'');
        pageBatch.length=0;
+       pageTextBatch.length=0;
       }
      }
     }finally{await pdf.destroy();}
@@ -198,6 +215,9 @@ const extractAll=async()=>{
     if(file.size>12*1024*1024)throw new Error('حجم تصویر برای استخراج مستقیم باید حداکثر ۱۲ مگابایت باشد.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||'');const comma=value.indexOf(',');resolve(comma>=0?value.slice(comma+1):value)};reader.onerror=()=>reject(new Error('خواندن تصویر سند ناموفق بود.'));reader.readAsDataURL(file)});
     const response=await requestAi({document_data:encoded,document_mime_type:mime,document_file_name:file.name});
+    for(const [key,raw] of Object.entries(response.data||{})){
+     if(fields.some(([field])=>field===key)&&usable(raw))evidenceByKey.set(key,{key,value:String(raw).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+    }
     mergePage(response.data,response.answer||'');
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(Object.keys(invalidDateSources).length)setDateWarnings(previous=>({...previous,...invalidDateSources}));
@@ -205,7 +225,7 @@ const extractAll=async()=>{
    parsed.vesselType=normalizeVesselType(parsed.vesselType);
    parsed.netWeight=weightKg(parsed.netWeight);parsed.grossWeight=weightKg(parsed.grossWeight);
    const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key}));
-   const saved=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'completed',fields:rows,result:parsed})});
+   const saved=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'completed',fields:rows,result:parsed,provider:aiProvider,evidence:Array.from(evidenceByKey.values())})});
    const savedBody=await saved.json().catch(()=>({}));
    if(!saved.ok||!savedBody.ok)throw new Error(savedBody.error||'ذخیره نتایج استخراج AI در D1 ناموفق بود.');
    results.push({name:d.document_name,data:parsed,answer:summaries.join(' · ')});
