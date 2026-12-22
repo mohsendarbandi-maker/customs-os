@@ -257,7 +257,7 @@ export const PdfStudioPage: React.FC = () => {
       const entry = sourcePdfs.current.get(page.documentId);
       if (!entry) continue;
       const largePdf = entry.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES;
-      if (page.metadataLoaded && (largePdf || page.thumbnail)) continue;
+      if (page.metadataLoaded && (page.thumbnail || (largePdf && !PDF_STUDIO_INTELLIGENCE_V2_ENABLED))) continue;
       const group = groups.get(page.documentId) || [];
       group.push(page);
       groups.set(page.documentId, group);
@@ -320,9 +320,11 @@ export const PdfStudioPage: React.FC = () => {
                   }
                 }
 
-                if (!largePdf && !pageItem.thumbnail) {
+                if ((!largePdf || PDF_STUDIO_INTELLIGENCE_V2_ENABLED) && !pageItem.thumbnail) {
                   try {
-                    const scale = Math.min(0.24, 240 / Math.max(unitViewport.width, unitViewport.height));
+                    const scale = largePdf
+                      ? Math.min(0.14, 180 / Math.max(unitViewport.width, unitViewport.height))
+                      : Math.min(0.24, 240 / Math.max(unitViewport.width, unitViewport.height));
                     const viewport = page.getViewport({ scale });
                     const canvas = document.createElement('canvas');
                     canvas.width = Math.max(1, Math.ceil(viewport.width));
@@ -1382,37 +1384,45 @@ export const PdfStudioPage: React.FC = () => {
       }
       const digest = await crypto.subtle.digest('SHA-256', sourceBytes);
       const sampleHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) throw new Error('نشست معتبر نیست؛ دوباره وارد سامانه شوید.');
+      if (!profile?.id) throw new Error('نشست D1 معتبر نیست؛ دوباره وارد سامانه شوید.');
       const sampleName = sampleDisplayName.trim() || sampleFile.name;
-      const sampleRecord = {
-        organization_id: organizationId,
-        document_type: sampleDocumentType.trim(),
-        sample_name: sampleName,
-        source_filename: sampleFile.name,
-        source_mime_type: sampleFile.type || 'application/pdf',
-        sample_hash: sampleHash,
-        page_count: samplePageCount,
-        features: { version: 1, featureSource: 'local-text-and-ocr', pages: pageFeatures },
-        created_by: authData.user.id,
-      };
-      const { data, error: saveError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .insert(sampleRecord)
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .single();
-      if (saveError && saveError.code !== '23505') throw saveError;
-      let resultSample = data as RecognitionSample | null;
-      if (saveError?.code === '23505') {
-        const { data: existing, error: existingError } = await (supabase as any).from('pdf_document_recognition_samples')
-          .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-          .eq('organization_id', organizationId)
-          .eq('document_type', sampleDocumentType.trim())
-          .eq('sample_hash', sampleHash)
-          .single();
-        if (existingError) throw existingError;
-        resultSample = existing as RecognitionSample;
+      const targetFields = PDF_STUDIO_INTELLIGENCE_V2_ENABLED
+        ? RECOGNITION_TARGET_FIELDS.filter((field) => sampleTargetFieldKeys.includes(field.key)).map((field) => ({
+          key: field.key,
+          label: field.label,
+          stage: field.stage,
+          ...(sampleFieldSourceHints[field.key]?.trim()
+            ? { source_hint: sampleFieldSourceHints[field.key].trim().slice(0, 500) }
+            : {}),
+        }))
+        : [];
+      if (PDF_STUDIO_INTELLIGENCE_V2_ENABLED && !targetFields.length) {
+        throw new Error('برای این نمونه دست‌کم یک فیلد مقصد از عملیات گمرکی را انتخاب کنید.');
       }
-      if (!resultSample) throw new Error('نمونه ذخیره نشد.');
+      const response = await fetch('/api/pdf-recognition/samples', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          documentType: sampleDocumentType.trim(),
+          sampleName,
+          sourceFilename: sampleFile.name,
+          sourceMimeType: sampleFile.type || 'application/pdf',
+          sampleHash,
+          pageCount: samplePageCount,
+          features: {
+            version: 1,
+            featureSource: 'local-text-and-ocr',
+            documentTypeCode: recognitionDocumentTypeCode(sampleDocumentType),
+            pages: pageFeatures,
+            targetFields,
+          },
+        }),
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; sample?: RecognitionSample; error?: string };
+      if (!response.ok || !payload.ok || !payload.sample) {
+        throw new Error(payload.error || 'ذخیره نمونه در Cloudflare D1 ناموفق بود.');
+      }
+      const resultSample = payload.sample as RecognitionSample;
       const savedSample = resultSample;
       setRecognitionSamples((previous) => [savedSample!, ...previous.filter((item) => item.id !== savedSample!.id)]);
       setPages((previous) => previous.map((page) => {
@@ -1421,7 +1431,7 @@ export const PdfStudioPage: React.FC = () => {
           ? { ...page, label: match.documentType }
           : page;
       }));
-      setStatus('نمونه «' + sampleName + '» به الگوی «' + sampleDocumentType.trim() + '» اضافه شد. فقط ویژگی‌های متن و چیدمان ذخیره شدند؛ فایل نمونه روی سرور بارگذاری نشد.');
+      setStatus('نمونه «' + sampleName + '» در D1 ذخیره شد. متن OCR، مختصات و نقشه فیلدهای مقصد ذخیره شدند؛ فایل اصلی نمونه بارگذاری نشد.');
       setSampleDisplayName('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'تحلیل یا ذخیره نمونه ناموفق بود.');
@@ -1747,7 +1757,7 @@ export const PdfStudioPage: React.FC = () => {
                       className={'group overflow-hidden rounded-xl border p-2 transition ' + (page.selected ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30' : 'border-[var(--border)] bg-[var(--surface-2)]')}>
                       <button type="button" onClick={() => toggleSelection(page.id)} className="block w-full text-right" aria-pressed={page.selected}>
                         <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-lg bg-white">
-                          {page.thumbnail ? <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/> : <span className="px-3 text-center text-xs text-slate-500">{source && source.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES ? 'پیش‌نمایش خودکار برای حفظ حافظه خاموش است؛ صفحه قابل انتخاب و ویرایش است.' : 'در حال آماده‌سازی پیش‌نمایش…'}</span>}
+                          {page.thumbnail ? <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/> : <span className="px-3 text-center text-xs text-slate-500">{source && source.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES && !PDF_STUDIO_INTELLIGENCE_V2_ENABLED ? 'پیش‌نمایش PDF بزرگ در حالت ایمن غیرفعال است؛ پس از فعال‌سازی قابلیت جدید، صفحات به‌صورت کم‌حافظه نمایش داده می‌شوند.' : 'در حال آماده‌سازی پیش‌نمایش…'}</span>}
                           <span className="absolute bottom-1 left-1 rounded-md bg-slate-950/80 px-2 py-1 text-[10px] text-white">صفحه اصلی {page.pageIndex + 1}</span>
                           {page.selected && <span className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-white"><Check size={14}/></span>}
                         </div>
