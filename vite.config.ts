@@ -7,7 +7,11 @@ const __filename=fileURLToPath(import.meta.url);const __dirname=path.dirname(__f
 export default defineConfig({
   plugins:[react(),VitePWA({
     strategies:'injectManifest',srcDir:'src',filename:'sw.ts',injectRegister:false,registerType:'prompt',manifest:false,
-    devOptions:{enabled:false},injectManifest:{globPatterns:['**/*.{js,css,html,ico,png,svg,woff2}'],globIgnores:['**/ocr/**']}
+    devOptions:{enabled:false},injectManifest:{
+      globPatterns:['**/*.{js,mjs,css,html,ico,png,svg,woff2}'],
+      globIgnores:['**/ocr/**'],
+      maximumFileSizeToCacheInBytes:4*1024*1024
+    }
   })],
   resolve:{alias:{'@':path.resolve(__dirname,'./src')}},
   build:{outDir:'dist',sourcemap:false,rollupOptions:{output:{entryFileNames:`assets/[name]-${buildId}-[hash].js`,chunkFileNames:`assets/[name]-${buildId}-[hash].js`,assetFileNames:`assets/[name]-${buildId}-[hash][extname]`}}}
