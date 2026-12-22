@@ -13,6 +13,7 @@ class FakeD1 implements PreDeclarationD1Database {
  statements:string[]=[];
  executed:Array<{sql:string;values:unknown[]}> = [];
  fieldEvidence:Array<Record<string,unknown>>=[];
+ evidenceRecord:Record<string,unknown>|null={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-81',verification_status:'pending'};
  shipment={id:'shipment-1',organization_id:'org-1',client_id:'client-1',registration_order_id:'order-1',customs_office_id:'office-1',case_id:'case-1',shipping_line:'Carrier',bill_of_lading_no:'BL-1',cargo_count:20,cargo_count_unit:'رول',net_weight_kg:1000,gross_weight_kg:1050,current_status:'in_transit',display_name:'محموله تست',case_registration_order_no:'RO-1',client_name:'صاحب کالا'};
  order={id:'order-1',client_id:'client-1',order_number:'RO-1',order_date:'1405/01/01',currency:'USD',value_amount:10000,net_weight_kg:1000,gross_weight_kg:1050,bank_name:'Bank',bank_branch:'Branch',bank_branch_code:'001',payment_instrument_code:'LC-1',is_closed:0};
  office={id:'office-1',code:'20100',name:'گمرک انزلی',city:'بندر انزلی',is_active:1,organization_id:null};
@@ -23,6 +24,7 @@ class FakeD1 implements PreDeclarationD1Database {
  prepare(sql:string){this.prepared.push(sql);return new Statement(sql,this)}
  async batch(statements:PreDeclarationD1Statement[]){for(const s of statements as Statement[]){this.statements.push(s.sql);this.executed.push({sql:s.sql,values:s.values})}return []}
  first<T>(sql:string,values:unknown[]):T|null{
+  if(sql.includes('FROM declaration_field_evidence WHERE id=?'))return (this.evidenceRecord&&this.evidenceRecord.id===values[0]?this.evidenceRecord:null) as T|null;
   if(sql.includes('FROM shipments s LEFT JOIN cases'))return this.shipment as T;
   if(sql.includes('FROM registration_orders WHERE id=?'))return this.order as T;
   if(sql.includes('FROM registration_orders WHERE organization_id=?'))return this.order as T;
@@ -41,7 +43,7 @@ class FakeD1 implements PreDeclarationD1Database {
   if(sql.includes('FROM customs_offices'))return {results:[this.office] as T[]};
   return {results:[] as T[]};
  }
- run(sql:string,values:unknown[]){this.statements.push(sql);return {meta:{changes:1}}}
+ run(sql:string,values:unknown[]){this.statements.push(sql);this.executed.push({sql,values});if(sql.includes('UPDATE declaration_field_evidence SET verification_status=?')&&this.evidenceRecord){this.evidenceRecord={...this.evidenceRecord,verification_status:values[0],confirmed_value:values[1],confirmed_by:values[2],confirmed_at:values[3]};return {meta:{changes:1}}}return {meta:{changes:1}}}
 }
 const profile={id:'owner-1',organization_id:'org-1',role:'owner',is_active:true};
 const request=(method:string,path:string,body?:unknown,origin='https://app.example')=>new Request('https://app.example'+path,{method,headers:{...(method==='GET'?{}:{origin}),...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -171,5 +173,47 @@ describe('pre-declaration D1 API',()=>{
   expect(insert?.values[11]).toBe('manual');
   expect(insert?.values[12]).toBe('gemini');
   expect(insert?.values[13]).toBe('no_source');
+ });
+
+ it('confirms a pending source-backed field and records the user and timestamp',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),db,url,profile);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.evidence.verification_status).toBe('confirmed');
+  expect(body.evidence.confirmed_value).toBe('WH-81');
+  expect(body.evidence.confirmed_by).toBe(profile.id);
+  expect(db.statements.some(sql=>sql.includes('UPDATE declaration_field_evidence SET verification_status=?'))).toBe(true);
+  expect(db.statements.some(sql=>sql.includes('INSERT INTO customs_os_audit_events'))).toBe(true);
+ });
+ it('records an explicit edited value without overwriting the extracted source value',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{action:'edit',confirmedValue:'WH-82'}),db,url,profile);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.evidence.extracted_value).toBe('WH-81');
+  expect(body.evidence.confirmed_value).toBe('WH-82');
+  expect(body.evidence.verification_status).toBe('edited');
+ });
+ it('rejects no-source, cross-shipment and non-pending evidence verification',async()=>{
+  const path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
+  const noSource=new FakeD1();noSource.evidenceRecord={id:'evidence-1',document_id:null,field_key:'warehouseReceiptNo',extracted_value:'WH-81',verification_status:'no_source'};
+  const noSourceResponse=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),noSource,url,profile);
+  expect(noSourceResponse.status).toBe(409);
+  const missing=new FakeD1();missing.evidenceRecord=null;
+  const missingResponse=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),missing,url,profile);
+  expect(missingResponse.status).toBe(404);
+  const confirmed=new FakeD1();confirmed.evidenceRecord={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-81',verification_status:'confirmed'};
+  const confirmedResponse=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),confirmed,url,profile);
+  expect(confirmedResponse.status).toBe(409);
+ });
+ it('rejects users without a field evidence write role and malformed evidence routes',async()=>{
+  const path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
+  const forbiddenProfile={...profile,role:'client'};
+  const forbidden=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),new FakeD1(),url,forbiddenProfile);
+  expect(forbidden.status).toBe(403);
+  const malformed='/api/pre-declaration/shipment-1/evidence/evidence-1/unknown';
+  const malformedResponse=await handlePreDeclarationApi(request('POST',malformed,{action:'confirm'}),new FakeD1(),new URL('https://app.example'+malformed),profile);
+  expect(malformedResponse.status).toBe(404);
  });
 });
