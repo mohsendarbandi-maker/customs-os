@@ -1242,25 +1242,22 @@ export const PdfStudioPage: React.FC = () => {
     if (!organizationId) throw new Error('سازمان کاربر برای دسترسی به فایل‌منیجر مشخص نیست.');
     setFileManagerLoading(true);
     try {
-      const { data: folderData, error: folderError } = await supabase.from('file_manager_folders')
-        .select('id,parent_id,display_name,folder_type')
-        .eq('organization_id', organizationId)
-        .order('display_name', { ascending: true });
-      if (folderError) throw folderError;
-      const folderRows = (folderData || []) as FileManagerFolder[];
-      setFileManagerFolders(folderRows);
+      const { folders } = await listCloudflareFileManagerFolders();
+      setFileManagerFolders(folders.map((folder) => ({
+        id: folder.id, parent_id: folder.parent_id, display_name: folder.display_name, folder_type: folder.folder_type,
+      })) as FileManagerFolder[]);
       const allRows: FileManagerRow[] = [];
-      for (let offset = 0; ; offset += 500) {
-        const { data, error: filesError } = await supabase.from('file_manager_files')
-          .select('id,folder_id,file_asset_id,original_name,mime_type,size_bytes,storage_path,metadata,created_at')
-          .eq('organization_id', organizationId)
-          .eq('is_archived', false)
-          .order('created_at', { ascending: false })
-          .range(offset, offset + 499);
-        if (filesError) throw filesError;
-        const batch = (data || []) as FileManagerRow[];
-        allRows.push(...batch);
-        if (batch.length < 500) break;
+      for (const folder of folders) {
+        for (let offset = 0; ; offset += 200) {
+          const result = await listCloudflareFileManagerFiles(folder.id, 200, offset);
+          const batch = result.items.map((row) => ({
+            id: row.id, folder_id: row.folder_id, file_asset_id: row.file_asset_id,
+            original_name: row.original_name, mime_type: row.mime_type, size_bytes: row.size_bytes,
+            storage_path: row.storage_path, metadata: row.metadata, created_at: row.created_at,
+          })) as FileManagerRow[];
+          allRows.push(...batch);
+          if (batch.length < 200) break;
+        }
       }
       setFileManagerRows(allRows.filter((row) => {
         const type = (row.mime_type || '').toLowerCase();
@@ -1296,13 +1293,9 @@ export const PdfStudioPage: React.FC = () => {
         let blob: Blob;
         const aliasId = typeof row.metadata?.copyAliasFileAssetId === 'string' ? row.metadata.copyAliasFileAssetId : '';
         if (aliasId || row.file_asset_id) {
-          blob = await downloadTelegramArchivedFile(aliasId || row.file_asset_id!);
-        } else if (row.storage_path) {
-          const { data, error: storageError } = await supabase.storage.from('customs_documents').download(row.storage_path);
-          if (storageError) throw storageError;
-          blob = data;
+          blob = await downloadCloudflareFileManagerFile(aliasId || row.file_asset_id!);
         } else {
-          throw new Error('مسیر بازیابی فایل «' + row.original_name + '» ثبت نشده است.');
+          throw new Error('این فایل هنوز نسخه قابل‌دریافت در آرشیو تلگرام ندارد: «' + row.original_name + '».');
         }
         imported.push(new File([blob], row.original_name, { type: row.mime_type || blob.type || 'application/pdf', lastModified: Date.now() }));
       }
