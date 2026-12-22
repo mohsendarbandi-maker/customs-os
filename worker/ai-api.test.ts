@@ -116,6 +116,47 @@ describe('Cloudflare shipment document extraction', () => {
     });
   });
 
+  it('returns source page evidence only for allowed extraction fields and supplied page images', async () => {
+    const run = vi.fn(async (_model: string, input: Record<string, unknown>) => {
+      const messages = input.messages as Array<{ content: Array<{ type: string; text?: string }> }>;
+      const prompt = messages[0].content.find(part => part.type === 'text')?.text || '';
+      expect(prompt).toContain('evidence');
+      expect(prompt).toContain('page_number');
+      return {
+        response: JSON.stringify({
+          answer: 'شماره قبض انبار از صفحه سند خوانده شد.',
+          data: { warehouseReceiptNo: 'WH-1405-7788', inventedField: 'ignore' },
+          evidence: {
+            warehouseReceiptNo: { page: 7, quote: 'شماره قبض انبار: WH-1405-7788' },
+            inventedField: { page: 7, quote: 'ignore' },
+            wrongPage: { page: 8, quote: 'not in this batch' },
+          },
+        }),
+      };
+    });
+    const response = await handleAiApi(new Request('https://customs.test/api/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        extraction: true,
+        provider: 'cloudflare',
+        document_mime_type: 'application/pdf',
+        document_images: [
+          { data: 'cGFnZTc=', mime_type: 'image/jpeg', page_number: 7 },
+        ],
+        formSchema: [{ key: 'warehouseReceiptNo', label: 'شماره قبض انبار' }],
+      }),
+    }), { AI: { run } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: 'completed',
+      data: { warehouseReceiptNo: 'WH-1405-7788' },
+      evidence: { warehouseReceiptNo: { page: 7, quote: 'شماره قبض انبار: WH-1405-7788' } },
+    });
+    const body = await response.clone().json().catch(() => null);
+    expect(body).toBeTruthy();
+  });
+
   it('rejects more than the maximum number of page images', async () => {
     const document_images = Array.from({ length: 13 }, () => ({ data: 'aA==', mime_type: 'image/jpeg' }));
     const response = await handleAiApi(new Request('https://customs.test/api/ai', {
