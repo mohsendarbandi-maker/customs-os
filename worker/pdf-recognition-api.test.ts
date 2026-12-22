@@ -40,7 +40,7 @@ class FakeD1 implements PdfRecognitionDatabase {
       const row = this.rows.find(item => item.id === values[2] && item.organization_id === values[3]);
       if (row) row.deleted_at = values[0];
     } else if (sql.startsWith('UPDATE pdf_document_recognition_samples SET document_type')) {
-      const row = this.rows.find(item => item.id === values[8] && item.organization_id === values[9]);
+      const row = this.rows.find(item => item.id === values[7] && item.organization_id === values[8]);
       if (row) Object.assign(row, { document_type: values[0], sample_name: values[1], source_filename: values[2],
         source_mime_type: values[3], page_count: values[4], features_json: values[5], updated_at: values[6] });
     }
