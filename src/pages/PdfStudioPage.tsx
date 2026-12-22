@@ -12,7 +12,7 @@ import { downloadTelegramArchivedFile } from '../lib/fileManager';
 import { PDF_STUDIO_PRESETS, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from '../lib/pdfStudioUtils';
 import {
   buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, estimateJpegBytesFromSamples,
-  recognizeDocumentPage, type DocumentPageFeatures, type RecognitionSample,
+  recognizeDocumentPage, anonymizeDocumentPageFeatures, type DocumentPageFeatures, type RecognitionSample, type RecognitionFieldMapping,
 } from '../lib/pdfRecognition';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { LARGE_PDF_NO_AUTO_PREVIEW_BYTES, loadPdfDocumentFromFile } from '../lib/pdfFileRangeTransport';
@@ -49,6 +49,32 @@ type FileManagerRow = {
   storage_path: string | null;
   metadata: Record<string, unknown> | null;
   created_at: string;
+};
+type RecognitionProviderUsage={document_id:string;provider:string;evidence_fields:number;last_used_at:string};
+type DraftRecognitionMapping=RecognitionFieldMapping & {id:string};
+const RECOGNITION_DOC_TYPES=[
+ {value:'bill_of_lading',label:'بارنامه',fields:['billOfLading','vesselType','packageCount','grossWeight','netWeight','originCountry']},
+ {value:'proforma_invoice',label:'پیش‌فاکتور',fields:['invoiceAmount','invoiceCurrency','deliveryTerm','originCountry','cargoDescription','regDate']},
+ {value:'commercial_invoice',label:'فاکتور تجاری',fields:['invoiceAmount','invoiceCurrency','deliveryTerm','originCountry','cargoDescription','packageCount','grossWeight','netWeight']},
+ {value:'packing_list',label:'لیست عدل‌بندی',fields:['packageCount','cargoDescription','grossWeight','netWeight']},
+ {value:'customs_clearance',label:'پروانه/ترخیصیه گمرکی',fields:['regNumber','regDate','tariffCode','dutyRate','packageCount','grossWeight','netWeight']},
+ {value:'warehouse_receipt',label:'قبض انبار',fields:['warehouseReceiptNo','warehouseReceiptDate','cargoDescription','packageCount','grossWeight','netWeight']},
+ {value:'registration_order_permit',label:'مجوز ثبت سفارش',fields:['regNumber','regDate','bankName','bankBranch','bankBranchCode','lcNumber','invoiceAmount','invoiceCurrency']},
+ {value:'certificate_of_origin',label:'گواهی مبدأ',fields:['originCountry','cargoDescription','packageCount','grossWeight','netWeight']},
+ {value:'inspection_certificate',label:'گواهی بازرسی',fields:['cargoDescription','packageCount','grossWeight','netWeight','regDate']},
+ {value:'insurance_policy',label:'بیمه‌نامه',fields:['insuranceIrr','cargoDescription','grossWeight','netWeight','regDate']},
+ {value:'sata',label:'کد/مجوز ساتا',fields:['sataCode','regNumber','regDate','invoiceAmount','invoiceCurrency']},
+ {value:'technical_catalog',label:'کاتالوگ فنی',fields:['cargoDescription','tariffCode','grossWeight','netWeight']},
+ {value:'power_of_attorney',label:'وکالت‌نامه',fields:['regNumber','regDate','cargoDescription']},
+] as const;
+const RECOGNITION_FIELD_LABELS:Record<string,string>={
+ vesselType:'نوع شناور',regNumber:'شماره ثبت',regDate:'تاریخ ثبت',packageCount:'تعداد بسته',
+ warehouseReceiptNo:'شماره قبض انبار',warehouseReceiptDate:'تاریخ قبض انبار',cargoDescription:'شرح کالا',
+ originCountry:'کشور مبدأ',transactionCountry:'کشور معامله',deliveryTerm:'شرط تحویل',
+ invoiceAmount:'مبلغ فاکتور',invoiceCurrency:'ارز فاکتور',bankBranchCode:'کد شعبه بانک',
+ bankName:'نام بانک',bankBranch:'شعبه بانک',lcNumber:'شماره اعتبار اسنادی',
+ dutyRate:'نرخ حقوق ورودی',tariffCode:'تعرفه کالا',netWeight:'وزن خالص',grossWeight:'وزن ناخالص',
+ billOfLading:'شماره بارنامه',sataCode:'کد ساتا',insuranceIrr:'مبلغ بیمه',
 };
 type PageItem = {
   id: string;
@@ -160,9 +186,17 @@ export const PdfStudioPage: React.FC = () => {
   const [compressionStorageReady, setCompressionStorageReady] = useState(false);
   const [recognitionSamples, setRecognitionSamples] = useState<RecognitionSample[]>([]);
   const [recognitionLoading, setRecognitionLoading] = useState(false);
+  const [recognitionProviderUsage, setRecognitionProviderUsage] = useState<RecognitionProviderUsage[]>([]);
   const [sampleFile, setSampleFile] = useState<File | null>(null);
-  const [sampleDocumentType, setSampleDocumentType] = useState('اظهارنامه');
-  const [sampleDisplayName, setSampleDisplayName] = useState('');
+  const [sampleDocumentType, setSampleDocumentType] = useState('warehouse_receipt');
+  const [sampleMaskTerms, setSampleMaskTerms] = useState('');
+  const [sampleFieldMappings, setSampleFieldMappings] = useState<DraftRecognitionMapping[]>([]);
+  const [sampleMapField, setSampleMapField] = useState('warehouseReceiptNo');
+  const [sampleMapPage, setSampleMapPage] = useState('1');
+  const [sampleMapX, setSampleMapX] = useState('10');
+  const [sampleMapY, setSampleMapY] = useState('10');
+  const [sampleMapWidth, setSampleMapWidth] = useState('30');
+  const [sampleMapHeight, setSampleMapHeight] = useState('10');
   const [trainingBusy, setTrainingBusy] = useState(false);
   const [trainingProgress, setTrainingProgress] = useState('');
   const [recognitionProgress, setRecognitionProgress] = useState('');
@@ -444,16 +478,16 @@ export const PdfStudioPage: React.FC = () => {
     if (!organizationId) return;
     if (!['owner', 'admin', 'broker', 'accountant', 'warehouse'].includes(String(profile?.role || ''))) {
       setRecognitionSamples([]);
+      setRecognitionProviderUsage([]);
       return;
     }
     setRecognitionLoading(true);
     try {
-      const { data, error: samplesError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .eq('organization_id', organizationId)
-        .order('created_at', { ascending: false });
-      if (samplesError) throw samplesError;
-      setRecognitionSamples((data || []) as RecognitionSample[]);
+      const response = await fetch('/api/pdf-recognition/samples', { credentials: 'same-origin', cache: 'no-store' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص ناموفق بود.');
+      setRecognitionSamples((payload.samples || []) as RecognitionSample[]);
+      setRecognitionProviderUsage((payload.providerUsage || []) as RecognitionProviderUsage[]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'دریافت الگوهای تشخیص ناموفق بود.');
     } finally {
@@ -1273,9 +1307,31 @@ export const PdfStudioPage: React.FC = () => {
     });
   };
 
+  const addSampleFieldMapping = () => {
+    const pageNumber = Number(sampleMapPage);
+    const x = Number(sampleMapX), y = Number(sampleMapY), width = Number(sampleMapWidth), height = Number(sampleMapHeight);
+    const coordinates = [x, y, width, height];
+    if (!sampleFile || !sampleMapField || !Number.isSafeInteger(pageNumber) || pageNumber < 1 ||
+        coordinates.some(value => !Number.isFinite(value) || value < 0 || value > 100) ||
+        width <= 0 || height <= 0 || x + width > 100 || y + height > 100) {
+      setError('صفحه و محدوده فیلد را با درصدهای معتبر بین صفر تا صد وارد کن.');
+      return;
+    }
+    if (sampleFieldMappings.some(mapping => mapping.field_key === sampleMapField && mapping.page_number === pageNumber)) {
+      setError('برای این فیلد در همین صفحه یک نقشه وجود دارد.');
+      return;
+    }
+    setSampleFieldMappings(previous => [...previous, {
+      id: crypto.randomUUID(), field_key: sampleMapField, page_number: pageNumber,
+      x: x / 100, y: y / 100, width: width / 100, height: height / 100,
+    }]);
+    setError('');
+  };
+  const recognitionFieldOptions = RECOGNITION_DOC_TYPES.find(item => item.value === sampleDocumentType)?.fields || [];
   const analyzeAndSaveSample = async () => {
     if (!sampleFile) return setError('ابتدا یک PDF نمونه انتخاب کنید.');
-    if (sampleDocumentType.trim().length < 2) return setError('نوع سند نمونه را مشخص کنید.');
+    if (!RECOGNITION_DOC_TYPES.some(item => item.value === sampleDocumentType)) return setError('نوع سند نمونه معتبر نیست.');
+    if (!sampleFieldMappings.length) return setError('حداقل یک فیلد را به صفحه و محل آن در نمونه وصل کن.');
     setTrainingBusy(true);
     setTrainingProgress('آماده‌سازی نمونه در همین دستگاه…');
     setError('');
@@ -1337,40 +1393,31 @@ export const PdfStudioPage: React.FC = () => {
         await worker?.terminate();
         await pdf.destroy();
       }
-      const digest = await crypto.subtle.digest('SHA-256', sourceBytes);
-      const sampleHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) throw new Error('نشست معتبر نیست؛ دوباره وارد سامانه شوید.');
-      const sampleName = sampleDisplayName.trim() || sampleFile.name;
-      const sampleRecord = {
-        organization_id: organizationId,
-        document_type: sampleDocumentType.trim(),
-        sample_name: sampleName,
-        source_filename: sampleFile.name,
-        source_mime_type: sampleFile.type || 'application/pdf',
-        sample_hash: sampleHash,
-        page_count: samplePageCount,
-        features: { version: 1, featureSource: 'local-text-and-ocr', pages: pageFeatures },
-        created_by: authData.user.id,
-      };
-      const { data, error: saveError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .insert(sampleRecord)
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .single();
-      if (saveError && saveError.code !== '23505') throw saveError;
-      let resultSample = data as RecognitionSample | null;
-      if (saveError?.code === '23505') {
-        const { data: existing, error: existingError } = await (supabase as any).from('pdf_document_recognition_samples')
-          .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-          .eq('organization_id', organizationId)
-          .eq('document_type', sampleDocumentType.trim())
-          .eq('sample_hash', sampleHash)
-          .single();
-        if (existingError) throw existingError;
-        resultSample = existing as RecognitionSample;
+      if (sampleFieldMappings.some(mapping => mapping.page_number > samplePageCount)) throw new Error('شماره صفحه یکی از نقشه‌ها از تعداد صفحات نمونه بیشتر است.');
+      const maskTerms = sampleMaskTerms.split(/[،,;\\n]/).map(value => value.trim()).filter(Boolean).slice(0, 100);
+      const anonymizedPages = pageFeatures.map(features => anonymizeDocumentPageFeatures(features, maskTerms));
+      const response = await fetch('/api/pdf-recognition/samples', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          documentType: sampleDocumentType, pageCount: samplePageCount,
+          sourceMimeType: sampleFile.type || (/\\.png$/i.test(sampleFile.name) ? 'image/png' : /\\.jpe?g$/i.test(sampleFile.name) ? 'image/jpeg' : 'application/pdf'),
+          maskingApplied: true, maskTerms,
+          features: { version: 1, featureSource: 'anonymized-text-and-layout', pages: anonymizedPages },
+          fieldMappings: sampleFieldMappings.map(({ field_key, page_number, x, y, width, height }) => ({
+            fieldKey: field_key, pageNumber: page_number, x, y, width, height,
+          })),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'ذخیره الگوی ناشناس در D1 ناموفق بود.');
+      if (payload.duplicate) {
+        await loadRecognitionSamples();
+        setStatus('الگوی ناشناس مشابه از قبل وجود دارد؛ نمونه تکراری ذخیره نشد.');
+        return;
       }
-      if (!resultSample) throw new Error('نمونه ذخیره نشد.');
-      const savedSample = resultSample;
+      if (!payload.sample) throw new Error('نمونه ذخیره نشد.');
+      const savedSample = payload.sample as RecognitionSample;
       setRecognitionSamples((previous) => [savedSample!, ...previous.filter((item) => item.id !== savedSample!.id)]);
       setPages((previous) => previous.map((page) => {
         const match = recognizeDocumentPage(page.features, [savedSample]);
@@ -1378,8 +1425,9 @@ export const PdfStudioPage: React.FC = () => {
           ? { ...page, label: match.documentType }
           : page;
       }));
-      setStatus('نمونه «' + sampleName + '» به الگوی «' + sampleDocumentType.trim() + '» اضافه شد. فقط ویژگی‌های متن و چیدمان ذخیره شدند؛ فایل نمونه روی سرور بارگذاری نشد.');
-      setSampleDisplayName('');
+      const documentTypeLabel = RECOGNITION_DOC_TYPES.find(item => item.value === sampleDocumentType)?.label || sampleDocumentType;
+      setStatus('نمونه ناشناس «' + documentTypeLabel + '» در D1 ذخیره شد؛ فایل اصلی و نام آن ارسال نشد. ویژگی‌های حساس نیز قبل از ذخیره پوشانده شدند.');
+      setSampleFieldMappings([]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'تحلیل یا ذخیره نمونه ناموفق بود.');
     } finally {
@@ -1493,14 +1541,14 @@ export const PdfStudioPage: React.FC = () => {
   };
 
   const deleteRecognitionSample = async (sample: RecognitionSample) => {
-    if (!window.confirm('الگوی «' + sample.document_type + '» حذف شود؟ فایل اصلی نمونه در هیچ‌جا ذخیره نشده است.')) return;
+    if (!window.confirm('الگوی «' + sample.document_type + '» از فهرست فعال خارج شود؟ حذف فیزیکی انجام نمی‌شود.')) return;
     setRecognitionLoading(true);
     try {
-      const { error: deleteError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .delete().eq('id', sample.id).eq('organization_id', organizationId);
-      if (deleteError) throw deleteError;
+      const response = await fetch('/api/pdf-recognition/samples/' + encodeURIComponent(sample.id), { method: 'DELETE', credentials: 'same-origin' });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'حذف نرم الگو ناموفق بود.');
       setRecognitionSamples((previous) => previous.filter((item) => item.id !== sample.id));
-      setStatus('الگوی تشخیص حذف شد.');
+      setStatus('الگوی تشخیص از فهرست فعال خارج شد؛ داده به‌صورت نرم نگهداری می‌شود.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'حذف الگو ناموفق بود.');
     } finally {
