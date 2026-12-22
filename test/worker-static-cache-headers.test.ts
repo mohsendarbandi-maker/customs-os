@@ -30,6 +30,13 @@ describe('static asset cache headers', () => {
     expect(worker).not.toContain("assetBase.hostname = 'customs.mohsen-darbandi.workers.dev'");
   });
 
+  it('strips the incoming Host header before retrying a missing mobile static asset on the Worker hostname', () => {
+    expect(worker).toContain('const fallbackHeaders = new Headers(request.headers)');
+    expect(worker).toContain("fallbackHeaders.delete('host')");
+    expect(worker).toContain('new Request(canonical.toString(), {');
+    expect(worker).toContain('headers: fallbackHeaders');
+  });
+
   it('keeps the HTML shell and authenticated APIs outside the static asset cache policy', () => {
     expect(worker).toContain("headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')");
     expect(worker).toContain("url.pathname.startsWith('/api/')");
