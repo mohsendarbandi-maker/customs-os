@@ -148,7 +148,7 @@ const saveSample = async (db: PdfRecognitionD1Database, profile: PdfRecognitionP
   const mimeType = text(body.sourceMimeType, 80) || 'application/pdf';
   if (!documentType || !DOCUMENT_TYPES.has(documentType) || !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 100 ||
       !['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) return fail('INVALID_PDF_RECOGNITION_SAMPLE', 422);
-  if (body.maskingApplied !== true) return fail('MASKING_REQUIRED', 422);
+  if (body.maskingApplied !== true || body.maskingReviewed !== true) return fail('MASKING_REVIEW_REQUIRED', 422);
   const features = sanitizeFeatures(body.features, Array.isArray(body.maskTerms) ? body.maskTerms.filter((v): v is string => typeof v === 'string').slice(0, 100) : []);
   if (!features) return fail('INVALID_RECOGNITION_FEATURES', 422);
   const featuresJson = JSON.stringify(features);
