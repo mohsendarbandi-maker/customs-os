@@ -192,5 +192,8 @@ describe('pre-declaration D1 API',()=>{
   const forbiddenProfile={...profile,role:'client'};
   const forbidden=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),new FakeD1(),url,forbiddenProfile);
   expect(forbidden.status).toBe(403);
+  const malformed='/api/pre-declaration/shipment-1/evidence/evidence-1/unknown';
+  const malformedResponse=await handlePreDeclarationApi(request('POST',malformed,{action:'confirm'}),new FakeD1(),new URL('https://app.example'+malformed),profile);
+  expect(malformedResponse.status).toBe(404);
  });
 });
