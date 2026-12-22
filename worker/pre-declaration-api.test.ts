@@ -89,6 +89,9 @@ describe('pre-declaration D1 API',()=>{
   expect(db.statements.some(sql=>sql.includes('UPDATE shipment_documents SET document_type=?'))).toBe(true);
   expect(db.statements.some(sql=>sql.includes('UPDATE file_manager_files SET document_type=?'))).toBe(true);
   expect(db.statements.some(sql=>sql.includes('INSERT INTO customs_os_audit_events'))).toBe(true);
+  const audit=db.executed.find(item=>item.sql.includes('INSERT INTO customs_os_audit_events'));
+  expect(audit?.values[3]).toBe('update');
+  expect(JSON.parse(String(audit?.values[6])).verification_action).toBe('confirm');
  });
  it('updates legacy document status and metadata without writing to the canonical table',async()=>{
   const db=new FakeD1();db.documentExists=false;db.legacyDocumentExists=true;
