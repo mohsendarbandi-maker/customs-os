@@ -27,7 +27,7 @@ describe('PDF file range transport', () => {
     expect(result.bytes[0]).toBe(result.begin % 251);
     expect(result.bytes[4095]).toBe((result.begin + 4095) % 251);
     expect(requested).toEqual([[result.begin, result.begin + 4096]]);
-    expect(result.bytes.byteLength).toBeLessThan(source.byteLength / 1000);
+    expect(result.bytes.byteLength).toBeLessThan(fileLength / 1000);
   });
 
   it('uses small range chunks and suppresses automatic raster previews for large PDFs', () => {
