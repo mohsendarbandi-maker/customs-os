@@ -20,7 +20,6 @@ export const OPERATIONS_DOCUMENT_FIELDS = {
   ] as const,
 } as const;
 
-export const DOCUMENT_TYPE_OPTIONS = Object.entries(shipmentDocumentTypeLabels).map(([value, label]) => ({ value, label }));
 export type DocumentExtractionStage = keyof typeof OPERATIONS_DOCUMENT_FIELDS;
 export type DocumentExtractionFieldKey = (typeof OPERATIONS_DOCUMENT_FIELDS)[DocumentExtractionStage][number][0];
 
@@ -42,11 +41,14 @@ export const shipmentDocumentTypeLabels: Record<string, string> = {
   CUSTOMS_DECLARATION_PRINT: 'اظهارنامه گمرکی',
 };
 
+export const DOCUMENT_TYPE_OPTIONS = Object.entries(shipmentDocumentTypeLabels).map(([value, label]) => ({ value, label }));
+
 export const buildShipmentDocumentDisplayName = (
   documentType: string,
   originalName: string,
   identifiers: Record<string, string> = {},
 ) => {
+  const extension = originalName.match(/\.[^.]+$/)?.[0] || '';
   const base = originalName.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const label = shipmentDocumentTypeLabels[documentType] || shipmentDocumentTypeLabels.OTHER;
   const reference = (documentType === 'BILL_OF_LADING'
@@ -57,7 +59,8 @@ export const buildShipmentDocumentDisplayName = (
         ? identifiers.invoiceNumber
         : identifiers.documentNumber) || '';
   const unique = [reference.trim(), identifiers.ownerName?.trim(), identifiers.vesselName?.trim()].filter(Boolean).join(' - ');
-  const result = [label, unique || base].filter(Boolean).join(' - ').slice(0, 170);
+  const stem = [label, unique || base].filter(Boolean).join(' - ');
+  const result = stem.slice(0, 170 - extension.length) + extension;
   return result || label;
 };
 
@@ -65,10 +68,18 @@ export const getDocumentExtractionProfile = (
   samples: Array<{ document_type: string; features?: Record<string, unknown> }>,
   documentType: string,
   stage: DocumentExtractionStage,
-) => samples
-  .filter(sample => sample.document_type === documentType)
-  .map(sample => sample.features?.extractionProfile)
-  .find((profile) => profile && typeof profile === 'object' &&
-    (profile as Record<string, unknown>).stage === stage) as
-  | { stage: DocumentExtractionStage; fields: string[]; instructions?: string }
-  | undefined;
+) => {
+  const profiles = samples
+    .filter(sample => sample.document_type === documentType)
+    .map(sample => sample.features?.extractionProfile)
+    .filter((profile) => profile && typeof profile === 'object' &&
+      (profile as Record<string, unknown>).stage === stage) as Array<Record<string, unknown>>;
+  if (!profiles.length) return undefined;
+  return {
+    stage,
+    fields: [...new Set(profiles.flatMap(profile => Array.isArray(profile.fields)
+      ? profile.fields.filter((field): field is string => typeof field === 'string')
+      : []))],
+    instructions: [...new Set(profiles.map(profile => String(profile.instructions || '').trim()).filter(Boolean))].join(' | ').slice(0, 2400),
+  };
+};
