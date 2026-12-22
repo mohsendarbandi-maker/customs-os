@@ -157,7 +157,7 @@ const extractAll=async()=>{
    :undefined;
   const documentSchema=documentProfile?.fields?.length?schema.filter(item=>documentProfile.fields?.includes(item.key)):schema;
   const documentGuidance=documentProfile?.instructions?' دستور اختصاصی آزمایشگاه برای '+String(d.document_type)+': '+documentProfile.instructions:'';
-  const fieldEvidenceByKey:Record<string,{page:number;sourceText:string;exactPage:boolean;pageRange:string}>={};
+  const fieldEvidenceByKey:Record<string,{page:number;sourceText:string;reportedPage:boolean;pageRange:string}>={};
   try{
    const statusResponse=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'processing'})});
    if(!statusResponse.ok)throw new Error('ثبت وضعیت استخراج سند در D1 ناموفق بود.');
@@ -195,7 +195,7 @@ const extractAll=async()=>{
       fieldEvidenceByKey[key]={
        page:validPage,
        sourceText:answer.trim().slice(0,3500),
-       exactPage:Number.isInteger(sourcePage)&&sourcePage>=1&&sourcePage<=pdfPageCount,
+       reportedPage:Number.isInteger(sourcePage)&&sourcePage>=1&&sourcePage<=pdfPageCount,
        pageRange:String(pageNumber)+' تا '+String(Math.min(pdfPageCount,pageRangeEnd)),
       };
      }
@@ -239,7 +239,7 @@ const extractAll=async()=>{
    if(!Object.values(parsed).some(usable))throw new Error('AI از این سند فیلد قابل‌استفاده‌ای استخراج نکرد. کیفیت تصویر یا نوع سند را بررسی کن.');
    parsed.vesselType=normalizeVesselType(parsed.vesselType);
    parsed.netWeight=weightKg(parsed.netWeight);parsed.grossWeight=weightKg(parsed.grossWeight);
-   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key,page:fieldEvidenceByKey[row.key]?.page||row.page,sourceText:(fieldEvidenceByKey[row.key]?.exactPage?'صفحه منبع تأییدشده توسط مدل: '+fieldEvidenceByKey[row.key]?.page:'صفحه دقیق توسط مدل اعلام نشده؛ بازه بررسی‌شده: '+(fieldEvidenceByKey[row.key]?.pageRange||'نامشخص'))+'\n'+(fieldEvidenceByKey[row.key]?.sourceText||''),confidence:fieldEvidenceByKey[row.key]?.exactPage?0.85:0.6,method:fieldEvidenceByKey[row.key]?.exactPage?'ai-vision-source-page':'ai-vision-page-range-fallback'}));
+   const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key,page:fieldEvidenceByKey[row.key]?.page||row.page,sourceText:(fieldEvidenceByKey[row.key]?.reportedPage?'صفحه اعلام‌شده توسط AI (برای بررسی): '+fieldEvidenceByKey[row.key]?.page:'صفحه دقیق توسط مدل اعلام نشده؛ بازه بررسی‌شده: '+(fieldEvidenceByKey[row.key]?.pageRange||'نامشخص'))+'\n'+(fieldEvidenceByKey[row.key]?.sourceText||''),confidence:null,method:fieldEvidenceByKey[row.key]?.reportedPage?'ai-vision-source-page':'ai-vision-page-range-fallback'}));
    const saved=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'completed',fields:rows,result:parsed})});
    const savedBody=await saved.json().catch(()=>({}));
    if(!saved.ok||!savedBody.ok)throw new Error(savedBody.error||'ذخیره نتایج استخراج AI در D1 ناموفق بود.');
