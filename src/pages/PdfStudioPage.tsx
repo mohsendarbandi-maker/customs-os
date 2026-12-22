@@ -1278,12 +1278,13 @@ export const PdfStudioPage: React.FC = () => {
   };
 
   const analyzeAndSaveSample = async () => {
-    if (!sampleFile) return setError('ابتدا یک PDF نمونه انتخاب کنید.');
+    if (!sampleFile) return setError('ابتدا فایل نمونه PDF یا تصویر را انتخاب کنید.');
     if (sampleDocumentType.trim().length < 2) return setError('نوع سند نمونه را مشخص کنید.');
     setTrainingBusy(true);
     setTrainingProgress('آماده‌سازی نمونه در همین دستگاه…');
     setError('');
     try {
+      if (sampleFile.size > 20 * 1024 * 1024) throw new Error('برای جلوگیری از کرش مرورگر موبایل، حجم نمونهٔ آزمایشگاه باید حداکثر ۲۰ مگابایت باشد.');
       const sourceBytes = await sampleFile.arrayBuffer();
       const isImage = /^image\//i.test(sampleFile.type) || /\.(png|jpe?g)$/i.test(sampleFile.name);
       let pdfBytes: Uint8Array = new Uint8Array(sourceBytes.slice(0));
@@ -1301,10 +1302,10 @@ export const PdfStudioPage: React.FC = () => {
       }
       const pdf = await getDocument({ data: new Uint8Array(pdfBytes.slice(0)) }).promise;
       const samplePageCount = pdf.numPages;
-      if (samplePageCount > 100) throw new Error('برای ساخت الگوی تشخیص، نمونه باید حداکثر ۱۰۰ صفحه داشته باشد.');
       const pageFeatures: DocumentPageFeatures[] = [];
       let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
       try {
+        if (samplePageCount > 100) throw new Error('برای ساخت الگوی تشخیص، نمونه باید حداکثر ۱۰۰ صفحه داشته باشد.');
         for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
           setTrainingProgress('تحلیل صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
           const page = await pdf.getPage(pageNumber);
