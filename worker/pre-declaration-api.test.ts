@@ -11,6 +11,8 @@ class Statement implements PreDeclarationD1Statement {
 }
 class FakeD1 implements PreDeclarationD1Database {
  statements:string[]=[];
+ executed:Array<{sql:string;values:unknown[]}> = [];
+ fieldEvidence:Array<Record<string,unknown>>=[];
  shipment={id:'shipment-1',organization_id:'org-1',client_id:'client-1',registration_order_id:'order-1',customs_office_id:'office-1',case_id:'case-1',shipping_line:'Carrier',bill_of_lading_no:'BL-1',cargo_count:20,cargo_count_unit:'رول',net_weight_kg:1000,gross_weight_kg:1050,current_status:'in_transit',display_name:'محموله تست',case_registration_order_no:'RO-1',client_name:'صاحب کالا'};
  order={id:'order-1',client_id:'client-1',order_number:'RO-1',order_date:'1405/01/01',currency:'USD',value_amount:10000,net_weight_kg:1000,gross_weight_kg:1050,bank_name:'Bank',bank_branch:'Branch',bank_branch_code:'001',payment_instrument_code:'LC-1',is_closed:0};
  office={id:'office-1',code:'20100',name:'گمرک انزلی',city:'بندر انزلی',is_active:1,organization_id:null};
@@ -19,7 +21,7 @@ class FakeD1 implements PreDeclarationD1Database {
  legacyDocumentExists=false;
  prepared:string[]=[];
  prepare(sql:string){this.prepared.push(sql);return new Statement(sql,this)}
- async batch(statements:PreDeclarationD1Statement[]){for(const s of statements as Statement[])this.statements.push(s.sql);return []}
+ async batch(statements:PreDeclarationD1Statement[]){for(const s of statements as Statement[]){this.statements.push(s.sql);this.executed.push({sql:s.sql,values:s.values})}return []}
  first<T>(sql:string,values:unknown[]):T|null{
   if(sql.includes('FROM shipments s LEFT JOIN cases'))return this.shipment as T;
   if(sql.includes('FROM registration_orders WHERE id=?'))return this.order as T;
@@ -35,6 +37,7 @@ class FakeD1 implements PreDeclarationD1Database {
  all<T>(sql:string,values:unknown[]){
   if(sql.includes('FROM shipment_documents'))return {results:[{id:'doc-1',shipment_id:'shipment-1',document_name:'قبض انبار',original_file_name:'receipt.pdf',storage_path:'',mime_type:'application/pdf',size_bytes:100,file_asset_id:'asset-1',source:'shipment_documents'}] as T[]};
   if(sql.includes('FROM customs_documents'))return {results:[] as T[]};
+  if(sql.includes('FROM declaration_field_evidence'))return {results:this.fieldEvidence as T[]};
   if(sql.includes('FROM customs_offices'))return {results:[this.office] as T[]};
   return {results:[] as T[]};
  }
@@ -46,6 +49,7 @@ const request=(method:string,path:string,body?:unknown,origin='https://app.examp
 describe('pre-declaration D1 API',()=>{
  it('loads shipment, canonical documents, customs offices and linked registration order from D1',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
+  db.fieldEvidence=[{id:'evidence-1',field_key:'warehouseReceiptNo',extracted_value:'WH-1'}];
   const response=await handlePreDeclarationApi(request('GET',url.pathname),db,url,profile);
   const body=await response.json() as any;
   expect(response.status).toBe(200);
@@ -53,6 +57,8 @@ describe('pre-declaration D1 API',()=>{
   expect(body.documents[0].file_asset_id).toBe('asset-1');
   expect(body.offices[0].id).toBe('office-1');
   expect(body.registrationOrder.order_number).toBe('RO-1');
+  expect(body.fieldEvidence).toHaveLength(1);
+  expect(body.fieldEvidence[0].field_key).toBe('warehouseReceiptNo');
  });
  it('saves customs data and synchronizes the shipment and case office in one D1 batch',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
@@ -107,5 +113,43 @@ describe('pre-declaration D1 API',()=>{
   db.officeExists=false;
   const invalid=await handlePreDeclarationApi(request('POST',url.pathname,{customsOfficeId:'missing',customsRegime:'import_definitive'}),db,url,profile);
   expect(invalid.status).toBe(404);
+ });
+
+ it('stores source-backed field evidence only for a document belonging to the shipment and organization',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/extractions',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{
+   documentId:'doc-1',status:'completed',provider:'openai',fields:[],evidence:[{
+    key:'warehouseReceiptNo',value:'WH-81',quotedText:'شماره قبض انبار: WH-81',pageNumber:2,
+    boundingBox:{x:12,y:24,width:140,height:18},sourceMethod:'pdf_text',
+   }],
+  }),db,url,profile);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.evidenceSaved).toBe(1);
+  const insert=db.executed.find(item=>item.sql.includes('INSERT INTO declaration_field_evidence'));
+  expect(insert).toBeDefined();
+  expect(insert?.values[5]).toBe('shipment_documents');
+  expect(insert?.values[6]).toBe('warehouseReceiptNo');
+  expect(insert?.values[9]).toBe(2);
+  expect(insert?.values[11]).toBe('pdf_text');
+  expect(insert?.values[12]).toBe('openai');
+  expect(JSON.parse(String(insert?.values[10]))).toEqual({x:12,y:24,width:140,height:18,coordinateSystem:'pdfjs-viewport-points'});
+ });
+ it('rejects invalid field evidence geometry, source methods and field names',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/extractions',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{
+   documentId:'doc-1',status:'completed',evidence:[{key:'warehouseReceiptNo',value:'WH-81',quotedText:'WH-81',pageNumber:0,boundingBox:{x:1,y:1,width:-2,height:8},sourceMethod:'guess'}],
+  }),db,url,profile);
+  expect(response.status).toBe(422);
+  expect(db.statements.some(sql=>sql.includes('INSERT INTO declaration_field_evidence'))).toBe(false);
+ });
+ it('rejects evidence submissions for documents outside the shipment organization scope',async()=>{
+  const db=new FakeD1();db.documentExists=false;
+  const path='/api/pre-declaration/shipment-1/extractions',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{
+   documentId:'foreign-document',status:'completed',evidence:[{key:'warehouseReceiptNo',value:'WH-81',quotedText:'WH-81',pageNumber:1,boundingBox:{x:1,y:1,width:10,height:8},sourceMethod:'pdf_text'}],
+  }),db,url,profile);
+  expect(response.status).toBe(404);
+  expect(db.statements.some(sql=>sql.includes('INSERT INTO declaration_field_evidence'))).toBe(false);
  });
 });
