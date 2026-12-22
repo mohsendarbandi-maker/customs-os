@@ -3,14 +3,15 @@ import { FilePdfRangeTransport, LARGE_PDF_NO_AUTO_PREVIEW_BYTES, PDF_RANGE_CHUNK
 
 describe('PDF file range transport', () => {
   it('reads only the requested byte interval from a large file', async () => {
-    const source = Uint8Array.from({ length: 40 * 1024 * 1024 }, (_, index) => index % 251);
+    const fileLength = 40 * 1024 * 1024;
     const requested: Array<[number, number]> = [];
     const file = {
       name: 'large-scan.pdf',
-      size: source.byteLength,
+      size: fileLength,
       slice(start: number, end: number) {
         requested.push([start, end]);
-        return new Blob([source.slice(start, end)]);
+        const chunk = Uint8Array.from({ length: end - start }, (_, index) => (start + index) % 251);
+        return new Blob([chunk]);
       },
     } as unknown as File;
     const transport = new FilePdfRangeTransport(file);
@@ -23,8 +24,8 @@ describe('PDF file range transport', () => {
 
     expect(result.begin).toBe(7 * 1024 * 1024);
     expect(result.bytes.byteLength).toBe(4096);
-    expect(result.bytes[0]).toBe(source[result.begin]);
-    expect(result.bytes[4095]).toBe(source[result.begin + 4095]);
+    expect(result.bytes[0]).toBe(result.begin % 251);
+    expect(result.bytes[4095]).toBe((result.begin + 4095) % 251);
     expect(requested).toEqual([[result.begin, result.begin + 4096]]);
     expect(result.bytes.byteLength).toBeLessThan(source.byteLength / 1000);
   });
