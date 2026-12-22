@@ -15,9 +15,12 @@ import {
   recognizeDocumentPage, type DocumentPageFeatures, type RecognitionSample,
 } from '../lib/pdfRecognition';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import PdfJsWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker';
 
-GlobalWorkerOptions.workerSrc = workerUrl;
+// Bundle the PDF.js module worker as a first-class Vite worker asset. Passing the
+// worker port directly avoids PDF.js's dynamic-import fake-worker fallback, which
+// can fail on installed iOS PWAs when a cached .mjs asset is served incorrectly.
+GlobalWorkerOptions.workerPort = new PdfJsWorker();
 
 type SourceDocument = { id: string; file: File; pageCount: number; hasProtectedFeatures: boolean; convertedFromImage: boolean };
 type ShipmentDraftDocumentMeta = {
@@ -347,7 +350,14 @@ export const PdfStudioPage: React.FC = () => {
           const nextPages: PageItem[] = [];
           for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1) {
             const page = await previewDocument.getPage(pageNumber);
-            const viewport = page.getViewport({ scale: 0.22 });
+            // Large PDFs can contain hundreds of pages. Reduce thumbnail raster memory
+            // proportionally while keeping every page selectable and in the same order.
+            const previewScale = file.size >= 64 * 1024 * 1024 || previewDocument.numPages > 300
+              ? 0.10
+              : file.size >= 20 * 1024 * 1024 || previewDocument.numPages > 100
+                ? 0.14
+                : 0.22;
+            const viewport = page.getViewport({ scale: previewScale });
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.ceil(viewport.width));
             canvas.height = Math.max(1, Math.ceil(viewport.height));
@@ -370,7 +380,7 @@ export const PdfStudioPage: React.FC = () => {
               id: id + '-page-' + pageNumber,
               documentId: id,
               pageIndex: pageNumber - 1,
-              thumbnail: canvas.toDataURL('image/jpeg', 0.72),
+              thumbnail: canvas.toDataURL('image/jpeg', previewScale <= 0.10 ? 0.42 : previewScale <= 0.14 ? 0.5 : 0.62),
               rotation: 0,
               selected: false,
               label: recognized && recognized.confidence >= 0.2
