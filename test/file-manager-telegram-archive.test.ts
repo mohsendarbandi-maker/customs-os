@@ -124,7 +124,7 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(shipmentPage).toContain('setPreviewBillOfLadingUrl(previewUrl)');
     expect(shipmentPage).toContain("fetch('/api/ai'");
     expect(shipmentPage).toContain("credentials:'same-origin'");
-    expect(shipmentPage).toContain('provider:aiProvider');
+    expect(shipmentPage).toContain('provider:providerOverride||aiProvider');
     expect(shipmentPage).toContain('shipmentExtraction:true');
     expect(shipmentPage).toContain('document_images:pageBatch');
     expect(shipmentPage).toContain('fileToBase64(selectedDocument.file)');

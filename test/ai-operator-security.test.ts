@@ -147,7 +147,7 @@ describe('AI Operator security invariants',()=>{
      expect(shipment).toContain('supabase.storage.from(BUCKET).upload(storagePath,document.file');
      expect(shipment).toContain("fetch('/api/ai'");
      expect(shipment).toContain("credentials:'same-origin'");
-     expect(shipment).toContain('provider:aiProvider');
+     expect(shipment).toContain('provider:providerOverride||aiProvider');
      expect(shipment).toContain('shipmentExtraction:true');
      expect(shipment).toContain('document_images:pageBatch');
      expect(shipment).toContain("pdf.numPages>48");
