@@ -59,6 +59,7 @@ describe('PDF recognition D1 API', () => {
     expect(insertValues).not.toContain('Private Warehouse Receipt.pdf');
     const storedFeatures = JSON.parse(String(insertValues[8]));
     expect(storedFeatures.pages[0].tokens).toEqual(['قبض', 'انبار', 'WH-22']);
+    expect(JSON.stringify(storedFeatures)).not.toContain('user@example.com');
     expect(storedFeatures.pages[0].numericShapes).toEqual([]);
     expect(db.executed[1].sql).toContain('pdf_document_recognition_field_mappings');
     expect(db.executed[1].values).toContain('warehouseReceiptNo');
