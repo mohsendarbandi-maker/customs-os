@@ -44,7 +44,7 @@ export class FilePdfRangeTransport extends PDFDataRangeTransport {
  * and requested byte ranges are read; large blob: URLs would otherwise be
  * fetched as a full in-memory response on mobile browsers.
  */
-export async function loadPdfDocumentFromFile(file: File) {
+export async function loadPdfDocumentFromFile(file: File, options: { preview?: boolean } = {}) {
   const initialLength = Math.min(file.size, PDF_RANGE_CHUNK_SIZE);
   const initialData = new Uint8Array(await file.slice(0, initialLength).arrayBuffer());
   const range = new FilePdfRangeTransport(file, initialData);
@@ -54,9 +54,11 @@ export async function loadPdfDocumentFromFile(file: File) {
     rangeChunkSize: PDF_RANGE_CHUNK_SIZE,
     disableAutoFetch: true,
     disableStream: true,
-    canvasMaxAreaInBytes: 16 * 1024 * 1024,
-    maxImageSize: 12_000_000,
-    isOffscreenCanvasSupported: false,
     useWasm: false,
+    ...(options.preview ? {
+      canvasMaxAreaInBytes: 16 * 1024 * 1024,
+      maxImageSize: 12_000_000,
+      isOffscreenCanvasSupported: false,
+    } : {}),
   }).promise;
 }
