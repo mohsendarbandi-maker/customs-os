@@ -256,7 +256,6 @@ export const PdfStudioPage: React.FC = () => {
 
     return () => { cancelled = true; };
   // The page-ID signature intentionally ignores thumbnail updates to avoid restarting this job.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visiblePageSignature, pageWindowStart, busy]);
 
   useEffect(() => {
