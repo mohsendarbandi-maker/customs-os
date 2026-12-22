@@ -12,7 +12,7 @@ export interface AiApiEnvironment {
 }
 type FormField = { key: string; label: string; options?: string[] };
 type DocumentImage = { data: string; mime_type: string; page_number?: number };
-type Parsed = { answer: string; data: Record<string, string> | null };
+type Parsed = { answer: string; data: Record<string, string> | null; evidence: Record<string, { page?: number; quote?: string }> };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
@@ -30,7 +30,16 @@ function parseModelJson(text: string): Parsed | null {
     const data = isRecord(value.data)
       ? Object.fromEntries(Object.entries(value.data).filter((entry): entry is [string, string] => typeof entry[1] === 'string').slice(0, 100))
       : null;
-    return { answer: value.answer.slice(0, 12000), data };
+    const evidence = isRecord(value.evidence)
+      ? Object.fromEntries(Object.entries(value.evidence).slice(0, 100).flatMap(([key, raw]) => {
+        if (!isRecord(raw)) return [];
+        const quote = typeof raw.quote === 'string' ? raw.quote.trim().slice(0, 600) : '';
+        const page = typeof raw.page === 'number' && Number.isSafeInteger(raw.page) && raw.page > 0 ? raw.page : undefined;
+        if (!quote && page === undefined) return [];
+        return [[key, { ...(page ? { page } : {}), ...(quote ? { quote } : {}) }]];
+      }))
+      : {};
+    return { answer: value.answer.slice(0, 12000), data, evidence };
   } catch { return null; }
 }
 function cleanFields(value: Record<string, string> | null, schema: FormField[]): Record<string, string> | null {
@@ -77,7 +86,8 @@ function promptFor(input: Record<string, unknown>, schema: FormField[], extracti
   return [
     'You extract facts from customs and shipping documents for a customs operations system.',
     'Never guess or fabricate identifiers, dates, weights, vessel status, owner identity, or port names. Omit unknown/unreadable values.',
-    'Return only valid JSON with exactly two top-level keys: answer (short Persian review summary) and data (object mapping only supplied form field keys to string values).',
+    'Return only valid JSON with three top-level keys: answer (short Persian review summary), data (object mapping only supplied form field keys to string values), and evidence (object mapping each extracted field key to its exact source page number and a short verbatim quote from that page).',
+    'For document_images, evidence.page must be the page_number supplied with the matching image, never a guessed page number. Evidence.quote must be copied from the visible source. If the source page or quote is not certain, omit that evidence entry; never invent a citation or page.',
     'Preserve source values faithfully. Distinguish cargo owner from consignee, shipper, notify party, carrier and agent.',
     input.shipmentExtraction === true
       ? 'This is initial shipment registration: extract cargo/shipment data, cargo owner, vessel identity and voyage, vessel/cargo status, and document details. Do not assign a party as owner unless the document clearly establishes it.'
@@ -188,7 +198,12 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
     if (extraction) {
       const parsed = parseModelJson(output);
       if (!parsed) return json({ error: 'AI_INVALID_JSON' }, 502);
-      return json({ answer: parsed.answer, data: cleanFields(parsed.data, schema), provider, model, status: 'completed', context_loaded: false, persisted: false });
+      const cleanData = cleanFields(parsed.data, schema);
+      const allowedPages = new Set(images.map((image) => image.page_number).filter((page): page is number => typeof page === 'number'));
+      const allowedKeys = new Set(schema.map((field) => field.key));
+      const cleanEvidence = Object.fromEntries(Object.entries(parsed.evidence)
+        .filter(([key, item]) => allowedKeys.has(key) && (item.page === undefined || allowedPages.has(item.page))));
+      return json({ answer: parsed.answer, data: cleanData, evidence: cleanEvidence, provider, model, status: 'completed', context_loaded: false, persisted: false });
     }
     return json({ answer: output.slice(0, 12000), data: null, provider, model, status: 'completed', context_loaded: false, persisted: false });
   } catch (error) {

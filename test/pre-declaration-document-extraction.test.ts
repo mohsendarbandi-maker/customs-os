@@ -37,7 +37,8 @@ describe('stage 2 document extraction on Cloudflare D1',()=>{
   expect(source).toContain("fetch('/api/ai'");
   expect(source).toContain("credentials:'same-origin'");
   expect(source).toContain('provider:aiProvider');
-  expect(source).toContain('formSchema:schema');
+  expect(source).toContain('formSchema:activeExtractionSchema');
+  expect(source).toContain("filter(field=>field.stage==='pre_declaration')");
   expect(source).toContain('pdfjsLib.getDocument');
   expect(source).toContain('pageBatch.length===6');
   expect(source).toContain('document_images:pageBatch');

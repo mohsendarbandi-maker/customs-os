@@ -6,9 +6,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib/appFileTransfer';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { createWorker } from 'tesseract.js';
-import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { downloadTelegramArchivedFile } from '../lib/fileManager';
+import { listCloudflareFileManagerFolders, listCloudflareFileManagerFiles, downloadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 import { PDF_STUDIO_PRESETS, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from '../lib/pdfStudioUtils';
 import {
   buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, estimateJpegBytesFromSamples,
@@ -87,6 +86,68 @@ type OutputTools = { merge: boolean; split: boolean; compression: boolean; stamp
 type FileManagerFolder = { id: string; parent_id: string | null; display_name: string; folder_type: string };
 type SourcePdfEntry = { file: File; document?: PDFDocument };
 const PAGE_PREVIEW_WINDOW_SIZE = 24;
+const PDF_STUDIO_INTELLIGENCE_V2_ENABLED = String((import.meta as any).env?.VITE_CUSTOMS_PDF_STUDIO_INTELLIGENCE_V2 || 'false') === 'true';
+const RECOGNITION_TARGET_FIELDS = [
+  { key: 'ownerName', label: 'صاحب کالا', stage: 'shipment' as const },
+  { key: 'shippingLine', label: 'شرکت کشتیرانی', stage: 'shipment' as const },
+  { key: 'billOfLading', label: 'شماره بارنامه', stage: 'shipment' as const },
+  { key: 'billOfLadingYear', label: 'سال بارنامه', stage: 'shipment' as const },
+  { key: 'voyageNo', label: 'شماره سفر / Voyage', stage: 'shipment' as const },
+  { key: 'vesselName', label: 'نام کشتی', stage: 'shipment' as const },
+  { key: 'imo', label: 'شماره IMO', stage: 'shipment' as const },
+  { key: 'flag', label: 'پرچم کشتی', stage: 'shipment' as const },
+  { key: 'originPort', label: 'بندر مبدأ', stage: 'shipment' as const },
+  { key: 'destinationPort', label: 'بندر مقصد', stage: 'shipment' as const },
+  { key: 'count', label: 'تعداد بسته‌بندی', stage: 'shipment' as const },
+  { key: 'unit', label: 'واحد بسته‌بندی (رول/بسته/عدد)', stage: 'shipment' as const },
+  { key: 'net', label: 'وزن خالص', stage: 'shipment' as const },
+  { key: 'gross', label: 'وزن ناخالص', stage: 'shipment' as const },
+  { key: 'currentStatus', label: 'وضعیت فعلی کشتی/محموله', stage: 'shipment' as const },
+  { key: 'currentLocation', label: 'موقعیت فعلی کشتی', stage: 'shipment' as const },
+  { key: 'transportDocumentsStatus', label: 'آمادگی اسناد حمل', stage: 'shipment' as const },
+  { key: 'releaseInvoicePaymentStatus', label: 'وضعیت پرداخت ترخیصیه', stage: 'shipment' as const },
+  { key: 'vesselType', label: 'نوع کشتی (ایرانی/خارجی)', stage: 'pre_declaration' as const },
+  { key: 'regNumber', label: 'شماره ثبت سفارش', stage: 'pre_declaration' as const },
+  { key: 'regDate', label: 'تاریخ ثبت سفارش', stage: 'pre_declaration' as const },
+  { key: 'packageCount', label: 'تعداد بسته قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'warehouseReceiptNo', label: 'شماره قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'warehouseReceiptDate', label: 'تاریخ قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'cargoDescription', label: 'شرح کالا', stage: 'pre_declaration' as const },
+  { key: 'originCountry', label: 'کشور مبدأ', stage: 'pre_declaration' as const },
+  { key: 'transactionCountry', label: 'کشور طرف معامله', stage: 'pre_declaration' as const },
+  { key: 'deliveryTerm', label: 'شرایط تحویل', stage: 'pre_declaration' as const },
+  { key: 'invoiceAmount', label: 'مبلغ فاکتور', stage: 'pre_declaration' as const },
+  { key: 'invoiceCurrency', label: 'ارز فاکتور', stage: 'pre_declaration' as const },
+  { key: 'bankName', label: 'نام بانک', stage: 'pre_declaration' as const },
+  { key: 'bankBranch', label: 'شعبه بانک', stage: 'pre_declaration' as const },
+  { key: 'bankBranchCode', label: 'کد شعبه بانک', stage: 'pre_declaration' as const },
+  { key: 'lcNumber', label: 'شماره اعتبار / ابزار پرداخت', stage: 'pre_declaration' as const },
+  { key: 'dutyRate', label: 'ماخذ حقوق ورودی', stage: 'pre_declaration' as const },
+  { key: 'tariffCode', label: 'کد تعرفه', stage: 'pre_declaration' as const },
+  { key: 'sataCode', label: 'کد ساتا', stage: 'pre_declaration' as const },
+  { key: 'insuranceIrr', label: 'مبلغ بیمه (ریال)', stage: 'pre_declaration' as const },
+  { key: 'netWeight', label: 'وزن خالص قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'grossWeight', label: 'وزن ناخالص قبض انبار', stage: 'pre_declaration' as const },
+] as const;
+const recognitionDocumentTypeCode = (value: string) => {
+  const normalized = value.normalize('NFKC').replace(/\u200c/g, ' ').trim().toLowerCase();
+  if (/بارنامه|bill of lading|\bb\/l\b/.test(normalized)) return 'BILL_OF_LADING';
+  if (/قبض\s*انبار|warehouse receipt/.test(normalized)) return 'WAREHOUSE_RECEIPT';
+  if (/پروفرما|پیش\s*فاکتور|pro\s*forma|proforma/.test(normalized)) return 'PROFORMA_INVOICE';
+  if (/پکینگ|packing\s*list/.test(normalized)) return 'PACKING_LIST';
+  if (/ترخیصیه|delivery\s*order/.test(normalized)) return 'DELIVERY_ORDER';
+  if (/مانیفست|manifest/.test(normalized)) return 'MANIFEST';
+  if (/گواهی\s*مبدا|certificate\s*of\s*origin/.test(normalized)) return 'CERTIFICATE_OF_ORIGIN';
+  if (/گواهی\s*بازرس|گواهی\s*کنترل|inspection\s*certificate|inspection report/.test(normalized)) return 'INSPECTION_CERTIFICATE';
+  if (/بیمه.?نامه|insurance\s*policy/.test(normalized)) return 'INSURANCE_POLICY';
+  if (/ساتا|sata/.test(normalized)) return 'SATA_PAYMENT_DOC';
+  if (/کاتالوگ|کاتالوگ\s*فنی|technical\s*(catalog|catalogue|specification)/.test(normalized)) return 'TECHNICAL_SPEC_CATALOG';
+  if (/وکالت.?نامه|power\s*of\s*attorney/.test(normalized)) return 'POWER_OF_ATTORNEY';
+  if (/مجوز\s*ثبت\s*سفارش|مجوز\s*واردات|import\s*license/.test(normalized)) return 'IMPORT_LICENSE';
+  if (/اظهارنامه|customs\s*declaration|declaration\s*print/.test(normalized)) return 'CUSTOMS_DECLARATION_PRINT';
+  if (/فاکتور|invoice/.test(normalized)) return 'COMMERCIAL_INVOICE';
+  return 'OTHER';
+};
 const DEFAULT_PDF_PAGE_AREA = 595 * 842;
 const EMPTY_PAGE_FEATURES: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
 const PROTECTED_PDF_FEATURES_PATTERN = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i;
@@ -163,6 +224,8 @@ export const PdfStudioPage: React.FC = () => {
   const [sampleFile, setSampleFile] = useState<File | null>(null);
   const [sampleDocumentType, setSampleDocumentType] = useState('اظهارنامه');
   const [sampleDisplayName, setSampleDisplayName] = useState('');
+  const [sampleTargetFieldKeys, setSampleTargetFieldKeys] = useState<string[]>([]);
+  const [sampleFieldSourceHints, setSampleFieldSourceHints] = useState<Record<string, string>>({});
   const [trainingBusy, setTrainingBusy] = useState(false);
   const [trainingProgress, setTrainingProgress] = useState('');
   const [recognitionProgress, setRecognitionProgress] = useState('');
@@ -207,7 +270,7 @@ export const PdfStudioPage: React.FC = () => {
       const entry = sourcePdfs.current.get(page.documentId);
       if (!entry) continue;
       const largePdf = entry.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES;
-      if (page.metadataLoaded && (largePdf || page.thumbnail)) continue;
+      if (page.metadataLoaded && (page.thumbnail || (largePdf && !PDF_STUDIO_INTELLIGENCE_V2_ENABLED))) continue;
       const group = groups.get(page.documentId) || [];
       group.push(page);
       groups.set(page.documentId, group);
@@ -270,9 +333,11 @@ export const PdfStudioPage: React.FC = () => {
                   }
                 }
 
-                if (!largePdf && !pageItem.thumbnail) {
+                if ((!largePdf || PDF_STUDIO_INTELLIGENCE_V2_ENABLED) && !pageItem.thumbnail) {
                   try {
-                    const scale = Math.min(0.24, 240 / Math.max(unitViewport.width, unitViewport.height));
+                    const scale = largePdf
+                      ? Math.min(0.14, 180 / Math.max(unitViewport.width, unitViewport.height))
+                      : Math.min(0.24, 240 / Math.max(unitViewport.width, unitViewport.height));
                     const viewport = page.getViewport({ scale });
                     const canvas = document.createElement('canvas');
                     canvas.width = Math.max(1, Math.ceil(viewport.width));
@@ -448,12 +513,12 @@ export const PdfStudioPage: React.FC = () => {
     }
     setRecognitionLoading(true);
     try {
-      const { data, error: samplesError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .eq('organization_id', organizationId)
-        .order('created_at', { ascending: false });
-      if (samplesError) throw samplesError;
-      setRecognitionSamples((data || []) as RecognitionSample[]);
+      const response = await fetch('/api/pdf-recognition/samples', {
+        credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; items?: RecognitionSample[]; error?: string };
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص از D1 ناموفق بود.');
+      setRecognitionSamples(Array.isArray(payload.items) ? payload.items : []);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'دریافت الگوهای تشخیص ناموفق بود.');
     } finally {
@@ -1192,25 +1257,22 @@ export const PdfStudioPage: React.FC = () => {
     if (!organizationId) throw new Error('سازمان کاربر برای دسترسی به فایل‌منیجر مشخص نیست.');
     setFileManagerLoading(true);
     try {
-      const { data: folderData, error: folderError } = await supabase.from('file_manager_folders')
-        .select('id,parent_id,display_name,folder_type')
-        .eq('organization_id', organizationId)
-        .order('display_name', { ascending: true });
-      if (folderError) throw folderError;
-      const folderRows = (folderData || []) as FileManagerFolder[];
-      setFileManagerFolders(folderRows);
+      const { folders } = await listCloudflareFileManagerFolders();
+      setFileManagerFolders(folders.map((folder) => ({
+        id: folder.id, parent_id: folder.parent_id, display_name: folder.display_name, folder_type: folder.folder_type,
+      })) as FileManagerFolder[]);
       const allRows: FileManagerRow[] = [];
-      for (let offset = 0; ; offset += 500) {
-        const { data, error: filesError } = await supabase.from('file_manager_files')
-          .select('id,folder_id,file_asset_id,original_name,mime_type,size_bytes,storage_path,metadata,created_at')
-          .eq('organization_id', organizationId)
-          .eq('is_archived', false)
-          .order('created_at', { ascending: false })
-          .range(offset, offset + 499);
-        if (filesError) throw filesError;
-        const batch = (data || []) as FileManagerRow[];
-        allRows.push(...batch);
-        if (batch.length < 500) break;
+      for (const folder of folders) {
+        for (let offset = 0; ; offset += 200) {
+          const result = await listCloudflareFileManagerFiles(folder.id, 200, offset);
+          const batch = result.items.map((row) => ({
+            id: row.id, folder_id: row.folder_id, file_asset_id: row.file_asset_id,
+            original_name: row.original_name, mime_type: row.mime_type, size_bytes: row.size_bytes,
+            storage_path: row.storage_path, metadata: row.metadata, created_at: row.created_at,
+          })) as FileManagerRow[];
+          allRows.push(...batch);
+          if (batch.length < 200) break;
+        }
       }
       setFileManagerRows(allRows.filter((row) => {
         const type = (row.mime_type || '').toLowerCase();
@@ -1246,13 +1308,9 @@ export const PdfStudioPage: React.FC = () => {
         let blob: Blob;
         const aliasId = typeof row.metadata?.copyAliasFileAssetId === 'string' ? row.metadata.copyAliasFileAssetId : '';
         if (aliasId || row.file_asset_id) {
-          blob = await downloadTelegramArchivedFile(aliasId || row.file_asset_id!);
-        } else if (row.storage_path) {
-          const { data, error: storageError } = await supabase.storage.from('customs_documents').download(row.storage_path);
-          if (storageError) throw storageError;
-          blob = data;
+          blob = await downloadCloudflareFileManagerFile(aliasId || row.file_asset_id!);
         } else {
-          throw new Error('مسیر بازیابی فایل «' + row.original_name + '» ثبت نشده است.');
+          throw new Error('این فایل هنوز نسخه قابل‌دریافت در آرشیو تلگرام ندارد: «' + row.original_name + '».');
         }
         imported.push(new File([blob], row.original_name, { type: row.mime_type || blob.type || 'application/pdf', lastModified: Date.now() }));
       }
@@ -1339,37 +1397,45 @@ export const PdfStudioPage: React.FC = () => {
       }
       const digest = await crypto.subtle.digest('SHA-256', sourceBytes);
       const sampleHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, '0')).join('');
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) throw new Error('نشست معتبر نیست؛ دوباره وارد سامانه شوید.');
+      if (!profile?.id) throw new Error('نشست D1 معتبر نیست؛ دوباره وارد سامانه شوید.');
       const sampleName = sampleDisplayName.trim() || sampleFile.name;
-      const sampleRecord = {
-        organization_id: organizationId,
-        document_type: sampleDocumentType.trim(),
-        sample_name: sampleName,
-        source_filename: sampleFile.name,
-        source_mime_type: sampleFile.type || 'application/pdf',
-        sample_hash: sampleHash,
-        page_count: samplePageCount,
-        features: { version: 1, featureSource: 'local-text-and-ocr', pages: pageFeatures },
-        created_by: authData.user.id,
-      };
-      const { data, error: saveError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .insert(sampleRecord)
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .single();
-      if (saveError && saveError.code !== '23505') throw saveError;
-      let resultSample = data as RecognitionSample | null;
-      if (saveError?.code === '23505') {
-        const { data: existing, error: existingError } = await (supabase as any).from('pdf_document_recognition_samples')
-          .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-          .eq('organization_id', organizationId)
-          .eq('document_type', sampleDocumentType.trim())
-          .eq('sample_hash', sampleHash)
-          .single();
-        if (existingError) throw existingError;
-        resultSample = existing as RecognitionSample;
+      const targetFields = PDF_STUDIO_INTELLIGENCE_V2_ENABLED
+        ? RECOGNITION_TARGET_FIELDS.filter((field) => sampleTargetFieldKeys.includes(field.stage + ':' + field.key)).map((field) => ({
+          key: field.key,
+          label: field.label,
+          stage: field.stage,
+          ...(sampleFieldSourceHints[field.stage + ':' + field.key]?.trim()
+            ? { source_hint: sampleFieldSourceHints[field.stage + ':' + field.key].trim().slice(0, 500) }
+            : {}),
+        }))
+        : [];
+      if (PDF_STUDIO_INTELLIGENCE_V2_ENABLED && !targetFields.length) {
+        throw new Error('برای این نمونه دست‌کم یک فیلد مقصد از عملیات گمرکی را انتخاب کنید.');
       }
-      if (!resultSample) throw new Error('نمونه ذخیره نشد.');
+      const response = await fetch('/api/pdf-recognition/samples', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          documentType: sampleDocumentType.trim(),
+          sampleName,
+          sourceFilename: sampleFile.name,
+          sourceMimeType: sampleFile.type || 'application/pdf',
+          sampleHash,
+          pageCount: samplePageCount,
+          features: {
+            version: 1,
+            featureSource: 'local-text-and-ocr',
+            documentTypeCode: recognitionDocumentTypeCode(sampleDocumentType),
+            pages: pageFeatures,
+            targetFields,
+          },
+        }),
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; sample?: RecognitionSample; error?: string };
+      if (!response.ok || !payload.ok || !payload.sample) {
+        throw new Error(payload.error || 'ذخیره نمونه در Cloudflare D1 ناموفق بود.');
+      }
+      const resultSample = payload.sample as RecognitionSample;
       const savedSample = resultSample;
       setRecognitionSamples((previous) => [savedSample!, ...previous.filter((item) => item.id !== savedSample!.id)]);
       setPages((previous) => previous.map((page) => {
@@ -1378,8 +1444,10 @@ export const PdfStudioPage: React.FC = () => {
           ? { ...page, label: match.documentType }
           : page;
       }));
-      setStatus('نمونه «' + sampleName + '» به الگوی «' + sampleDocumentType.trim() + '» اضافه شد. فقط ویژگی‌های متن و چیدمان ذخیره شدند؛ فایل نمونه روی سرور بارگذاری نشد.');
+      setStatus('نمونه «' + sampleName + '» در D1 ذخیره شد. متن OCR، مختصات و نقشه فیلدهای مقصد ذخیره شدند؛ فایل اصلی نمونه بارگذاری نشد.');
       setSampleDisplayName('');
+      setSampleTargetFieldKeys([]);
+      setSampleFieldSourceHints({});
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'تحلیل یا ذخیره نمونه ناموفق بود.');
     } finally {
@@ -1496,9 +1564,11 @@ export const PdfStudioPage: React.FC = () => {
     if (!window.confirm('الگوی «' + sample.document_type + '» حذف شود؟ فایل اصلی نمونه در هیچ‌جا ذخیره نشده است.')) return;
     setRecognitionLoading(true);
     try {
-      const { error: deleteError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .delete().eq('id', sample.id).eq('organization_id', organizationId);
-      if (deleteError) throw deleteError;
+      const response = await fetch('/api/pdf-recognition/samples/' + encodeURIComponent(sample.id), {
+        method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; softDeleted?: boolean };
+      if (!response.ok || !payload.ok || !payload.softDeleted) throw new Error(payload.error || 'حذف امن الگو از D1 ناموفق بود.');
       setRecognitionSamples((previous) => previous.filter((item) => item.id !== sample.id));
       setStatus('الگوی تشخیص حذف شد.');
     } catch (reason) {
@@ -1702,7 +1772,7 @@ export const PdfStudioPage: React.FC = () => {
                       className={'group overflow-hidden rounded-xl border p-2 transition ' + (page.selected ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30' : 'border-[var(--border)] bg-[var(--surface-2)]')}>
                       <button type="button" onClick={() => toggleSelection(page.id)} className="block w-full text-right" aria-pressed={page.selected}>
                         <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-lg bg-white">
-                          {page.thumbnail ? <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/> : <span className="px-3 text-center text-xs text-slate-500">{source && source.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES ? 'پیش‌نمایش خودکار برای حفظ حافظه خاموش است؛ صفحه قابل انتخاب و ویرایش است.' : 'در حال آماده‌سازی پیش‌نمایش…'}</span>}
+                          {page.thumbnail ? <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/> : <span className="px-3 text-center text-xs text-slate-500">{source && source.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES && !PDF_STUDIO_INTELLIGENCE_V2_ENABLED ? 'پیش‌نمایش PDF بزرگ در حالت ایمن غیرفعال است؛ پس از فعال‌سازی قابلیت جدید، صفحات به‌صورت کم‌حافظه نمایش داده می‌شوند.' : 'در حال آماده‌سازی پیش‌نمایش…'}</span>}
                           <span className="absolute bottom-1 left-1 rounded-md bg-slate-950/80 px-2 py-1 text-[10px] text-white">صفحه اصلی {page.pageIndex + 1}</span>
                           {page.selected && <span className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-white"><Check size={14}/></span>}
                         </div>
@@ -1966,6 +2036,39 @@ export const PdfStudioPage: React.FC = () => {
                   <input value={sampleDisplayName} onChange={(event) => setSampleDisplayName(event.target.value)} placeholder="مثلاً قبض انبار شرکت الف" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
                 </div>
               </div>
+              {PDF_STUDIO_INTELLIGENCE_V2_ENABLED ? (
+                <section className="mt-4 rounded-xl border border-blue-500/20 bg-blue-500/5 p-3">
+                  <div className="font-bold text-sm">این سند باید کدام فیلدهای عملیات را تأمین کند؟</div>
+                  <p className="mt-1 text-[11px] leading-5 text-[var(--muted)]">فیلدها را دقیق انتخاب کن. راهنمای محل یا عنوانی که مقدار در سند دارد را هم می‌توانی کنار هر فیلد ثبت کنی تا مرحله استخراج بداند چه چیزی را کجا جست‌وجو کند.</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {RECOGNITION_TARGET_FIELDS.map((field) => {
+                      const fieldId = field.stage + ':' + field.key;
+                      const checked = sampleTargetFieldKeys.includes(fieldId);
+                      return (
+                        <div key={fieldId} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2">
+                          <label className="flex items-center gap-2 text-xs font-bold">
+                            <input type="checkbox" checked={checked} onChange={(event) => setSampleTargetFieldKeys((previous) =>
+                              event.target.checked ? [...new Set([...previous, fieldId])] : previous.filter((key) => key !== fieldId)
+                            )}/>
+                            <span>{field.label}</span>
+                            <span className="mr-auto text-[9px] text-[var(--muted)]">{field.stage === 'shipment' ? 'مرحله ۱' : 'مرحله ۲'}</span>
+                          </label>
+                          {checked && (
+                            <input value={sampleFieldSourceHints[fieldId] || ''} onChange={(event) => setSampleFieldSourceHints((previous) => ({
+                              ...previous, [fieldId]: event.target.value,
+                            }))} placeholder="محل/عنوان در سند (اختیاری)" className="mt-2 min-h-8 w-full rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[10px]"/>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 text-[10px] text-[var(--muted)]">{sampleTargetFieldKeys.length} فیلد برای این نوع سند انتخاب شده است.</div>
+                </section>
+              ) : (
+                <p className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-[11px] leading-5 text-[var(--muted)]">
+                  نقشه‌برداری نمونه به فیلدهای عملیات در این نسخه پشت پرچم آزمایشی خاموش قرار دارد؛ تا زمان تأیید، هیچ رفتار جدیدی در سامانه فعال نمی‌شود.
+                </p>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => void analyzeAndSaveSample()} disabled={!sampleFile || trainingBusy || busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white disabled:opacity-40">
                   {trainingBusy ? <Loader2 className="animate-spin" size={15}/> : <Sparkles size={15}/>}
@@ -1996,6 +2099,7 @@ export const PdfStudioPage: React.FC = () => {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-xs font-bold">{sample.document_type}</div>
                         <div className="mt-1 truncate text-[10px] text-[var(--muted)]">{sample.sample_name} · {sample.page_count} صفحه · {sample.source_filename}</div>
+                        <div className="mt-1 text-[10px] text-blue-500">{sample.features?.targetFields?.length || 0} فیلد مقصد · {sample.features?.documentTypeCode || 'نوع عمومی'}</div>
                       </div>
                       <button type="button" onClick={() => void deleteRecognitionSample(sample)} disabled={recognitionLoading || trainingBusy} className="rounded-lg border border-red-500/30 px-2 py-2 text-[10px] text-red-400">حذف</button>
                     </div>

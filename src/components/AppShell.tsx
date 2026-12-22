@@ -9,7 +9,7 @@ import {
   Home, CalendarDays, RefreshCw
 } from 'lucide-react';
 import { useAuth, UserRole } from '../context/AuthContext';
-import { isCloudflareRecoveryHost } from '../lib/recoveryHost';
+import { isCloudflareRecoveryHost, isCloudflareD1AuthHost } from '../lib/recoveryHost';
 import { useAppearance } from '../context/AppearanceContext';
 import { CustomsLogo } from './CustomsLogo';
 import { AIWorkspace } from './AIWorkspace';
@@ -165,6 +165,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navigate = useNavigate();
   const { profile, signOut } = useAuth();
   const isRecoveryStaging = isCloudflareRecoveryHost();
+  const isD1Runtime = isCloudflareD1AuthHost();
   const { theme, toggleTheme, sidebarCollapsed, setSidebarCollapsed } = useAppearance();
   const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
   const [pwaUpdating, setPwaUpdating] = useState(false);
@@ -841,7 +842,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <RefreshCw size={17} className={pwaUpdating ? 'animate-spin' : ''} />
                 </button>
               )}
-              {!isRecoveryStaging && <CloudSyncStatus online={online} enabled={Boolean(profile)} />}
+              {!isRecoveryStaging && !isD1Runtime && <CloudSyncStatus online={online} enabled={Boolean(profile)} />}
               <button className="theme-cycle-btn" title="تغییر حالت نمایش" onClick={cycleTheme}>
                 {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
                 <span className="hidden sm:inline">{appearanceLabel}</span>
