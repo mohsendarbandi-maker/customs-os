@@ -5,6 +5,15 @@ import path from 'node:path';
 const source = fs.readFileSync(path.resolve(__dirname, '../src/pages/PdfStudioPage.tsx'), 'utf8');
 
 describe('PDF Studio prepared output workflow', () => {
+  it('avoids eager whole-file copies when importing large PDFs', () => {
+    expect(source).toContain('type SourcePdfEntry = { file: File; document?: PDFDocument }');
+    expect(source).toContain('const chunkSize = 1024 * 1024');
+    expect(source).toContain('URL.createObjectURL(file)');
+    expect(source).toContain('getDocument({ url: previewUrl! })');
+    expect(source).toContain('entry.document = await PDFDocument.load(await entry.file.arrayBuffer())');
+    expect(source).not.toContain("new TextDecoder('latin1').decode(new Uint8Array(fileBytes))");
+  });
+
   it('stages outputs and triggers a browser download only from the explicit download handler', () => {
     expect(source).toContain('const queueOutputs =');
     expect(source).toContain('const downloadReadyOutput = (output: ReadyOutput)');
