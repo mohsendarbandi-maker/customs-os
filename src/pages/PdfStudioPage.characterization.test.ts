@@ -14,7 +14,9 @@ describe('PDF Studio page-selection characterization', () => {
   it('creates a page record for every PDF page and defaults every page to unselected', () => {
     expect(studioSource).toMatch(/for \(let pageNumber = 1; pageNumber <= previewDocument\.numPages; pageNumber \+= 1\)/);
     expect(studioSource).toMatch(/pageIndex: pageNumber - 1/);
-    expect(studioSource).toMatch(/thumbnail: canvas\.toDataURL\('image\/jpeg', 0\.72\)/);
+    expect(studioSource).toMatch(/thumbnail: canvas\.toDataURL\('image\/jpeg', previewScale <= 0\.10 \? 0\.42 : previewScale <= 0\.14 \? 0\.5 : 0\.62\)/);
+    expect(studioSource).toMatch(/file\.size >= 64 \* 1024 \* 1024 \|\| previewDocument\.numPages > 300/);
+    expect(studioSource).toMatch(/file\.size >= 20 \* 1024 \* 1024 \|\| previewDocument\.numPages > 100/);
     expect(studioSource).toMatch(/selected: false/);
   });
 
