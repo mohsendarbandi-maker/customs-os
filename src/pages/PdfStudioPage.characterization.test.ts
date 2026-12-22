@@ -11,23 +11,30 @@ const shipmentSource = readFileSync(new URL('./ShipmentFirstPage.tsx', import.me
 const appSource = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 
 describe('PDF Studio page-selection characterization', () => {
-  it('creates a page record for every PDF page and defaults every page to unselected', () => {
+  it('creates a light page record for every PDF page and defers raster previews', () => {
     expect(studioSource).toMatch(/for \(let pageNumber = 1; pageNumber <= previewDocument\.numPages; pageNumber \+= 1\)/);
     expect(studioSource).toMatch(/pageIndex: pageNumber - 1/);
-    expect(studioSource).toMatch(/thumbnail: canvas\.toDataURL\('image\/jpeg', previewScale <= 0\.10 \? 0\.42 : previewScale <= 0\.14 \? 0\.5 : 0\.62\)/);
-    expect(studioSource).toMatch(/file\.size >= 64 \* 1024 \* 1024 \|\| previewDocument\.numPages > 300/);
-    expect(studioSource).toMatch(/file\.size >= 20 \* 1024 \* 1024 \|\| previewDocument\.numPages > 100/);
+    expect(studioSource).toMatch(/const PAGE_PREVIEW_WINDOW_SIZE = 24/);
+    expect(studioSource).toMatch(/const visiblePages = useMemo\(/);
+    expect(studioSource).toMatch(/canvas\.toBlob\(resolve, 'image\/jpeg', 0\.55\)/);
+    expect(studioSource).not.toContain('thumbnail: canvas.toDataURL');
+    const importWorkflow = studioSource.slice(studioSource.indexOf('const loadFiles'), studioSource.indexOf('const incomingTransferId'));
+    expect(importWorkflow).not.toContain('page.render(');
+    expect(importWorkflow).toMatch(/page\.cleanup\(\)/);
     expect(studioSource).toMatch(/selected: false/);
   });
 
-  it('renders each page with its source filename, original page number, editable name and selection control', () => {
-    expect(studioSource).toMatch(/pages\.map\(\(page, index\) =>/);
-    expect(studioSource).toMatch(/src=\{page\.thumbnail\}/);
+  it('renders the active page window with original indices, filenames, labels and selection controls', () => {
+    expect(studioSource).toMatch(/visiblePages\.map\(\(page, visibleIndex\) =>/);
+    expect(studioSource).toMatch(/const index = pageWindowStart \+ visibleIndex/);
+    expect(studioSource).toMatch(/page\.thumbnail \? <img src=\{page\.thumbnail\}/);
     expect(studioSource).toMatch(/صفحه اصلی \{page\.pageIndex \+ 1\}/);
     expect(studioSource).toMatch(/source\?\.file\.name \|\| 'PDF'/);
     expect(studioSource).toMatch(/value=\{page\.label\}/);
     expect(studioSource).toMatch(/aria-pressed=\{page\.selected\}/);
     expect(studioSource).toMatch(/onClick=\{\(\) => toggleSelection\(page\.id\)\}/);
+    expect(studioSource).toMatch(/۲۴ صفحه قبلی/);
+    expect(studioSource).toMatch(/۲۴ صفحه بعدی/);
   });
 
   it('toggles only the clicked page selection and supports selecting or clearing all pages', () => {
