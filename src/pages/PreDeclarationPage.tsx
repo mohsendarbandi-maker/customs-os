@@ -20,7 +20,7 @@ const customsRegimes=[['import_definitive','واردات قطعی'],['export_def
 type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;document_type?:string;size_bytes?:number;storage_backend?:string;file_asset_id?:string|null;folder_id?:string|null;source:'shipment_documents'|'customs_documents'};
 type FieldEvidence={documentId:string;documentName:string;page:number|null;quote:string;method:string};
 type EvidencePreview={fieldLabel:string;documentName:string;page:number|null;quote:string;imageDataUrl?:string;loading:boolean;error?:string};
-type RecognitionGuideSample={document_type:string;features?:{documentTypeCode?:string;targetFields?:Array<{key:string;label:string;stage:string;source_hint?:string}>}};
+type RecognitionGuideSample={document_type:string;features?:{documentTypeCode?:string;targetFields?:Array<{key:string;label:string;stage:string;source_hint?:string}>;pages?:Array<{tokens?:string[];anchors?:Array<{token:string;x:number;y:number}>}>}};
 const PDF_OPERATION_INTELLIGENCE_V2_ENABLED=String((import.meta as any).env?.VITE_CUSTOMS_PDF_STUDIO_INTELLIGENCE_V2||'false')==='true';
 const fields:[string,string][]=[['vesselType','نوع کشتی'],['regNumber','شماره ثبت سفارش'],['regDate','تاریخ ثبت سفارش'],['packageCount','تعداد'],['warehouseReceiptNo','شماره قبض انبار'],['warehouseReceiptDate','تاریخ قبض انبار'],['cargoDescription','شرح کالا'],['originCountry','کشور مبدا'],['transactionCountry','کشور طرف معامله'],['deliveryTerm','شرایط تحویل'],['invoiceAmount','مبلغ کل فاکتور'],['invoiceCurrency','ارز'],['bankBranchCode','کد شعبه بانک'],['bankName','نام بانک'],['bankBranch','شعبه بانک'],['lcNumber','شماره اعتبار اسنادی'],['dutyRate','ماخذ حقوق ورودی'],['tariffCode','کد تعرفه کالا'],['netWeight','وزن خالص'],['grossWeight','وزن ناخالص'],['billOfLading','شماره بارنامه'],['sataCode','کد ساتا این محموله'],['insuranceIrr','بیمه (ریال)']];
 const blank:V=Object.fromEntries(fields.map(([k])=>[k,'']));
@@ -130,11 +130,12 @@ const extractAll=async()=>{
  const usable=(value:unknown)=>{const s=String(value??'').trim();return !!s&&!/^x{2,}$/i.test(s)&&s!=='—'&&s!=='-'};
  const schema=fields.map(([key,label])=>({key,label,...(key==='vesselType'?{options:['ایرانی','خارجی']}: {})}));
  let activeExtractionSchema=schema;
+ let activeGuideText='';
  const requestAi=async(payload:Record<string,unknown>)=>{
   const response=await fetch('/api/ai',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},cache:'no-store',body:JSON.stringify({
    provider:aiProvider,extraction:true,query:'از سند قبض انبار و اسناد مرتبط همین محموله فقط مقادیر واقعی فیلدهای فرم مرحله دوم را استخراج کن. هیچ شناسه، تاریخ، وزن، مبلغ یا کد را حدس نزن؛ مقادیر ناخوانا را حذف کن. شماره و تاریخ قبض انبار را در اولویت قرار بده.',
    formSchema:activeExtractionSchema,
-   page_context:'مرحله ۲ Customs OS · ورود اطلاعات قبض انبار. محموله: '+String(shipment?.display_name||shipmentId)+' · صاحب کالا: '+String(clientName||'نامشخص')+' · شماره بارنامه: '+String(shipment?.bill_of_lading_no||'نامشخص')+' · شماره ثبت سفارش: '+String(registrationOrder?.order_number||values.regNumber||'نامشخص')+'. اطلاعات بانکی ثبت سفارش مادر را فقط در صورت مشاهده در سند یا وجود در فرم حفظ کن؛ داده‌های موجود فرم نباید بازنویسی شوند. فایل فقط در همین درخواست پردازش می‌شود و ذخیره خودکار انجام نده. '+(guideText?'نقشه آموزشی همین نوع سند: '+guideText+'. فقط فیلدهای این نقشه را از همین سند استخراج کن.':'برای این نوع سند نقشه آموزشی ثبت نشده؛ هیچ مقدار را حدس نزن و شواهد صفحه را دقیق برگردان.'),
+   page_context:'مرحله ۲ Customs OS · ورود اطلاعات قبض انبار. محموله: '+String(shipment?.display_name||shipmentId)+' · صاحب کالا: '+String(clientName||'نامشخص')+' · شماره بارنامه: '+String(shipment?.bill_of_lading_no||'نامشخص')+' · شماره ثبت سفارش: '+String(registrationOrder?.order_number||values.regNumber||'نامشخص')+'. اطلاعات بانکی ثبت سفارش مادر را فقط در صورت مشاهده در سند یا وجود در فرم حفظ کن؛ داده‌های موجود فرم نباید بازنویسی شوند. فایل فقط در همین درخواست پردازش می‌شود و ذخیره خودکار انجام نده. '+(PDF_OPERATION_INTELLIGENCE_V2_ENABLED?(activeGuideText?'نقشه آموزشی همین نوع سند: '+activeGuideText+'. فقط فیلدهای همین نقشه را از همین سند استخراج کن.':'نقشه آموزشی این نوع سند موجود نیست؛ هیچ مقدار را استخراج یا حدس نزن.'):'استخراج طبق فهرست فیلدهای فرم و فقط با شواهد روشن سند.'),
    ...payload,
   })});
   const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;evidence?:Record<string,{page?:number;quote?:string}>;status?:string;provider?:string;model?:string};
@@ -184,22 +185,34 @@ const extractAll=async()=>{
    const conflicts=new Set<string>();
    const summaries:string[]=[];
    const fieldSources:Record<string,FieldEvidence>={};
+   const documentType=String(d.document_type||'').trim().toUpperCase();
    const documentGuides=PDF_OPERATION_INTELLIGENCE_V2_ENABLED
-     ? recognitionGuides.filter(sample=>sample.features?.documentTypeCode===String(d.document_type||'')
+     ? recognitionGuides.filter(sample=>sample.features?.documentTypeCode===documentType
        || sample.document_type===String(d.document_type||''))
      : [];
    const mappedTargetFields=documentGuides.flatMap(sample=>sample.features?.targetFields||[]);
    const allowedFieldKeys=new Set(mappedTargetFields.map(field=>field.key));
-   const extractionFields=PDF_OPERATION_INTELLIGENCE_V2_ENABLED&&allowedFieldKeys.size
+   if(PDF_OPERATION_INTELLIGENCE_V2_ENABLED&&!allowedFieldKeys.size){
+    throw new Error('برای نوع سند «'+(d.document_type||d.document_name)+'» هنوز نمونه آموزشی ثبت نشده است. در PDF Studio ← آزمایشگاه تشخیص، همین نوع سند را نمونه‌گذاری و فیلدهای مقصد مرحله ۲ را انتخاب کن.');
+   }
+   const extractionFields=PDF_OPERATION_INTELLIGENCE_V2_ENABLED
      ? fields.filter(([key])=>allowedFieldKeys.has(key))
      : fields;
    const extractionSchema=extractionFields.map(([key,label])=>({key,label,...(key==='vesselType'?{options:['ایرانی','خارجی']}: {})}));
    activeExtractionSchema=extractionSchema;
-   const guideText=mappedTargetFields.map(field=>field.key+' ('+field.label+') ['+field.stage+']: '+(field.source_hint||'مقدار را در سند پیدا کن')).join(' | ');
+   const guideText=PDF_OPERATION_INTELLIGENCE_V2_ENABLED?[
+    mappedTargetFields.map(field=>field.key+' ('+field.label+') ['+field.stage+']: '+(field.source_hint||'مقدار را در سند پیدا کن')).join(' | '),
+    ...documentGuides.flatMap(sample=>(sample.features?.pages||[]).slice(0,2).map((page,index)=>
+     'الگوی صفحه '+(index+1)+': واژه‌ها '+(page.tokens||[]).slice(0,28).join('، ')+'؛ لنگرها '+(page.anchors||[]).slice(0,12).map(anchor=>anchor.token+'@'+anchor.x.toFixed(2)+','+anchor.y.toFixed(2)).join('، ')
+    )),
+   ].join(' || '):'';
+   activeGuideText=guideText;
    const mergePage=(data:Record<string,string>|null|undefined,answer:string,evidence:Record<string,{page?:number;quote?:string}>={})=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
      if(!extractionFields.some(([field])=>field===key))continue;
+     const proof=evidence[key];
+     if(PDF_OPERATION_INTELLIGENCE_V2_ENABLED&&(!proof||typeof proof.page!=='number'||!proof.quote?.trim()))continue;
      const value=String(raw||'').trim();
      if(!usable(value)||conflicts.has(key))continue;
      if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){
@@ -248,7 +261,7 @@ const extractAll=async()=>{
    }else if(['image/jpeg','image/png','image/webp'].includes(mime)){
     if(file.size>12*1024*1024)throw new Error('حجم تصویر برای استخراج مستقیم باید حداکثر ۱۲ مگابایت باشد.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||'');const comma=value.indexOf(',');resolve(comma>=0?value.slice(comma+1):value)};reader.onerror=()=>reject(new Error('خواندن تصویر سند ناموفق بود.'));reader.readAsDataURL(file)});
-    const response=await requestAi({document_data:encoded,document_mime_type:mime,document_file_name:file.name});
+    const response=await requestAi({document_images:[{data:encoded,mime_type:mime,page_number:1}],page_context:'تصویر سند تک‌صفحه‌ای؛ شماره صفحه شواهد باید ۱ باشد.'});
     mergePage(response.data,response.answer||'',response.evidence||{});
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(!Object.values(parsed).some(usable))throw new Error('AI از این سند فیلد قابل‌استفاده‌ای استخراج نکرد. کیفیت تصویر یا نوع سند را بررسی کن.');
