@@ -48,7 +48,7 @@ type PageItem = {
   id: string;
   documentId: string;
   pageIndex: number;
-  thumbnail: string;
+  thumbnail?: string;
   rotation: number;
   selected: boolean;
   label: string;
@@ -78,6 +78,7 @@ type ReadyOutput = {
 type OutputTools = { merge: boolean; split: boolean; compression: boolean; stamp: boolean };
 type FileManagerFolder = { id: string; parent_id: string | null; display_name: string; folder_type: string };
 type SourcePdfEntry = { file: File; document?: PDFDocument };
+const PAGE_PREVIEW_WINDOW_SIZE = 24;
 const PROTECTED_PDF_FEATURES_PATTERN = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i;
 const containsProtectedPdfFeatures = async (file: File): Promise<boolean> => {
   const decoder = new TextDecoder('latin1');
@@ -122,8 +123,10 @@ export const PdfStudioPage: React.FC = () => {
   const imageRef = useRef<HTMLInputElement>(null);
   const sampleInputRef = useRef<HTMLInputElement>(null);
   const sourcePdfs = useRef(new Map<string, SourcePdfEntry>());
+  const thumbnailUrls = useRef(new Map<string, string>());
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [pages, setPages] = useState<PageItem[]>([]);
+  const [pageWindowStart, setPageWindowStart] = useState(0);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -166,6 +169,103 @@ export const PdfStudioPage: React.FC = () => {
   const selectedCount = selectedPages.length;
   const totalBytes = useMemo(() => documents.reduce((sum, item) => sum + item.file.size, 0), [documents]);
   const compressionItems = useMemo(() => selectedCount ? selectedPages : pages, [selectedCount, selectedPages, pages]);
+  const visiblePages = useMemo(
+    () => pages.slice(pageWindowStart, pageWindowStart + PAGE_PREVIEW_WINDOW_SIZE),
+    [pages, pageWindowStart],
+  );
+  const visiblePageSignature = visiblePages.map((page) => page.id).join('|');
+
+  // Only keep thumbnails for the 24 pages currently shown. Rendering every page into
+  // a retained data URL caused installed mobile browsers to exhaust memory and reload.
+  useEffect(() => {
+    let cancelled = false;
+    const activeIds = new Set(visiblePages.map((page) => page.id));
+    for (const [pageId, url] of thumbnailUrls.current) {
+      if (!activeIds.has(pageId)) {
+        URL.revokeObjectURL(url);
+        thumbnailUrls.current.delete(pageId);
+      }
+    }
+    setPages((previous) => previous.map((page) =>
+      activeIds.has(page.id) || !page.thumbnail ? page : { ...page, thumbnail: undefined }
+    ));
+
+    const missingPages = visiblePages.filter((page) => !page.thumbnail);
+    const groups = new Map<string, PageItem[]>();
+    for (const page of missingPages) {
+      const group = groups.get(page.documentId) || [];
+      group.push(page);
+      groups.set(page.documentId, group);
+    }
+
+    void (async () => {
+      const generated: Array<{ pageId: string; url: string }> = [];
+      try {
+        for (const [documentId, documentPages] of groups) {
+          if (cancelled) break;
+          const entry = sourcePdfs.current.get(documentId);
+          if (!entry) continue;
+          const sourceUrl = URL.createObjectURL(entry.file);
+          let previewDocument: any = null;
+          try {
+            previewDocument = await getDocument({ url: sourceUrl, disableAutoFetch: true, disableStream: true }).promise;
+            for (const pageItem of documentPages) {
+              if (cancelled) break;
+              const page = await previewDocument.getPage(pageItem.pageIndex + 1);
+              const unitViewport = page.getViewport({ scale: 1 });
+              const scale = Math.min(0.24, 240 / Math.max(unitViewport.width, unitViewport.height));
+              const viewport = page.getViewport({ scale });
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.ceil(viewport.width));
+              canvas.height = Math.max(1, Math.ceil(viewport.height));
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) throw new Error('Canvas unavailable');
+              context.fillStyle = '#fff';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              await page.render({ canvasContext: context, viewport }).promise;
+              const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.55));
+              canvas.width = 1;
+              canvas.height = 1;
+              page.cleanup();
+              if (blob) generated.push({ pageId: pageItem.id, url: URL.createObjectURL(blob) });
+              await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+            }
+          } finally {
+            if (previewDocument) await previewDocument.destroy().catch(() => undefined);
+            URL.revokeObjectURL(sourceUrl);
+          }
+        }
+        if (cancelled) {
+          generated.forEach((item) => URL.revokeObjectURL(item.url));
+          return;
+        }
+        generated.forEach((item) => thumbnailUrls.current.set(item.pageId, item.url));
+        if (generated.length) {
+          const generatedById = new Map(generated.map((item) => [item.pageId, item.url]));
+          setPages((previous) => previous.map((page) => {
+            const thumbnail = generatedById.get(page.id);
+            return thumbnail ? { ...page, thumbnail } : page;
+          }));
+        }
+      } catch {
+        generated.forEach((item) => URL.revokeObjectURL(item.url));
+        // Preview failures must never take down page import or the whole app.
+      }
+    })();
+
+    return () => { cancelled = true; };
+  // The page-ID signature intentionally ignores thumbnail updates to avoid restarting this job.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visiblePageSignature, pageWindowStart]);
+
+  useEffect(() => {
+    if (!pages.length) {
+      if (pageWindowStart !== 0) setPageWindowStart(0);
+      return;
+    }
+    const lastWindowStart = Math.floor((pages.length - 1) / PAGE_PREVIEW_WINDOW_SIZE) * PAGE_PREVIEW_WINDOW_SIZE;
+    if (pageWindowStart > lastWindowStart) setPageWindowStart(lastWindowStart);
+  }, [pages.length, pageWindowStart]);
 
   const queueOutputs = (outputs: Array<{ blob: Blob; name: string; description: string }>) => {
     if (!outputs.length) return;
@@ -306,7 +406,8 @@ export const PdfStudioPage: React.FC = () => {
     }
     setBusy(true);
     setError('');
-    setStatus('در حال خواندن فایل‌ها و ساخت پیشنهاد نام صفحات…');
+    setPageWindowStart(0);
+    setStatus('در حال خواندن ساختار فایل‌ها؛ پیش‌نمایش صفحات به‌صورت مرحله‌ای ساخته می‌شود…');
     try {
       for (const file of acceptedFiles) {
         if (file.size <= 0) throw new Error('فایل خالی است: ' + file.name);
@@ -349,20 +450,8 @@ export const PdfStudioPage: React.FC = () => {
           const nextPages: PageItem[] = [];
           for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1) {
             const page = await previewDocument.getPage(pageNumber);
-            // Large PDFs can contain hundreds of pages. Reduce thumbnail raster memory
-            // proportionally while keeping every page selectable and in the same order.
-            const previewScale = file.size >= 64 * 1024 * 1024 || previewDocument.numPages > 300
-              ? 0.10
-              : file.size >= 20 * 1024 * 1024 || previewDocument.numPages > 100
-                ? 0.14
-                : 0.22;
-            const viewport = page.getViewport({ scale: previewScale });
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.ceil(viewport.width));
-            canvas.height = Math.max(1, Math.ceil(viewport.height));
-            const context = canvas.getContext('2d');
-            if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحه وجود ندارد.');
-            await page.render({ canvasContext: context, viewport }).promise;
+            // Import only page structure and compact recognition metadata. Raster previews
+            // are generated later for the current 24-page window, never for the whole PDF.
             let pageText = '';
             let pageFeatures: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
             const unitViewport = page.getViewport({ scale: 1 });
@@ -379,7 +468,6 @@ export const PdfStudioPage: React.FC = () => {
               id: id + '-page-' + pageNumber,
               documentId: id,
               pageIndex: pageNumber - 1,
-              thumbnail: canvas.toDataURL('image/jpeg', previewScale <= 0.10 ? 0.42 : previewScale <= 0.14 ? 0.5 : 0.62),
               rotation: 0,
               selected: false,
               label: recognized && recognized.confidence >= 0.2
@@ -388,9 +476,11 @@ export const PdfStudioPage: React.FC = () => {
               features: pageFeatures,
               pageArea,
             });
-            canvas.width = 1;
-            canvas.height = 1;
             page.cleanup();
+            if (pageNumber % 8 === 0) {
+              setStatus('در حال بررسی صفحه ' + pageNumber + ' از ' + previewDocument.numPages + ' · ' + file.name);
+              await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+            }
           }
           sourcePdfs.current.set(id, { file: sourceFile });
           setDocuments((previous) => [...previous, { id, file, pageCount: previewDocument.numPages, hasProtectedFeatures, convertedFromImage: isImage }]);
@@ -444,7 +534,11 @@ export const PdfStudioPage: React.FC = () => {
       });
   }, [incomingTransferId, loadFiles, searchParams, setSearchParams]);
 
-  useEffect(() => () => { sourcePdfs.current.clear(); }, []);
+  useEffect(() => () => {
+    sourcePdfs.current.clear();
+    for (const url of thumbnailUrls.current.values()) URL.revokeObjectURL(url);
+    thumbnailUrls.current.clear();
+  }, []);
 
   const updatePage = (id: string, patch: Partial<PageItem>) => {
     setPages((previous) => previous.map((page) => page.id === id ? { ...page, ...patch } : page));
@@ -1338,6 +1432,9 @@ export const PdfStudioPage: React.FC = () => {
 
   const resetWorkspace = () => {
     sourcePdfs.current.clear();
+    for (const url of thumbnailUrls.current.values()) URL.revokeObjectURL(url);
+    thumbnailUrls.current.clear();
+    setPageWindowStart(0);
     setDocuments([]);
     setPages([]);
     setStatus('محیط کار پاک شد. فایل‌های اصلی در دستگاه یا فضای ذخیره‌سازی تغییر نکردند.');
@@ -1510,15 +1607,24 @@ export const PdfStudioPage: React.FC = () => {
               {busy && <span className="inline-flex items-center gap-2 text-xs text-blue-400"><Loader2 className="animate-spin" size={16}/> در حال پردازش…</span>}
             </div>
             {pages.length ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                {pages.map((page, index) => {
+              <>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--muted)]">نمایش صفحات {pageWindowStart + 1} تا {Math.min(pages.length, pageWindowStart + PAGE_PREVIEW_WINDOW_SIZE)} از {pages.length}</span>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setPageWindowStart((start) => Math.max(0, start - PAGE_PREVIEW_WINDOW_SIZE))} disabled={pageWindowStart === 0 || busy} className="min-h-9 rounded-lg border border-[var(--border)] px-3 text-xs disabled:opacity-40">۲۴ صفحه قبلی</button>
+                    <button type="button" onClick={() => setPageWindowStart((start) => Math.min(Math.floor((pages.length - 1) / PAGE_PREVIEW_WINDOW_SIZE) * PAGE_PREVIEW_WINDOW_SIZE, start + PAGE_PREVIEW_WINDOW_SIZE))} disabled={pageWindowStart + PAGE_PREVIEW_WINDOW_SIZE >= pages.length || busy} className="min-h-9 rounded-lg border border-[var(--border)] px-3 text-xs disabled:opacity-40">۲۴ صفحه بعدی</button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                {visiblePages.map((page, visibleIndex) => {
+                  const index = pageWindowStart + visibleIndex;
                   const source = documents.find((document) => document.id === page.documentId);
                   return (
                     <article key={page.id} draggable={!busy} onDragStart={(event) => event.dataTransfer.setData('text/page-index', String(index))} onDragOver={(event) => event.preventDefault()} onDrop={(event) => onDropPage(event, index)}
                       className={'group overflow-hidden rounded-xl border p-2 transition ' + (page.selected ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30' : 'border-[var(--border)] bg-[var(--surface-2)]')}>
                       <button type="button" onClick={() => toggleSelection(page.id)} className="block w-full text-right" aria-pressed={page.selected}>
                         <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-lg bg-white">
-                          <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/>
+                          {page.thumbnail ? <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/> : <span className="px-3 text-center text-xs text-slate-500">در حال آماده‌سازی پیش‌نمایش…</span>}
                           <span className="absolute bottom-1 left-1 rounded-md bg-slate-950/80 px-2 py-1 text-[10px] text-white">صفحه اصلی {page.pageIndex + 1}</span>
                           {page.selected && <span className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-white"><Check size={14}/></span>}
                         </div>
@@ -1535,7 +1641,8 @@ export const PdfStudioPage: React.FC = () => {
                     </article>
                   );
                 })}
-              </div>
+                </div>
+              </>
             ) : (
               <div className="grid min-h-72 place-items-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-2)] p-6 text-center">
                 <div className="space-y-3">
