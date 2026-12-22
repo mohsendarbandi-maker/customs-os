@@ -728,6 +728,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    console.warn('[ShipmentFirstPage] Telegram download failed; falling back to retained Storage copy:',error);
   }
  }
+ if(isCloudflareD1AuthHost())return setMessage('نسخه قابل‌دریافت این سند در آرشیو تلگرام پیدا نشد؛ مسیر قدیمی Supabase روی این میزبان استفاده نمی‌شود.');
  if(!d.storage_path||d.storage_path.startsWith('telegram://'))return setMessage('نسخه امن قابل دریافت نیست؛ آرشیو تلگرام نیز پاسخ نداد.');
  const{data,error}=await supabase.storage.from(BUCKET).createSignedUrl(d.storage_path,600);
  if(error)return setMessage(error.message||'دریافت نسخه امن فایل ناموفق بود.');
