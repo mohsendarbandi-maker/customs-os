@@ -18,6 +18,13 @@ describe('stage 1 bill-of-lading opt-in integration', () => {
     expect(source).toContain('const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument)');
   });
 
+  it('does not send a document to AI until the user explicitly chooses a provider', () => {
+    expect(source).toContain("[aiProviderChosen,setAiProviderChosen]=useState(false)");
+    expect(source).toContain("if(!billOfLadingAutoLabelEnabled||!aiProviderChosen||!selectedBillOfLadingId)return");
+    expect(source).toContain("billOfLadingAutoLabelEnabled&&!aiProviderChosen");
+    expect(source).toContain("setAiProviderChosen(true)");
+  });
+
   it('sends the separate display name while preserving the original File name', () => {
     expect(source).toContain('const documentName=staged.displayName.trim()||staged.name');
     expect(source).toContain('billOfLadingPreviousDisplayName:item.billOfLadingPreviousDisplayName');

@@ -61,7 +61,7 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[clients,setClients]=useState<any[]>([]),[vessels,setVessels]=useState<Vessel[]>([]),[lines,setLines]=useState<ShippingLine[]>([]),[rows,setRows]=useState<Row[]>([]),[registrationOrders,setRegistrationOrders]=useState<RegistrationOrderOption[]>([]),[shipmentCases,setShipmentCases]=useState<ShipmentCaseRef[]>([]),[docs,setDocs]=useState<Doc[]>([]),[customsOffices,setCustomsOffices]=useState<Office[]>([]);const[uploadTagInput,setUploadTagInput]=useState('');const uploadTags=[...new Set(uploadTagInput.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20);
  const[selected,setSelected]=useState(''),[form,setForm]=useState<Form>(empty),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[message,setMessage]=useState('');
   const[duplicateShipment,setDuplicateShipment]=useState<Row|null>(null);
- const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare');
+ const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare'),[aiProviderChosen,setAiProviderChosen]=useState(false);
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
@@ -75,7 +75,7 @@ export const ShipmentFirstPage:React.FC=()=>{
   setPendingDocuments(updated);
   setSelectedBillOfLadingId(documentId);
   const next=updated.find(item=>item.id===documentId);
-  if(next)extractBillOfLadingRef.current(next);
+  if(next)setMessage('نوع سند و نام نمایشی بارنامه تنظیم شد؛ برای ارسال به هوش مصنوعی، ابتدا ارائه‌دهنده را انتخاب کنید.');
  };
   const formDraft=useAutosavedDraft(
   formDraftKey(profile?.id,`shipment-first:${profile?.organization_id||''}`,profile?.organization_id),
@@ -199,9 +199,8 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    const id=crypto.randomUUID(),previewUrl=URL.createObjectURL(file);
    const pending:PendingShipmentDocument={id,name:file.name,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[],mimeType:mime,sizeBytes:file.size,pageCount:1,file,previewUrl,uploadStatus:'uploading',uploadedBy:profile?.id||''};
    const autoSelectAsBillOfLading=billOfLadingAutoLabelEnabled&&!hasSelectedBillOfLading;
-   let autoSelectedDocument:PendingShipmentDocument|null=null;
    if(autoSelectAsBillOfLading){
-    autoSelectedDocument=assignBillOfLadingDocument([pending],'',id)[0];
+
     setPendingDocuments(previous=>assignBillOfLadingDocument([...previous,pending],'',id));
     setSelectedBillOfLadingId(id);
     hasSelectedBillOfLading=true;
@@ -213,7 +212,6 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setPreviewBillOfLadingUrl(previewUrl);
    setMessage('بارنامه فوراً در مرورگر انتخاب شد؛ ذخیره در فضای امن سایت در پس‌زمینه آغاز شده است.');
    void storePendingShipmentDocument(pending);
-   if(autoSelectedDocument)extractBillOfLadingRef.current(autoSelectedDocument);
    if(mime==='application/pdf'){
     void (async()=>{
      try{
@@ -459,6 +457,11 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    }finally{setExtractingBillOfLadingId('');}
   };
  extractBillOfLadingRef.current=(document)=>{void extractSelectedBillOfLading(document)};
+ useEffect(()=>{
+  if(!billOfLadingAutoLabelEnabled||!aiProviderChosen||!selectedBillOfLadingId)return;
+  const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
+  if(selectedDocument)extractBillOfLadingRef.current(selectedDocument);
+ },[aiProvider,aiProviderChosen,selectedBillOfLadingId,billOfLadingAutoLabelEnabled]);
  const save=async()=>{
   if(!profile?.organization_id)return setMessage('سازمان کاربر مشخص نیست.');
   if(!form.ownerId)return setMessage('صاحب کالا را انتخاب کنید.');
@@ -757,14 +760,15 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      <div className="min-w-[220px] flex-1 text-xs app-muted">فایل اصلی در جریان عادی ذخیره محموله به فایل‌منیجر و آرشیو تلگرام متصل می‌شود. AI فقط برای استخراج موقت استفاده می‌شود و چیزی را خودکار ذخیره نمی‌کند.</div>
      <label className="flex min-w-[220px] items-center gap-2 text-xs">
       <span className="app-muted shrink-0">مدل هوش مصنوعی</span>
-      <select value={aiProvider} onChange={event=>setAiProvider(event.target.value as 'cloudflare'|'grok'|'openai'|'gemini')} disabled={!!extractingBillOfLadingId} className="min-h-10 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2">
+      <select value={aiProvider} onChange={event=>{setAiProvider(event.target.value as 'cloudflare'|'grok'|'openai'|'gemini');setAiProviderChosen(true)}} disabled={!!extractingBillOfLadingId} className="min-h-10 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2">
        <option value="cloudflare">Cloudflare AI · Mistral Vision (رایگان)</option>
        <option value="grok">Grok · xAI (نیازمند کلید API)</option>
        <option value="openai">OpenAI (نیازمند کلید API)</option>
        <option value="gemini">Google Gemini (نیازمند کلید API)</option>
       </select>
      </label>
-     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
+     {billOfLadingAutoLabelEnabled&&!aiProviderChosen&&<div className="w-full text-xs text-amber-600">برای حفظ حریم خصوصی، تا زمانی که خودت ارائه‌دهندهٔ هوش مصنوعی را انتخاب نکنی، هیچ فایلی ارسال نمی‌شود.</div>}
+     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId||(billOfLadingAutoLabelEnabled&&!aiProviderChosen)} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
       {extractingBillOfLadingId?<><Loader2 className="inline ml-1 animate-spin" size={16}/>در حال تحلیل سند...</>:<><Sparkles className="inline ml-1" size={16}/>استخراج اطلاعات محموله با AI</>}
      </button>
     </div>
