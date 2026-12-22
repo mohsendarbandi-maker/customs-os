@@ -14,10 +14,11 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).not.toContain("new TextDecoder('latin1').decode(new Uint8Array(fileBytes))");
   });
 
-  it('uses a bundled PDF.js worker port instead of the fragile dynamic fake-worker import', () => {
-    expect(source).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker");
-    expect(source).toContain('GlobalWorkerOptions.workerPort = new PdfJsWorker()');
-    expect(source).not.toContain('pdf.worker.min.mjs?url');
+  it('sets PDF.js workerSrc to Vite emitted module-worker URL, avoiding fake-worker fallback', () => {
+    expect(source).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");
+    expect(source).toContain('GlobalWorkerOptions.workerSrc = pdfJsWorkerUrl');
+    expect(source).not.toContain('GlobalWorkerOptions.workerPort');
+    expect(source).not.toContain('pdf.worker.min.mjs?worker');
   });
 
   it('reduces per-page thumbnail memory for large and high-page-count PDFs without dropping pages', () => {
