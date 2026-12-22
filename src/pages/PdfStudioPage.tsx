@@ -6,9 +6,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib/appFileTransfer';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { createWorker } from 'tesseract.js';
-import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
-import { downloadTelegramArchivedFile } from '../lib/fileManager';
+import { listCloudflareFileManagerFolders, listCloudflareFileManagerFiles, downloadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 import { PDF_STUDIO_PRESETS, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from '../lib/pdfStudioUtils';
 import {
   buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, estimateJpegBytesFromSamples,
@@ -87,6 +86,55 @@ type OutputTools = { merge: boolean; split: boolean; compression: boolean; stamp
 type FileManagerFolder = { id: string; parent_id: string | null; display_name: string; folder_type: string };
 type SourcePdfEntry = { file: File; document?: PDFDocument };
 const PAGE_PREVIEW_WINDOW_SIZE = 24;
+const PDF_STUDIO_INTELLIGENCE_V2_ENABLED = String((import.meta as any).env?.VITE_CUSTOMS_PDF_STUDIO_INTELLIGENCE_V2 || 'false') === 'true';
+const RECOGNITION_TARGET_FIELDS = [
+  { key: 'ownerName', label: 'صاحب کالا', stage: 'shipment' as const },
+  { key: 'shippingLine', label: 'شرکت کشتیرانی', stage: 'shipment' as const },
+  { key: 'billOfLading', label: 'شماره بارنامه', stage: 'shipment' as const },
+  { key: 'billOfLadingYear', label: 'سال بارنامه', stage: 'shipment' as const },
+  { key: 'voyageNo', label: 'شماره سفر / Voyage', stage: 'shipment' as const },
+  { key: 'vesselName', label: 'نام کشتی', stage: 'shipment' as const },
+  { key: 'imo', label: 'شماره IMO', stage: 'shipment' as const },
+  { key: 'flag', label: 'پرچم کشتی', stage: 'shipment' as const },
+  { key: 'originPort', label: 'بندر مبدأ', stage: 'shipment' as const },
+  { key: 'destinationPort', label: 'بندر مقصد', stage: 'shipment' as const },
+  { key: 'count', label: 'تعداد و واحد بسته‌بندی', stage: 'shipment' as const },
+  { key: 'net', label: 'وزن خالص', stage: 'shipment' as const },
+  { key: 'gross', label: 'وزن ناخالص', stage: 'shipment' as const },
+  { key: 'regNumber', label: 'شماره ثبت سفارش', stage: 'pre_declaration' as const },
+  { key: 'regDate', label: 'تاریخ ثبت سفارش', stage: 'pre_declaration' as const },
+  { key: 'packageCount', label: 'تعداد بسته قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'warehouseReceiptNo', label: 'شماره قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'warehouseReceiptDate', label: 'تاریخ قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'cargoDescription', label: 'شرح کالا', stage: 'pre_declaration' as const },
+  { key: 'originCountry', label: 'کشور مبدأ', stage: 'pre_declaration' as const },
+  { key: 'transactionCountry', label: 'کشور طرف معامله', stage: 'pre_declaration' as const },
+  { key: 'deliveryTerm', label: 'شرایط تحویل', stage: 'pre_declaration' as const },
+  { key: 'invoiceAmount', label: 'مبلغ فاکتور', stage: 'pre_declaration' as const },
+  { key: 'invoiceCurrency', label: 'ارز فاکتور', stage: 'pre_declaration' as const },
+  { key: 'bankName', label: 'نام بانک', stage: 'pre_declaration' as const },
+  { key: 'bankBranch', label: 'شعبه بانک', stage: 'pre_declaration' as const },
+  { key: 'bankBranchCode', label: 'کد شعبه بانک', stage: 'pre_declaration' as const },
+  { key: 'lcNumber', label: 'شماره اعتبار / ابزار پرداخت', stage: 'pre_declaration' as const },
+  { key: 'dutyRate', label: 'ماخذ حقوق ورودی', stage: 'pre_declaration' as const },
+  { key: 'tariffCode', label: 'کد تعرفه', stage: 'pre_declaration' as const },
+  { key: 'sataCode', label: 'کد ساتا', stage: 'pre_declaration' as const },
+  { key: 'insuranceIrr', label: 'مبلغ بیمه (ریال)', stage: 'pre_declaration' as const },
+  { key: 'netWeight', label: 'وزن خالص قبض انبار', stage: 'pre_declaration' as const },
+  { key: 'grossWeight', label: 'وزن ناخالص قبض انبار', stage: 'pre_declaration' as const },
+] as const;
+const recognitionDocumentTypeCode = (value: string) => {
+  const normalized = value.normalize('NFKC').replace(/\u200c/g, ' ');
+  if (/بارنامه|bill of lading/i.test(normalized)) return 'BILL_OF_LADING';
+  if (/قبض\s*انبار|warehouse receipt/i.test(normalized)) return 'WAREHOUSE_RECEIPT';
+  if (/فاکتور|invoice/i.test(normalized)) return 'COMMERCIAL_INVOICE';
+  if (/پکینگ|packing/i.test(normalized)) return 'PACKING_LIST';
+  if (/ترخیصیه|delivery order/i.test(normalized)) return 'DELIVERY_ORDER';
+  if (/مانیفست|manifest/i.test(normalized)) return 'MANIFEST';
+  if (/گواهی\s*مبدا|certificate of origin/i.test(normalized)) return 'CERTIFICATE_OF_ORIGIN';
+  if (/اظهارنامه|declaration/i.test(normalized)) return 'CUSTOMS_DECLARATION_PRINT';
+  return 'OTHER';
+};
 const DEFAULT_PDF_PAGE_AREA = 595 * 842;
 const EMPTY_PAGE_FEATURES: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
 const PROTECTED_PDF_FEATURES_PATTERN = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i;
@@ -163,6 +211,8 @@ export const PdfStudioPage: React.FC = () => {
   const [sampleFile, setSampleFile] = useState<File | null>(null);
   const [sampleDocumentType, setSampleDocumentType] = useState('اظهارنامه');
   const [sampleDisplayName, setSampleDisplayName] = useState('');
+  const [sampleTargetFieldKeys, setSampleTargetFieldKeys] = useState<string[]>([]);
+  const [sampleFieldSourceHints, setSampleFieldSourceHints] = useState<Record<string, string>>({});
   const [trainingBusy, setTrainingBusy] = useState(false);
   const [trainingProgress, setTrainingProgress] = useState('');
   const [recognitionProgress, setRecognitionProgress] = useState('');
@@ -448,12 +498,12 @@ export const PdfStudioPage: React.FC = () => {
     }
     setRecognitionLoading(true);
     try {
-      const { data, error: samplesError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .select('id,document_type,sample_name,source_filename,page_count,features,created_at')
-        .eq('organization_id', organizationId)
-        .order('created_at', { ascending: false });
-      if (samplesError) throw samplesError;
-      setRecognitionSamples((data || []) as RecognitionSample[]);
+      const response = await fetch('/api/pdf-recognition/samples', {
+        credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; items?: RecognitionSample[]; error?: string };
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص از D1 ناموفق بود.');
+      setRecognitionSamples(Array.isArray(payload.items) ? payload.items : []);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'دریافت الگوهای تشخیص ناموفق بود.');
     } finally {
@@ -1496,9 +1546,11 @@ export const PdfStudioPage: React.FC = () => {
     if (!window.confirm('الگوی «' + sample.document_type + '» حذف شود؟ فایل اصلی نمونه در هیچ‌جا ذخیره نشده است.')) return;
     setRecognitionLoading(true);
     try {
-      const { error: deleteError } = await (supabase as any).from('pdf_document_recognition_samples')
-        .delete().eq('id', sample.id).eq('organization_id', organizationId);
-      if (deleteError) throw deleteError;
+      const response = await fetch('/api/pdf-recognition/samples/' + encodeURIComponent(sample.id), {
+        method: 'DELETE', credentials: 'same-origin', cache: 'no-store',
+      });
+      const payload = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; softDeleted?: boolean };
+      if (!response.ok || !payload.ok || !payload.softDeleted) throw new Error(payload.error || 'حذف امن الگو از D1 ناموفق بود.');
       setRecognitionSamples((previous) => previous.filter((item) => item.id !== sample.id));
       setStatus('الگوی تشخیص حذف شد.');
     } catch (reason) {
