@@ -400,6 +400,57 @@ export const handleShipmentsApi = async (
       return fail('SHIPMENT_LABELS_NOT_READY', 503);
     }
   }
+  const shipPassRoute = url.pathname.match(/^\\/api\\/shipments\\/([^/]+)\\/ship-pass$/);
+  if (request.method === 'POST' && shipPassRoute) {
+    let shipmentId: string;
+    try { shipmentId = decodeURIComponent(shipPassRoute[1]); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
+    if (!shipmentId || shipmentId.length > 128 || shipmentId.includes('/')) return fail('INVALID_SHIPMENT_ID', 400);
+    let body: Record<string, unknown>;
+    try {
+      const value = await request.json() as unknown;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return fail('INVALID_REQUEST', 400);
+      body = value as Record<string, unknown>;
+    } catch {
+      return fail('INVALID_REQUEST', 400);
+    }
+    if (typeof body.passed !== 'boolean') return fail('INVALID_SHIP_PASS_STATE', 400);
+    try {
+      const current = await getShipment(db, shipmentId, profile.organization_id);
+      if (!current) return fail('SHIPMENT_NOT_FOUND', 404);
+      const beforePassed = Boolean((current as Record<string, unknown>).ship_passed);
+      if (body.passed && String((current as Record<string, unknown>).transport_documents_status || '') !== 'ready') {
+        return fail('SHIP_PASS_REQUIRES_READY_DOCUMENTS', 409);
+      }
+      if (beforePassed === body.passed) {
+        return json({ ok: true, changed: false, shipment: current });
+      }
+      const now = new Date().toISOString();
+      const after = {
+        ship_passed: body.passed,
+        ship_passed_at: body.passed ? now : null,
+        ship_passed_by: body.passed ? profile.id : null,
+      };
+      await db.batch([
+        db.prepare(
+          'UPDATE shipments SET ship_passed=?,ship_passed_at=?,ship_passed_by=?,updated_at=? WHERE id=? AND organization_id=?',
+        ).bind(body.passed ? 1 : 0, after.ship_passed_at, after.ship_passed_by, now, shipmentId, profile.organization_id),
+        db.prepare(
+          'INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,before_json,after_json,request_id) VALUES (?,?,?,?,?,?,?,?,?)',
+        ).bind(
+          crypto.randomUUID(), profile.organization_id, profile.id, 'update', 'shipments', shipmentId,
+          JSON.stringify({ ship_passed: beforePassed }),
+          JSON.stringify(after),
+          request.headers.get('cf-ray') || crypto.randomUUID(),
+        ),
+      ]);
+      const updated = await getShipment(db, shipmentId, profile.organization_id);
+      return updated
+        ? json({ ok: true, changed: true, shipment: updated })
+        : fail('SHIP_PASS_UPDATE_NOT_CONFIRMED', 500);
+    } catch {
+      return fail('SHIP_PASS_UPDATE_NOT_READY', 503);
+    }
+  }
   const documentRoute = url.pathname.match(/^\/api\/shipments\/([^/]+)\/documents$/);
   if (request.method === 'GET' && documentRoute) {
     let shipmentId: string;
