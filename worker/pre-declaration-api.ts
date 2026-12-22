@@ -199,7 +199,7 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
  return json({ok:true,saved:true,evidenceSaved:preparedEvidence.length});
 };
 const verifyFieldEvidence=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,evidenceId:string,body:Record<string,unknown>)=>{
- if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('FIELD_EVIDENCE_WRITE_FORBIDDEN',403);
+ if(!['owner','admin','broker','accountant','warehouse'].includes(profile.role))return fail('FIELD_EVIDENCE_WRITE_FORBIDDEN',403);
  const action=normalize(body.action,20);
  if(action!=='confirm'&&action!=='edit')return fail('INVALID_FIELD_EVIDENCE_ACTION',422);
  const evidence=await db.prepare('SELECT id,document_id,field_key,extracted_value,verification_status FROM declaration_field_evidence WHERE id=? AND organization_id=? AND shipment_id=? LIMIT 1')
