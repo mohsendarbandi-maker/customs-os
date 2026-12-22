@@ -178,6 +178,7 @@ export const PdfStudioPage: React.FC = () => {
   // Only keep thumbnails for the 24 pages currently shown. Rendering every page into
   // a retained data URL caused installed mobile browsers to exhaust memory and reload.
   useEffect(() => {
+    if (busy || !visiblePages.length) return;
     let cancelled = false;
     const activeIds = new Set(visiblePages.map((page) => page.id));
     for (const [pageId, url] of thumbnailUrls.current) {
@@ -256,7 +257,7 @@ export const PdfStudioPage: React.FC = () => {
     return () => { cancelled = true; };
   // The page-ID signature intentionally ignores thumbnail updates to avoid restarting this job.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visiblePageSignature, pageWindowStart]);
+  }, [visiblePageSignature, pageWindowStart, busy]);
 
   useEffect(() => {
     if (!pages.length) {
