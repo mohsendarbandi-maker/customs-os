@@ -1397,8 +1397,8 @@ export const PdfStudioPage: React.FC = () => {
           key: field.key,
           label: field.label,
           stage: field.stage,
-          ...(sampleFieldSourceHints[field.key]?.trim()
-            ? { source_hint: sampleFieldSourceHints[field.key].trim().slice(0, 500) }
+          ...(sampleFieldSourceHints[field.stage + ':' + field.key]?.trim()
+            ? { source_hint: sampleFieldSourceHints[field.stage + ':' + field.key].trim().slice(0, 500) }
             : {}),
         }))
         : [];
@@ -2047,8 +2047,8 @@ export const PdfStudioPage: React.FC = () => {
                             <span className="mr-auto text-[9px] text-[var(--muted)]">{field.stage === 'shipment' ? 'مرحله ۱' : 'مرحله ۲'}</span>
                           </label>
                           {checked && (
-                            <input value={sampleFieldSourceHints[field.key] || ''} onChange={(event) => setSampleFieldSourceHints((previous) => ({
-                              ...previous, [field.key]: event.target.value,
+                            <input value={sampleFieldSourceHints[fieldId] || ''} onChange={(event) => setSampleFieldSourceHints((previous) => ({
+                              ...previous, [fieldId]: event.target.value,
                             }))} placeholder="محل/عنوان در سند (اختیاری)" className="mt-2 min-h-8 w-full rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[10px]"/>
                           )}
                         </div>
