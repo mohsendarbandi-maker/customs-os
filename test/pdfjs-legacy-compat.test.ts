@@ -26,10 +26,14 @@ describe('PDF.js browser compatibility', () => {
 
     for (const { content } of consumers) {
       const pdfReferences = content.match(/pdfjs-dist[^'"]*/g) || [];
-      expect(pdfReferences.length).toBeGreaterThanOrEqual(2);
+      expect(pdfReferences.length).toBeGreaterThan(0);
       expect(pdfReferences.every((reference) => reference.startsWith('pdfjs-dist/legacy/build/'))).toBe(true);
       expect(content).toContain('pdfjs-dist/legacy/build/pdf.mjs');
-      expect(content).toContain('pdfjs-dist/legacy/build/pdf.worker');
     }
+
+    // The shared range-loading helper uses the legacy API but does not own
+    // worker configuration. The PDF Studio page wires the matching legacy
+    // module worker once for all PDF.js consumers.
+    expect(consumers.some(({ content }) => content.includes('pdfjs-dist/legacy/build/pdf.worker'))).toBe(true);
   });
 });
