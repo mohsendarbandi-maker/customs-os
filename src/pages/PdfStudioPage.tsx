@@ -15,6 +15,7 @@ import {
   recognizeDocumentPage, type DocumentPageFeatures, type RecognitionSample,
 } from '../lib/pdfRecognition';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { LARGE_PDF_NO_AUTO_PREVIEW_BYTES, loadPdfDocumentFromFile } from '../lib/pdfFileRangeTransport';
 import pdfJsWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 // Let PDF.js create its own module Worker from Vite's emitted, fingerprinted URL.
@@ -54,6 +55,8 @@ type PageItem = {
   label: string;
   features: DocumentPageFeatures;
   pageArea: number;
+  metadataLoaded: boolean;
+  metadataSkipped: boolean;
 };
 type CompressionSettings = {
   mode: 'smart' | 'preserve' | 'raster';
@@ -79,6 +82,8 @@ type OutputTools = { merge: boolean; split: boolean; compression: boolean; stamp
 type FileManagerFolder = { id: string; parent_id: string | null; display_name: string; folder_type: string };
 type SourcePdfEntry = { file: File; document?: PDFDocument };
 const PAGE_PREVIEW_WINDOW_SIZE = 24;
+const DEFAULT_PDF_PAGE_AREA = 595 * 842;
+const EMPTY_PAGE_FEATURES: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
 const PROTECTED_PDF_FEATURES_PATTERN = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i;
 const containsProtectedPdfFeatures = async (file: File): Promise<boolean> => {
   const decoder = new TextDecoder('latin1');
@@ -175,8 +180,9 @@ export const PdfStudioPage: React.FC = () => {
   );
   const visiblePageSignature = visiblePages.map((page) => page.id).join('|');
 
-  // Only keep thumbnails for the 24 pages currently shown. Rendering every page into
-  // a retained data URL caused installed mobile browsers to exhaust memory and reload.
+  // Keep page metadata and raster previews lazy. Large source PDFs use byte ranges
+  // and do not auto-rasterize or extract text on import, avoiding full-image decode
+  // spikes that can terminate an installed mobile browser tab.
   useEffect(() => {
     if (busy || !visiblePages.length) return;
     let cancelled = false;
@@ -191,61 +197,129 @@ export const PdfStudioPage: React.FC = () => {
       activeIds.has(page.id) || !page.thumbnail ? page : { ...page, thumbnail: undefined }
     ));
 
-    const missingPages = visiblePages.filter((page) => !page.thumbnail);
     const groups = new Map<string, PageItem[]>();
-    for (const page of missingPages) {
+    for (const page of visiblePages) {
+      const entry = sourcePdfs.current.get(page.documentId);
+      if (!entry) continue;
+      const largePdf = entry.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES;
+      if (page.metadataLoaded && (largePdf || page.thumbnail)) continue;
       const group = groups.get(page.documentId) || [];
       group.push(page);
       groups.set(page.documentId, group);
     }
+    if (!groups.size) return;
 
     void (async () => {
       const generated: Array<{ pageId: string; url: string }> = [];
+      const metadataUpdates = new Map<string, {
+        features: DocumentPageFeatures;
+        pageArea: number;
+        label: string;
+        metadataLoaded: boolean;
+        metadataSkipped: boolean;
+      }>();
       try {
         for (const [documentId, documentPages] of groups) {
           if (cancelled) break;
           const entry = sourcePdfs.current.get(documentId);
           if (!entry) continue;
-          const sourceUrl = URL.createObjectURL(entry.file);
+          const largePdf = entry.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES;
           let previewDocument: any = null;
           try {
-            previewDocument = await getDocument({ url: sourceUrl, disableAutoFetch: true, disableStream: true }).promise;
+            previewDocument = await loadPdfDocumentFromFile(entry.file);
             for (const pageItem of documentPages) {
               if (cancelled) break;
               const page = await previewDocument.getPage(pageItem.pageIndex + 1);
-              const unitViewport = page.getViewport({ scale: 1 });
-              const scale = Math.min(0.24, 240 / Math.max(unitViewport.width, unitViewport.height));
-              const viewport = page.getViewport({ scale });
-              const canvas = document.createElement('canvas');
-              canvas.width = Math.max(1, Math.ceil(viewport.width));
-              canvas.height = Math.max(1, Math.ceil(viewport.height));
-              const context = canvas.getContext('2d', { alpha: false });
-              if (!context) throw new Error('Canvas unavailable');
-              context.fillStyle = '#fff';
-              context.fillRect(0, 0, canvas.width, canvas.height);
-              await page.render({ canvasContext: context, viewport }).promise;
-              const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.55));
-              canvas.width = 1;
-              canvas.height = 1;
-              page.cleanup();
-              if (blob) generated.push({ pageId: pageItem.id, url: URL.createObjectURL(blob) });
+              try {
+                const unitViewport = page.getViewport({ scale: 1 });
+                let features = pageItem.features;
+                let label = pageItem.label;
+
+                if (!pageItem.metadataLoaded && !largePdf) {
+                  try {
+                    const textContent = await page.getTextContent();
+                    const boundedItems = (textContent.items as any[])
+                      .slice(0, 1200)
+                      .map((item: any) => ({
+                        ...item,
+                        str: typeof item.str === 'string' ? item.str.slice(0, 256) : '',
+                      }));
+                    const pageText = boundedItems
+                      .map((item: any) => item.str)
+                      .join(' ')
+                      .slice(0, 5000);
+                    features = buildDocumentPageFeatures(
+                      boundedItems,
+                      unitViewport.width,
+                      unitViewport.height,
+                    );
+                    const recognized = features.tokens.length
+                      ? recognizeDocumentPage(features, recognitionSamples)
+                      : null;
+                    label = recognized && recognized.confidence >= 0.2
+                      ? recognized.documentType
+                      : suggestDocumentLabel(pageText, entry.file.name, pageItem.pageIndex + 1);
+                  } catch {
+                    // Text extraction is an optional convenience, never a prerequisite
+                    // for opening, selecting, reordering or exporting source pages.
+                  }
+                }
+
+                if (!largePdf && !pageItem.thumbnail) {
+                  try {
+                    const scale = Math.min(0.24, 240 / Math.max(unitViewport.width, unitViewport.height));
+                    const viewport = page.getViewport({ scale });
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.ceil(viewport.width));
+                    canvas.height = Math.max(1, Math.ceil(viewport.height));
+                    const context = canvas.getContext('2d', { alpha: false });
+                    if (context) {
+                      context.fillStyle = '#fff';
+                      context.fillRect(0, 0, canvas.width, canvas.height);
+                      await page.render({ canvasContext: context, viewport }).promise;
+                      const blob = await new Promise<Blob | null>((resolve) =>
+                        canvas.toBlob(resolve, 'image/jpeg', 0.55)
+                      );
+                      if (blob) generated.push({ pageId: pageItem.id, url: URL.createObjectURL(blob) });
+                    }
+                    canvas.width = 1;
+                    canvas.height = 1;
+                  } catch {
+                    // Oversized/unsupported page images are intentionally left without
+                    // a thumbnail; the original page remains available to PDF actions.
+                  }
+                }
+
+                metadataUpdates.set(pageItem.id, {
+                  features,
+                  pageArea: unitViewport.width * unitViewport.height,
+                  label,
+                  metadataLoaded: true,
+                  metadataSkipped: largePdf,
+                });
+              } finally {
+                page.cleanup();
+              }
               await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
             }
           } finally {
             if (previewDocument) await previewDocument.destroy().catch(() => undefined);
-            URL.revokeObjectURL(sourceUrl);
           }
         }
+
         if (cancelled) {
           generated.forEach((item) => URL.revokeObjectURL(item.url));
           return;
         }
         generated.forEach((item) => thumbnailUrls.current.set(item.pageId, item.url));
-        if (generated.length) {
-          const generatedById = new Map(generated.map((item) => [item.pageId, item.url]));
+        const generatedById = new Map(generated.map((item) => [item.pageId, item.url]));
+        if (metadataUpdates.size || generated.length) {
           setPages((previous) => previous.map((page) => {
+            const metadata = metadataUpdates.get(page.id);
             const thumbnail = generatedById.get(page.id);
-            return thumbnail ? { ...page, thumbnail } : page;
+            return metadata || thumbnail
+              ? { ...page, ...(metadata || {}), ...(thumbnail ? { thumbnail } : {}) }
+              : page;
           }));
         }
       } catch {
@@ -255,9 +329,8 @@ export const PdfStudioPage: React.FC = () => {
     })();
 
     return () => { cancelled = true; };
-  // The page-ID signature intentionally ignores thumbnail updates to avoid restarting this job.
-  }, [visiblePageSignature, pageWindowStart, busy]);
-
+  // The page-ID signature intentionally ignores metadata/thumbnail updates.
+  }, [visiblePageSignature, pageWindowStart, busy, recognitionSamples]);
   useEffect(() => {
     if (!pages.length) {
       if (pageWindowStart !== 0) setPageWindowStart(0);
@@ -414,8 +487,6 @@ export const PdfStudioPage: React.FC = () => {
         const type = (file.type || '').toLowerCase();
         const isImage = type === 'image/png' || type === 'image/jpeg' || /\.(png|jpe?g)$/i.test(file.name);
         let sourceFile = file;
-        let previewBytes: Uint8Array | null = null;
-        let previewUrl: string | null = null;
         let hasProtectedFeatures = false;
 
         if (isImage) {
@@ -431,64 +502,46 @@ export const PdfStudioPage: React.FC = () => {
           const height = Math.max(1, naturalHeight * imageScale);
           const page = pdfSource.addPage([width, height]);
           page.drawImage(image, { x: 0, y: 0, width, height });
-          previewBytes = await pdfSource.save();
-          sourceFile = new File([toArrayBuffer(previewBytes)], safeName(file.name) + '.pdf', {
+          const generatedPdfBytes = await pdfSource.save();
+          sourceFile = new File([toArrayBuffer(generatedPdfBytes)], safeName(file.name) + '.pdf', {
             type: 'application/pdf',
             lastModified: Date.now(),
           });
         } else {
           hasProtectedFeatures = await containsProtectedPdfFeatures(file);
-          previewUrl = URL.createObjectURL(file);
         }
 
         let previewDocument: any = null;
         try {
-          previewDocument = previewBytes
-            ? await getDocument({ data: previewBytes }).promise
-            : await getDocument({ url: previewUrl! }).promise;
+          // File-backed ranges prevent a blob: URL from materializing the complete PDF
+          // as one response buffer. Import only the page count here; text metadata and
+          // thumbnails are deferred to the current page window after the import finishes.
+          previewDocument = await loadPdfDocumentFromFile(sourceFile);
           const id = 'pdf-' + crypto.randomUUID();
           const nextPages: PageItem[] = [];
           for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1) {
-            const page = await previewDocument.getPage(pageNumber);
-            // Import only page structure and compact recognition metadata. Raster previews
-            // are generated later for the current 24-page window, never for the whole PDF.
-            let pageText = '';
-            let pageFeatures: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
-            const unitViewport = page.getViewport({ scale: 1 });
-            const pageArea = unitViewport.width * unitViewport.height;
-            try {
-              const textContent = await page.getTextContent();
-              pageText = textContent.items.map((item: any) => typeof item.str === 'string' ? item.str : '').join(' ');
-              pageFeatures = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
-            } catch {
-              // Image-only or unusual pages fall back to the source filename; do not block import.
-            }
-            const recognized = pageFeatures.tokens.length ? recognizeDocumentPage(pageFeatures, recognitionSamples) : null;
             nextPages.push({
               id: id + '-page-' + pageNumber,
               documentId: id,
               pageIndex: pageNumber - 1,
               rotation: 0,
               selected: false,
-              label: recognized && recognized.confidence >= 0.2
-                ? recognized.documentType
-                : suggestDocumentLabel(pageText, file.name, pageNumber),
-              features: pageFeatures,
-              pageArea,
+              label: suggestDocumentLabel('', file.name, pageNumber),
+              features: EMPTY_PAGE_FEATURES,
+              pageArea: DEFAULT_PDF_PAGE_AREA,
+              metadataLoaded: false,
+              metadataSkipped: false,
             });
-            page.cleanup();
-            if (pageNumber % 8 === 0) {
-              setStatus('در حال بررسی صفحه ' + pageNumber + ' از ' + previewDocument.numPages + ' · ' + file.name);
+            if (pageNumber % 128 === 0) {
+              setStatus('در حال آماده‌سازی فهرست صفحات ' + pageNumber + ' از ' + previewDocument.numPages + ' · ' + file.name);
               await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
             }
           }
           sourcePdfs.current.set(id, { file: sourceFile });
           setDocuments((previous) => [...previous, { id, file, pageCount: previewDocument.numPages, hasProtectedFeatures, convertedFromImage: isImage }]);
           setPages((previous) => [...previous, ...nextPages]);
-          previewDocument.cleanup();
         } finally {
           if (previewDocument) await previewDocument.destroy().catch(() => undefined);
-          if (previewUrl) URL.revokeObjectURL(previewUrl);
         }
       }
       setStatus(acceptedFiles.length + ' فایل PDF یا تصویر به محیط کار اضافه شد؛ پیشنهاد نام فقط از متن قابل انتخاب PDF استفاده می‌کند و OCR انجام نمی‌شود.');
@@ -659,7 +712,7 @@ export const PdfStudioPage: React.FC = () => {
   };
 
   const shouldPreservePageText = (page: PageItem) =>
-    page.features.textLength >= 18 || page.features.tokens.length >= 5;
+    page.metadataSkipped || !page.metadataLoaded || page.features.textLength >= 18 || page.features.tokens.length >= 5;
 
   const compressDocumentPages = async (
     items: PageItem[],
@@ -669,7 +722,6 @@ export const PdfStudioPage: React.FC = () => {
     if (!items.length) throw new Error('صفحه‌ای برای فشرده‌سازی انتخاب نشده است.');
     const output = await PDFDocument.create();
     const previewDocuments = new Map<string, any>();
-    const previewUrls = new Map<string, string>();
     let preservedPages = 0;
     let rasterizedPages = 0;
     try {
@@ -688,9 +740,7 @@ export const PdfStudioPage: React.FC = () => {
 
         let preview = previewDocuments.get(item.documentId);
         if (!preview) {
-          const previewUrl = URL.createObjectURL(entry.file);
-          previewUrls.set(item.documentId, previewUrl);
-          preview = await getDocument({ url: previewUrl }).promise;
+          preview = await loadPdfDocumentFromFile(entry.file);
           previewDocuments.set(item.documentId, preview);
         }
         const sourcePage = await preview.getPage(item.pageIndex + 1);
@@ -709,7 +759,6 @@ export const PdfStudioPage: React.FC = () => {
       };
     } finally {
       await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
-      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
     }
   };
 
@@ -775,9 +824,7 @@ export const PdfStudioPage: React.FC = () => {
         for (const [documentId, items] of grouped) {
           const source = sourcePdfs.current.get(documentId);
           if (!source) continue;
-          const previewUrl = URL.createObjectURL(source.file);
-          previewUrls.set(documentId, previewUrl);
-          const preview = await getDocument({ url: previewUrl }).promise;
+          const preview = await loadPdfDocumentFromFile(source.file);
           previewDocuments.set(documentId, preview);
           const sampleIndices = [...new Set([0, Math.floor((items.length - 1) / 2), items.length - 1])];
           for (const index of sampleIndices) {
@@ -789,7 +836,6 @@ export const PdfStudioPage: React.FC = () => {
         }
       } finally {
         await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
-      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
       }
       const imageEstimate = estimateJpegBytesFromSamples(samples, pageAreas, rasterPages.length * 18_000);
       const overhead = compressionItems.length * 14_000;
@@ -1363,9 +1409,7 @@ export const PdfStudioPage: React.FC = () => {
           if (source) {
             let preview = previewDocuments.get(pageItem.documentId);
             if (!preview) {
-              const previewUrl = URL.createObjectURL(source.file);
-              previewUrls.set(pageItem.documentId, previewUrl);
-              preview = await getDocument({ url: previewUrl }).promise;
+              preview = await loadPdfDocumentFromFile(source.file);
               previewDocuments.set(pageItem.documentId, preview);
             }
             setRecognitionProgress('خواندن متن اسکن صفحه ' + (index + 1) + ' از ' + pages.length + '…');
@@ -1624,7 +1668,7 @@ export const PdfStudioPage: React.FC = () => {
                       className={'group overflow-hidden rounded-xl border p-2 transition ' + (page.selected ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30' : 'border-[var(--border)] bg-[var(--surface-2)]')}>
                       <button type="button" onClick={() => toggleSelection(page.id)} className="block w-full text-right" aria-pressed={page.selected}>
                         <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-lg bg-white">
-                          {page.thumbnail ? <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/> : <span className="px-3 text-center text-xs text-slate-500">در حال آماده‌سازی پیش‌نمایش…</span>}
+                          {page.thumbnail ? <img src={page.thumbnail} alt={'پیش‌نمایش صفحه ' + (page.pageIndex + 1)} className="max-h-full max-w-full object-contain transition" style={{ transform: 'rotate(' + page.rotation + 'deg)' }}/> : <span className="px-3 text-center text-xs text-slate-500">{source && source.file.size >= LARGE_PDF_NO_AUTO_PREVIEW_BYTES ? 'پیش‌نمایش خودکار برای حفظ حافظه خاموش است؛ صفحه قابل انتخاب و ویرایش است.' : 'در حال آماده‌سازی پیش‌نمایش…'}</span>}
                           <span className="absolute bottom-1 left-1 rounded-md bg-slate-950/80 px-2 py-1 text-[10px] text-white">صفحه اصلی {page.pageIndex + 1}</span>
                           {page.selected && <span className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-blue-600 text-white"><Check size={14}/></span>}
                         </div>
