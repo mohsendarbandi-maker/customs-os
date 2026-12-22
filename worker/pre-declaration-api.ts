@@ -184,7 +184,32 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
  if(statements.length)await db.batch(statements);
  return json({ok:true,saved:true,evidenceSaved:preparedEvidence.length});
 };
+const verifyFieldEvidence=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,evidenceId:string,body:Record<string,unknown>)=>{
+ if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('FIELD_EVIDENCE_WRITE_FORBIDDEN',403);
+ const action=normalize(body.action,20);
+ if(action!=='confirm'&&action!=='edit')return fail('INVALID_FIELD_EVIDENCE_ACTION',422);
+ const evidence=await db.prepare('SELECT id,document_id,field_key,extracted_value,verification_status FROM declaration_field_evidence WHERE id=? AND organization_id=? AND shipment_id=? LIMIT 1')
+  .bind(evidenceId,profile.organization_id,shipmentId).first<Record<string,unknown>>();
+ if(!evidence)return fail('FIELD_EVIDENCE_NOT_FOUND',404);
+ if(evidence.verification_status!=='pending'||!evidence.document_id)return fail('FIELD_EVIDENCE_NOT_PENDING',409);
+ const confirmedValue=action==='confirm'?normalize(evidence.extracted_value,4000):normalize(body.confirmedValue,4000);
+ if(!confirmedValue)return fail('CONFIRMED_VALUE_REQUIRED',422);
+ const now=new Date().toISOString();
+ const verificationStatus=action==='confirm'?'confirmed':'edited';
+ const updated=await db.prepare("UPDATE declaration_field_evidence SET verification_status=?,confirmed_value=?,confirmed_by=?,confirmed_at=?,updated_at=? WHERE id=? AND organization_id=? AND shipment_id=? AND verification_status='pending' AND document_id IS NOT NULL")
+  .bind(verificationStatus,confirmedValue,profile.id,now,now,evidenceId,profile.organization_id,shipmentId).run();
+ if((updated.meta?.changes??0)!==1)return fail('FIELD_EVIDENCE_NOT_PENDING',409);
+ await db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)')
+  .bind(crypto.randomUUID(),profile.organization_id,profile.id,action,'declaration_field_evidence',evidenceId,JSON.stringify({shipment_id:shipmentId,field_key:evidence.field_key,verification_status:verificationStatus,confirmed_value:confirmedValue}),request.headers.get('cf-ray')||crypto.randomUUID()).run();
+ return json({ok:true,saved:true,evidence:{id:evidenceId,field_key:evidence.field_key,extracted_value:evidence.extracted_value,verification_status:verificationStatus,confirmed_value:confirmedValue,confirmed_by:profile.id,confirmed_at:now}});
+};
 const DOCUMENT_TYPES=new Set(['OTHER','PROFORMA_INVOICE','COMMERCIAL_INVOICE','PACKING_LIST','BILL_OF_LADING','DELIVERY_ORDER','WAREHOUSE_RECEIPT','IMPORT_LICENSE','CERTIFICATE_OF_ORIGIN','INSPECTION_CERTIFICATE','INSURANCE_POLICY','SATA_PAYMENT_DOC','TECHNICAL_SPEC_CATALOG','POWER_OF_ATTORNEY','CUSTOMS_DECLARATION_PRINT']);
+const parseEvidenceId=(pathname:string,shipmentId:string)=>{
+ const prefix=BASE+'/'+shipmentId+'/evidence/';
+ if(!pathname.startsWith(prefix)||!pathname.endsWith('/verify'))return null;
+ const raw=pathname.slice(prefix.length,-'/verify'.length);
+ try{const id=decodeURIComponent(raw);return id&&id.length<=128&&!id.includes('/')?id:null}catch{return null}
+};
 const parseDocumentId=(pathname:string,shipmentId:string)=>{
  const prefix=BASE+'/'+shipmentId+'/documents/';
  if(!pathname.startsWith(prefix))return null;
@@ -237,6 +262,11 @@ export const handlePreDeclarationApi=async(request:Request,db:PreDeclarationD1Da
    return await saveDocumentMetadata(db,request,profile,shipmentId,documentId,body);
   }
   if(request.method==='POST'){
+   const evidenceId=parseEvidenceId(url.pathname,shipmentId);
+   if(evidenceId){
+    const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
+    return await verifyFieldEvidence(db,request,profile,shipmentId,evidenceId,body);
+   }
    const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
    if(url.pathname.endsWith('/extractions'))return await saveExtractions(db,profile,shipmentId,body);
    return await saveStage(db,request,profile,shipmentId,body);
