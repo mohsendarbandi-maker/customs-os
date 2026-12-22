@@ -87,9 +87,20 @@ export const handlePdfRecognitionApi = async (
       'SELECT id,document_type,sample_name,source_filename,source_mime_type,sample_hash,page_count,features_json,created_at,updated_at ' +
       'FROM pdf_document_recognition_samples WHERE organization_id=? AND document_type=? AND sample_hash=? AND deleted_at IS NULL LIMIT 1',
     ).bind(profile.organization_id, documentType, sampleHash).first<Record<string, unknown>>();
-    if (existing) return json({ ok: true, duplicate: true, item: serialize(existing) });
-    const id = crypto.randomUUID();
     const now = new Date().toISOString();
+    if (existing) {
+      await db.prepare(
+        'UPDATE pdf_document_recognition_samples SET sample_name=?,source_filename=?,source_mime_type=?,page_count=?,features_json=?,updated_at=? ' +
+        'WHERE id=? AND organization_id=? AND deleted_at IS NULL',
+      ).bind(sampleName, sourceFilename, sourceMimeType, pageCount, featuresJson, now,
+        String(existing.id), profile.organization_id).run();
+      const refreshed = await db.prepare(
+        'SELECT id,document_type,sample_name,source_filename,source_mime_type,sample_hash,page_count,features_json,created_at,updated_at ' +
+        'FROM pdf_document_recognition_samples WHERE id=? AND organization_id=? LIMIT 1',
+      ).bind(String(existing.id), profile.organization_id).first<Record<string, unknown>>();
+      return json({ ok: true, duplicate: true, updated: true, item: serialize(refreshed || { ...existing, sample_name: sampleName, source_filename: sourceFilename, source_mime_type: sourceMimeType, page_count: pageCount, features_json: featuresJson, updated_at: now }) });
+    }
+    const id = crypto.randomUUID();
     await db.prepare(
       'INSERT INTO pdf_document_recognition_samples ' +
       '(id,organization_id,document_type,sample_name,source_filename,source_mime_type,sample_hash,page_count,features_json,created_by,created_at,updated_at,deleted_at) ' +
