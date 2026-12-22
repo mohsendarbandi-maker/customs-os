@@ -1,0 +1,49 @@
+/* Final shared contract for touch/tablet shell and the two supported color schemes.
+   This stylesheet is intentionally last in main.tsx to neutralize conflicting legacy geometry. */
+:root {
+  --bg: #f1f4f8; --surface: #fff; --surface-2: #e8edf4; --surface-3: #dce4ee;
+  --text: #111827; --text-muted: #465467; --border: #aab7c7;
+  --primary: #075a9c; --primary-2: #087c91; --success: #08734f;
+  --warning: #805000; --danger: #a51d35; --shadow: 0 12px 32px rgba(15,23,42,.09);
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #202832; --surface: #293440; --surface-2: #344250; --surface-3: #405163;
+  --text: #f7f9fc; --text-muted: #c4cfdb; --border: #718196;
+  --primary: #83c5ff; --primary-2: #78d5e2; --success: #75d6ad;
+  --warning: #ffd18a; --danger: #ff9aa8; --shadow: 0 12px 32px rgba(0,0,0,.24);
+  color-scheme: dark;
+}
+html,body,#root{min-width:0;max-width:100%}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg)!important;color:var(--text);font-family:Vazirmatn,IRANSansX,IRANSans,system-ui,sans-serif;font-size:16px;line-height:1.7}
+:root{--native-shell-canvas:var(--bg);--native-shell-paper:var(--surface);--native-shell-navy:var(--text);--native-shell-blue:var(--primary);--native-shell-ink:var(--text);--native-shell-muted:var(--text-muted);--native-shell-line:var(--border);--native-shell-green:var(--success);--native-shell-amber:var(--warning);--native-shell-red:var(--danger)}
+.app-shell.is-touch-layout .app-mobilebar.native-app-header{background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important}
+.app-shell.is-touch-layout .native-header-back,.app-shell.is-touch-layout .native-header-action{background:var(--surface-2)!important;color:var(--text)!important;border-color:var(--border)!important}
+.app-shell.is-touch-layout>.app-mobile-dock.native-bottom-tabs{background:var(--surface)!important;color:var(--text)!important;border-top:1px solid var(--border)!important}
+.app-shell.is-touch-layout>.app-mobile-dock.native-bottom-tabs>button{color:var(--text-muted)!important}
+.app-shell.is-touch-layout>.app-mobile-dock.native-bottom-tabs>button.is-active{background:var(--surface-2)!important;color:var(--primary)!important}
+.app-content{background:var(--bg)!important;color:var(--text)}
+.app-content [class~="bg-white"],.app-content [class*="bg-slate-50"],.app-content [class*="bg-gray-50"],.app-content [class*="bg-zinc-50"],.app-content [class*="bg-neutral-50"]{background:var(--surface)!important}
+.app-content [class*="text-slate-900"],.app-content [class*="text-slate-800"],.app-content [class*="text-gray-900"],.app-content [class*="text-zinc-900"],.app-content [class*="text-neutral-900"]{color:var(--text)!important}
+.app-content [class*="border-slate-"],.app-content [class*="border-gray-"],.app-content [class*="border-zinc-"]{border-color:var(--border)!important}
+.app-content :is(p,label,small,.app-muted,.text-muted){color:var(--text-muted)}
+.app-content :is(input,select,textarea){background:var(--surface)!important;color:var(--text)!important;border-color:var(--border)!important;font-size:16px}
+html:has(.app-shell.is-touch-layout),body:has(.app-shell.is-touch-layout),#root:has(.app-shell.is-touch-layout){width:100%!important;height:100%!important;min-height:0!important;overflow:hidden!important;overscroll-behavior:none!important}
+ .app-shell.is-touch-layout{position:relative!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:calc(62px + env(safe-area-inset-top,0px)) minmax(0,1fr) calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px))!important;width:100%!important;height:100vh!important;height:100dvh!important;min-height:0!important;max-height:none!important;overflow:hidden!important;overscroll-behavior:none;isolation:isolate}
+ .app-shell.is-touch-layout>.native-system-status{display:none!important}
+ .app-shell.is-touch-layout>.app-mobilebar.native-app-header{grid-row:1!important;position:relative!important;inset:auto!important;width:100%!important;height:calc(62px + env(safe-area-inset-top,0px))!important;min-height:calc(62px + env(safe-area-inset-top,0px))!important;max-height:calc(62px + env(safe-area-inset-top,0px))!important;box-sizing:border-box!important;padding-top:calc(7px + env(safe-area-inset-top,0px))!important;touch-action:auto!important}
+ .app-shell.is-touch-layout>.app-main{grid-row:2!important;display:flex!important;flex-direction:column!important;width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;margin:0!important;padding:0!important;overflow:hidden!important}
+ .app-shell.is-touch-layout .app-content{position:relative!important;display:block!important;flex:1 1 0%!important;width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;box-sizing:border-box!important;margin:0!important;padding:12px 12px max(16px,env(safe-area-inset-bottom,0px))!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:contain!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch!important;scrollbar-width:thin}
+ .app-shell.is-touch-layout .future-route-stage{min-width:0!important;min-height:100%!important;overflow:visible!important}
+ .app-shell.is-touch-layout>.app-mobile-dock.native-bottom-tabs{grid-row:3!important;position:relative!important;inset:auto!important;z-index:40!important;width:100%!important;height:calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px))!important;min-height:calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px))!important;max-height:calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px))!important;box-sizing:border-box!important;padding-bottom:env(safe-area-inset-bottom,0px)!important;margin:0!important;border-radius:16px 16px 0 0!important;background:var(--surface)!important;color:var(--text)!important}
+ .app-shell.is-touch-layout .app-content :is(.overflow-x-auto,.overflow-x-scroll,[data-horizontal-scroll]){max-width:100%!important;overflow-x:auto!important;overflow-y:hidden!important;overscroll-behavior-x:contain!important;touch-action:pan-x pan-y!important;-webkit-overflow-scrolling:touch!important}
+ .app-shell.is-touch-layout .app-content :is(.overflow-x-auto,.overflow-x-scroll,[data-horizontal-scroll])>*{min-width:max-content}
+ .app-shell.is-touch-layout.is-chat-route .app-content{display:flex!important;flex-direction:column!important;min-height:0!important;overflow:hidden!important;touch-action:auto!important}
+ .app-shell.is-touch-layout.is-chat-route .chat-message-area,.app-shell.is-touch-layout.is-chat-route .chat-hierarchy-panel{min-height:0!important;overflow-y:auto!important;overscroll-behavior-y:contain!important;touch-action:pan-y!important;-webkit-overflow-scrolling:touch!important}
+ .app-shell.is-touch-layout.is-mobile-keyboard-open{height:var(--mobile-visible-viewport-height,100dvh)!important;max-height:var(--mobile-visible-viewport-height,100dvh)!important}
+ .app-shell.is-touch-layout.is-mobile-keyboard-open .app-content{scroll-padding-block-end:24px!important}
+ .app-shell.is-touch-layout .app-pwa-update-prompt{position:fixed!important;inset-inline:12px!important;bottom:calc(var(--native-shell-tab-height,52px) + env(safe-area-inset-bottom,0px) + 10px)!important;z-index:100!important}
+.app-shell.is-touch-layout .native-header-theme-toggle{display:grid!important;place-items:center!important;flex:0 0 36px!important;width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;padding:0!important;border:1px solid var(--border)!important;border-radius:11px!important;background:var(--surface-2)!important;color:var(--primary)!important;touch-action:manipulation!important}
+@media(min-width:1024px){.app-shell.is-desktop-layout{min-width:0}}
+@media(prefers-reduced-motion:reduce){.app-shell.is-touch-layout .app-content{scroll-behavior:auto!important}}

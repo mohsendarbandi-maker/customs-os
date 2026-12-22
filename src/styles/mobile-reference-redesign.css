@@ -1,5 +1,5 @@
 /* Reference-led mobile redesign: ocean hero, porcelain cards, iOS-like navigation. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   :root {
     --mobile-ink: #09284a;
     --mobile-muted: #55708d;
@@ -8,14 +8,6 @@
     --mobile-line: rgba(74, 132, 190, .20);
     --mobile-blue: #0877ed;
     --mobile-deep: #062b57;
-  }
-
-  html[data-visual-style="ocean"] body,
-  html[data-visual-style="ocean"] #root {
-    background:
-      radial-gradient(ellipse at 18% 8%, rgba(110, 196, 255, .44), transparent 30%),
-      radial-gradient(ellipse at 86% 28%, rgba(7, 119, 214, .28), transparent 36%),
-      linear-gradient(160deg, #eaf6ff 0%, #b8dcfa 28%, #1678bc 64%, #063c72 100%) !important;
   }
 
   .app-shell.is-touch-layout:not(.is-chat-route) {
@@ -278,13 +270,6 @@
     box-shadow: 0 7px 18px rgba(0,50,100,.08);
   }
   .settings-enterprise-page :is(h1,h2,h3,label,span,p,b) { color: var(--mobile-ink); }
-  .settings-enterprise-page .visual-theme-options > button,
-  .settings-enterprise-page .layout-preset-options > button {
-    border: 1px solid #d5e5f7 !important;
-    border-radius: 15px !important;
-    background: linear-gradient(145deg,#fff,#e9f3ff) !important;
-    color: var(--mobile-ink) !important;
-  }
   .shipment-detail-page {
     color: var(--mobile-ink) !important;
   }
@@ -355,12 +340,6 @@
   .settings-enterprise-page > div > header h1 { font-size:22px !important; }
   .settings-enterprise-page > div > div { grid-template-columns:minmax(0,1fr) !important; gap:10px !important; }
   .settings-enterprise-page aside { padding:10px !important; }
-  .settings-enterprise-page .visual-theme-options { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:9px !important; }
-  .settings-enterprise-page .visual-theme-option { min-width:0; padding:11px !important; }
-  .settings-enterprise-page .visual-theme-swatches { height:48px; align-items:stretch; }
-  .settings-enterprise-page .visual-theme-swatches i { flex:1; border-radius:8px; }
-  .settings-enterprise-page .layout-preset-options { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:9px !important; }
-  .settings-enterprise-page .layout-preset-preview { min-height:46px; }
   .shipment-detail-page { padding:12px !important; }
   .shipment-detail-page > div > header h1 { font-size:21px !important; }
   .shipment-detail-page section { padding:14px !important; }

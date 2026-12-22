@@ -10,7 +10,6 @@ import './styles/chat-reminders-cohesion.css';
 import './styles/ai-workspace.css';
 import './styles/mobile-workspace-cohesion.css';
 import './styles/mobile-chat-calendar-fix.css';
-import './styles/ocean-pro-ui.css';
 import './styles/mobile-native-workspace.css';
 import './styles/mobile-reference-redesign.css';
 import './styles/mobile-app-premium.css';
@@ -24,6 +23,7 @@ import './styles/mobile-native-chat-viewport-fix-2026.css';
 import './styles/mobile-route-polish-2026.css';
 import './styles/mobile-bottom-anchored-shell-2026.css';
 import './styles/reminders-timeline.css';
+import './styles/final-viewport-theme-contract.css';
 import { startOfflineQueue } from './lib/offlineQueue';
 import { registerSW } from 'virtual:pwa-register';
 

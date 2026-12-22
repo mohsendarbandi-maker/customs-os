@@ -222,7 +222,7 @@
 /* Landscape phones: width-based md breakpoints alone incorrectly switch many
    phones to the desktop sidebar when rotated. Keep the app in its touch layout
    whenever the landscape viewport is short, regardless of its CSS width. */
-@media (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px) {
   html,
   body,
   #root,
@@ -404,7 +404,7 @@
   
   --app-mobile-header-height: var(--cos-header-height, 62px);
 }
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   html, body, #root {
     width: 100%;
     max-width: 100%;
@@ -826,7 +826,7 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   /* The reminders page had a legacy width: calc(100% + 20px) rule, which
      shifted RTL content underneath the viewport edge despite body overflow clipping. */
   .app-shell:has(.reminders-app-standalone) .reminders-app-standalone {
@@ -841,7 +841,7 @@
   .customs-home header p { font-variant-numeric: lining-nums; }
 }
 
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   .app-shell:has(input:focus) .app-content,
   .app-shell:has(textarea:focus) .app-content,
   .app-shell:has(select:focus) .app-content,
@@ -858,7 +858,7 @@
   }
 }
 
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   /* PwaLifecycle is a sibling of AppShell in the DOM, so selectors must not be scoped under .app-shell. */
   .pwa-install-prompt,
   .pwa-ios-install-guide,
@@ -870,7 +870,7 @@
 /* Wide tablets and touch laptops must follow the touch-first shell even when
    their CSS viewport is wider than the traditional phone/tablet breakpoints. */
 /* Phase 3 — three-column mobile header with an explicit RTL back action. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   .app-mobilebar {
     grid-template-columns: 40px minmax(0, 1fr) 40px !important;
     column-gap: 8px;
@@ -881,7 +881,7 @@
   .app-mobile-title { width: 100%; justify-self: stretch; }
   .app-more-sheet:focus { outline: none; }
 }
-@media (min-width: 1024px) and (pointer: coarse) {
+@media (min-width: 1024px) and (display-mode: standalone) {
   .app-sidebar,
   .app-topbar {
     display: none !important;
@@ -1018,7 +1018,7 @@ body {
   .app-mobilebar, .app-more-scrim { display: none !important; }
 }
 /* iOS tap targets and input zoom: cover legacy route forms as well as ds-* controls. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   .app-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   .app-shell textarea,
   .app-shell select {
@@ -1079,46 +1079,8 @@ body {
 @media (prefers-reduced-motion: no-preference) {
 }
 
-/* Complete visual systems selected from Settings > Appearance. */
-:root[data-visual-style="ocean"] {
-  --bg:#081321; --surface:#101f32; --surface-2:#172b42; --surface-3:#203a53;
-  --text:#e9f5ff; --text-muted:#9ab4c8; --border:#28445b; --primary:#168bd2; --primary-2:#38d9d0;
-  --hero-a:#123f63; --hero-b:#087eaf; --shadow:0 16px 42px rgba(1,12,25,.24); color-scheme:dark;
-}
-:root[data-visual-style="aurora"] {
-  --bg:#0b0a1b; --surface:#17142b; --surface-2:#211d3d; --surface-3:#302850;
-  --text:#f5f1ff; --text-muted:#b6accf; --border:#41345d; --primary:#a78bfa; --primary-2:#4ee7f2;
-  --hero-a:#37215c; --hero-b:#6d28d9; --shadow:0 16px 42px rgba(8,4,24,.32); color-scheme:dark;
-}
-:root[data-visual-style="glass"] {
-  --bg:#091521; --surface:rgba(19,37,57,.92); --surface-2:rgba(35,57,79,.88); --surface-3:#2b4861;
-  --text:#edf8ff; --text-muted:#a5c0d2; --border:#3c5b72; --primary:#38bdf8; --primary-2:#5eead4;
-  --hero-a:#164e63; --hero-b:#0369a1; --shadow:0 18px 46px rgba(1,10,22,.3); color-scheme:dark;
-}
-:root[data-visual-style="emerald"] {
-  --bg:#071712; --surface:#0e241c; --surface-2:#16352a; --surface-3:#204737;
-  --text:#eafff4; --text-muted:#9bc7b1; --border:#285341; --primary:#10b981; --primary-2:#a3e635;
-  --hero-a:#14532d; --hero-b:#047857; --shadow:0 16px 42px rgba(1,15,8,.28); color-scheme:dark;
-}
-:root[data-visual-style="sunset"] {
-  --bg:#1a1111; --surface:#291b1a; --surface-2:#3a2522; --surface-3:#4a3029;
-  --text:#fff3e9; --text-muted:#d2b3a4; --border:#5b3b32; --primary:#fb923c; --primary-2:#fda4af;
-  --hero-a:#7c2d12; --hero-b:#c2410c; --shadow:0 16px 42px rgba(22,8,4,.3); color-scheme:dark;
-}
-:root[data-visual-style="minimal"] {
-  --bg:#f3f6fb; --surface:#ffffff; --surface-2:#edf2f8; --surface-3:#e2eaf4;
-  --text:#182338; --text-muted:#64748b; --border:#d4deeb; --primary:#475569; --primary-2:#0f766e;
-  --hero-a:#dbeafe; --hero-b:#cbd5e1; --shadow:0 12px 32px rgba(30,41,59,.08); color-scheme:light;
-}
-.visual-theme-option { min-width:0; text-align:right; background:var(--surface); border-color:var(--border); transition:border-color .18s,transform .18s,box-shadow .18s; }
-.visual-theme-option:hover { transform:translateY(-2px); box-shadow:var(--shadow); }
-.visual-theme-option.is-selected { border-color:var(--primary)!important; box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 24%,transparent),var(--shadow); }
-.visual-theme-swatches i { display:block; width:28px; height:20px; border:1px solid rgba(128,128,128,.25); border-radius:7px; }
-@media (prefers-reduced-motion: reduce) { .visual-theme-option { transition:none; } }
-
-
 /* Reserve room for the always-reachable dock in the open conversation view. */
-@media (max-width: 1023px), (pointer: coarse) {
+@media (max-width: 1023px) {
   .app-shell:has(.chat-standalone[data-chat-selected="true"]) .chat-standalone {
     padding-bottom: calc(var(--cos-tab-reserve) + 8px) !important;
     box-sizing: border-box !important;

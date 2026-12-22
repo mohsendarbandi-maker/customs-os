@@ -8,8 +8,8 @@
   "display": "standalone",
   "dir": "rtl",
   "lang": "fa",
-  "theme_color": "#0A4D8C",
-  "background_color": "#F8FBFF",
+  "theme_color": "#f1f4f8",
+  "background_color": "#f1f4f8",
   "icons": [
     {
       "src": "/pwa/mobile-icon-180.png?v=20261018-single-pwa-v2",

@@ -1270,7 +1270,7 @@
   }
 }
 /* Touch-first layout on a wide viewport (e.g. iPad landscape or browser desktop mode). */
-@media (min-width: 1024px) and (pointer: coarse) {
+@media (min-width: 1024px) and (display-mode: standalone) {
   .reminders-app-standalone .reminders-route-screen {
     padding-inline: 24px !important;
   }
@@ -1444,7 +1444,7 @@
 
 
 /* Mobile reminder action: float clear of the task list and above the iOS bottom dock. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px) {
   .reminders-app-standalone .reminders-mobile-fab {
     position: fixed !important;
     z-index: 120 !important;
