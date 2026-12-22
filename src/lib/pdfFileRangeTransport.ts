@@ -55,6 +55,7 @@ export async function loadPdfDocumentFromFile(file: File) {
     disableAutoFetch: true,
     disableStream: true,
     canvasMaxAreaInBytes: 16 * 1024 * 1024,
+    maxImageSize: 12_000_000,
     isOffscreenCanvasSupported: false,
     useWasm: false,
   }).promise;
