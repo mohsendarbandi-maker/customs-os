@@ -45,7 +45,8 @@ describe('PDF Studio prepared output workflow', () => {
   });
 
   it('never labels an unchanged PDF as a compressed output', () => {
-    expect(source).toContain('if (candidate.blob.size >= originalBytes.byteLength)');
+    expect(source).toContain('if (candidate.blob.size >= originalBytes)');
+    expect(source).toContain('Estimate selected source size by page ratio');
     expect(source).toContain('خروجی تکراری ساخته نشد');
     expect(source).toContain('فشرده‌سازی هوشمند کاهش حجمی ایجاد نکرد');
   });
