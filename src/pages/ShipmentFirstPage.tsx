@@ -33,6 +33,7 @@ const SHIPMENT_OPERATION_SECTIONS=[
 ] as const;
 type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>};
 const PDF_OPERATION_AUTO_BOL_ENABLED = String((import.meta as any).env?.VITE_CUSTOMS_PDF_STUDIO_INTELLIGENCE_V2 || 'false') === 'true';
+type ShipmentRecognitionGuide = { document_type: string; features?: { documentTypeCode?: string; targetFields?: Array<{ key: string; label: string; stage: string; source_hint?: string }> } };
 const empty:Form={ownerId:'',registrationOrderId:'',shippingLine:'',billOfLading:'',year:String(new Date().getFullYear()),voyage:'',vessel:'',imo:'',flag:'',originPort:'',destinationPort:'',count:'',unit:'رول',net:'',gross:'',status:'draft',location:'',transportDocumentsStatus:'not_ready',releaseInvoicePaymentStatus:'unpaid'};
 const digits=(v:string)=>v.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const num=(v:string)=>{const n=Number(digits(v).replace(/[٬,]/g,''));return Number.isFinite(n)?n:null};
@@ -61,6 +62,7 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[selected,setSelected]=useState(''),[form,setForm]=useState<Form>(empty),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[message,setMessage]=useState('');
   const[duplicateShipment,setDuplicateShipment]=useState<Row|null>(null);
  const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare');
+ const[recognitionGuides,setRecognitionGuides]=useState<ShipmentRecognitionGuide[]>([]);
  const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
@@ -135,6 +137,18 @@ const set=(k:keyof Form,v:string)=>{setForm(p=>({...p,[k]:v,...(k==='ownerId'?{r
   }catch(e:any){setMessage(e?.message||'خطا در دریافت اطلاعات')}finally{setBusy(false)}
  };
  useEffect(()=>{void load()},[profile?.organization_id]);
+ useEffect(()=>{
+  if(!PDF_OPERATION_AUTO_BOL_ENABLED||!profile?.organization_id){setRecognitionGuides([]);return}
+  let active=true;
+  void fetch('/api/pdf-recognition/samples',{credentials:'same-origin',cache:'no-store'})
+   .then(async response=>{
+    const payload=await response.json().catch(()=>({})) as {ok?:boolean;items?:ShipmentRecognitionGuide[]};
+    if(!response.ok||!payload.ok)throw new Error('D1 recognition guide unavailable');
+    if(active)setRecognitionGuides(Array.isArray(payload.items)?payload.items:[]);
+   })
+   .catch(()=>{if(active)setRecognitionGuides([])});
+  return()=>{active=false};
+ },[profile?.organization_id]);
  useEffect(()=>{void loadDocs(selected)},[selected]);
  const chooseLine=(name:string)=>{set('shippingLine',name);const line=lines.find(x=>same(x.name,name)||same(x.name_fa||'',name));if(line&&!form.vessel){const v=vessels.find(x=>x.shipping_line_id===line.id);if(v){set('vessel',v.name);set('imo',v.imo_number||'');set('flag',v.flag_code||'')}}};
  const chooseVessel=(name:string)=>{set('vessel',name);const v=vessels.find(x=>same(x.name,name));if(v){set('imo',v.imo_number||'');set('flag',v.flag_code||'')}};
@@ -309,6 +323,13 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      {key:'transportDocumentsStatus',label:'آمادگی اسناد حمل',options:['ready','not_ready']},
      {key:'releaseInvoicePaymentStatus',label:'وضعیت پرداخت صورتحساب ترخیصیه',options:['paid','unpaid']},
     ];
+    const billOfLadingGuides=PDF_OPERATION_AUTO_BOL_ENABLED
+     ?recognitionGuides.filter(sample=>sample.features?.documentTypeCode==='BILL_OF_LADING'||/بارنامه|bill of lading/i.test(sample.document_type))
+     :[];
+    const mappedFields=billOfLadingGuides.flatMap(sample=>sample.features?.targetFields||[]).filter(field=>field.stage==='shipment');
+    const mappedKeys=new Set(mappedFields.map(field=>field.key));
+    const extractionFields=mappedKeys.size?fields.filter(field=>mappedKeys.has(field.key)):fields;
+    const guideText=mappedFields.map(field=>field.key+' ('+field.label+'): '+(field.source_hint||'مقدار را در بارنامه پیدا کن')).join(' | ');
     const requestAi=async(payload:Record<string,unknown>)=>{
      const response=await fetch('/api/ai',{
       method:'POST',
@@ -320,8 +341,8 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        extraction:true,
        shipmentExtraction:true,
        query:'از سند بارگذاری‌شده مشخصات واقعی لازم برای ثبت شروع عملیات را استخراج کن. هیچ مقدار را حدس نزن.',
-       formSchema:fields,
-       page_context:'مرحله ۱ ثبت محموله Customs OS. استخراج صاحب کالا، مشخصات محموله، کشتی، سفر، وضعیت کشتی و اطلاعات سند. فایل فقط در حافظه همین درخواست پردازش می‌شود؛ هیچ ذخیره خودکاری انجام نده.',
+       formSchema:extractionFields,
+       page_context:'مرحله ۱ ثبت محموله Customs OS. استخراج صاحب کالا، مشخصات محموله، کشتی، سفر، وضعیت کشتی و اطلاعات سند. فایل فقط در حافظه همین درخواست پردازش می‌شود؛ هیچ ذخیره خودکاری انجام نده. '+(guideText?'نقشه آموزشی بارنامه: '+guideText+'. فقط همین فیلدها را از بارنامه استخراج کن.':'برای بارنامه نقشه آموزشی وجود ندارد؛ فقط مقادیر قابل‌مشاهده را استخراج کن.'),
        ...payload,
       }),
      });
@@ -352,7 +373,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      if(result.answer?.trim())summaries.push(pageLabel+': '+result.answer.trim());
      for(const [key,rawValue] of Object.entries(result.data||{})){
       const value=String(rawValue||'').trim();
-      if(!value||value==='-'||value==='—'||/^x{2,}$/i.test(value)||conflicts.has(key))continue;
+      if(!extractionFields.some(field=>field.key===key)||!value||value==='-'||value==='—'||/^x{2,}$/i.test(value)||conflicts.has(key))continue;
       if(merged[key]&&merged[key].localeCompare(value,'fa',{sensitivity:'base'})!==0){
        conflicts.add(key);
        delete merged[key];
@@ -382,7 +403,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        canvas.width=0;canvas.height=0;page.cleanup();
        if(pageBatch.length===6||pageNumber===pdf.numPages){
         setMessage('در حال تحلیل صفحات '+(pageBatch[0].page_number)+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' با Cloudflare Worker...');
-        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۱ ثبت محموله. صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' سند PDF. فقط اطلاعاتی را ثبت کن که در همین صفحات دیده می‌شود.'});
+        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۱ ثبت محموله. صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' سند PDF. فقط اطلاعاتی را ثبت کن که در همین صفحات دیده می‌شود.'+(guideText?' نقشه فیلد: '+guideText+'.':'')});
         mergeResult(response,'صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number);
         pageBatch.length=0;
        }
