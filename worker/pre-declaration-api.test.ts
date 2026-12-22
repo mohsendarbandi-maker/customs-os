@@ -33,6 +33,7 @@ class FakeD1 implements PreDeclarationD1Database {
   return null;
  }
  all<T>(sql:string,values:unknown[]){
+  if(sql.includes('FROM shipment_document_extractions'))return {results:[{document_id:'doc-1',field_key:'warehouseReceiptNo',field_label:'شماره قبض انبار',extracted_value:'WH-1',source_text:'شماره قبض انبار: WH-1',page_number:2,extraction_method:'ai-vision-evidence'}] as T[]};
   if(sql.includes('FROM shipment_documents'))return {results:[{id:'doc-1',shipment_id:'shipment-1',document_name:'قبض انبار',original_file_name:'receipt.pdf',storage_path:'',mime_type:'application/pdf',size_bytes:100,file_asset_id:'asset-1',source:'shipment_documents'}] as T[]};
   if(sql.includes('FROM customs_documents'))return {results:[] as T[]};
   if(sql.includes('FROM customs_offices'))return {results:[this.office] as T[]};
@@ -53,6 +54,10 @@ describe('pre-declaration D1 API',()=>{
   expect(body.documents[0].file_asset_id).toBe('asset-1');
   expect(body.offices[0].id).toBe('office-1');
   expect(body.registrationOrder.order_number).toBe('RO-1');
+  expect(body.extractions[0]).toMatchObject({
+   document_id:'doc-1',field_key:'warehouseReceiptNo',page_number:2,
+   source_text:'شماره قبض انبار: WH-1',extraction_method:'ai-vision-evidence',
+  });
  });
  it('saves customs data and synchronizes the shipment and case office in one D1 batch',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
