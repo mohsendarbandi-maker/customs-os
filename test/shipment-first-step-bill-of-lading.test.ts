@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const source = fs.readFileSync(path.resolve(__dirname, '../src/pages/ShipmentFirstPage.tsx'), 'utf8');
+const upload = fs.readFileSync(path.resolve(__dirname, '../src/lib/cloudflareFileManager.ts'), 'utf8');
+
+describe('stage 1 bill-of-lading opt-in integration', () => {
+  it('keeps the automatic labeling feature disabled unless its build flag is explicitly true', () => {
+    expect(source).toContain("import.meta.env.VITE_FEATURE_SHIPMENT_BILL_OF_LADING_AUTOLABEL==='true'");
+    expect(source).toContain('BILL_OF_LADING_AUTOLABEL_ENABLED&&isCloudflareD1AuthHost()');
+  });
+
+  it('runs AI extraction after the file is selected through the bill-of-lading selector', () => {
+    expect(source).toContain('if(next)extractBillOfLadingRef.current(next)');
+    expect(source).toContain('extractBillOfLadingRef.current(assigned)');
+    expect(source).toContain('const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument)');
+  });
+
+  it('sends the separate display name while preserving the original File name', () => {
+    expect(source).toContain('const documentName=staged.displayName.trim()||staged.name');
+    expect(source).toContain('billOfLadingPreviousDisplayName:item.billOfLadingPreviousDisplayName');
+    expect(upload).toContain("'X-File-Name': encodeURIComponent(file.name)");
+  });
+});
