@@ -26,7 +26,6 @@
     "run_worker_first": [
       "/",
       "/__auth-bridge.html",
-      "/assets/*",
       "/auth/*",
       "/rest/*",
       "/storage/*",
