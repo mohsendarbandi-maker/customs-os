@@ -87,7 +87,17 @@ const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,
  const canonicalDocs=canonical.results.map(d=>({...d,document_name:d.document_name||d.original_file_name||'سند',original_file_name:d.original_file_name||d.document_name||'سند',source:'shipment_documents'}));
  const ids=new Set(canonicalDocs.map(d=>String(d.id)));
  const legacyDocs=legacy.results.filter(d=>!ids.has(String(d.id))).map(d=>({...d,document_name:d.display_name||d.original_name||'سند',original_file_name:d.original_name||d.display_name||'سند',extraction:d.extraction_json,source:'customs_documents'}));
- return {shipment,clientName:shipment.client_name||'',registrationOrder:order,offices:offices.results.map(o=>({...o,is_active:Boolean(o.is_active)})),saved,documents:[...canonicalDocs,...legacyDocs]};
+ const extractions=await db.prepare(
+  'SELECT e.id,e.document_id,e.field_key,e.field_label,e.extracted_value,e.source_text,e.confidence,e.page_number,e.extraction_method,e.updated_at,'+
+  "COALESCE(sd.document_name,sd.original_file_name,cd.display_name,cd.original_name,'سند') AS source_document_name,"+
+  'COALESCE(sd.file_asset_id,cd.file_asset_id,(SELECT f.file_asset_id FROM file_manager_files f WHERE f.organization_id=e.organization_id AND (f.shipment_document_id=e.document_id OR f.customs_document_id=e.document_id) AND f.file_asset_id IS NOT NULL ORDER BY f.created_at DESC LIMIT 1)) AS source_file_asset_id,'+
+  "COALESCE(sd.mime_type,cd.mime_type,'application/pdf') AS source_mime_type "+
+  'FROM shipment_document_extractions e '+
+  'LEFT JOIN shipment_documents sd ON sd.id=e.document_id AND sd.organization_id=e.organization_id '+
+  'LEFT JOIN customs_documents cd ON cd.id=e.document_id AND cd.organization_id=e.organization_id '+
+  'WHERE e.shipment_id=? AND e.organization_id=? ORDER BY e.updated_at DESC LIMIT 600'
+ ).bind(shipmentId,profile.organization_id).all<Record<string,unknown>>();
+ return {shipment,clientName:shipment.client_name||'',registrationOrder:order,offices:offices.results.map(o=>({...o,is_active:Boolean(o.is_active)})),saved,documents:[...canonicalDocs,...legacyDocs],extractions:extractions.results};
 };
 const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{
  if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('PRE_DECLARATION_WRITE_FORBIDDEN',403);
