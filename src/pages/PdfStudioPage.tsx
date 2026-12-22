@@ -130,15 +130,22 @@ const RECOGNITION_TARGET_FIELDS = [
   { key: 'grossWeight', label: 'وزن ناخالص قبض انبار', stage: 'pre_declaration' as const },
 ] as const;
 const recognitionDocumentTypeCode = (value: string) => {
-  const normalized = value.normalize('NFKC').replace(/\u200c/g, ' ');
-  if (/بارنامه|bill of lading/i.test(normalized)) return 'BILL_OF_LADING';
-  if (/قبض\s*انبار|warehouse receipt/i.test(normalized)) return 'WAREHOUSE_RECEIPT';
-  if (/فاکتور|invoice/i.test(normalized)) return 'COMMERCIAL_INVOICE';
-  if (/پکینگ|packing/i.test(normalized)) return 'PACKING_LIST';
-  if (/ترخیصیه|delivery order/i.test(normalized)) return 'DELIVERY_ORDER';
-  if (/مانیفست|manifest/i.test(normalized)) return 'MANIFEST';
-  if (/گواهی\s*مبدا|certificate of origin/i.test(normalized)) return 'CERTIFICATE_OF_ORIGIN';
-  if (/اظهارنامه|declaration/i.test(normalized)) return 'CUSTOMS_DECLARATION_PRINT';
+  const normalized = value.normalize('NFKC').replace(/\u200c/g, ' ').trim().toLowerCase();
+  if (/بارنامه|bill of lading|\bb\/l\b/.test(normalized)) return 'BILL_OF_LADING';
+  if (/قبض\s*انبار|warehouse receipt/.test(normalized)) return 'WAREHOUSE_RECEIPT';
+  if (/پروفرما|پیش\s*فاکتور|pro\s*forma|proforma/.test(normalized)) return 'PROFORMA_INVOICE';
+  if (/پکینگ|packing\s*list/.test(normalized)) return 'PACKING_LIST';
+  if (/ترخیصیه|delivery\s*order/.test(normalized)) return 'DELIVERY_ORDER';
+  if (/مانیفست|manifest/.test(normalized)) return 'MANIFEST';
+  if (/گواهی\s*مبدا|certificate\s*of\s*origin/.test(normalized)) return 'CERTIFICATE_OF_ORIGIN';
+  if (/گواهی\s*بازرس|گواهی\s*کنترل|inspection\s*certificate|inspection report/.test(normalized)) return 'INSPECTION_CERTIFICATE';
+  if (/بیمه.?نامه|insurance\s*policy/.test(normalized)) return 'INSURANCE_POLICY';
+  if (/ساتا|sata/.test(normalized)) return 'SATA_PAYMENT_DOC';
+  if (/کاتالوگ|کاتالوگ\s*فنی|technical\s*(catalog|catalogue|specification)/.test(normalized)) return 'TECHNICAL_SPEC_CATALOG';
+  if (/وکالت.?نامه|power\s*of\s*attorney/.test(normalized)) return 'POWER_OF_ATTORNEY';
+  if (/مجوز\s*ثبت\s*سفارش|مجوز\s*واردات|import\s*license/.test(normalized)) return 'IMPORT_LICENSE';
+  if (/اظهارنامه|customs\s*declaration|declaration\s*print/.test(normalized)) return 'CUSTOMS_DECLARATION_PRINT';
+  if (/فاکتور|invoice/.test(normalized)) return 'COMMERCIAL_INVOICE';
   return 'OTHER';
 };
 const DEFAULT_PDF_PAGE_AREA = 595 * 842;
