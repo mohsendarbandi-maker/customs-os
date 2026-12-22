@@ -267,6 +267,7 @@ export const handlePreDeclarationApi=async(request:Request,db:PreDeclarationD1Da
     const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
     return await verifyFieldEvidence(db,request,profile,shipmentId,evidenceId,body);
    }
+   if(url.pathname.includes('/evidence/'))return fail('FIELD_EVIDENCE_ROUTE_NOT_FOUND',404);
    const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
    if(url.pathname.endsWith('/extractions'))return await saveExtractions(db,profile,shipmentId,body);
    return await saveStage(db,request,profile,shipmentId,body);
