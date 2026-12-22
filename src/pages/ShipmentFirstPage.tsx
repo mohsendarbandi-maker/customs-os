@@ -205,7 +205,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    void storePendingShipmentDocument(pending);
    if(inferredType==='BILL_OF_LADING'&&OPERATIONS_DOCUMENT_INTELLIGENCE_ENABLED&&!autoExtractionAttempted.current.has(id)){
     autoExtractionAttempted.current.add(id);
-    window.setTimeout(()=>void extractSelectedBillOfLading(id),0);
+    window.setTimeout(()=>void extractSelectedBillOfLading(id,pending),0);
    }
    if(mime==='application/pdf'){
     void (async()=>{
@@ -298,8 +298,8 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setSearchParams(current=>{const next=new URLSearchParams(current);next.delete('shipmentFileTransfer');return next;},{replace:true});
   });
  },[incomingShipmentFileTransferId,profile?.id,setSearchParams,storePendingShipmentDocument]);
- const extractSelectedBillOfLading=async(targetDocumentId='')=>{
-   const selectedDocument=pendingDocuments.find(item=>item.id===(targetDocumentId||selectedBillOfLadingId));
+ const extractSelectedBillOfLading=async(targetDocumentId='',documentOverride?:PendingShipmentDocument)=>{
+   const selectedDocument=documentOverride||pendingDocuments.find(item=>item.id===(targetDocumentId||selectedBillOfLadingId));
    if(!selectedDocument){setMessage('ابتدا فایل بارنامه یا سند حمل را انتخاب کن.');return;}
    setExtractingBillOfLadingId(selectedDocument.id);
    setMessage('فایل در مرورگر آماده‌سازی می‌شود و فقط برای همین درخواست به Worker امن Cloudflare فرستاده خواهد شد...');
@@ -458,15 +458,16 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    }finally{setExtractingBillOfLadingId('');}
   };
  const selectPendingDocumentAsBillOfLading=(document:PendingShipmentDocument)=>{
-  setSelectedBillOfLadingId(document.id);
-  setPendingDocuments(previous=>previous.map(item=>item.id===document.id?{
-   ...item,
+  const billOfLadingDocument:PendingShipmentDocument={
+   ...document,
    documentType:'BILL_OF_LADING',
-   displayName:buildShipmentDocumentDisplayName('BILL_OF_LADING',item.name),
-  }:item));
+   displayName:buildShipmentDocumentDisplayName('BILL_OF_LADING',document.name),
+  };
+  setSelectedBillOfLadingId(document.id);
+  setPendingDocuments(previous=>previous.map(item=>item.id===document.id?billOfLadingDocument:item));
   if(OPERATIONS_DOCUMENT_INTELLIGENCE_ENABLED&&!autoExtractionAttempted.current.has(document.id)){
    autoExtractionAttempted.current.add(document.id);
-   window.setTimeout(()=>void extractSelectedBillOfLading(document.id),0);
+   window.setTimeout(()=>void extractSelectedBillOfLading(document.id,billOfLadingDocument),0);
   }
  };
  const save=async()=>{
