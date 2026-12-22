@@ -192,7 +192,7 @@ const extractAll=async()=>{
      ? recognitionGuides.filter(sample=>sample.features?.documentTypeCode===documentType
        || sample.document_type===String(d.document_type||''))
      : [];
-   const mappedTargetFields=documentGuides.flatMap(sample=>sample.features?.targetFields||[]);
+   const mappedTargetFields=documentGuides.flatMap(sample=>(sample.features?.targetFields||[]).filter(field=>field.stage==='pre_declaration'));
    const allowedFieldKeys=new Set(mappedTargetFields.map(field=>field.key));
    if(PDF_OPERATION_INTELLIGENCE_V2_ENABLED&&!allowedFieldKeys.size){
     throw new Error('برای نوع سند «'+(d.document_type||d.document_name)+'» هنوز نمونه آموزشی ثبت نشده است. در PDF Studio ← آزمایشگاه تشخیص، همین نوع سند را نمونه‌گذاری و فیلدهای مقصد مرحله ۲ را انتخاب کن.');
