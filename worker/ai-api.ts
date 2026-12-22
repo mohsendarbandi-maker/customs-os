@@ -202,7 +202,7 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
       const allowedPages = new Set(images.map((image) => image.page_number).filter((page): page is number => typeof page === 'number'));
       const allowedKeys = new Set(schema.map((field) => field.key));
       const cleanEvidence = Object.fromEntries(Object.entries(parsed.evidence)
-        .filter(([key, item]) => allowedKeys.has(key) && (item.page === undefined || !allowedPages.size || allowedPages.has(item.page))));
+        .filter(([key, item]) => allowedKeys.has(key) && (item.page === undefined || allowedPages.has(item.page))));
       return json({ answer: parsed.answer, data: cleanData, evidence: cleanEvidence, provider, model, status: 'completed', context_loaded: false, persisted: false });
     }
     return json({ answer: output.slice(0, 12000), data: null, provider, model, status: 'completed', context_loaded: false, persisted: false });
