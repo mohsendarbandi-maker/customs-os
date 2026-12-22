@@ -12,10 +12,10 @@ describe('stage 1 bill-of-lading opt-in integration', () => {
   });
 
   it('runs AI extraction after the file is selected through the bill-of-lading selector', () => {
-    expect(source).toContain('if(next)extractBillOfLadingRef.current(next)');
-    expect(source).toContain('if(autoSelectedDocument)extractBillOfLadingRef.current(autoSelectedDocument)');
+    expect(source).toContain('if(next&&aiProviderChosen)extractBillOfLadingRef.current(next)');
+    expect(source).toContain('if(autoSelectedDocument&&aiProviderChosen)extractBillOfLadingRef.current(autoSelectedDocument)');
     expect(source).toContain('if(!billOfLadingAutoLabelEnabled)setSelectedBillOfLadingId(previous=>previous||id)');
-    expect(source).toContain('const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument)');
+    expect(source).toContain('const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument,providerOverride?:');
   });
 
   it('does not send a document to AI until the user explicitly chooses a provider', () => {
