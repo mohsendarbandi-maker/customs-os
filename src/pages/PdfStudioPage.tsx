@@ -1392,7 +1392,6 @@ export const PdfStudioPage: React.FC = () => {
     setError('');
     let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
     const previewDocuments = new Map<string, any>();
-    const previewUrls = new Map<string, string>();
     let matched = 0;
     try {
       const nextPages: PageItem[] = [];
