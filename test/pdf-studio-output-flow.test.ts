@@ -14,6 +14,16 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).not.toContain("new TextDecoder('latin1').decode(new Uint8Array(fileBytes))");
   });
 
+  it('bounds large-PDF preview memory and avoids retaining base64 thumbnails', () => {
+    expect(source).toContain('canvasMaxAreaInBytes: 16 * 1024 * 1024');
+    expect(source).toContain('maxThumbnailEdge = file.size >= 20 * 1024 * 1024 || previewDocument.numPages > 100 ? 144 : 192');
+    expect(source).toContain('canvas.toBlob(');
+    expect(source).toContain('URL.createObjectURL(thumbnailBlob)');
+    expect(source).toContain('loading="lazy" decoding="async"');
+    expect(source).toContain('pageNumber % 3 === 0');
+    expect(source).not.toContain('canvas.toDataURL');
+  });
+
   it('sets PDF.js workerSrc to Vite emitted module-worker URL, avoiding fake-worker fallback', () => {
     expect(source).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");
     expect(source).toContain('GlobalWorkerOptions.workerSrc = pdfJsWorkerUrl');
