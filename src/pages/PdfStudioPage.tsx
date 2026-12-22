@@ -75,6 +75,21 @@ type ReadyOutput = {
 };
 type OutputTools = { merge: boolean; split: boolean; compression: boolean; stamp: boolean };
 type FileManagerFolder = { id: string; parent_id: string | null; display_name: string; folder_type: string };
+type SourcePdfEntry = { file: File; document?: PDFDocument };
+const PROTECTED_PDF_FEATURES_PATTERN = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i;
+const containsProtectedPdfFeatures = async (file: File): Promise<boolean> => {
+  const decoder = new TextDecoder('latin1');
+  const chunkSize = 1024 * 1024;
+  let carry = '';
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
+    const bytes = await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer();
+    const chunk = carry + decoder.decode(bytes);
+    if (PROTECTED_PDF_FEATURES_PATTERN.test(chunk)) return true;
+    carry = chunk.slice(-64);
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+  }
+  return false;
+};
 const formatSize = (bytes: number) => bytes < 1024 * 1024
   ? Math.round(bytes / 1024) + ' KB'
   : (bytes / 1024 / 1024).toFixed(1) + ' MB';
@@ -104,7 +119,7 @@ export const PdfStudioPage: React.FC = () => {
   const inputRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const sampleInputRef = useRef<HTMLInputElement>(null);
-  const sourcePdfs = useRef(new Map<string, PDFDocument>());
+  const sourcePdfs = useRef(new Map<string, SourcePdfEntry>());
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [pages, setPages] = useState<PageItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -268,6 +283,16 @@ export const PdfStudioPage: React.FC = () => {
 
   useEffect(() => { void loadRecognitionSamples(); }, [loadRecognitionSamples]);
 
+  const getSourcePdf = async (documentId: string): Promise<PDFDocument> => {
+    const entry = sourcePdfs.current.get(documentId);
+    if (!entry) throw new Error('فایل اصلی یکی از صفحات در حافظه پیدا نشد؛ فایل PDF را دوباره اضافه کنید.');
+    if (!entry.document) {
+      // Parse the original only when an edit/export operation actually needs pdf-lib.
+      entry.document = await PDFDocument.load(await entry.file.arrayBuffer());
+    }
+    return entry.document;
+  };
+
   const loadFiles = useCallback(async (files: File[]) => {
     const acceptedFiles = files.filter((file) => {
       const type = (file.type || '').toLowerCase();
@@ -283,15 +308,16 @@ export const PdfStudioPage: React.FC = () => {
     try {
       for (const file of acceptedFiles) {
         if (file.size <= 0) throw new Error('فایل خالی است: ' + file.name);
-        const fileBytes = await file.arrayBuffer();
         const type = (file.type || '').toLowerCase();
         const isImage = type === 'image/png' || type === 'image/jpeg' || /\.(png|jpe?g)$/i.test(file.name);
-        let pdfSource: PDFDocument;
-        let previewBytes: Uint8Array;
+        let sourceFile = file;
+        let previewBytes: Uint8Array | null = null;
+        let previewUrl: string | null = null;
         let hasProtectedFeatures = false;
 
         if (isImage) {
-          pdfSource = await PDFDocument.create();
+          const fileBytes = await file.arrayBuffer();
+          const pdfSource = await PDFDocument.create();
           const image = type === 'image/png' || /\.png$/i.test(file.name)
             ? await pdfSource.embedPng(fileBytes)
             : await pdfSource.embedJpg(fileBytes);
@@ -303,57 +329,68 @@ export const PdfStudioPage: React.FC = () => {
           const page = pdfSource.addPage([width, height]);
           page.drawImage(image, { x: 0, y: 0, width, height });
           previewBytes = await pdfSource.save();
+          sourceFile = new File([toArrayBuffer(previewBytes)], safeName(file.name) + '.pdf', {
+            type: 'application/pdf',
+            lastModified: Date.now(),
+          });
         } else {
-          const pdfMarkers = new TextDecoder('latin1').decode(new Uint8Array(fileBytes));
-          hasProtectedFeatures = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i.test(pdfMarkers);
-          pdfSource = await PDFDocument.load(fileBytes);
-          previewBytes = new Uint8Array(fileBytes.slice(0));
+          hasProtectedFeatures = await containsProtectedPdfFeatures(file);
+          previewUrl = URL.createObjectURL(file);
         }
 
-        const previewDocument = await getDocument({ data: new Uint8Array(previewBytes.slice(0)) }).promise;
-        const id = 'pdf-' + crypto.randomUUID();
-        sourcePdfs.current.set(id, pdfSource);
-        const nextPages: PageItem[] = [];
-        for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1) {
-          const page = await previewDocument.getPage(pageNumber);
-          const viewport = page.getViewport({ scale: 0.22 });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.ceil(viewport.width));
-          canvas.height = Math.max(1, Math.ceil(viewport.height));
-          const context = canvas.getContext('2d');
-          if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحه وجود ندارد.');
-          await page.render({ canvasContext: context, viewport }).promise;
-          let pageText = '';
-          let pageFeatures: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
-          const unitViewport = page.getViewport({ scale: 1 });
-          const pageArea = unitViewport.width * unitViewport.height;
-          try {
-            const textContent = await page.getTextContent();
-            pageText = textContent.items.map((item: any) => typeof item.str === 'string' ? item.str : '').join(' ');
-            pageFeatures = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
-          } catch {
-            // Image-only or unusual pages fall back to the source filename; do not block import.
+        let previewDocument: any = null;
+        try {
+          previewDocument = previewBytes
+            ? await getDocument({ data: previewBytes }).promise
+            : await getDocument({ url: previewUrl! }).promise;
+          const id = 'pdf-' + crypto.randomUUID();
+          const nextPages: PageItem[] = [];
+          for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1) {
+            const page = await previewDocument.getPage(pageNumber);
+            const viewport = page.getViewport({ scale: 0.22 });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.ceil(viewport.width));
+            canvas.height = Math.max(1, Math.ceil(viewport.height));
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('امکان ساخت پیش‌نمایش صفحه وجود ندارد.');
+            await page.render({ canvasContext: context, viewport }).promise;
+            let pageText = '';
+            let pageFeatures: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
+            const unitViewport = page.getViewport({ scale: 1 });
+            const pageArea = unitViewport.width * unitViewport.height;
+            try {
+              const textContent = await page.getTextContent();
+              pageText = textContent.items.map((item: any) => typeof item.str === 'string' ? item.str : '').join(' ');
+              pageFeatures = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
+            } catch {
+              // Image-only or unusual pages fall back to the source filename; do not block import.
+            }
+            const recognized = pageFeatures.tokens.length ? recognizeDocumentPage(pageFeatures, recognitionSamples) : null;
+            nextPages.push({
+              id: id + '-page-' + pageNumber,
+              documentId: id,
+              pageIndex: pageNumber - 1,
+              thumbnail: canvas.toDataURL('image/jpeg', 0.72),
+              rotation: 0,
+              selected: false,
+              label: recognized && recognized.confidence >= 0.2
+                ? recognized.documentType
+                : suggestDocumentLabel(pageText, file.name, pageNumber),
+              features: pageFeatures,
+              pageArea,
+            });
+            canvas.width = 1;
+            canvas.height = 1;
+            page.cleanup();
           }
-          const recognized = pageFeatures.tokens.length ? recognizeDocumentPage(pageFeatures, recognitionSamples) : null;
-          nextPages.push({
-            id: id + '-page-' + pageNumber,
-            documentId: id,
-            pageIndex: pageNumber - 1,
-            thumbnail: canvas.toDataURL('image/jpeg', 0.72),
-            rotation: 0,
-            selected: false,
-            label: recognized && recognized.confidence >= 0.2
-              ? recognized.documentType
-              : suggestDocumentLabel(pageText, file.name, pageNumber),
-            features: pageFeatures,
-            pageArea,
-          });
-          canvas.width = 1;
-          canvas.height = 1;
+          sourcePdfs.current.set(id, { file: sourceFile });
+          setDocuments((previous) => [...previous, { id, file, pageCount: previewDocument.numPages, hasProtectedFeatures, convertedFromImage: isImage }]);
+          setPages((previous) => [...previous, ...nextPages]);
+          previewDocument.cleanup();
+        } finally {
+          if (previewDocument) await previewDocument.destroy().catch(() => undefined);
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
         }
-        setDocuments((previous) => [...previous, { id, file, pageCount: previewDocument.numPages, hasProtectedFeatures, convertedFromImage: isImage }]);
-        setPages((previous) => [...previous, ...nextPages]);
-        await previewDocument.destroy();
       }
       setStatus(acceptedFiles.length + ' فایل PDF یا تصویر به محیط کار اضافه شد؛ پیشنهاد نام فقط از متن قابل انتخاب PDF استفاده می‌کند و OCR انجام نمی‌شود.');
     } catch (reason) {
@@ -362,6 +399,7 @@ export const PdfStudioPage: React.FC = () => {
       setBusy(false);
     }
   }, [recognitionSamples]);
+
 
   const incomingTransferId = searchParams.get('fileTransfer');
   useEffect(() => {
@@ -446,8 +484,7 @@ export const PdfStudioPage: React.FC = () => {
     if (!items.length) throw new Error('برای خروجی هیچ صفحه‌ای باقی نمانده است.');
     const output = await PDFDocument.create();
     for (const item of items) {
-      const source = sourcePdfs.current.get(item.documentId);
-      if (!source) throw new Error('فایل اصلی یکی از صفحات در حافظه پیدا نشد؛ فایل PDF را دوباره اضافه کنید.');
+      const source = await getSourcePdf(item.documentId);
       const [copied] = await output.copyPages(source, [item.pageIndex]);
       if (item.rotation) copied.setRotation(degrees((copied.getRotation().angle + item.rotation) % 360));
       output.addPage(copied);
@@ -529,14 +566,16 @@ export const PdfStudioPage: React.FC = () => {
     if (!items.length) throw new Error('صفحه‌ای برای فشرده‌سازی انتخاب نشده است.');
     const output = await PDFDocument.create();
     const previewDocuments = new Map<string, any>();
+    const previewUrls = new Map<string, string>();
     let preservedPages = 0;
     let rasterizedPages = 0;
     try {
       for (const item of items) {
-        const source = sourcePdfs.current.get(item.documentId);
-        if (!source) throw new Error('منبع یکی از صفحات در حافظه پیدا نشد.');
+        const entry = sourcePdfs.current.get(item.documentId);
+        if (!entry) throw new Error('منبع یکی از صفحات در حافظه پیدا نشد.');
         const keepText = preserveDocumentIds.has(item.documentId) || settings.mode === 'preserve' || (settings.mode === 'smart' && shouldPreservePageText(item));
         if (keepText) {
+          const source = await getSourcePdf(item.documentId);
           const [copied] = await output.copyPages(source, [item.pageIndex]);
           if (item.rotation) copied.setRotation(degrees((copied.getRotation().angle + item.rotation) % 360));
           output.addPage(copied);
@@ -546,8 +585,9 @@ export const PdfStudioPage: React.FC = () => {
 
         let preview = previewDocuments.get(item.documentId);
         if (!preview) {
-          const sourceBytes = await source.save();
-          preview = await getDocument({ data: new Uint8Array(sourceBytes.slice(0)) }).promise;
+          const previewUrl = URL.createObjectURL(entry.file);
+          previewUrls.set(item.documentId, previewUrl);
+          preview = await getDocument({ url: previewUrl }).promise;
           previewDocuments.set(item.documentId, preview);
         }
         const sourcePage = await preview.getPage(item.pageIndex + 1);
@@ -556,6 +596,7 @@ export const PdfStudioPage: React.FC = () => {
         const targetPage = output.addPage([rendered.width, rendered.height]);
         targetPage.drawImage(embedded, { x: 0, y: 0, width: rendered.width, height: rendered.height });
         rasterizedPages += 1;
+        sourcePage.cleanup();
       }
       const bytes = await output.save({ useObjectStreams: true });
       return {
@@ -565,8 +606,10 @@ export const PdfStudioPage: React.FC = () => {
       };
     } finally {
       await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
+      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
     }
   };
+
 
   const compressPagesToTarget = async (items: PageItem[], targetBytes: number) => {
     const attempts = [
@@ -613,6 +656,7 @@ export const PdfStudioPage: React.FC = () => {
       const grouped = new Map<string, PageItem[]>();
       for (const item of rasterPages) grouped.set(item.documentId, [...(grouped.get(item.documentId) || []), item]);
       const previewDocuments = new Map<string, any>();
+      const previewUrls = new Map<string, string>();
       let preservedBytes = 0;
       for (const document of documents) {
         const items = compressionItems.filter((item) => item.documentId === document.id);
@@ -628,8 +672,9 @@ export const PdfStudioPage: React.FC = () => {
         for (const [documentId, items] of grouped) {
           const source = sourcePdfs.current.get(documentId);
           if (!source) continue;
-          const sourceBytes = await source.save();
-          const preview = await getDocument({ data: new Uint8Array(sourceBytes.slice(0)) }).promise;
+          const previewUrl = URL.createObjectURL(source.file);
+          previewUrls.set(documentId, previewUrl);
+          const preview = await getDocument({ url: previewUrl }).promise;
           previewDocuments.set(documentId, preview);
           const sampleIndices = [...new Set([0, Math.floor((items.length - 1) / 2), items.length - 1])];
           for (const index of sampleIndices) {
@@ -641,6 +686,7 @@ export const PdfStudioPage: React.FC = () => {
         }
       } finally {
         await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
+      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
       }
       const imageEstimate = estimateJpegBytesFromSamples(samples, pageAreas, rasterPages.length * 18_000);
       const overhead = compressionItems.length * 14_000;
@@ -687,11 +733,22 @@ export const PdfStudioPage: React.FC = () => {
     setBusy(true);
     setError('');
     try {
-      const originalBytes = await createPdfBytes(compressionItems);
+      // Estimate selected source size by page ratio instead of constructing a full duplicate PDF.
+      const selectedPageCounts = new Map<string, number>();
+      for (const item of compressionItems) {
+        selectedPageCounts.set(item.documentId, (selectedPageCounts.get(item.documentId) || 0) + 1);
+      }
+      const originalBytes = documents.reduce((total, document) => {
+        const selectedCount = selectedPageCounts.get(document.id) || 0;
+        if (!selectedCount) return total;
+        return total + (selectedCount >= document.pageCount
+          ? document.file.size
+          : Math.ceil(document.file.size * selectedCount / Math.max(1, document.pageCount)));
+      }, 0);
       let candidate = await compressDocumentPages(compressionItems, compressionSettings, pagePreservationIds);
       let compressionMode = compressionSettings.mode;
 
-      if (candidate.blob.size >= originalBytes.byteLength && compressionSettings.mode === 'smart') {
+      if (candidate.blob.size >= originalBytes && compressionSettings.mode === 'smart') {
         const confirmed = window.confirm(
           'حالت هوشمند حجم این PDF را کاهش نداد؛ احتمالاً صفحات اسکن‌شده دارای لایه متن هستند. برای کاهش بیشتر می‌توان صفحات غیرمحافظت‌شده را به تصویر تبدیل کرد، اما متن آن صفحات دیگر قابل جست‌وجو یا انتخاب نخواهد بود. فایل اصلی دست‌نخورده می‌ماند. ادامه می‌دهید؟',
         );
@@ -702,7 +759,7 @@ export const PdfStudioPage: React.FC = () => {
         compressionMode = 'raster';
       }
 
-      if (compressionMode === 'raster' && candidate.blob.size >= originalBytes.byteLength) {
+      if (compressionMode === 'raster' && candidate.blob.size >= originalBytes) {
         const rasterAttempts = [
           { dpi: compressionSettings.dpi, quality: compressionSettings.quality },
           { dpi: Math.min(compressionSettings.dpi, 180), quality: Math.min(compressionSettings.quality, 0.82) },
@@ -723,11 +780,11 @@ export const PdfStudioPage: React.FC = () => {
             ...attempt,
           }, pagePreservationIds);
           if (next.blob.size < candidate.blob.size) candidate = next;
-          if (candidate.blob.size < originalBytes.byteLength) break;
+          if (candidate.blob.size < originalBytes) break;
         }
       }
 
-      if (candidate.blob.size >= originalBytes.byteLength) {
+      if (candidate.blob.size >= originalBytes) {
         const actualSize = formatSize(candidate.blob.size);
         if (compressionSettings.mode === 'preserve') {
           setStatus('حالت حفظ کامل متن، حجم فایل را کاهش نداد. برای کاهش واقعی حجم، حالت هوشمند یا تصویری را انتخاب کنید.');
@@ -738,14 +795,14 @@ export const PdfStudioPage: React.FC = () => {
         return;
       }
 
-      const savedPercent = Math.max(0, Math.round((1 - candidate.blob.size / originalBytes.byteLength) * 100));
+      const savedPercent = Math.max(0, Math.round((1 - candidate.blob.size / originalBytes) * 100));
       const profileName = compressionProfileName.trim() || 'تنظیمات فعلی';
       const outputName = 'PDF-Studio-' + safeName(profileName) + '-compressed.pdf';
       queueOutputs([{
         blob: candidate.blob,
         name: outputName,
-        description: 'فشرده‌سازی با پروفایل «' + profileName + '» · از ' +
-          formatSize(originalBytes.byteLength) + ' به ' + formatSize(candidate.blob.size) +
+        description: 'فشرده‌سازی با پروفایل «' + profileName + '» · حجم مبنای تقریبی ' +
+          formatSize(originalBytes) + ' و خروجی ' + formatSize(candidate.blob.size) +
           ' (کاهش ' + savedPercent + '٪) · صفحات حفظشده: ' + candidate.preservedPages +
           ' · صفحات تصویری: ' + candidate.rasterizedPages +
           (pagePreservationIds.size ? ' · صفحات دارای ساختار محافظت‌شده برداری نگه داشته شدند.' : '') +
@@ -914,8 +971,7 @@ export const PdfStudioPage: React.FC = () => {
       const grouped = new Map<string, PageItem[]>();
       for (const item of targets) grouped.set(item.documentId, [...(grouped.get(item.documentId) || []), item]);
       for (const [documentId, items] of grouped) {
-        const original = sourcePdfs.current.get(documentId);
-        if (!original) continue;
+        const original = await getSourcePdf(documentId);
         const source = await PDFDocument.load(await original.save());
         const png = await source.embedPng(imageBytes);
         for (const item of items) {
@@ -951,8 +1007,7 @@ export const PdfStudioPage: React.FC = () => {
       const groups = new Map<string, PageItem[]>();
       for (const item of targets) groups.set(item.documentId, [...(groups.get(item.documentId) || []), item]);
       for (const [documentId, items] of groups) {
-        const original = sourcePdfs.current.get(documentId);
-        if (!original) continue;
+        const original = await getSourcePdf(documentId);
         const source = await PDFDocument.load(await original.save());
         const image = file.type === 'image/png' ? await source.embedPng(bytes) : await source.embedJpg(bytes);
         for (const item of items) {
@@ -1189,6 +1244,7 @@ export const PdfStudioPage: React.FC = () => {
     setError('');
     let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
     const previewDocuments = new Map<string, any>();
+    const previewUrls = new Map<string, string>();
     let matched = 0;
     try {
       const nextPages: PageItem[] = [];
@@ -1204,8 +1260,9 @@ export const PdfStudioPage: React.FC = () => {
           if (source) {
             let preview = previewDocuments.get(pageItem.documentId);
             if (!preview) {
-              const bytes = await source.save();
-              preview = await getDocument({ data: new Uint8Array(bytes.slice(0)) }).promise;
+              const previewUrl = URL.createObjectURL(source.file);
+              previewUrls.set(pageItem.documentId, previewUrl);
+              preview = await getDocument({ url: previewUrl }).promise;
               previewDocuments.set(pageItem.documentId, preview);
             }
             setRecognitionProgress('خواندن متن اسکن صفحه ' + (index + 1) + ' از ' + pages.length + '…');
@@ -1248,6 +1305,7 @@ export const PdfStudioPage: React.FC = () => {
     } finally {
       await worker?.terminate();
       await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
+      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
       setBusy(false);
       setRecognitionProgress('');
     }
