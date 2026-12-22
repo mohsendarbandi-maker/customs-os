@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --no-save playwright@1.55.0
+          npm install --no-save playwright@1.57.0
           npx playwright install chromium
           npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/customs-os-preview.log 2>&1 &
           preview_pid=$!
@@ -810,9 +810,9 @@ jobs:
             use: { browserName: 'chromium', headless: true },
           };
           EOF
-          mkdir -p artifacts/mobile-viewport-matrix
-          cat > live-runtime-smoke.spec.mjs <<'EOF'
-          import { test, expect } from 'playwright/test';
+          mkdir -p artifacts/mobile-viewport-matrix e2e
+          cat > e2e/live-runtime-smoke.pw.ts <<'EOF'
+          import { test, expect } from '@playwright/test';
 
           const smokeToken = `${process.env.GITHUB_SHA || 'local'}-${process.env.GITHUB_RUN_ID || Date.now()}`;
           for (const baseURL of [
