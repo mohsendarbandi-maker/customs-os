@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const pageSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/PdfStudioPage.tsx'), 'utf8');
+const apiSource = fs.readFileSync(path.resolve(__dirname, '../worker/pdf-recognition-api.ts'), 'utf8');
+
+describe('PDF Studio recognition sample D1 integration', () => {
+  it('uses the authenticated D1 API instead of Supabase for recognition samples', () => {
+    expect(pageSource).toContain("fetch('/api/pdf-recognition/samples'");
+    expect(pageSource).toContain("'/api/pdf-recognition/samples/' + encodeURIComponent(sample.id)");
+    expect(pageSource).not.toContain(".from('pdf_document_recognition_samples')");
+    expect(pageSource).toContain("anonymizeDocumentPageFeatures");
+  });
+
+  it('only submits anonymized local features, field maps and masking terms — never PDF bytes or names', () => {
+    expect(pageSource).toContain('features: { version: 1, featureSource:');
+    expect(pageSource).toContain('pages: anonymizedPages');
+    expect(pageSource).toContain('fieldMappings: sampleFieldMappings.map');
+    expect(pageSource).toContain('maskingApplied: true, maskTerms');
+    expect(pageSource).not.toContain('sampleFile.arrayBuffer(), sampleHash');
+    expect(apiSource).toContain("const sourceFilename = 'sample-anonymized.'");
+    expect(apiSource).toContain("const sampleName = 'نمونه ناشناس · '");
+  });
+
+  it('offers the 13 required document types and a per-type field/page/area mapping editor', () => {
+    for (const type of [
+      'bill_of_lading', 'proforma_invoice', 'commercial_invoice', 'packing_list',
+      'customs_clearance', 'warehouse_receipt', 'registration_order_permit',
+      'certificate_of_origin', 'inspection_certificate', 'insurance_policy',
+      'sata', 'technical_catalog', 'power_of_attorney',
+    ]) expect(pageSource).toContain("value:'" + type + "'");
+    expect(pageSource).toContain('sampleMapPage');
+    expect(pageSource).toContain('sampleMapX');
+    expect(pageSource).toContain('sampleMapY');
+    expect(pageSource).toContain('sampleMapWidth');
+    expect(pageSource).toContain('sampleMapHeight');
+    expect(pageSource).toContain('افزودن نقشه فیلد');
+  });
+
+  it('shows per-type sample/mapping coverage and actual provider usage by document', () => {
+    expect(pageSource).toContain('پوشش آموزش به تفکیک نوع سند');
+    expect(pageSource).toContain('recognitionProviderUsage.map');
+    expect(apiSource).toContain('FROM declaration_field_evidence WHERE organization_id=?');
+  });
+
+  it('soft-deletes the sample through D1 and preserves the stored record', () => {
+    expect(pageSource).toContain("method: 'DELETE', credentials: 'same-origin'");
+    expect(apiSource).toContain('SET deleted_at=?, updated_at=?');
+    expect(apiSource).not.toContain('DELETE FROM pdf_document_recognition_samples');
+  });
+});
