@@ -808,8 +808,7 @@ export const PdfStudioPage: React.FC = () => {
       const grouped = new Map<string, PageItem[]>();
       for (const item of rasterPages) grouped.set(item.documentId, [...(grouped.get(item.documentId) || []), item]);
       const previewDocuments = new Map<string, any>();
-      const previewUrls = new Map<string, string>();
-      let preservedBytes = 0;
+        let preservedBytes = 0;
       for (const document of documents) {
         const items = compressionItems.filter((item) => item.documentId === document.id);
         if (!items.length) continue;
@@ -1452,7 +1451,6 @@ export const PdfStudioPage: React.FC = () => {
     } finally {
       await worker?.terminate();
       await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
-      for (const url of previewUrls.values()) URL.revokeObjectURL(url);
       setBusy(false);
       setRecognitionProgress('');
     }
