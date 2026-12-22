@@ -181,7 +181,7 @@ const extractAll=async()=>{
    const conflicts=new Set<string>();
    const summaries:string[]=[];
    let pdfPageCount=1;
-   const mergePage=(data:Record<string,string>|null|undefined,answer:string,pageNumber=1,sourcePages?:Record<string,number>|null)=>{
+   const mergePage=(data:Record<string,string>|null|undefined,answer:string,pageNumber=1,sourcePages?:Record<string,number>|null,pageRangeEnd=pageNumber)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
      if(!fields.some(([field])=>field===key))continue;
@@ -196,7 +196,7 @@ const extractAll=async()=>{
        page:validPage,
        sourceText:answer.trim().slice(0,3500),
        exactPage:Number.isInteger(sourcePage)&&sourcePage>=1&&sourcePage<=pdfPageCount,
-       pageRange:pageNumber>1?String(pageNumber)+' تا '+String(Math.min(pdfPageCount,pageNumber+5)):String(pageNumber)+' تا '+String(Math.min(pdfPageCount,pageNumber+5)),
+       pageRange:String(pageNumber)+' تا '+String(Math.min(pdfPageCount,pageRangeEnd)),
       };
      }
     }
@@ -225,7 +225,7 @@ const extractAll=async()=>{
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · '+String(d.document_type||'سند')+' · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'},documentSchema,documentGuidance);
-       mergePage(response.data,response.answer||'',pageBatch[0].page_number,response.source_pages);
+       mergePage(response.data,response.answer||'',pageBatch[0].page_number,response.source_pages,pageBatch[pageBatch.length-1].page_number);
        pageBatch.length=0;
       }
      }
