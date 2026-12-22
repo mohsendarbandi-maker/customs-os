@@ -11,7 +11,7 @@ describe('stage 1 bill-of-lading opt-in integration', () => {
     expect(source).toContain("params.get('flag')");
     expect(source).toContain("requestedFlag==='bol-autolabel'");
     expect(source).not.toContain('VITE_FEATURE_SHIPMENT_BILL_OF_LADING_AUTOLABEL');
-    expect(source).toContain('BILL_OF_LADING_AUTOLABEL_ENABLED&&isCloudflareD1AuthHost()');
+    expect(source).toContain('isBillOfLadingFlagOwner&&ownerRuntimeBillOfLadingEnabled');
   });
 
   it('runs AI extraction after the file is selected through the bill-of-lading selector', () => {
