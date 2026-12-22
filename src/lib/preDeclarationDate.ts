@@ -42,8 +42,15 @@ export function normalizePreDeclarationDate(input: unknown): PreDeclarationDateR
     return { value: converted, raw, valid: Boolean(converted) };
   }
 
-  // Dotted or slashed Gregorian day-first dates: 31.07.2026 / 31/07/2026.
-  const dayFirst = value.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+  // Gregorian year-first dates with slash or dot separators: 2026/07/31.
+  const yearFirst = value.match(/^(\d{4})[./](\d{1,2})[./](\d{1,2})$/);
+  if (yearFirst && Number(yearFirst[1]) >= 1700) {
+    const converted = gregorianToJalali(Number(yearFirst[1]), Number(yearFirst[2]), Number(yearFirst[3]));
+    return { value: converted, raw, valid: Boolean(converted) };
+  }
+
+  // Dotted, slashed or hyphenated Gregorian day-first dates: 31.07.2026 / 31/07/2026.
+  const dayFirst = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
   if (dayFirst) {
     const converted = gregorianToJalali(Number(dayFirst[3]), Number(dayFirst[2]), Number(dayFirst[1]));
     return { value: converted, raw, valid: Boolean(converted) };
