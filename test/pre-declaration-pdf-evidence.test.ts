@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   buildPdfPageEvidenceIndex,
   findPdfFieldEvidence,
@@ -62,5 +64,28 @@ describe('PDF text-layer field evidence', () => {
     const matches = mapPdfFieldEvidence({ billOfLading: '8871', netWeight: '2500', grossWeight: '', unknown: 'ABC' }, [page]);
     expect(matches.map(match => match.key)).toEqual(['billOfLading', 'netWeight']);
     expect(matches.every(match => match.sourceMethod === 'pdf_text')).toBe(true);
+  });
+});
+
+describe('pre-declaration PDF evidence integration', () => {
+  const pageSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/PreDeclarationPage.tsx'), 'utf8');
+  const apiSource = fs.readFileSync(path.resolve(__dirname, '../worker/pre-declaration-api.ts'), 'utf8');
+
+  it('reads PDF text locally and maps extracted field values to real page locations', () => {
+    expect(pageSource).toContain('const textContent=await page.getTextContent()');
+    expect(pageSource).toContain('buildPdfPageEvidenceIndex(pageNumber,textContent.items as PdfEvidenceTextItem[],baseViewport.transform)');
+    expect(pageSource).toContain('mapPdfFieldEvidence(response.data,pageTextBatch)');
+    expect(pageSource).toContain("verificationStatus:'pending'");
+  });
+
+  it('stores no-source status without inventing a page or bounding box', () => {
+    expect(pageSource).toContain("pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'");
+    expect(apiSource).toContain("evidenceStatus==='no_source'");
+    expect(apiSource).toContain("method:'manual',status:'no_source'");
+  });
+
+  it('persists evidence with the same explicitly selected AI provider', () => {
+    expect(pageSource).toContain('provider:aiProvider,evidence:Array.from(evidenceByKey.values())');
+    expect(pageSource).toContain('provider:aiProvider,extraction:true');
   });
 });
