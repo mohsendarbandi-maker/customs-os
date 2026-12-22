@@ -60,7 +60,7 @@ const sanitizeFeatures = (value: unknown, terms: string[]): Record<string, unkno
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const root = value as Record<string, unknown>;
   if (root.version !== 1 || !Array.isArray(root.pages) || root.pages.length < 1 || root.pages.length > 100) return null;
-  const normalizedTerms = terms.flatMap(term => normalizeTerm(term).split(/\\s+/u)).filter(Boolean);
+  const normalizedTerms = terms.flatMap(term => normalizeTerm(term).split(/\s+/u)).filter(Boolean);
   const masked = (token: unknown) => {
     if (typeof token !== 'string') return true;
     const normalized = normalizeTerm(token);
