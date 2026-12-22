@@ -148,7 +148,7 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
    const f=item as Record<string,unknown>,key=normalize(f.key,120),value=normalize(f.value,4000);
    if(!key||!value)continue;
    statements.push(db.prepare('DELETE FROM shipment_document_extractions WHERE organization_id=? AND shipment_id=? AND document_id=? AND field_key=?').bind(profile.organization_id,shipmentId,documentId,key));
-   statements.push(db.prepare('INSERT INTO shipment_document_extractions (id,organization_id,shipment_id,document_id,field_key,field_label,extracted_value,source_text,confidence,page_number,extraction_method,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,shipmentId,documentId,key,normalize(f.label,120)||key,value,normalize(f.sourceText,4000),typeof f.confidence==='number'?f.confidence:null,Number.isSafeInteger(f.page)?f.page:1,normalize(f.method,80)||'local-pdf-ocr',now,now));
+   statements.push(db.prepare('INSERT INTO shipment_document_extractions (id,organization_id,shipment_id,document_id,field_key,field_label,extracted_value,source_text,confidence,page_number,extraction_method,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,shipmentId,documentId,key,normalize(f.label,120)||key,value,normalize(f.sourceText,4000),typeof f.confidence==='number'?f.confidence:null,Number.isSafeInteger(f.page)&&Number(f.page)>0?Number(f.page):null,normalize(f.method,80)||'local-pdf-ocr',now,now));
   }
  }
  if(statements.length)await db.batch(statements);
