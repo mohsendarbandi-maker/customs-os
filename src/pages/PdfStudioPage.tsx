@@ -2009,11 +2009,53 @@ export const PdfStudioPage: React.FC = () => {
                 </div>
                 <div className="space-y-2">
                   <label className="block text-xs font-bold">نوع سندی که این نمونه نشان می‌دهد</label>
-                  <input value={sampleDocumentType} onChange={(event) => setSampleDocumentType(event.target.value)} placeholder="مثلاً قبض انبار پشت" className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
-                  <label className="block text-xs font-bold">نام قابل نمایش نمونه (اختیاری)</label>
-                  <input value={sampleDisplayName} onChange={(event) => setSampleDisplayName(event.target.value)} placeholder="مثلاً قبض انبار شرکت الف" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
+                  <select value={sampleDocumentType} onChange={(event) => {
+                    const nextType = event.target.value;
+                    const nextFields = RECOGNITION_DOC_TYPES.find(item => item.value === nextType)?.fields || [];
+                    setSampleDocumentType(nextType);
+                    setSampleMapField(nextFields[0] || '');
+                    setSampleFieldMappings([]);
+                  }} className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm">
+                    {RECOGNITION_DOC_TYPES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </select>
+                  <label className="block text-xs font-bold">اطلاعاتی که باید حتماً پوشانده شوند</label>
+                  <input value={sampleMaskTerms} onChange={(event) => setSampleMaskTerms(event.target.value)} placeholder="نام شخص، شرکت، مبلغ یا شناسه اختصاصی را با ویرگول جدا کن" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
+                  <p className="text-[10px] leading-5 text-emerald-600">پوشاندن اجباری است؛ اعداد چندرقمی، تلفن، ایمیل و تاریخ‌ها نیز خودکار حذف می‌شوند. نام فایل اصلی و نام دلخواه نمونه ذخیره نمی‌شود.</p>
                 </div>
               </div>
+              <section className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                <div className="font-bold text-xs">اتصال فیلد به صفحه و محل آن در نمونه</div>
+                <p className="mt-1 text-[10px] leading-5 text-[var(--muted)]">صفحه را انتخاب کن و محدوده فیلد را به درصدی از عرض و ارتفاع صفحه وارد کن. مبدأ مختصات گوشه بالا-چپ است؛ هر نقشه فقط برای همین نوع سند استفاده می‌شود.</p>
+                <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3">
+                  <label className="text-[10px]">فیلد
+                    <select value={sampleMapField} onChange={event => setSampleMapField(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs">
+                      {recognitionFieldOptions.map(key => <option key={key} value={key}>{RECOGNITION_FIELD_LABELS[key] || key}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-[10px]">شماره صفحه
+                    <input type="number" min="1" max="100" value={sampleMapPage} onChange={event => setSampleMapPage(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
+                  </label>
+                  <label className="text-[10px]">X از چپ (%)
+                    <input type="number" min="0" max="100" step="0.1" value={sampleMapX} onChange={event => setSampleMapX(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
+                  </label>
+                  <label className="text-[10px]">Y از بالا (%)
+                    <input type="number" min="0" max="100" step="0.1" value={sampleMapY} onChange={event => setSampleMapY(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
+                  </label>
+                  <label className="text-[10px]">عرض (%)
+                    <input type="number" min="0.1" max="100" step="0.1" value={sampleMapWidth} onChange={event => setSampleMapWidth(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
+                  </label>
+                  <label className="text-[10px]">ارتفاع (%)
+                    <input type="number" min="0.1" max="100" step="0.1" value={sampleMapHeight} onChange={event => setSampleMapHeight(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
+                  </label>
+                </div>
+                <button type="button" onClick={addSampleFieldMapping} disabled={!sampleFile || trainingBusy} className="mt-3 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">افزودن نقشه فیلد</button>
+                {sampleFieldMappings.length>0&&<div className="mt-3 space-y-1">
+                  {sampleFieldMappings.map(mapping=><div key={mapping.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-[10px]">
+                    <span>{RECOGNITION_FIELD_LABELS[mapping.field_key]||mapping.field_key} · صفحه {mapping.page_number} · X {Math.round(mapping.x*100)}% / Y {Math.round(mapping.y*100)}% · {Math.round(mapping.width*100)}×{Math.round(mapping.height*100)}%</span>
+                    <button type="button" onClick={()=>setSampleFieldMappings(previous=>previous.filter(item=>item.id!==mapping.id))} className="rounded-md border border-red-500/30 px-2 py-1 text-red-500">حذف نقشه</button>
+                  </div>)}
+                </div>}
+              </section>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => void analyzeAndSaveSample()} disabled={!sampleFile || trainingBusy || busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white disabled:opacity-40">
                   {trainingBusy ? <Loader2 className="animate-spin" size={15}/> : <Sparkles size={15}/>}
@@ -2042,8 +2084,8 @@ export const PdfStudioPage: React.FC = () => {
                     <div key={sample.id} className="flex items-center gap-2 rounded-xl border border-[var(--border)] p-3">
                       <FileText size={18} className="shrink-0 text-blue-400"/>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-bold">{sample.document_type}</div>
-                        <div className="mt-1 truncate text-[10px] text-[var(--muted)]">{sample.sample_name} · {sample.page_count} صفحه · {sample.source_filename}</div>
+                        <div className="truncate text-xs font-bold">{RECOGNITION_DOC_TYPES.find(item=>item.value===sample.document_type)?.label||sample.document_type}</div>
+                        <div className="mt-1 truncate text-[10px] text-[var(--muted)]">{sample.sample_name} · {sample.page_count} صفحه · {(sample.field_mappings||[]).length} نقشه فیلد · {sample.masking_applied?'ناشناس‌سازی‌شده':'نمونه قدیمی، وضعیت پوشاندن نامشخص'}</div>
                       </div>
                       <button type="button" onClick={() => void deleteRecognitionSample(sample)} disabled={recognitionLoading || trainingBusy} className="rounded-lg border border-red-500/30 px-2 py-2 text-[10px] text-red-400">حذف</button>
                     </div>
@@ -2052,6 +2094,28 @@ export const PdfStudioPage: React.FC = () => {
               ) : (
                 <p className="py-6 text-center text-xs text-[var(--muted)]">هنوز نمونه‌ای ذخیره نشده است. با یک نمونه از قبض انبار، اظهارنامه یا مانیفست شروع کن.</p>
               )}
+              <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                <div className="text-xs font-bold">پوشش آموزش به تفکیک نوع سند</div>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                  {RECOGNITION_DOC_TYPES.map(type=>{
+                    const samplesForType=recognitionSamples.filter(sample=>sample.document_type===type.value);
+                    const mappedFields=new Set(samplesForType.flatMap(sample=>(sample.field_mappings||[]).map(mapping=>mapping.field_key)));
+                    return <div key={type.value} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 text-[10px]">
+                      <div className="font-bold">{type.label}</div>
+                      <div className="mt-1 text-[var(--muted)]">{samplesForType.length} نمونه · {mappedFields.size} فیلد پوشش‌داده‌شده از {type.fields.length}</div>
+                    </div>;
+                  })}
+                </div>
+              </div>
+              {recognitionProviderUsage.length>0&&<div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                <div className="text-xs font-bold">ارائه‌دهنده استفاده‌شده برای اسناد</div>
+                <p className="mt-1 text-[10px] text-[var(--muted)]">این اطلاعات فقط از سوابق استخراج ثبت‌شده خوانده می‌شود و ارائه‌دهنده را تغییر نمی‌دهد.</p>
+                <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                  {recognitionProviderUsage.map((usage,index)=><div key={usage.document_id+'-'+usage.provider+'-'+index} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-[10px]">
+                    سند {usage.document_id.slice(0,12)}… · <b>{usage.provider}</b> · {usage.evidence_fields} فیلد
+                  </div>)}
+                </div>
+              </div>}
             </section>
 
             <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
