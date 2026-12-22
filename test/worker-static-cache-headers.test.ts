@@ -22,7 +22,11 @@ describe('static asset cache headers', () => {
     expect(worker).toContain('const assetBase = new URL(request.url)');
     expect(worker).toContain("url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir'");
     expect(worker).toContain("assetBase.hostname = 'darbandicommercial.ir'");
-    expect(worker).toContain('const assetRequest = new Request(assetBase, request)');
+    expect(worker).toContain("url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir'");
+    expect(worker).toContain('const assetHeaders = new Headers(request.headers)');
+    expect(worker).toContain("assetHeaders.delete('host')");
+    expect(worker).toContain('assetRequest = new Request(assetBase.toString()');
+    expect(worker).toContain('headers: assetHeaders');
     expect(worker).not.toContain("assetBase.hostname = 'customs.mohsen-darbandi.workers.dev'");
   });
 
