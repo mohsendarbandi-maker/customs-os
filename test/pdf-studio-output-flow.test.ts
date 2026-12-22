@@ -21,11 +21,18 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).not.toContain('pdf.worker.min.mjs?worker');
   });
 
-  it('reduces per-page thumbnail memory for large and high-page-count PDFs without dropping pages', () => {
-    expect(source).toContain('file.size >= 64 * 1024 * 1024 || previewDocument.numPages > 300');
-    expect(source).toContain('file.size >= 20 * 1024 * 1024 || previewDocument.numPages > 100');
-    expect(source).toContain('thumbnail: canvas.toDataURL');
-    expect(source).toContain('for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1)');
+  it('bounds mobile PDF preview memory to a 24-page window and revokes off-screen thumbnails', () => {
+    expect(source).toContain('const PAGE_PREVIEW_WINDOW_SIZE = 24');
+    expect(source).toContain('const visiblePages = useMemo(');
+    expect(source).toContain('thumbnailUrls = useRef(new Map<string, string>())');
+    expect(source).toContain('canvas.toBlob(resolve, \'image/jpeg\', 0.55)');
+    expect(source).toContain('URL.revokeObjectURL(url)');
+    expect(source).toContain('previewDocument.destroy()');
+    const importWorkflow = source.slice(source.indexOf('const loadFiles'), source.indexOf('const incomingTransferId'));
+    expect(importWorkflow).toContain('for (let pageNumber = 1; pageNumber <= previewDocument.numPages; pageNumber += 1)');
+    expect(importWorkflow).not.toContain('page.render(');
+    expect(importWorkflow).not.toContain('canvas.toDataURL(');
+    expect(importWorkflow).toContain('page.cleanup()');
   });
 
   it('stages outputs and triggers a browser download only from the explicit download handler', () => {
