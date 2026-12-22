@@ -5,6 +5,7 @@ import { handleWebRtcIceD1Api } from './webrtc-ice-api';
 import { brokerEnrollmentPage, handleBrokerEnrollmentApi } from './broker-enrollment-api';
 import { handleShipmentsApi } from './shipments-api';
 import { handlePreDeclarationApi } from './pre-declaration-api';
+import { handlePdfRecognitionApi } from './pdf-recognition-api';
 import { handleRemindersApi } from './reminders-api';
 import { handleMaritimeReadApi } from './maritime-read-api';
 import { handleSyncVesselAisV2 } from './sync-vessel-ais-api';
@@ -374,6 +375,19 @@ export default {
       } catch (error) {
         console.error('[Pre-declaration D1 API] request failed:', error instanceof Error ? error.message : String(error));
         return json({ ok: false, error: 'PRE_DECLARATION_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    if (url.pathname === '/api/pdf-recognition' || url.pathname.startsWith('/api/pdf-recognition/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'PDF_RECOGNITION_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile || !profile.is_active) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handlePdfRecognitionApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[PDF recognition D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'PDF_RECOGNITION_API_UNAVAILABLE' }, 503);
       }
     }
 
