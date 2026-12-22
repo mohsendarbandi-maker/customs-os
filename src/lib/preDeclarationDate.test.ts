@@ -10,6 +10,8 @@ describe('pre-declaration date normalization', () => {
 
   it('converts ISO Gregorian dates without shifting the calendar day', () => {
     expect(normalizePreDeclarationDate('2026-07-31').value).toBe('1405/05/09');
+    expect(normalizePreDeclarationDate('2026/07/31').value).toBe('1405/05/09');
+    expect(normalizePreDeclarationDate('31-07-2026').value).toBe('1405/05/09');
     expect(normalizePreDeclarationDate('2026-07-31T00:00:00.000Z').value).toBe('1405/05/09');
   });
 
