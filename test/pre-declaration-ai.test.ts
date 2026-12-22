@@ -10,6 +10,7 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain("useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare')");
     expect(page).toContain('provider:aiProvider');
     expect(page).toContain('formSchema:activeExtractionSchema');
+    expect(page).toContain("filter(field=>field.stage==='pre_declaration')");
     expect(page).toContain('استخراج هوشمند قبض انبار');
   });
 
