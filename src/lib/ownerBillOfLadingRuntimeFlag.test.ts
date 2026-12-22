@@ -37,4 +37,14 @@ describe('owner-scoped bill-of-lading runtime flag', () => {
     expect(readOwnerBillOfLadingFlag(local, '')).toBe(false);
     expect(local.getItem(ownerBillOfLadingFlagKey(''))).toBeNull();
   });
+
+  it('fails closed when browser storage is unavailable', () => {
+    const blocked = {
+      getItem: () => { throw new Error('Storage unavailable'); },
+      setItem: () => { throw new Error('Storage unavailable'); },
+      removeItem: () => { throw new Error('Storage unavailable'); },
+    };
+    expect(readOwnerBillOfLadingFlag(blocked, 'owner-a')).toBe(false);
+    expect(() => writeOwnerBillOfLadingFlag(blocked, 'owner-a', true)).not.toThrow();
+  });
 });
