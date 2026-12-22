@@ -144,8 +144,8 @@ export const handlePdfRecognitionApi = async (
         || !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 100
         || !features || features.pages.length !== pageCount) return fail('INVALID_SAMPLE_INPUT', 422);
       const existing = await db.prepare(
-        'SELECT id FROM pdf_document_recognition_samples WHERE organization_id=? AND sample_hash=? AND deleted_at IS NULL LIMIT 1',
-      ).bind(profile.organization_id, sampleHash).first<{ id: string }>();
+        'SELECT id FROM pdf_document_recognition_samples WHERE organization_id=? AND document_type=? AND sample_hash=? AND deleted_at IS NULL LIMIT 1',
+      ).bind(profile.organization_id, documentType, sampleHash).first<{ id: string }>();
       const now = new Date().toISOString();
       const id = existing?.id || crypto.randomUUID();
       const featuresJson = JSON.stringify(features);
