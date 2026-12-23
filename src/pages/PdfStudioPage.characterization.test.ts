@@ -29,6 +29,7 @@ describe('PDF Studio page-selection characterization', () => {
 
   it('renders the active page window with original indices, filenames, labels and selection controls', () => {
     expect(studioSource).toMatch(/visiblePages\.map\(\(page, visibleIndex\) =>/);
+    expect(studioSource).toContain("document_id ? `${usage.document_id.slice(0,12)}…` : 'بدون شناسه سند'");
     expect(studioSource).toMatch(/const index = pageWindowStart \+ visibleIndex/);
     expect(studioSource).toMatch(/page\.thumbnail \? <img src=\{page\.thumbnail\}/);
     expect(studioSource).toMatch(/صفحه اصلی \{page\.pageIndex \+ 1\}/);
