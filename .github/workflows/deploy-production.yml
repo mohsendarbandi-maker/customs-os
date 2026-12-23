@@ -681,11 +681,14 @@ jobs:
             echo "Phone UA remains on mobile host"
             mobile_status=""
             mobile_location=""
-            for attempt in 1 2 3 4 5 6; do
+            expected_mobile_build="${GITHUB_SHA}-${GITHUB_RUN_ID}"
+            mobile_build=""
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
               mobile_status="$(curl --silent --show-error --max-time 20 -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1' -D /tmp/mobile.headers -o /tmp/mobile.html -w '%{http_code}' "https://mobile.darbandicommercial.ir/?__mobile_smoke=${GITHUB_RUN_ID}&attempt=${attempt}")"
               mobile_location="$(grep -i '^location:' /tmp/mobile.headers | tail -n 1 | tr -d '\r' | sed -E 's/^[^:]*:[[:space:]]*//' || true)"
-              echo "Phone mobile-host check: attempt=${attempt}, status=${mobile_status}, location=${mobile_location}"
-              if [ "$mobile_status" = "200" ] && [ -z "$mobile_location" ] && grep -Fq '<div id="root">' /tmp/mobile.html && grep -Eq 'src="/assets/[^" ]+\.js' /tmp/mobile.html; then
+              mobile_build="$(grep -i '^x-customs-os-build:' /tmp/mobile.headers | tail -n 1 | tr -d '\r' | sed -E 's/^[^:]*:[[:space:]]*//' || true)"
+              echo "Phone mobile-host check: attempt=${attempt}, status=${mobile_status}, location=${mobile_location}, build=${mobile_build}"
+              if [ "$mobile_status" = "200" ] && [ -z "$mobile_location" ] && grep -Fq '<div id="root">' /tmp/mobile.html && grep -Eq 'src="/assets/[^" ]+\.js' /tmp/mobile.html && [ "$mobile_build" = "$expected_mobile_build" ]; then
                 break
               fi
               sleep 3
@@ -694,11 +697,9 @@ jobs:
               echo "::error::Phone browser did not remain on the mobile hostname: HTTP ${mobile_status}, Location=${mobile_location}"
               exit 1
             fi
-            mobile_build="$(grep -i '^x-customs-os-build:' /tmp/mobile.headers | tail -n 1 | tr -d '\r' | sed -E 's/^[^:]*:[[:space:]]*//')"
-            expected_mobile_build="${GITHUB_SHA}-${GITHUB_RUN_ID}"
             echo "Mobile HTML build: actual=$mobile_build expected=$expected_mobile_build"
             if [ "$mobile_build" != "$expected_mobile_build" ]; then
-              echo "::error::Mobile HTML is not from the active deployment build."
+              echo "::error::Mobile edge did not converge to the active deployment build after ten attempts."
               exit 1
             fi
             mobile_script_tag="$(grep -oE '<script[^>]*>' /tmp/mobile.html | grep -E 'type="module"' | head -n 1 || true)"
