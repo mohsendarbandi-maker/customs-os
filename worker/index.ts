@@ -1017,35 +1017,19 @@ export default {
       !url.pathname.startsWith('/api/') &&
       !isMobileRedirectStaticAsset &&
       (url.pathname === '/' || url.pathname.startsWith('/chat') || accept.includes('text/html'));
-    // Resolve normal custom domains against their incoming host. The dedicated
-    // mobile custom domain can be served by a Worker Domain before the static-assets
-    // binding has a host-specific asset route, so read its shell/assets from the
-    // canonical primary origin while keeping the browser URL on the mobile hostname.
-    const assetBase = new URL(request.url);
-    if (url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir') {
-      assetBase.hostname = 'darbandicommercial.ir';
-    }
+    // Cloudflare's ASSETS binding matches requests by pathname only; its URL
+    // hostname is deliberately irrelevant. Use a neutral origin for the versioned
+    // HTML shell and mobile-host assets so custom-domain Host headers cannot affect
+    // the asset lookup while the browser remains on its original hostname.
+    const assetsOrigin = 'https://assets.local';
     const isMobileStaticAssetRequest =
       url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir' &&
       isStaticAsset &&
       ['GET', 'HEAD'].includes(request.method);
-    let assetRequest: Request;
-    if (isMobileStaticAssetRequest) {
-      // The URL is intentionally remapped to the primary origin above. Do not
-      // forward the incoming mobile Host header into ASSETS.fetch: it overrides
-      // that canonical host at the static-asset router and can trigger the SPA
-      // HTML fallback for a real fingerprinted JS/CSS file.
-      const assetHeaders = new Headers(request.headers);
-      assetHeaders.delete('host');
-      assetRequest = new Request(assetBase.toString(), {
-        method: request.method,
-        headers: assetHeaders,
-        redirect: request.redirect,
-      });
-    } else {
-      assetRequest = new Request(assetBase, request);
-    }
-    const htmlAssetUrl = new URL('/__builds/' + encodeURIComponent(BUILD_SIGNATURE) + '/index.html', assetBase);
+    const assetRequest = isMobileStaticAssetRequest
+      ? new URL(url.pathname + url.search, assetsOrigin)
+      : request;
+    const htmlAssetUrl = new URL('/__builds/' + encodeURIComponent(BUILD_SIGNATURE) + '/index.html', assetsOrigin);
     let response = isHtmlNavigation
       ? await env.ASSETS.fetch(htmlAssetUrl)
       : await env.ASSETS.fetch(assetRequest);
