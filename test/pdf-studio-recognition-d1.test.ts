@@ -40,6 +40,15 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(pageSource).toContain('افزودن نقشه فیلد');
   });
 
+  it('allows organization users to add a custom field for the selected document type', () => {
+    expect(pageSource).toContain("fetch('/api/pdf-recognition/fields'");
+    expect(pageSource).toContain('displayLabel');
+    expect(pageSource).toContain('setRecognitionCustomFields');
+    expect(pageSource).toContain('setSampleMapField(field.field_key)');
+    expect(apiSource).toContain('pdf_document_recognition_custom_fields');
+    expect(apiSource).toContain('const allowedFieldKeys = new Set([...FIELD_KEYS, ...customFields.map');
+  });
+
   it('shows per-type sample/mapping coverage and actual provider usage by document', () => {
     expect(pageSource).toContain('پوشش آموزش به تفکیک نوع سند');
     expect(pageSource).toContain('recognitionProviderUsage.map');
