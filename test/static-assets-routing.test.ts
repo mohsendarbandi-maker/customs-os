@@ -3,13 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../wrangler.jsonc'), 'utf8'));
+const workerSource = fs.readFileSync(path.resolve(__dirname, '../worker/index.ts'), 'utf8');
 
 describe('Cloudflare static asset routing', () => {
-  it('lets Cloudflare serve matching fingerprinted assets before invoking the Worker', () => {
+  it('routes fingerprinted static assets through the Worker for mobile-origin remapping', () => {
     const workerFirst = config.assets.run_worker_first as string[];
-    expect(workerFirst).not.toContain('/assets/*');
+    expect(workerFirst).toContain('/assets/*');
     expect(config.assets.directory).toBe('./dist');
     expect(config.assets.binding).toBe('ASSETS');
+    expect(workerSource).toContain("assetBase.hostname = 'darbandicommercial.ir'");
+    expect(workerSource).toContain("assetHeaders.delete('host')");
+    expect(workerSource).toContain('env.ASSETS.fetch(assetRequest)');
   });
 
   it('keeps API, authentication bridge and app navigation on the Worker-first path', () => {
