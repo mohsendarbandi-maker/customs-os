@@ -12,6 +12,7 @@ class Statement implements PdfRecognitionStatement {
   async all<T>() {
     this.db.readQueries.push({ sql: this.sql, values: this.values });
     if (this.sql.includes('FROM pdf_document_recognition_samples WHERE organization_id')) return { results: this.db.samples as T[] };
+    if (this.sql.includes('FROM pdf_document_recognition_custom_fields')) return { results: this.db.customFields as T[] };
     if (this.sql.includes('FROM pdf_document_recognition_field_mappings')) return { results: this.db.mappings as T[] };
     if (this.sql.includes('FROM declaration_field_evidence')) return { results: this.db.usage as T[] };
     return { results: [] as T[] };
@@ -26,6 +27,7 @@ class FakeD1 implements PdfRecognitionD1Database {
   executed: Array<{ sql: string; values: unknown[] }> = [];
   readQueries: Array<{ sql: string; values: unknown[] }> = [];
   samples: Record<string, unknown>[] = [];
+  customFields: Record<string, unknown>[] = [];
   mappings: Record<string, unknown>[] = [];
   usage: Record<string, unknown>[] = [];
   duplicate: Record<string, unknown> | null = null;
@@ -103,5 +105,42 @@ describe('PDF recognition D1 API', () => {
     expect(db.executed[0].sql).toContain('deleted_at=?');
     db.deleteChanges = 0;
     expect((await handlePdfRecognitionApi(request('DELETE', '/api/pdf-recognition/samples/missing'), db, url('/api/pdf-recognition/samples/missing'), profile)).status).toBe(404);
+  });
+
+  it('creates an organization-scoped custom field for the selected document type', async () => {
+    const db = new FakeD1();
+    const response = await handlePdfRecognitionApi(request('POST', '/api/pdf-recognition/fields', { documentType: 'warehouse_receipt', displayLabel: 'شماره پلمب' }), db, url('/api/pdf-recognition/fields'), profile);
+    const body = await response.json() as any;
+    expect(response.status).toBe(201);
+    expect(body.field.document_type).toBe('warehouse_receipt');
+    expect(body.field.display_label).toBe('شماره پلمب');
+    expect(body.field.field_key).toMatch(/^custom_[a-f0-9]{32}$/);
+    expect(db.executed[0].sql).toContain('INSERT INTO pdf_document_recognition_custom_fields');
+    expect(db.executed[0].values).toContain('org-1');
+  });
+  it('lists custom fields only for the current organization and validates duplicate labels', async () => {
+    const db = new FakeD1();
+    db.customFields = [{ id: 'field-1', document_type: 'warehouse_receipt', field_key: 'custom_123', display_label: 'شماره پلمب' }];
+    const response = await handlePdfRecognitionApi(request('GET', '/api/pdf-recognition/fields?documentType=warehouse_receipt'), db, url('/api/pdf-recognition/fields'), profile);
+    const body = await response.json() as any;
+    expect(response.status).toBe(200);
+    expect(body.fields[0].display_label).toBe('شماره پلمب');
+    expect(db.readQueries[0].values).toEqual(['org-1', 'warehouse_receipt']);
+  });
+  it('accepts a custom field mapping only when the field belongs to this organization and document type', async () => {
+    const db = new FakeD1();
+    db.customFields = [{ id: 'field-1', document_type: 'warehouse_receipt', field_key: 'custom_123', display_label: 'شماره پلمب' }];
+    const body = validBody();
+    body.fieldMappings[0].fieldKey = 'custom_123';
+    const response = await handlePdfRecognitionApi(request('POST', '/api/pdf-recognition/samples', body), db, url('/api/pdf-recognition/samples'), profile);
+    expect(response.status).toBe(201);
+  });
+  it('rejects custom field definitions from unauthorized roles and invalid labels', async () => {
+    const db = new FakeD1();
+    const client = { ...profile, role: 'client' };
+    const forbidden = await handlePdfRecognitionApi(request('POST', '/api/pdf-recognition/fields', { documentType: 'warehouse_receipt', displayLabel: 'مهر' }), db, url('/api/pdf-recognition/fields'), client);
+    const invalid = await handlePdfRecognitionApi(request('POST', '/api/pdf-recognition/fields', { documentType: 'bad-type', displayLabel: '<script>' }), db, url('/api/pdf-recognition/fields'), profile);
+    expect(forbidden.status).toBe(403);
+    expect(invalid.status).toBe(422);
   });
 });
