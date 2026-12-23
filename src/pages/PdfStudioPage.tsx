@@ -1365,7 +1365,7 @@ export const PdfStudioPage: React.FC = () => {
     const pageNumber = Number(sampleMapPage);
     const selection = sampleSelection;
     if (!sampleFile || !sampleMapField || !Number.isSafeInteger(pageNumber) || pageNumber < 1 || !selection ||
-        selection.width < 0.5 || selection.height < 0.5) {
+        selection.width < 0.005 || selection.height < 0.005) {
       setError('ابتدا روی پیش‌نمایش صفحه، کادر فیلد را با کشیدن انگشت یا ماوس مشخص کن.');
       return;
     }
@@ -1376,7 +1376,7 @@ export const PdfStudioPage: React.FC = () => {
     }
     setSampleFieldMappings(previous => [...previous, {
       id: crypto.randomUUID(), field_key: sampleMapField, page_number: pageNumber,
-      x: x / 100, y: y / 100, width: width / 100, height: height / 100,
+      x, y, width, height,
     }]);
     setError('');
   };
