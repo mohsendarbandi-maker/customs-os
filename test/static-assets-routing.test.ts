@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../wrangler.jsonc'), 'utf8'));
 const workerSource = fs.readFileSync(path.resolve(__dirname, '../worker/index.ts'), 'utf8');
+const productionWorkflow = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/deploy-production.yml'), 'utf8');
 
 describe('Cloudflare static asset routing', () => {
   it('routes fingerprinted static assets through the Worker using path-only ASSETS lookups', () => {
@@ -17,6 +18,12 @@ describe('Cloudflare static asset routing', () => {
     expect(workerSource).not.toContain("assetBase.hostname = 'darbandicommercial.ir'");
     expect(workerSource).not.toContain("assetHeaders.delete('host')");
     expect(workerSource).toContain('env.ASSETS.fetch(assetRequest)');
+  });
+
+  it('extracts the mobile module path with a single sed capture-group escape', () => {
+    const mobileModulePathLine = productionWorkflow.split('\n').find((line) => line.includes('mobile_script_src='));
+    expect(mobileModulePathLine).toContain(String.raw\`src="\\([^\"]*\\)".*/\\1/p'\`);
+    expect(mobileModulePathLine).not.toContain(String.raw\`src="\\\\(\`);
   });
 
   it('keeps API, authentication bridge and app navigation on the Worker-first path', () => {
