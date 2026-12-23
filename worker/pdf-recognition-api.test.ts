@@ -75,6 +75,7 @@ describe('PDF recognition D1 API', () => {
     expect(body.samples[0].features.version).toBe(1);
     expect(body.samples[0].field_mappings[0].field_key).toBe('warehouseReceiptNo');
     expect(body.providerUsage[0].provider).toBe('gemini');
+    expect(db.executed[0].sql).toContain('document_id IS NOT NULL');
     expect(db.executed).toHaveLength(0);
   });
   it('rejects missing masking, invalid geometry, and unsupported field names', async () => {
