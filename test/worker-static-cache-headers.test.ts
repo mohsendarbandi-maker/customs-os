@@ -18,15 +18,14 @@ describe('static asset cache headers', () => {
     expect(headers).toContain('/\n  Cache-Control: no-cache, no-store, must-revalidate');
   });
 
-  it('uses the canonical asset origin only for the dedicated mobile host while preserving its browser URL', () => {
-    expect(worker).toContain('const assetBase = new URL(request.url)');
+  it('uses pathname-only neutral ASSETS URLs for mobile assets without changing the browser URL', () => {
+    expect(worker).toContain("const assetsOrigin = 'https://assets.local'");
     expect(worker).toContain("url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir'");
-    expect(worker).toContain("assetBase.hostname = 'darbandicommercial.ir'");
-    expect(worker).toContain("url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir'");
-    expect(worker).toContain('const assetHeaders = new Headers(request.headers)');
-    expect(worker).toContain("assetHeaders.delete('host')");
-    expect(worker).toContain('assetRequest = new Request(assetBase.toString()');
-    expect(worker).toContain('headers: assetHeaders');
+    expect(worker).toContain('new URL(url.pathname + url.search, assetsOrigin)');
+    expect(worker).toContain("new URL('/__builds/' + encodeURIComponent(BUILD_SIGNATURE) + '/index.html', assetsOrigin)");
+    expect(worker).toContain('env.ASSETS.fetch(assetRequest)');
+    expect(worker).not.toContain("assetBase.hostname = 'darbandicommercial.ir'");
+    expect(worker).not.toContain("assetHeaders.delete('host')");
     expect(worker).not.toContain("assetBase.hostname = 'customs.mohsen-darbandi.workers.dev'");
   });
 
