@@ -59,6 +59,12 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(apiSource).toContain('FROM declaration_field_evidence WHERE organization_id=?');
   });
 
+  it('loads the PDF.js module worker from the same origin to avoid mobile-domain CORS failures', () => {
+    expect(pageSource).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
+    expect(pageSource).not.toContain("pdfJsWorkerUrl.hostname = 'darbandicommercial.ir'");
+    expect(pageSource).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");
+  });
+
   it('soft-deletes the sample through D1 and preserves the stored record', () => {
     expect(pageSource).toContain("method: 'DELETE', credentials: 'same-origin'");
     expect(apiSource).toContain('SET deleted_at=?, updated_at=?');
