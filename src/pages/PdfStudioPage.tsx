@@ -202,6 +202,10 @@ export const PdfStudioPage: React.FC = () => {
   const [sampleMapY, setSampleMapY] = useState('10');
   const [sampleMapWidth, setSampleMapWidth] = useState('30');
   const [sampleMapHeight, setSampleMapHeight] = useState('10');
+  const [samplePreviewUrl, setSamplePreviewUrl] = useState('');
+  const [samplePreviewLoading, setSamplePreviewLoading] = useState(false);
+  const [sampleSelection, setSampleSelection] = useState<{x:number;y:number;width:number;height:number}|null>(null);
+  const sampleSelectionStart = useRef<{x:number;y:number}|null>(null);
   const [trainingBusy, setTrainingBusy] = useState(false);
   const [trainingProgress, setTrainingProgress] = useState('');
   const [recognitionProgress, setRecognitionProgress] = useState('');
@@ -213,6 +217,48 @@ export const PdfStudioPage: React.FC = () => {
   const [fileManagerSearch, setFileManagerSearch] = useState('');
   const [fileManagerSearchAll, setFileManagerSearchAll] = useState(false);
   const [selectedFileManagerIds, setSelectedFileManagerIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+    setSamplePreviewUrl('');
+    setSampleSelection(null);
+    if (!sampleFile) return;
+    setSamplePreviewLoading(true);
+    const pageNumber = Math.max(1, Number(sampleMapPage) || 1);
+    void (async () => {
+      try {
+        if (sampleFile.type.startsWith('image/')) {
+          objectUrl = URL.createObjectURL(sampleFile);
+          if (!cancelled) setSamplePreviewUrl(objectUrl);
+          return;
+        }
+        const bytes = await sampleFile.arrayBuffer();
+        const pdf = await getDocument({ data: new Uint8Array(bytes) }).promise;
+        try {
+          if (pageNumber > pdf.numPages) throw new Error('شماره صفحه از تعداد صفحات نمونه بیشتر است.');
+          const page = await pdf.getPage(pageNumber);
+          const base = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: Math.min(1.6, 1200 / Math.max(base.width, base.height)) });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.ceil(viewport.width));
+          canvas.height = Math.max(1, Math.ceil(viewport.height));
+          const context = canvas.getContext('2d', { alpha: false });
+          if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
+          context.fillStyle = '#fff';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: context, viewport }).promise;
+          const url = canvas.toDataURL('image/jpeg', 0.78);
+          canvas.width = 1;
+          canvas.height = 1;
+          if (!cancelled) setSamplePreviewUrl(url);
+        } finally { await pdf.destroy(); }
+      } catch (previewError) {
+        if (!cancelled) setError(previewError instanceof Error ? previewError.message : 'پیش‌نمایش صفحه نمونه ناموفق بود.');
+      } finally { if (!cancelled) setSamplePreviewLoading(false); }
+    })();
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [sampleFile, sampleMapPage]);
 
   const selectedPages = useMemo(() => pages.filter((page) => page.selected), [pages]);
   const selectedCount = selectedPages.length;
@@ -1315,14 +1361,13 @@ export const PdfStudioPage: React.FC = () => {
 
   const addSampleFieldMapping = () => {
     const pageNumber = Number(sampleMapPage);
-    const x = Number(sampleMapX), y = Number(sampleMapY), width = Number(sampleMapWidth), height = Number(sampleMapHeight);
-    const coordinates = [x, y, width, height];
-    if (!sampleFile || !sampleMapField || !Number.isSafeInteger(pageNumber) || pageNumber < 1 ||
-        coordinates.some(value => !Number.isFinite(value) || value < 0 || value > 100) ||
-        width <= 0 || height <= 0 || x + width > 100 || y + height > 100) {
-      setError('صفحه و محدوده فیلد را با درصدهای معتبر بین صفر تا صد وارد کن.');
+    const selection = sampleSelection;
+    if (!sampleFile || !sampleMapField || !Number.isSafeInteger(pageNumber) || pageNumber < 1 || !selection ||
+        selection.width < 0.005 || selection.height < 0.005) {
+      setError('ابتدا روی پیش‌نمایش صفحه، کادر فیلد را با کشیدن انگشت یا ماوس مشخص کن.');
       return;
     }
+    const { x, y, width, height } = selection;
     if (sampleFieldMappings.some(mapping => mapping.field_key === sampleMapField && mapping.page_number === pageNumber)) {
       setError('برای این فیلد در همین صفحه یک نقشه وجود دارد.');
       return;
@@ -2070,8 +2115,8 @@ export const PdfStudioPage: React.FC = () => {
               </div>
               <section className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-3">
                 <div className="font-bold text-xs">اتصال فیلد به صفحه و محل آن در نمونه</div>
-                <p className="mt-1 text-[10px] leading-5 text-[var(--muted)]">صفحه را انتخاب کن و محدوده فیلد را به درصدی از عرض و ارتفاع صفحه وارد کن. مبدأ مختصات گوشه بالا-چپ است؛ هر نقشه فقط برای همین نوع سند استفاده می‌شود.</p>
-                <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3">
+                <p className="mt-1 text-[10px] leading-5 text-[var(--muted)]">فیلد را انتخاب کن و روی پیش‌نمایش، دور مقدار موردنظر کادر بکش. با انگشت هم می‌توانی کادر را رسم کنی؛ مختصات به‌صورت خودکار ذخیره می‌شود.</p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
                   <label className="text-[10px]">فیلد
                     <select value={sampleMapField} onChange={event => setSampleMapField(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs">
                       {recognitionFieldOptions.map(key => <option key={key} value={key}>{recognitionFieldLabel(key)}</option>)}
@@ -2080,20 +2125,33 @@ export const PdfStudioPage: React.FC = () => {
                   <label className="text-[10px]">شماره صفحه
                     <input type="number" min="1" max="100" value={sampleMapPage} onChange={event => setSampleMapPage(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
                   </label>
-                  <label className="text-[10px]">X از چپ (%)
-                    <input type="number" min="0" max="100" step="0.1" value={sampleMapX} onChange={event => setSampleMapX(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
-                  </label>
-                  <label className="text-[10px]">Y از بالا (%)
-                    <input type="number" min="0" max="100" step="0.1" value={sampleMapY} onChange={event => setSampleMapY(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
-                  </label>
-                  <label className="text-[10px]">عرض (%)
-                    <input type="number" min="0.1" max="100" step="0.1" value={sampleMapWidth} onChange={event => setSampleMapWidth(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
-                  </label>
-                  <label className="text-[10px]">ارتفاع (%)
-                    <input type="number" min="0.1" max="100" step="0.1" value={sampleMapHeight} onChange={event => setSampleMapHeight(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs" />
-                  </label>
                 </div>
-                <button type="button" onClick={addSampleFieldMapping} disabled={!sampleFile || trainingBusy} className="mt-3 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">افزودن نقشه فیلد</button>
+                <div className="mt-3 overflow-hidden rounded-xl border border-[var(--border)] bg-slate-200 p-2">
+                  {samplePreviewLoading ? <div className="py-12 text-center text-xs text-slate-600">در حال آماده‌سازی پیش‌نمایش صفحه…</div> :
+                    samplePreviewUrl ? <div className="relative mx-auto w-full max-w-3xl select-none" style={{ touchAction: 'none' }}
+                      onPointerDown={event => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+                        const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+                        sampleSelectionStart.current = { x, y };
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        setSampleSelection({ x, y, width: 0, height: 0 });
+                      }}
+                      onPointerMove={event => {
+                        if (!sampleSelectionStart.current) return;
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+                        const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+                        const start = sampleSelectionStart.current;
+                        setSampleSelection({ x: Math.min(start.x, x), y: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) });
+                      }}
+                      onPointerUp={() => { sampleSelectionStart.current = null; }}>
+                      <img src={samplePreviewUrl} alt="پیش‌نمایش صفحه نمونه برای انتخاب محدوده فیلد" className="block h-auto w-full rounded bg-white shadow" draggable={false}/>
+                      {sampleSelection && <div className="pointer-events-none absolute border-2 border-red-500 bg-red-500/15" style={{ left: (sampleSelection.x * 100) + '%', top: (sampleSelection.y * 100) + '%', width: (sampleSelection.width * 100) + '%', height: (sampleSelection.height * 100) + '%' }}/>}
+                    </div> : <div className="py-10 text-center text-xs text-slate-600">برای مشاهده پیش‌نمایش، ابتدا فایل نمونه را انتخاب کن.</div>}
+                </div>
+                <div className="mt-2 text-[10px] text-[var(--muted)]">{sampleSelection ? 'کادر انتخاب شد؛ فیلد را می‌توانی به نقشه اضافه کنی.' : 'با کشیدن انگشت یا ماوس، دور مقدار فیلد کادر بکش.'}</div>
+                <button type="button" onClick={addSampleFieldMapping} disabled={!sampleFile || !sampleSelection || trainingBusy} className="mt-3 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">افزودن محدوده انتخاب‌شده</button>
                 {sampleFieldMappings.length>0&&<div className="mt-3 space-y-1">
                   {sampleFieldMappings.map(mapping=><div key={mapping.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-[10px]">
                     <span>{recognitionFieldLabel(mapping.field_key)} · صفحه {mapping.page_number} · X {Math.round(mapping.x*100)}% / Y {Math.round(mapping.y*100)}% · {Math.round(mapping.width*100)}×{Math.round(mapping.height*100)}%</span>
