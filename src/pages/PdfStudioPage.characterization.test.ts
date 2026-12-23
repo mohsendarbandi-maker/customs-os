@@ -56,7 +56,7 @@ describe('PDF Studio page-selection characterization', () => {
     expect(studioSource).not.toContain('Y از بالا (%)');
     expect(studioSource).not.toContain('عرض (%)');
     expect(studioSource).not.toContain('ارتفاع (%)');
-    expect(studioSource).toContain('x: x, y: y, width: width, height: height');
+    expect(studioSource).toContain('x, y, width, height,');
   });
 
   it('recognizes bill-of-lading labels from Persian, English and the BL abbreviation', () => {
