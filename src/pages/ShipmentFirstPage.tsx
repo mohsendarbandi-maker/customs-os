@@ -4,6 +4,7 @@ import{Link,useNavigate,useSearchParams}from'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib/appFileTransfer';
 import{supabase}from'../lib/supabase';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { buildPdfPageEvidenceIndex, findPdfFieldEvidence, type PdfEvidenceTextItem } from '../lib/preDeclarationPdfEvidence';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc=workerUrl;
 import{useAuth}from'../context/AuthContext';
@@ -33,7 +34,8 @@ const SHIPMENT_OPERATION_SECTIONS=[
  ['evaluation','ارزیابی'],['expertise','کارشناسی و مجوزها'],['cashier','صندوق'],
  ['loading_permit','مجوز بارگیری'],['exit','درب خروج'],['port_charges','عوارض بندری'],
 ] as const;
-type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>;billOfLadingAutoAssigned?:boolean;billOfLadingPreviousDocumentType?:string;billOfLadingPreviousDisplayName?:string};
+type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};
+type ShipmentFieldSourcePreview={image:string;quote:string;documentName:string;pageNumber:number;fieldLabel:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>;billOfLadingAutoAssigned?:boolean;billOfLadingPreviousDocumentType?:string;billOfLadingPreviousDisplayName?:string};
 const empty:Form={ownerId:'',registrationOrderId:'',shippingLine:'',billOfLading:'',year:String(new Date().getFullYear()),voyage:'',vessel:'',imo:'',flag:'',originPort:'',destinationPort:'',count:'',unit:'رول',net:'',gross:'',status:'draft',location:'',transportDocumentsStatus:'not_ready',releaseInvoicePaymentStatus:'unpaid'};
 const digits=(v:string)=>v.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const num=(v:string)=>{const n=Number(digits(v).replace(/[٬,]/g,''));return Number.isFinite(n)?n:null};
@@ -65,7 +67,7 @@ export const ShipmentFirstPage:React.FC=()=>{
  const aiProviderPreferenceKey=profile?.id?'customs-os:shipment-ai-provider:'+profile.id:'';
  useEffect(()=>{if(!aiProviderPreferenceKey)return;try{const saved=window.localStorage.getItem(aiProviderPreferenceKey);if(saved==='cloudflare'||saved==='grok'||saved==='openai'||saved==='gemini'){setAiProvider(saved);setAiProviderChosen(true);}else{setAiProvider('cloudflare');setAiProviderChosen(false);}}catch{setAiProvider('cloudflare');setAiProviderChosen(false);}},[aiProviderPreferenceKey]);
  useEffect(()=>{if(!aiProviderPreferenceKey||!aiProviderChosen)return;try{window.localStorage.setItem(aiProviderPreferenceKey,aiProvider);}catch{setMessage('انتخاب ارائه‌دهنده برای این مرورگر ذخیره نشد؛ برای ادامه، ارائه‌دهنده را دوباره انتخاب کن.');}},[aiProviderPreferenceKey,aiProvider,aiProviderChosen]);
- const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');
+ const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');const[shipmentFieldSourcePreview,setShipmentFieldSourcePreview]=useState<ShipmentFieldSourcePreview|null>(null),[shipmentFieldSourceLoading,setShipmentFieldSourceLoading]=useState(false);
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
  const isBillOfLadingFlagOwner=profile?.role==='owner'&&isCloudflareD1AuthHost();
@@ -482,6 +484,76 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     setMessage(error instanceof Error?error.message:'استخراج سند ناموفق بود. فایل انتخاب‌شده و نسخه در حال آرشیو دست‌نخورده باقی مانده‌اند؛ دوباره تلاش کن.');
    }finally{setExtractingBillOfLadingId('');}
   };
+
+const openShipmentFieldSource=async(fieldKey:string,fieldLabel:string,rawValue:string)=>{
+ const value=String(rawValue||'').trim();
+ if(!value){setMessage('برای این فیلد هنوز مقداری ثبت نشده است.');return;}
+ const pendingSources=pendingDocuments.filter(item=>item.mimeType==='application/pdf'||item.file.type==='application/pdf'||/\.pdf$/i.test(item.name))
+  .sort((a,b)=>(String(b.extractedFields?.[fieldKey]||'').trim()===value?1:0)-(String(a.extractedFields?.[fieldKey]||'').trim()===value?1:0)||(a.id===selectedBillOfLadingId?-1:0)-(b.id===selectedBillOfLadingId?-1:0));
+ const storedSources=docs.filter(item=>item.file_asset_id&&(item.mime_type==='application/pdf'||/\.pdf$/i.test(item.original_file_name||item.document_name)))
+  .sort((a,b)=>(/بارنامه|bill.?of.?lading|\bbl\b/i.test(b.document_name+' '+b.original_file_name)?1:0)-(/بارنامه|bill.?of.?lading|\bbl\b/i.test(a.document_name+' '+a.original_file_name)?1:0));
+ if(!pendingSources.length&&!storedSources.length){setMessage('برای نمایش منبع، فایل PDF بارنامه یا سند مرتبط در این محموله پیدا نشد.');return;}
+ setShipmentFieldSourceLoading(true);setMessage('در حال پیدا کردن منبع دقیق «'+fieldLabel+'» در PDF…');
+ let previewPdf:any=null;
+ try{
+  const candidates:Array<{name:string;file?:File;assetId?:string}>=[
+   ...pendingSources.map(item=>({name:item.displayName||item.name,file:item.file})),
+   ...storedSources.map(item=>({name:item.document_name||item.original_file_name,assetId:item.file_asset_id||undefined})),
+  ];
+  let matched:{name:string;pageNumber:number;box:{x:number;y:number;width:number;height:number};quote:string;pdf:any}|null=null;
+  for(const candidate of candidates.slice(0,8)){
+   let bytes:ArrayBuffer;
+   if(candidate.file)bytes=await candidate.file.arrayBuffer();
+   else{
+    const response=await fetch('/api/files/'+encodeURIComponent(candidate.assetId||'')+'/download',{credentials:'same-origin',cache:'no-store'});
+    if(!response.ok)continue;
+    bytes=await response.arrayBuffer();
+   }
+   const currentPdf=await pdfjsLib.getDocument({data:new Uint8Array(bytes)}).promise;
+   let currentMatch:null|{pageNumber:number;box:{x:number;y:number;width:number;height:number};quote:string}=null;
+   try{
+    for(let pageNumber=1;pageNumber<=Math.min(currentPdf.numPages,48);pageNumber++){
+     const page=await currentPdf.getPage(pageNumber);
+     const viewport=page.getViewport({scale:1});
+     const content=await page.getTextContent();
+     const index=buildPdfPageEvidenceIndex(pageNumber,content.items as PdfEvidenceTextItem[],viewport.transform);
+     const found=findPdfFieldEvidence(fieldKey,value,[index]);
+     page.cleanup();
+     if(found){currentMatch={pageNumber:found.pageNumber,box:found.boundingBox,quote:found.quotedText};break;}
+    }
+   }catch(error){await currentPdf.destroy();throw error;}
+   if(currentMatch){matched={name:candidate.name,pageNumber:currentMatch.pageNumber,box:currentMatch.box,quote:currentMatch.quote,pdf:currentPdf};break;}
+   await currentPdf.destroy();
+  }
+  if(!matched){setMessage('مقدار این فیلد در لایه متنی PDF پیدا نشد. ممکن است سند اسکن‌شده یا مقدار استخراج‌شده متفاوت باشد؛ محل حدسی نمایش داده نشد.');return;}
+  previewPdf=matched.pdf;
+  const page=await previewPdf.getPage(matched.pageNumber);
+  const viewport=page.getViewport({scale:1.75});
+  const canvas=window.document.createElement('canvas');
+  canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+  const context=canvas.getContext('2d',{alpha:false});
+  if(!context)throw new Error('آماده‌سازی پیش‌نمایش سند ناموفق بود.');
+  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+  await page.render({canvasContext:context,viewport}).promise;
+  const box=matched.box,scale=viewport.scale,left=box.x*scale,top=box.y*scale,width=box.width*scale,height=box.height*scale,padding=60;
+  const cropLeft=Math.max(0,Math.floor(left-padding)),cropTop=Math.max(0,Math.floor(top-padding));
+  const cropRight=Math.min(canvas.width,Math.ceil(left+width+padding)),cropBottom=Math.min(canvas.height,Math.ceil(top+height+padding));
+  const cropWidth=Math.max(1,cropRight-cropLeft),cropHeight=Math.max(1,cropBottom-cropTop);
+  const crop=window.document.createElement('canvas');crop.width=cropWidth;crop.height=cropHeight;
+  const cropContext=crop.getContext('2d');
+  if(!cropContext)throw new Error('برش منبع سند آماده نشد.');
+  cropContext.drawImage(canvas,cropLeft,cropTop,cropWidth,cropHeight,0,0,cropWidth,cropHeight);
+  cropContext.strokeStyle='#e11d48';cropContext.lineWidth=4;
+  cropContext.strokeRect(left-cropLeft,top-cropTop,width,height);
+  setShipmentFieldSourcePreview({image:crop.toDataURL('image/png'),quote:matched.quote,documentName:matched.name,pageNumber:matched.pageNumber,fieldLabel});
+  setMessage('');canvas.width=1;canvas.height=1;crop.width=1;crop.height=1;page.cleanup();
+ }catch(error){setMessage(error instanceof Error?error.message:'نمایش منبع فیلد ناموفق بود.');}
+ finally{await previewPdf?.destroy().catch(()=>undefined);setShipmentFieldSourceLoading(false);}
+};
+const renderShipmentFieldSourceButton=(fieldKey:string,fieldLabel:string,value:string)=>{
+ const hasValue=!!String(value||'').trim();
+ return <button type="button" aria-label={'پیش‌نمایش منبع '+fieldLabel} title={hasValue?'مشاهده قسمت این فیلد در سند':'برای این فیلد مقدار ثبت نشده است'} disabled={!hasValue||shipmentFieldSourceLoading} onClick={()=>void openShipmentFieldSource(fieldKey,fieldLabel,value)} className={'mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border app-border '+(hasValue?'text-blue-600 hover:bg-blue-500/10':'app-muted opacity-40')}><Eye size={15}/></button>;
+};
  extractBillOfLadingRef.current=(document,provider)=>{void extractSelectedBillOfLading(document,provider)};
  const save=async()=>{
   if(!profile?.organization_id)return setMessage('سازمان کاربر مشخص نیست.');
