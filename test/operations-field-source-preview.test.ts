@@ -11,6 +11,9 @@ describe('source preview icons in customs operation stages 1 and 2', () => {
     expect(stage1).toContain("renderShipmentFieldSourceButton('billOfLading','شماره بارنامه',form.billOfLading)");
     expect(stage1).toContain("renderShipmentFieldSourceButton('vesselName','نام کشتی',form.vessel)");
     expect(stage1).toContain("renderShipmentFieldSourceButton('gross','وزن ناخالص',form.gross)");
+    expect(stage1).toContain("renderShipmentFieldSourceButton('regNumber','شماره ثبت سفارش'");
+    expect(stage1).toContain("renderShipmentFieldSourceButton('transportDocumentsStatus'");
+    expect(stage1).toContain("renderShipmentFieldSourceButton('releaseInvoicePaymentStatus'");
     expect(stage1).toContain('onClick={()=>void openShipmentFieldSource(fieldKey,fieldLabel,value)}');
     expect(stage1).toContain('shipmentFieldSourcePreview&&');
   });
