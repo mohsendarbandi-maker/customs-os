@@ -37,7 +37,10 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(pageSource).toContain('sampleMapY');
     expect(pageSource).toContain('sampleMapWidth');
     expect(pageSource).toContain('sampleMapHeight');
-    expect(pageSource).toContain('افزودن نقشه فیلد');
+    expect(pageSource).toContain('onPointerDown={event =>');
+    expect(pageSource).toContain('onPointerMove={event =>');
+    expect(pageSource).toContain('افزودن محدوده انتخاب‌شده');
+    expect(pageSource).not.toContain('X از چپ (%)');
   });
 
   it('shows per-type sample/mapping coverage and actual provider usage by document', () => {
