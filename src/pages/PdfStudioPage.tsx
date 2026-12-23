@@ -50,7 +50,7 @@ type FileManagerRow = {
   metadata: Record<string, unknown> | null;
   created_at: string;
 };
-type RecognitionProviderUsage={document_id:string;provider:string;evidence_fields:number;last_used_at:string};
+type RecognitionProviderUsage={document_id:string|null;provider:string;evidence_fields:number;last_used_at:string};
 type DraftRecognitionMapping=RecognitionFieldMapping & {id:string};
 const RECOGNITION_DOC_TYPES=[
  {value:'bill_of_lading',label:'بارنامه',fields:['billOfLading','vesselType','packageCount','grossWeight','netWeight','originCountry']},
@@ -2119,7 +2119,7 @@ export const PdfStudioPage: React.FC = () => {
                 <p className="mt-1 text-[10px] text-[var(--muted)]">این اطلاعات فقط از سوابق استخراج ثبت‌شده خوانده می‌شود و ارائه‌دهنده را تغییر نمی‌دهد.</p>
                 <div className="mt-2 grid gap-1 sm:grid-cols-2">
                   {recognitionProviderUsage.map((usage,index)=><div key={usage.document_id+'-'+usage.provider+'-'+index} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-[10px]">
-                    سند {usage.document_id.slice(0,12)}… · <b>{usage.provider}</b> · {usage.evidence_fields} فیلد
+                    سند {usage.document_id ? `${usage.document_id.slice(0,12)}…` : 'بدون شناسه سند'} · <b>{usage.provider}</b> · {usage.evidence_fields} فیلد
                   </div>)}
                 </div>
               </div>}
