@@ -1374,7 +1374,7 @@ export const PdfStudioPage: React.FC = () => {
     }
     setSampleFieldMappings(previous => [...previous, {
       id: crypto.randomUUID(), field_key: sampleMapField, page_number: pageNumber,
-      x: x / 100, y: y / 100, width: width / 100, height: height / 100,
+      x, y, width, height,
     }]);
     setError('');
   };
@@ -2145,7 +2145,9 @@ export const PdfStudioPage: React.FC = () => {
                         const start = sampleSelectionStart.current;
                         setSampleSelection({ x: Math.min(start.x, x), y: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) });
                       }}
-                      onPointerUp={() => { sampleSelectionStart.current = null; }}>
+                      onPointerUp={() => { sampleSelectionStart.current = null; }}
+                      onPointerCancel={() => { sampleSelectionStart.current = null; }}
+                      onLostPointerCapture={() => { sampleSelectionStart.current = null; }}>
                       <img src={samplePreviewUrl} alt="پیش‌نمایش صفحه نمونه برای انتخاب محدوده فیلد" className="block h-auto w-full rounded bg-white shadow" draggable={false}/>
                       {sampleSelection && <div className="pointer-events-none absolute border-2 border-red-500 bg-red-500/15" style={{ left: (sampleSelection.x * 100) + '%', top: (sampleSelection.y * 100) + '%', width: (sampleSelection.width * 100) + '%', height: (sampleSelection.height * 100) + '%' }}/>}
                     </div> : <div className="py-10 text-center text-xs text-slate-600">برای مشاهده پیش‌نمایش، ابتدا فایل نمونه را انتخاب کن.</div>}
