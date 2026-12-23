@@ -18,14 +18,11 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mj
 import { LARGE_PDF_NO_AUTO_PREVIEW_BYTES, loadPdfDocumentFromFile } from '../lib/pdfFileRangeTransport';
 import pdfJsWorkerAssetUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
-// Always load the fingerprinted module worker from the canonical static-asset host.
-// The mobile custom domain can otherwise return the SPA HTML fallback for a worker
-// asset, which makes PDF.js reject it as an invalid JavaScript MIME type.
-const pdfJsWorkerUrl = new URL(pdfJsWorkerAssetUrl, window.location.origin);
-if (window.location.hostname.toLowerCase() === 'mobile.darbandicommercial.ir') {
-  pdfJsWorkerUrl.hostname = 'darbandicommercial.ir';
-}
-GlobalWorkerOptions.workerSrc = pdfJsWorkerUrl.toString();
+// Keep the fingerprinted PDF.js module worker on the current origin.
+// Rewriting mobile.darbandicommercial.ir to darbandicommercial.ir triggers
+// a cross-origin module-worker request and PDF.js falls back to a fake worker,
+// which Safari blocks under CORS. Vite's ?url asset is already fingerprinted.
+GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.href).toString();
 
 type SourceDocument = { id: string; file: File; pageCount: number; hasProtectedFeatures: boolean; convertedFromImage: boolean };
 type ShipmentDraftDocumentMeta = {
