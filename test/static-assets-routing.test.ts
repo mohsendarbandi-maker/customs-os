@@ -6,13 +6,16 @@ const config = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../wrangler.j
 const workerSource = fs.readFileSync(path.resolve(__dirname, '../worker/index.ts'), 'utf8');
 
 describe('Cloudflare static asset routing', () => {
-  it('routes fingerprinted static assets through the Worker for mobile-origin remapping', () => {
+  it('routes fingerprinted static assets through the Worker using path-only ASSETS lookups', () => {
     const workerFirst = config.assets.run_worker_first as string[];
     expect(workerFirst).toContain('/assets/*');
     expect(config.assets.directory).toBe('./dist');
     expect(config.assets.binding).toBe('ASSETS');
-    expect(workerSource).toContain("assetBase.hostname = 'darbandicommercial.ir'");
-    expect(workerSource).toContain("assetHeaders.delete('host')");
+    expect(workerSource).toContain("const assetsOrigin = 'https://assets.local'");
+    expect(workerSource).toContain('new URL(url.pathname + url.search, assetsOrigin)');
+    expect(workerSource).toContain("new URL('/__builds/' + encodeURIComponent(BUILD_SIGNATURE) + '/index.html', assetsOrigin)");
+    expect(workerSource).not.toContain("assetBase.hostname = 'darbandicommercial.ir'");
+    expect(workerSource).not.toContain("assetHeaders.delete('host')");
     expect(workerSource).toContain('env.ASSETS.fetch(assetRequest)');
   });
 
