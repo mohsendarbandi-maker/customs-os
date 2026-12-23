@@ -382,7 +382,7 @@ jobs:
           api="https://api.cloudflare.com/client/v4"
           zone_code="$(curl --silent --show-error --max-time 20 -G -o /tmp/cf-zones.json -w '%{http_code}' \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            --data-urlencode "name=darbandicommercial.ir" "${api}/zones")"
+            --data-urlencode "name=darbandicommercial.ir" "${api}/zones" || true)"
           if [ "$zone_code" != "200" ]; then
             echo "::warning::Cloudflare Zone read unavailable to the deployment token (HTTP ${zone_code}); skipping redirect diagnostics."
             exit 0
@@ -394,12 +394,12 @@ jobs:
           fi
 
           rulesets_code="$(curl --silent --show-error --max-time 20 -o /tmp/cf-rulesets.json -w '%{http_code}' \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}/zones/${zone_id}/rulesets")"
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}/zones/${zone_id}/rulesets" || true)"
           if [ "$rulesets_code" = "200" ]; then
             for ruleset_id in $(jq -r '.result[] | select(.phase == "http_request_dynamic_redirect") | .id' /tmp/cf-rulesets.json); do
               ruleset_name="$(jq -r --arg id "$ruleset_id" '.result[] | select(.id == $id) | .name' /tmp/cf-rulesets.json)"
               detail_code="$(curl --silent --show-error --max-time 20 -o /tmp/cf-redirect-detail.json -w '%{http_code}' \
-                -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}/zones/${zone_id}/rulesets/${ruleset_id}")"
+                -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}/zones/${zone_id}/rulesets/${ruleset_id}" || true)"
               if [ "$detail_code" = "200" ]; then
                 jq -c --arg phase "$ruleset_name" '
                   .result.rules[]?
@@ -416,7 +416,7 @@ jobs:
           fi
 
           page_rules_code="$(curl --silent --show-error --max-time 20 -G -o /tmp/cf-page-rules.json -w '%{http_code}' \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}/zones/${zone_id}/pagerules")"
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "${api}/zones/${zone_id}/pagerules" || true)"
           if [ "$page_rules_code" = "200" ]; then
             jq -c '
               .result[]?

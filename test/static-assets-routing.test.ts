@@ -28,6 +28,13 @@ describe('Cloudflare static asset routing', () => {
     expect(productionWorkflow).not.toContain(String.raw`src="\\([^"]*\\)".*/\\1/p'`);
   });
 
+  it('keeps optional Cloudflare redirect diagnostics non-blocking when API reads time out', () => {
+    expect(productionWorkflow).toContain('"${api}/zones" || true)');
+    expect(productionWorkflow).toContain('"${api}/zones/${zone_id}/rulesets" || true)');
+    expect(productionWorkflow).toContain('"${api}/zones/${zone_id}/rulesets/${ruleset_id}" || true)');
+    expect(productionWorkflow).toContain('"${api}/zones/${zone_id}/pagerules" || true)');
+  });
+
   it('keeps API, authentication bridge and app navigation on the Worker-first path', () => {
     const workerFirst = config.assets.run_worker_first as string[];
     expect(workerFirst).toContain('/api/*');
