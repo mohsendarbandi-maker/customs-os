@@ -25,6 +25,7 @@
     "binding": "ASSETS",
     "run_worker_first": [
       "/",
+      "/assets/*",
       "/__auth-bridge.html",
       "/auth/*",
       "/rest/*",
