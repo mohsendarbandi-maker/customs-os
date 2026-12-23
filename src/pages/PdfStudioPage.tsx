@@ -51,6 +51,7 @@ type FileManagerRow = {
   created_at: string;
 };
 type RecognitionProviderUsage={document_id:string|null;provider:string;evidence_fields:number;last_used_at:string};
+type RecognitionCustomField={id:string;document_type:string;field_key:string;display_label:string};
 type DraftRecognitionMapping=RecognitionFieldMapping & {id:string};
 const RECOGNITION_DOC_TYPES=[
  {value:'bill_of_lading',label:'بارنامه',fields:['billOfLading','vesselType','packageCount','grossWeight','netWeight','originCountry']},
@@ -187,6 +188,9 @@ export const PdfStudioPage: React.FC = () => {
   const [recognitionSamples, setRecognitionSamples] = useState<RecognitionSample[]>([]);
   const [recognitionLoading, setRecognitionLoading] = useState(false);
   const [recognitionProviderUsage, setRecognitionProviderUsage] = useState<RecognitionProviderUsage[]>([]);
+  const [recognitionCustomFields, setRecognitionCustomFields] = useState<RecognitionCustomField[]>([]);
+  const [newRecognitionFieldLabel, setNewRecognitionFieldLabel] = useState('');
+  const [customFieldSaving, setCustomFieldSaving] = useState(false);
   const [sampleFile, setSampleFile] = useState<File | null>(null);
   const [sampleDocumentType, setSampleDocumentType] = useState('warehouse_receipt');
   const [sampleMaskTerms, setSampleMaskTerms] = useState('');
@@ -248,19 +252,12 @@ export const PdfStudioPage: React.FC = () => {
           canvas.width = 1;
           canvas.height = 1;
           if (!cancelled) setSamplePreviewUrl(url);
-        } finally {
-          await pdf.destroy();
-        }
+        } finally { await pdf.destroy(); }
       } catch (previewError) {
         if (!cancelled) setError(previewError instanceof Error ? previewError.message : 'پیش‌نمایش صفحه نمونه ناموفق بود.');
-      } finally {
-        if (!cancelled) setSamplePreviewLoading(false);
-      }
+      } finally { if (!cancelled) setSamplePreviewLoading(false); }
     })();
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [sampleFile, sampleMapPage]);
 
   const selectedPages = useMemo(() => pages.filter((page) => page.selected), [pages]);
@@ -542,6 +539,7 @@ export const PdfStudioPage: React.FC = () => {
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص ناموفق بود.');
       setRecognitionSamples((payload.samples || []) as RecognitionSample[]);
       setRecognitionProviderUsage((payload.providerUsage || []) as RecognitionProviderUsage[]);
+      setRecognitionCustomFields((payload.customFields || []) as RecognitionCustomField[]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'دریافت الگوهای تشخیص ناموفق بود.');
     } finally {
@@ -1376,11 +1374,36 @@ export const PdfStudioPage: React.FC = () => {
     }
     setSampleFieldMappings(previous => [...previous, {
       id: crypto.randomUUID(), field_key: sampleMapField, page_number: pageNumber,
-      x, y, width, height,
+      x: x / 100, y: y / 100, width: width / 100, height: height / 100,
     }]);
     setError('');
   };
-  const recognitionFieldOptions = RECOGNITION_DOC_TYPES.find(item => item.value === sampleDocumentType)?.fields || [];
+  const recognitionFieldOptions = [
+    ...(RECOGNITION_DOC_TYPES.find(item => item.value === sampleDocumentType)?.fields || []),
+    ...recognitionCustomFields.filter(item => item.document_type === sampleDocumentType).map(item => item.field_key),
+  ];
+  const recognitionFieldLabel = (key:string) => recognitionCustomFields.find(item=>item.field_key===key)?.display_label || RECOGNITION_FIELD_LABELS[key] || key;
+  const createCustomRecognitionField = async () => {
+    const displayLabel = newRecognitionFieldLabel.trim();
+    if (!displayLabel) { setError('نام فیلد جدید را وارد کن.'); return; }
+    if (displayLabel.length > 100) { setError('نام فیلد حداکثر ۱۰۰ نویسه باشد.'); return; }
+    setCustomFieldSaving(true); setError('');
+    try {
+      const response = await fetch('/api/pdf-recognition/fields', {
+        method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({documentType:sampleDocumentType,displayLabel}),
+      });
+      const payload = await response.json().catch(()=>({}));
+      if (!response.ok || !payload.ok || !payload.field) throw new Error(payload.error || 'ساخت فیلد جدید ناموفق بود.');
+      const field = payload.field as RecognitionCustomField;
+      setRecognitionCustomFields(previous => previous.some(item=>item.id===field.id)?previous:[...previous,field]);
+      setSampleMapField(field.field_key);
+      setNewRecognitionFieldLabel('');
+      setStatus(payload.duplicate?'این فیلد از قبل وجود داشت و انتخاب شد.':'فیلد جدید ذخیره شد و به فهرست همین نوع سند اضافه شد.');
+    } catch (reason) {
+      setError(reason instanceof Error?reason.message:'ساخت فیلد جدید ناموفق بود.');
+    } finally { setCustomFieldSaving(false); }
+  };
   const analyzeAndSaveSample = async () => {
     if (!sampleFile) return setError('ابتدا یک PDF نمونه انتخاب کنید.');
     if (!RECOGNITION_DOC_TYPES.some(item => item.value === sampleDocumentType)) return setError('نوع سند نمونه معتبر نیست.');
@@ -2073,6 +2096,14 @@ export const PdfStudioPage: React.FC = () => {
                   }} className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm">
                     {RECOGNITION_DOC_TYPES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
                   </select>
+                  <div className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-3">
+                    <label className="block text-xs font-bold">فیلد اختصاصی برای این نوع سند</label>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <input value={newRecognitionFieldLabel} onChange={event=>setNewRecognitionFieldLabel(event.target.value)} maxLength={100} placeholder="مثلاً شماره کوتاژ داخلی یا شماره پلمب" className="min-h-10 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs"/>
+                      <button type="button" onClick={()=>void createCustomRecognitionField()} disabled={customFieldSaving||!newRecognitionFieldLabel.trim()} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">{customFieldSaving?'در حال ذخیره…':'افزودن فیلد'}</button>
+                    </div>
+                    <p className="mt-1 text-[10px] leading-5 text-[var(--muted)]">فیلد جدید برای سازمان و همین نوع سند ذخیره می‌شود و در نقشه‌گذاری نمونه‌های بعدی هم در دسترس خواهد بود.</p>
+                  </div>
                   <label className="block text-xs font-bold">اطلاعاتی که باید حتماً پوشانده شوند</label>
                   <input value={sampleMaskTerms} onChange={(event) => setSampleMaskTerms(event.target.value)} placeholder="نام شخص، شرکت، مبلغ یا شناسه اختصاصی را با ویرگول جدا کن" className="min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm"/>
                   <p className="text-[10px] leading-5 text-emerald-600">پوشاندن اجباری است؛ اعداد چندرقمی، تلفن، ایمیل و تاریخ‌ها نیز خودکار حذف می‌شوند. نام فایل اصلی و نام دلخواه نمونه ذخیره نمی‌شود.</p>
@@ -2088,7 +2119,7 @@ export const PdfStudioPage: React.FC = () => {
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <label className="text-[10px]">فیلد
                     <select value={sampleMapField} onChange={event => setSampleMapField(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-xs">
-                      {recognitionFieldOptions.map(key => <option key={key} value={key}>{RECOGNITION_FIELD_LABELS[key] || key}</option>)}
+                      {recognitionFieldOptions.map(key => <option key={key} value={key}>{recognitionFieldLabel(key)}</option>)}
                     </select>
                   </label>
                   <label className="text-[10px]">شماره صفحه
@@ -2123,7 +2154,7 @@ export const PdfStudioPage: React.FC = () => {
                 <button type="button" onClick={addSampleFieldMapping} disabled={!sampleFile || !sampleSelection || trainingBusy} className="mt-3 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">افزودن محدوده انتخاب‌شده</button>
                 {sampleFieldMappings.length>0&&<div className="mt-3 space-y-1">
                   {sampleFieldMappings.map(mapping=><div key={mapping.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-2 text-[10px]">
-                    <span>{RECOGNITION_FIELD_LABELS[mapping.field_key]||mapping.field_key} · صفحه {mapping.page_number} · X {Math.round(mapping.x*100)}% / Y {Math.round(mapping.y*100)}% · {Math.round(mapping.width*100)}×{Math.round(mapping.height*100)}%</span>
+                    <span>{recognitionFieldLabel(mapping.field_key)} · صفحه {mapping.page_number} · X {Math.round(mapping.x*100)}% / Y {Math.round(mapping.y*100)}% · {Math.round(mapping.width*100)}×{Math.round(mapping.height*100)}%</span>
                     <button type="button" onClick={()=>setSampleFieldMappings(previous=>previous.filter(item=>item.id!==mapping.id))} className="rounded-md border border-red-500/30 px-2 py-1 text-red-500">حذف نقشه</button>
                   </div>)}
                 </div>}
