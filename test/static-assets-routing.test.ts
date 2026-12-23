@@ -22,8 +22,8 @@ describe('Cloudflare static asset routing', () => {
 
   it('extracts the mobile module path with a single sed capture-group escape', () => {
     const mobileModulePathLine = productionWorkflow.split('\n').find((line) => line.includes('mobile_script_src='));
-    expect(mobileModulePathLine).toContain(String.raw\`src="\\([^\"]*\\)".*/\\1/p'\`);
-    expect(mobileModulePathLine).not.toContain(String.raw\`src="\\\\(\`);
+    expect(mobileModulePathLine).toContain("src=\"\\([^\"]*\\)\".*/\\1/p'");
+    expect(mobileModulePathLine).not.toContain("src=\"\\\\(");
   });
 
   it('keeps API, authentication bridge and app navigation on the Worker-first path', () => {
