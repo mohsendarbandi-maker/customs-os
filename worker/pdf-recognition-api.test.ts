@@ -10,6 +10,7 @@ class Statement implements PdfRecognitionStatement {
     return null;
   }
   async all<T>() {
+    this.db.readQueries.push({ sql: this.sql, values: this.values });
     if (this.sql.includes('FROM pdf_document_recognition_samples WHERE organization_id')) return { results: this.db.samples as T[] };
     if (this.sql.includes('FROM pdf_document_recognition_field_mappings')) return { results: this.db.mappings as T[] };
     if (this.sql.includes('FROM declaration_field_evidence')) return { results: this.db.usage as T[] };
@@ -23,6 +24,7 @@ class Statement implements PdfRecognitionStatement {
 }
 class FakeD1 implements PdfRecognitionD1Database {
   executed: Array<{ sql: string; values: unknown[] }> = [];
+  readQueries: Array<{ sql: string; values: unknown[] }> = [];
   samples: Record<string, unknown>[] = [];
   mappings: Record<string, unknown>[] = [];
   usage: Record<string, unknown>[] = [];
@@ -75,6 +77,7 @@ describe('PDF recognition D1 API', () => {
     expect(body.samples[0].features.version).toBe(1);
     expect(body.samples[0].field_mappings[0].field_key).toBe('warehouseReceiptNo');
     expect(body.providerUsage[0].provider).toBe('gemini');
+    expect(db.readQueries.find(query => query.sql.includes('FROM declaration_field_evidence'))?.sql).toContain('document_id IS NOT NULL');
     expect(db.executed).toHaveLength(0);
   });
   it('rejects missing masking, invalid geometry, and unsupported field names', async () => {
