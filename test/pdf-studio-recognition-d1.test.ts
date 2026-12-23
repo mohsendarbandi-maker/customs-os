@@ -33,11 +33,15 @@ describe('PDF Studio recognition sample D1 integration', () => {
       'sata', 'technical_catalog', 'power_of_attorney',
     ]) expect(pageSource).toContain("value:'" + type + "'");
     expect(pageSource).toContain('sampleMapPage');
-    expect(pageSource).toContain('sampleMapX');
-    expect(pageSource).toContain('sampleMapY');
-    expect(pageSource).toContain('sampleMapWidth');
-    expect(pageSource).toContain('sampleMapHeight');
-    expect(pageSource).toContain('افزودن نقشه فیلد');
+    expect(pageSource).toContain('پیش‌نمایش صفحه نمونه برای انتخاب محدوده فیلد');
+    expect(pageSource).toContain('onPointerDown={event =>');
+    expect(pageSource).toContain('onPointerMove={event =>');
+    expect(pageSource).toContain('افزودن محدوده انتخاب‌شده');
+    expect(pageSource).not.toContain('X از چپ (%)');
+    expect(pageSource).not.toContain('Y از بالا (%)');
+    expect(pageSource).not.toContain('عرض (%)');
+    expect(pageSource).not.toContain('ارتفاع (%)');
+    expect(pageSource).toContain('x, y, width, height,');
   });
 
   it('allows organization users to add a custom field for the selected document type', () => {
