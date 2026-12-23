@@ -694,11 +694,19 @@ jobs:
               echo "::error::Phone browser did not remain on the mobile hostname: HTTP ${mobile_status}, Location=${mobile_location}"
               exit 1
             fi
+            grep -Fqi "X-Customs-OS-Build: ${GITHUB_SHA}-${GITHUB_RUN_ID}" /tmp/mobile.headers
             mobile_script_src="$(sed -n 's/.*<script[^>]*type="module"[^>]*src="\([^"]*\)".*/\1/p' /tmp/mobile.html | head -n 1)"
             case "$mobile_script_src" in /assets/*.js) ;; *) echo "Invalid mobile module path: $mobile_script_src"; exit 1;; esac
-            mobile_asset_status="$(curl --fail --silent --show-error --location --max-time 20 -D /tmp/mobile-asset.headers -o /tmp/mobile-asset.js -w '%{http_code}' "https://mobile.darbandicommercial.ir$mobile_script_src")"
-            mobile_asset_type="$(grep -i '^content-type:' /tmp/mobile-asset.headers | tail -n 1 | tr -d '\r' | sed -E 's/^[^:]*:[[:space:]]*//')"
-            echo "Phone-UA module asset: path=$mobile_script_src, HTTP=$mobile_asset_status, Content-Type=$mobile_asset_type, bytes=$(wc -c </tmp/mobile-asset.js)"
+            echo "Phone-UA module path selected from current build: $mobile_script_src"
+            mobile_asset_status=""
+            mobile_asset_type=""
+            for attempt in 1 2 3 4 5 6 7 8; do
+              mobile_asset_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/mobile-asset.headers -o /tmp/mobile-asset.js -w '%{http_code}' "https://mobile.darbandicommercial.ir$mobile_script_src?__mobile_asset_smoke=${GITHUB_RUN_ID}&attempt=${attempt}")"
+              mobile_asset_type="$(grep -i '^content-type:' /tmp/mobile-asset.headers | tail -n 1 | tr -d '\r' | sed -E 's/^[^:]*:[[:space:]]*//')"
+              echo "Phone-UA module asset: attempt=$attempt, path=$mobile_script_src, HTTP=$mobile_asset_status, Content-Type=$mobile_asset_type, bytes=$(wc -c </tmp/mobile-asset.js)"
+              if [ "$mobile_asset_status" = "200" ] && [[ "$mobile_asset_type" =~ ^(application|text)/(javascript|ecmascript) ]] && test -s /tmp/mobile-asset.js; then break; fi
+              sleep 3
+            done
             test "$mobile_asset_status" = "200"
             case "$mobile_asset_type" in application/javascript*|text/javascript*|application/ecmascript*|text/ecmascript*) ;; *) echo "Unexpected mobile JavaScript content type: $mobile_asset_type"; exit 1 ;; esac
             test -s /tmp/mobile-asset.js
