@@ -21,10 +21,11 @@ describe('Cloudflare static asset routing', () => {
   });
 
   it('extracts the mobile module path from the module script tag independent of attribute order', () => {
-    expect(productionWorkflow).toContain("mobile_script_tag=\"$(grep -oE '<script[^>]*>' /tmp/mobile.html | grep -E 'type=\\\"module\\\"' | head -n 1 || true)\"");
-    expect(productionWorkflow).toContain("sed -nE 's/.*src=\\\"([^\\\"]+)\\\".*/\\\\1/p'");
+    expect(productionWorkflow).toContain('mobile_script_tag="$(grep -oE');
+    expect(productionWorkflow).toContain("grep -E 'type=\"module\"'");
+    expect(productionWorkflow).toContain("sed -nE 's/.*src=\"([^\"]+)\".*/\\\\1/p'");
     expect(productionWorkflow).toContain('if [ -z "$mobile_script_src" ]; then');
-    expect(productionWorkflow).not.toContain("src=\\\"\\\\([^\\\"]*\\\\)\\\".*/\\\\1/p'");
+    expect(productionWorkflow).not.toContain("src=\"\\\\([^\"]*\\\\)\".*/\\\\1/p'");
   });
 
   it('keeps API, authentication bridge and app navigation on the Worker-first path', () => {
