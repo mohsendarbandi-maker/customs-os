@@ -138,7 +138,7 @@ const sampleIdFromPath = (pathname: string) => {
 const listSamples = async (db: PdfRecognitionD1Database, profile: PdfRecognitionProfile) => {
   const samples = await sampleRows(db, profile.organization_id);
   const usage = await db.prepare(
-    'SELECT document_id, provider, COUNT(*) AS evidence_fields, MAX(created_at) AS last_used_at FROM declaration_field_evidence WHERE organization_id=? AND provider IS NOT NULL GROUP BY document_id, provider ORDER BY last_used_at DESC LIMIT 500'
+    'SELECT document_id, provider, COUNT(*) AS evidence_fields, MAX(created_at) AS last_used_at FROM declaration_field_evidence WHERE organization_id=? AND provider IS NOT NULL AND document_id IS NOT NULL GROUP BY document_id, provider ORDER BY last_used_at DESC LIMIT 500'
   ).bind(profile.organization_id).all<Record<string, unknown>>();
   return json({ ok: true, samples, providerUsage: usage.results });
 };
