@@ -44,6 +44,12 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(pageSource).toContain('x, y, width, height,');
   });
 
+  it('keeps the PDF.js module worker on the current origin to avoid Safari CORS fake-worker failures', () => {
+    expect(pageSource).toContain("GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.href).toString()");
+    expect(pageSource).not.toContain("pdfJsWorkerUrl.hostname = 'darbandicommercial.ir'");
+    expect(pageSource).not.toContain("mobile.darbandicommercial.ir");
+  });
+
   it('allows organization users to add a custom field for the selected document type', () => {
     expect(pageSource).toContain("fetch('/api/pdf-recognition/fields'");
     expect(pageSource).toContain('displayLabel');
