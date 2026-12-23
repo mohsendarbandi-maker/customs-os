@@ -35,6 +35,20 @@ describe('Cloudflare static asset routing', () => {
     expect(productionWorkflow).toContain('"${api}/zones/${zone_id}/pagerules" || true)');
   });
 
+  it('explicitly bypasses Cloudflare CDN caching for the HTML shell', () => {
+    expect(workerSource).toContain("headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate')");
+    expect(workerSource).toContain("headers.set('CDN-Cache-Control', 'no-store')");
+    expect(workerSource).toContain("headers.set('Cloudflare-CDN-Cache-Control', 'no-store')");
+  });
+
+  it('retries mobile smoke checks until the current build signature and JavaScript asset are served', () => {
+    expect(productionWorkflow).toContain('mobile_build="$(');
+    expect(productionWorkflow).toContain('"$mobile_build" = "$expected_mobile_build"');
+    expect(productionWorkflow).toContain('cf-cache-status:');
+    expect(productionWorkflow).toContain('cf-ray:');
+    expect(productionWorkflow).toContain('Phone-UA module asset: attempt=${attempt}');
+    expect(productionWorkflow).toContain('mobile_asset_status="$(');
+  });
   it('keeps API, authentication bridge and app navigation on the Worker-first path', () => {
     const workerFirst = config.assets.run_worker_first as string[];
     expect(workerFirst).toContain('/api/*');

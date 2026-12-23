@@ -1074,7 +1074,12 @@ export default {
     if (request.method === 'GET' && (url.pathname === '/' || accept.includes('text/html') || isHtmlNavigation)) {
       const headers = new Headers(response.headers);
       headers.set('X-Customs-OS-Build', BUILD_SIGNATURE);
-      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+      // Explicitly bypass Cloudflare's edge cache for the HTML shell. A cache
+      // rule can override generic Cache-Control; the CDN-specific directive gives
+      // Cloudflare an unambiguous no-store instruction for this dynamic build URL.
+      headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      headers.set('CDN-Cache-Control', 'no-store');
+      headers.set('Cloudflare-CDN-Cache-Control', 'no-store');
       headers.set('Pragma', 'no-cache');
       headers.set('Vary', 'Accept-Encoding');
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });

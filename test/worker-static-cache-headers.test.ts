@@ -13,7 +13,9 @@ describe('static asset cache headers', () => {
 
   it('keeps the HTML shell explicitly no-cache in Worker and static asset responses', () => {
     const headers = fs.readFileSync(path.join(root, 'public/_headers'), 'utf8');
-    expect(worker).toContain("headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')");
+    expect(worker).toContain("headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate')");
+    expect(worker).toContain("headers.set('CDN-Cache-Control', 'no-store')");
+    expect(worker).toContain("headers.set('Cloudflare-CDN-Cache-Control', 'no-store')");
     expect(headers).toContain('/index.html\n  Cache-Control: no-cache, no-store, must-revalidate');
     expect(headers).toContain('/\n  Cache-Control: no-cache, no-store, must-revalidate');
   });
@@ -37,7 +39,7 @@ describe('static asset cache headers', () => {
   });
 
   it('keeps the HTML shell and authenticated APIs outside the static asset cache policy', () => {
-    expect(worker).toContain("headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')");
+    expect(worker).toContain("headers.set('Cache-Control', 'private, no-store, no-cache, must-revalidate')");
     expect(worker).toContain("url.pathname.startsWith('/api/')");
     expect(worker).toContain("url.pathname.startsWith('/storage/')");
   });
