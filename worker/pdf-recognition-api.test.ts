@@ -121,7 +121,7 @@ describe('PDF recognition D1 API', () => {
   it('lists custom fields only for the current organization and validates duplicate labels', async () => {
     const db = new FakeD1();
     db.customFields = [{ id: 'field-1', document_type: 'warehouse_receipt', field_key: 'custom_123', display_label: 'شماره پلمب' }];
-    const response = await handlePdfRecognitionApi(request('GET', '/api/pdf-recognition/fields?documentType=warehouse_receipt'), db, url('/api/pdf-recognition/fields'), profile);
+    const response = await handlePdfRecognitionApi(request('GET', '/api/pdf-recognition/fields?documentType=warehouse_receipt'), db, url('/api/pdf-recognition/fields?documentType=warehouse_receipt'), profile);
     const body = await response.json() as any;
     expect(response.status).toBe(200);
     expect(body.fields[0].display_label).toBe('شماره پلمب');
