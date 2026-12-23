@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fetchMobileStaticAssetWithCanonicalFallback } from '../worker/mobile-static-asset-routing';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -24,4 +25,48 @@ describe('Cloudflare static asset routing', () => {
     expect(workerFirst).toContain('/');
     expect(config.assets.not_found_handling).toBe('single-page-application');
   });
+  it('retries a missing mobile-host asset through the canonical primary host', async () => {
+    const original = new Response('<!doctype html>', { status: 404, headers: { 'content-type': 'text/html' } });
+    let fallbackUrl = '';
+    let fallbackHostHeader: string | null = 'not-called';
+    const result = await fetchMobileStaticAssetWithCanonicalFallback(
+      new Request('https://mobile.darbandicommercial.ir/assets/index-abc.js', { headers: { 'user-agent': 'iPhone' } }),
+      new Request('https://darbandicommercial.ir/assets/index-abc.js', { headers: { 'user-agent': 'iPhone' } }),
+      { fetch: async () => original },
+      async (input) => {
+        const request = input instanceof Request ? input : new Request(input);
+        fallbackUrl = request.url;
+        fallbackHostHeader = request.headers.get('host');
+        return new Response('window.appReady = true;', { status: 200, headers: { 'content-type': 'application/javascript; charset=utf-8' } });
+      },
+    );
+    expect(fallbackUrl).toBe('https://darbandicommercial.ir/assets/index-abc.js');
+    expect(fallbackHostHeader).toBeNull();
+    expect(result.status).toBe(200);
+    expect(result.headers.get('content-type')).toContain('javascript');
+    expect(await result.text()).toContain('appReady');
+  });
+
+  it('does not use the canonical fallback when mobile ASSETS already returns JavaScript', async () => {
+    let fallbackCalls = 0;
+    const result = await fetchMobileStaticAssetWithCanonicalFallback(
+      new Request('https://mobile.darbandicommercial.ir/assets/index-abc.js'),
+      new Request('https://darbandicommercial.ir/assets/index-abc.js'),
+      { fetch: async () => new Response('ok', { status: 200, headers: { 'content-type': 'application/javascript' } }) },
+      async () => { fallbackCalls += 1; return new Response('fallback'); },
+    );
+    expect(result.status).toBe(200);
+    expect(fallbackCalls).toBe(0);
+  });
+
+  it('never accepts an HTML fallback as a JavaScript asset', async () => {
+    const result = await fetchMobileStaticAssetWithCanonicalFallback(
+      new Request('https://mobile.darbandicommercial.ir/assets/index-abc.js'),
+      new Request('https://darbandicommercial.ir/assets/index-abc.js'),
+      { fetch: async () => new Response('<html/>', { status: 200, headers: { 'content-type': 'text/html' } }) },
+      async () => new Response('<html/>', { status: 200, headers: { 'content-type': 'text/html' } }),
+    );
+    expect(result.headers.get('content-type')).toContain('html');
+  });
+
 });
