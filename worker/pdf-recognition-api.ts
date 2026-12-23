@@ -51,7 +51,7 @@ const parseBody = async (request: Request) => {
 const normalizeTerm = (value: string) => value.normalize('NFKC').toLocaleLowerCase('fa').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').trim();
 const sensitiveToken = (token: string) => {
   const value = token.trim();
-  return !value || /^\d{2,}$/u.test(value) || /\d{4,}/u.test(value) ||
+  return !value || /\d{2,}/u.test(value) ||
     /^[\w.+-]+@[\w.-]+\.[a-z]{2,}$/iu.test(value) ||
     /^(?:\+?\d[\d ()-]{7,}\d)$/u.test(value) ||
     /^(?:\d{1,2}[./-]){1,2}\d{2,4}$/u.test(value);
@@ -60,11 +60,11 @@ const sanitizeFeatures = (value: unknown, terms: string[]): Record<string, unkno
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const root = value as Record<string, unknown>;
   if (root.version !== 1 || !Array.isArray(root.pages) || root.pages.length < 1 || root.pages.length > 100) return null;
-  const normalizedTerms = terms.flatMap(term => normalizeTerm(term).split(/\\s+/u)).filter(Boolean);
+  const normalizedTerms = terms.flatMap(term => normalizeTerm(term).split(/\s+/u)).filter(Boolean);
   const masked = (token: unknown) => {
     if (typeof token !== 'string') return true;
     const normalized = normalizeTerm(token);
-    return sensitiveToken(normalized) || normalizedTerms.some(term => normalized.includes(term));
+    return sensitiveToken(token) || sensitiveToken(normalized) || normalizedTerms.some(term => normalized.includes(term));
   };
   const pages = root.pages.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
@@ -148,7 +148,7 @@ const saveSample = async (db: PdfRecognitionD1Database, profile: PdfRecognitionP
   const mimeType = text(body.sourceMimeType, 80) || 'application/pdf';
   if (!documentType || !DOCUMENT_TYPES.has(documentType) || !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 100 ||
       !['application/pdf', 'image/jpeg', 'image/png'].includes(mimeType)) return fail('INVALID_PDF_RECOGNITION_SAMPLE', 422);
-  if (body.maskingApplied !== true) return fail('MASKING_REQUIRED', 422);
+  if (body.maskingApplied !== true || body.maskingReviewed !== true) return fail('MASKING_REVIEW_REQUIRED', 422);
   const features = sanitizeFeatures(body.features, Array.isArray(body.maskTerms) ? body.maskTerms.filter((v): v is string => typeof v === 'string').slice(0, 100) : []);
   if (!features) return fail('INVALID_RECOGNITION_FEATURES', 422);
   const featuresJson = JSON.stringify(features);
