@@ -84,7 +84,7 @@ const sanitizeFeatures = (value: unknown, terms: string[]): Record<string, unkno
   if (pages.some(page => page === null)) return null;
   return { version: 1, featureSource: 'anonymized-text-and-layout', pages };
 };
-const validateMappings = (input: unknown, pageCount: number): FieldMapping[] | null => {
+const validateMappings = (input: unknown, pageCount: number, allowedFieldKeys: Set<string>): FieldMapping[] | null => {
   if (!Array.isArray(input) || input.length > 200) return null;
   const result: FieldMapping[] = [];
   const unique = new Set<string>();
@@ -94,7 +94,7 @@ const validateMappings = (input: unknown, pageCount: number): FieldMapping[] | n
     const fieldKey = typeof item.fieldKey === 'string' ? item.fieldKey.trim() : '';
     const pageNumber = Number(item.pageNumber);
     const coords = [item.x, item.y, item.width, item.height];
-    if (!FIELD_KEYS.has(fieldKey) || !Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount ||
+    if (!allowedFieldKeys.has(fieldKey) || !Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount ||
         !coords.every(v => typeof v === 'number' && Number.isFinite(v))) return null;
     const [x, y, width, height] = coords as number[];
     if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > 1.000001 || y + height > 1.000001) return null;
@@ -128,6 +128,28 @@ const sampleRows = async (db: PdfRecognitionD1Database, organizationId: string) 
     };
   });
 };
+const listCustomFields = async (db: PdfRecognitionD1Database, organizationId: string, documentType?: string) => {
+  const result = await db.prepare(
+    'SELECT id, organization_id, document_type, field_key, display_label, created_at FROM pdf_document_recognition_custom_fields WHERE organization_id=? AND deleted_at IS NULL' + (documentType ? ' AND document_type=?' : '') + ' ORDER BY document_type, display_label COLLATE NOCASE'
+  ).bind(...(documentType ? [organizationId, documentType] : [organizationId])).all<Record<string, unknown>>();
+  return result.results;
+};
+const createCustomField = async (db: PdfRecognitionD1Database, profile: PdfRecognitionProfile, body: Record<string, unknown>) => {
+  if (!['owner', 'admin', 'broker', 'accountant', 'warehouse'].includes(profile.role)) return fail('PDF_RECOGNITION_FIELD_WRITE_FORBIDDEN', 403);
+  const documentType = text(body.documentType, 80);
+  const displayLabel = text(body.displayLabel, 100);
+  if (!documentType || !DOCUMENT_TYPES.has(documentType) || !displayLabel) return fail('INVALID_CUSTOM_RECOGNITION_FIELD', 422);
+  if (/[<>\\u0000-\\u001f]/u.test(displayLabel)) return fail('INVALID_CUSTOM_RECOGNITION_FIELD', 422);
+  const existing = (await listCustomFields(db, profile.organization_id, documentType))
+    .find(item => String(item.display_label).normalize('NFKC').toLocaleLowerCase('fa') === displayLabel.normalize('NFKC').toLocaleLowerCase('fa'));
+  if (existing) return json({ ok: true, duplicate: true, field: existing });
+  const now = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const fieldKey = 'custom_' + id.replace(/-/g, '');
+  await db.prepare('INSERT INTO pdf_document_recognition_custom_fields (id,organization_id,document_type,field_key,display_label,created_by,created_at,updated_at,deleted_at) VALUES (?,?,?,?,?,?,?,?,NULL)')
+    .bind(id, profile.organization_id, documentType, fieldKey, displayLabel, profile.id, now, now).run();
+  return json({ ok: true, field: { id, organization_id: profile.organization_id, document_type: documentType, field_key: fieldKey, display_label: displayLabel, created_at: now } }, 201);
+};
 const sampleIdFromPath = (pathname: string) => {
   const prefix = BASE + '/samples/';
   if (!pathname.startsWith(prefix)) return null;
@@ -137,10 +159,11 @@ const sampleIdFromPath = (pathname: string) => {
 };
 const listSamples = async (db: PdfRecognitionD1Database, profile: PdfRecognitionProfile) => {
   const samples = await sampleRows(db, profile.organization_id);
+  const customFields = await listCustomFields(db, profile.organization_id);
   const usage = await db.prepare(
     'SELECT document_id, provider, COUNT(*) AS evidence_fields, MAX(created_at) AS last_used_at FROM declaration_field_evidence WHERE organization_id=? AND provider IS NOT NULL AND document_id IS NOT NULL GROUP BY document_id, provider ORDER BY last_used_at DESC LIMIT 500'
   ).bind(profile.organization_id).all<Record<string, unknown>>();
-  return json({ ok: true, samples, providerUsage: usage.results });
+  return json({ ok: true, samples, customFields, providerUsage: usage.results });
 };
 const saveSample = async (db: PdfRecognitionD1Database, profile: PdfRecognitionProfile, body: Record<string, unknown>) => {
   const documentType = text(body.documentType, 80);
@@ -153,7 +176,9 @@ const saveSample = async (db: PdfRecognitionD1Database, profile: PdfRecognitionP
   if (!features) return fail('INVALID_RECOGNITION_FEATURES', 422);
   const featuresJson = JSON.stringify(features);
   if (featuresJson.length > 900_000) return fail('RECOGNITION_FEATURES_TOO_LARGE', 413);
-  const mappings = validateMappings(body.fieldMappings, pageCount);
+  const customFields = await listCustomFields(db, profile.organization_id, documentType);
+  const allowedFieldKeys = new Set([...FIELD_KEYS, ...customFields.map(item => String(item.field_key))]);
+  const mappings = validateMappings(body.fieldMappings, pageCount, allowedFieldKeys);
   if (!mappings) return fail('INVALID_FIELD_MAPPINGS', 422);
   const fingerprint = new TextEncoder().encode(documentType + '\\n' + featuresJson + '\\n' + JSON.stringify(mappings));
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', fingerprint));
@@ -193,6 +218,16 @@ export const handlePdfRecognitionApi = async (
   if (!profile.is_active || !ROLES.has(profile.role)) return fail('PDF_RECOGNITION_FORBIDDEN', 403);
   if (!sameOrigin(request, url)) return fail('CROSS_ORIGIN_REQUEST', 403);
   if (url.pathname === BASE + '/samples' && request.method === 'GET') return await listSamples(db, profile);
+  if (url.pathname === BASE + '/fields' && request.method === 'GET') {
+    const documentType = url.searchParams.get('documentType') || undefined;
+    if (documentType && !DOCUMENT_TYPES.has(documentType)) return fail('INVALID_DOCUMENT_TYPE', 422);
+    return json({ ok: true, fields: await listCustomFields(db, profile.organization_id, documentType) });
+  }
+  if (url.pathname === BASE + '/fields' && request.method === 'POST') {
+    const body = await parseBody(request);
+    if (!body) return fail('INVALID_JSON_BODY', 400);
+    return await createCustomField(db, profile, body);
+  }
   if (url.pathname === BASE + '/samples' && request.method === 'POST') {
     const body = await parseBody(request);
     if (!body) return fail('INVALID_JSON_BODY', 400);
