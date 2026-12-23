@@ -15,9 +15,9 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).not.toContain("new TextDecoder('latin1').decode(new Uint8Array(fileBytes))");
   });
 
-  it('sets PDF.js workerSrc to Vite emitted module-worker URL, avoiding fake-worker fallback', () => {
+  it('sets PDF.js workerSrc to a same-origin Vite-emitted module-worker URL', () => {
     expect(source).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");
-    expect(source).toContain('GlobalWorkerOptions.workerSrc = pdfJsWorkerUrl');
+    expect(source).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
     expect(source).not.toContain('GlobalWorkerOptions.workerPort');
     expect(source).not.toContain('pdf.worker.min.mjs?worker');
   });
@@ -26,7 +26,7 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).toContain('const PAGE_PREVIEW_WINDOW_SIZE = 24');
     expect(source).toContain('const visiblePages = useMemo(');
     expect(source).toContain('thumbnailUrls = useRef(new Map<string, string>())');
-    expect(source).toContain('canvas.toBlob(resolve, \'image/jpeg\', 0.55)');
+    expect(source).toContain("canvas.toBlob(resolve, 'image/jpeg', 0.55)");
     expect(source).toContain('URL.revokeObjectURL(url)');
     expect(source).toContain('previewDocument.destroy()');
     expect(source).toContain('LARGE_PDF_NO_AUTO_PREVIEW_BYTES');

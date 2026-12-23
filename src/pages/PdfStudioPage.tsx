@@ -18,14 +18,10 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mj
 import { LARGE_PDF_NO_AUTO_PREVIEW_BYTES, loadPdfDocumentFromFile } from '../lib/pdfFileRangeTransport';
 import pdfJsWorkerAssetUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
-// Always load the fingerprinted module worker from the canonical static-asset host.
-// The mobile custom domain can otherwise return the SPA HTML fallback for a worker
-// asset, which makes PDF.js reject it as an invalid JavaScript MIME type.
-const pdfJsWorkerUrl = new URL(pdfJsWorkerAssetUrl, window.location.origin);
-if (window.location.hostname.toLowerCase() === 'mobile.darbandicommercial.ir') {
-  pdfJsWorkerUrl.hostname = 'darbandicommercial.ir';
-}
-GlobalWorkerOptions.workerSrc = pdfJsWorkerUrl.toString();
+// Keep the PDF.js module worker on the exact origin serving PDF Studio.
+// Rewriting mobile.darbandicommercial.ir to another hostname triggers CORS
+// and makes PDF.js fall back to a blocked cross-origin fake worker.
+GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString();
 
 type SourceDocument = { id: string; file: File; pageCount: number; hasProtectedFeatures: boolean; convertedFromImage: boolean };
 type ShipmentDraftDocumentMeta = {
