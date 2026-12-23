@@ -701,7 +701,13 @@ jobs:
               echo "::error::Mobile HTML is not from the active deployment build."
               exit 1
             fi
-            mobile_script_src="$(sed -n 's/.*<script[^>]*type="module"[^>]*src="\([^"]*\)".*/\1/p' /tmp/mobile.html | head -n 1)"
+            mobile_script_tag="$(grep -oE '<script[^>]*>' /tmp/mobile.html | grep -E 'type="module"' | head -n 1 || true)"
+            mobile_script_src="$(printf '%s\n' "$mobile_script_tag" | sed -nE 's/.*src="([^"]+)".*/\1/p')"
+            if [ -z "$mobile_script_src" ]; then
+              echo "Mobile module script tag: $mobile_script_tag"
+              echo "::error::Could not extract the module script URL from the active mobile HTML."
+              exit 1
+            fi
             case "$mobile_script_src" in /assets/*.js) ;; *) echo "Invalid mobile module path: $mobile_script_src"; exit 1;; esac
             echo "Mobile module path extracted from active HTML: $mobile_script_src"
             mobile_asset_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/mobile-asset.headers -o /tmp/mobile-asset.js -w '%{http_code}' "https://mobile.darbandicommercial.ir$mobile_script_src" || true)"
