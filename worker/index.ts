@@ -23,6 +23,7 @@ import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-man
 import { handleTelegramFileDownload } from './telegram-files-api';
 import { handleMessengerWorkerApi, handleMessengerWorkerWebhook } from './messenger-worker-gateway';
 import { handleAiApi } from './ai-api';
+import { fetchMobileStaticAssetWithCanonicalFallback } from './mobile-static-asset-routing';
 
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
@@ -1048,7 +1049,9 @@ export default {
     const htmlAssetUrl = new URL('/__builds/' + encodeURIComponent(BUILD_SIGNATURE) + '/index.html', assetBase);
     let response = isHtmlNavigation
       ? await env.ASSETS.fetch(htmlAssetUrl)
-      : await env.ASSETS.fetch(assetRequest);
+      : isMobileStaticAssetRequest
+        ? await fetchMobileStaticAssetWithCanonicalFallback(request, assetRequest, env.ASSETS)
+        : await env.ASSETS.fetch(assetRequest);
 
     // All app areas share one HTML shell. Route labels are owned by React; manifest,
     // Apple touch icon, and theme-color stay canonical and never vary by host/Referer.
