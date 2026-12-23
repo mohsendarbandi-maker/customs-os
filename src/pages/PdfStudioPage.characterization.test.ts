@@ -47,6 +47,18 @@ describe('PDF Studio page-selection characterization', () => {
     expect(studioSource).toMatch(/const clearSelection = \(\) => setPages\(\(previous\) => previous\.map\(\(page\) => \(\{ \.\.\.page, selected: false \}\)\)\)/);
   });
 
+  it('lets users draw field mapping rectangles directly on the sample page preview', () => {
+    expect(studioSource).toContain('پیش‌نمایش صفحه نمونه برای انتخاب محدوده فیلد');
+    expect(studioSource).toContain('onPointerDown={event =>');
+    expect(studioSource).toContain('onPointerMove={event =>');
+    expect(studioSource).toContain('مختصات به‌صورت خودکار ذخیره می‌شود');
+    expect(studioSource).not.toContain('X از چپ (%)');
+    expect(studioSource).not.toContain('Y از بالا (%)');
+    expect(studioSource).not.toContain('عرض (%)');
+    expect(studioSource).not.toContain('ارتفاع (%)');
+    expect(studioSource).toContain('x: x, y: y, width: width, height: height');
+  });
+
   it('recognizes bill-of-lading labels from Persian, English and the BL abbreviation', () => {
     expect(suggestDocumentLabel('بارنامه دریایی', 'scan.pdf', 1)).toBe('بارنامه');
     expect(suggestDocumentLabel('BILL OF LADING', 'scan.pdf', 2)).toBe('بارنامه');
