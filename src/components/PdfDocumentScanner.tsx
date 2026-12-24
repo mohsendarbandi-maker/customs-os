@@ -271,7 +271,7 @@ const css = `
 .pdf-doc-scanner .bottom{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000b)}
 .pdf-doc-scanner .tool{width:42px;height:42px;min-width:42px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
 .pdf-doc-scanner .tool:disabled{opacity:.35}
-.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
+.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;z-index:0}
 .pdf-doc-scanner .stage-frame{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;overflow:hidden;background:#050505}
 .pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pdf-doc-scanner canvas.overlay{touch-action:none}
@@ -281,7 +281,7 @@ const css = `
 .pdf-doc-scanner .panel{position:absolute;z-index:5;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));max-height:48dvh;overflow:auto;border:1px solid #ffffff24;border-radius:18px;background:#101318f2;padding:12px;backdrop-filter:blur(14px)}
 .pdf-doc-scanner .thumb{width:68px;height:82px;object-fit:contain;background:#fff;border-radius:8px;border:2px solid transparent}
 .pdf-doc-scanner .thumb.active{border-color:#39d98a}
-.pdf-doc-scanner .edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:70px 12px 94px}
+.pdf-doc-scanner .edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:70px 12px 94px;z-index:7}
 .pdf-doc-scanner .edit-frame{position:relative;max-width:calc(100vw - 24px);max-height:calc(100dvh - 170px);overflow:hidden}
 .pdf-doc-scanner .edit-frame img,.pdf-doc-scanner .edit-frame svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .pdf-doc-scanner .loupe{position:absolute;z-index:7;right:14px;top:calc(68px + env(safe-area-inset-top));width:112px;height:112px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 24px #000b;background-repeat:no-repeat;pointer-events:none}
@@ -290,7 +290,7 @@ const css = `
 .pdf-doc-scanner .ai-panel textarea,.pdf-doc-scanner .ai-panel input,.pdf-doc-scanner .ai-panel select{width:100%;min-height:40px;border:1px solid #ffffff28;border-radius:10px;background:#ffffff10;color:#fff;padding:8px 10px;font:inherit;font-size:12px;outline:none}
 .pdf-doc-scanner .ai-panel textarea{min-height:66px;resize:vertical}
 .pdf-doc-scanner .ai-panel button{min-height:38px;border-radius:10px;padding:7px 10px;font-size:11px;font-weight:700}
-.pdf-doc-scanner .ai-edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:calc(66px + env(safe-area-inset-top)) 12px calc(82px + env(safe-area-inset-bottom));background:#000}
+.pdf-doc-scanner .ai-edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:calc(66px + env(safe-area-inset-top)) 12px calc(82px + env(safe-area-inset-bottom));background:#000;z-index:7}
 .pdf-doc-scanner .ai-edit-frame{position:relative;max-width:calc(100vw - 24px);max-height:calc(100dvh - 170px);overflow:hidden;touch-action:none;background:#111;border:1px solid #ffffff30;border-radius:4px}
 .pdf-doc-scanner .ai-edit-frame img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .pdf-doc-scanner .ai-region-box{position:absolute;border:2px solid #44e58f;background:#44e58f24;box-shadow:0 0 0 9999px #0006;pointer-events:none}
@@ -1135,7 +1135,24 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     <div className="pdf-doc-scanner" role="dialog" aria-modal="true" aria-label="اسکن سند">
       <style>{css}</style>
 
-      {aiEditMode && activePage ? (
+      {/* Keep the camera video mounted while editing a captured page. Safari
+          detaches the MediaStream if the video node is removed and recreated. */}
+      <div className="stage" style={{ visibility: aiEditMode || editingPageIndex !== null ? 'hidden' : 'visible' }}>
+        <div className="stage-frame">
+          <video ref={videoRef} playsInline muted autoPlay/>
+          <canvas
+            ref={overlayCanvasRef}
+            className="overlay"
+            onPointerDown={scanMode === 'manual' ? handleLiveCorner : undefined}
+            onPointerMove={scanMode === 'manual' ? handleLiveCorner : undefined}
+            onPointerUp={() => { cornerDragRef.current = null; }}
+            onPointerCancel={() => { cornerDragRef.current = null; }}
+            aria-label="گوشه‌های سند"
+          />
+        </div>
+      </div>
+
+      {aiEditMode && activePage && (
         <div className="ai-edit-stage">
           <div
             className="ai-edit-frame"
@@ -1160,7 +1177,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               className="mr-2 rounded-full bg-white/15 px-3 py-1">انصراف</button>
           </div>
         </div>
-      ) : editingPageIndex !== null && activePage ? (
+      )}
+
+      {editingPageIndex !== null && activePage && (
         <div className="edit-stage">
           <div className="edit-frame" style={editFrameStyle}>
             <img src={activePage.sourceUrl} alt="تصویر اصلی برای تنظیم برش"/>
@@ -1195,21 +1214,6 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               className="min-h-10 rounded-lg bg-emerald-600 px-4 text-xs font-bold">تأیید برش</button>
             <button type="button" onClick={() => setEditingPageIndex(null)}
               className="min-h-10 rounded-lg border border-white/20 bg-black/60 px-4 text-xs">انصراف</button>
-          </div>
-        </div>
-      ) : (
-        <div className="stage">
-          <div className="stage-frame">
-            <video ref={videoRef} playsInline muted autoPlay/>
-            <canvas
-              ref={overlayCanvasRef}
-              className="overlay"
-              onPointerDown={scanMode === 'manual' ? handleLiveCorner : undefined}
-              onPointerMove={scanMode === 'manual' ? handleLiveCorner : undefined}
-              onPointerUp={() => { cornerDragRef.current = null; }}
-              onPointerCancel={() => { cornerDragRef.current = null; }}
-              aria-label="گوشه‌های سند"
-            />
           </div>
         </div>
       )}
