@@ -238,15 +238,13 @@ export const PdfStudioPage: React.FC = () => {
         void loading.then((latePdf) => {
           if (cancelled || timedOut) void latePdf.destroy().catch(() => undefined);
         }).catch(() => undefined);
-        const pdf = await Promise.race([
-          loading,
-          new Promise<never>((_, reject) => {
-            timeoutId = window.setTimeout(() => {
-              timedOut = true;
-              reject(new Error('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید؛ فایل را کوچک‌تر یا دوباره انتخاب کنید.'));
-            }, 45_000);
-          }),
-        ]);
+        const previewTimeout = new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            timedOut = true;
+            reject(new Error('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید؛ فایل را کوچک‌تر یا دوباره انتخاب کنید.'));
+          }, 45_000);
+        });
+        const pdf = await Promise.race([loading, previewTimeout]);
         try {
           if (pageNumber > pdf.numPages) throw new Error('شماره صفحه از تعداد صفحات نمونه بیشتر است.');
           const page = await pdf.getPage(pageNumber);
@@ -261,7 +259,13 @@ export const PdfStudioPage: React.FC = () => {
               if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
               context.fillStyle = '#fff';
               context.fillRect(0, 0, canvas.width, canvas.height);
-              await page.render({ canvasContext: context, viewport }).promise;
+              const renderTask = page.render({ canvasContext: context, viewport });
+              try {
+                await Promise.race([renderTask.promise, previewTimeout]);
+              } catch (renderError) {
+                renderTask.cancel();
+                throw renderError;
+              }
               const url = canvas.toDataURL('image/jpeg', 0.78);
               if (!cancelled) setSamplePreviewUrl(url);
             } finally {
