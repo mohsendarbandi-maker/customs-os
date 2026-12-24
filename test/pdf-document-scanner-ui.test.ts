@@ -78,9 +78,10 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(scanner).toContain('openImageViewer(index)');
     expect(scanner).toContain('aria-label="بزرگ‌نمایی تصویر"');
     expect(scanner).toContain('aria-label="ویرایش رنگ تصویر"');
-    expect(scanner).toContain('aria-label="روشنایی تصویر"');
-    expect(scanner).toContain('aria-label="کنتراست تصویر"');
-    expect(scanner).toContain('aria-label="اشباع رنگ تصویر"');
+    expect(scanner).toContain('aria-label={label}');
+    expect(scanner).toContain("'روشنایی تصویر'");
+    expect(scanner).toContain("'کنتراست تصویر'");
+    expect(scanner).toContain("'اشباع رنگ تصویر'");
     expect(scanner).toContain('baseOutputBlob || page.outputBlob');
     expect(scanner).toContain('ویرایش با هوش مصنوعی');
     expect(scanner).toContain('تنظیم چهار گوشه');
