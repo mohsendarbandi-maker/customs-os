@@ -4,13 +4,16 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'test-results', 'scanner-fixtures');
-const width = 640;
-const height = 480;
+// Portrait camera fixtures mirror an upright phone recording. The scanner
+// displays a cover-cropped full-screen view, so landscape fixtures would
+// intentionally clip the document and test the wrong camera geometry.
+const width = 480;
+const height = 640;
 const scenarios = {
-  flat: { polygon: [[112, 52], [548, 52], [548, 438], [112, 438]], bg: 78, paper: 236, border: 16 },
-  tilted: { polygon: [[162, 34], [572, 104], [486, 448], [76, 378]], bg: 82, paper: 235, border: 14 },
-  partial: { polygon: [[-14, 78], [544, 78], [544, 442], [-14, 442]], bg: 74, paper: 232, border: 14 },
-  lowlight: { polygon: [[108, 48], [548, 48], [548, 438], [108, 438]], bg: 18, paper: 76, border: 3 },
+  flat: { polygon: [[120, 48], [360, 48], [360, 592], [120, 592]], bg: 78, paper: 236, border: 16 },
+  tilted: { polygon: [[142, 58], [366, 104], [330, 582], [112, 536]], bg: 82, paper: 235, border: 14 },
+  partial: { polygon: [[42, 80], [382, 80], [382, 594], [42, 594]], bg: 74, paper: 232, border: 14 },
+  lowlight: { polygon: [[122, 50], [358, 50], [358, 590], [122, 590]], bg: 18, paper: 76, border: 3 },
 };
 
 function pointInPolygon(x, y, points) {
@@ -54,7 +57,7 @@ async function makeScenario(name, config) {
   const chromaSize = (width / 2) * (height / 2);
   const u = new Uint8Array(chromaSize); u.fill(128);
   const v = new Uint8Array(chromaSize); v.fill(128);
-  const header = Buffer.from('YUV4MPEG2 W640 H480 F30:1 Ip A1:1 C420jpeg\n');
+  const header = Buffer.from('YUV4MPEG2 W' + width + ' H' + height + ' F30:1 Ip A1:1 C420jpeg\n');
   const frameHeader = Buffer.from('FRAME\n');
   const frame = Buffer.concat([frameHeader, Buffer.from(y), Buffer.from(u), Buffer.from(v)]);
   const chunks = [header];
@@ -64,4 +67,4 @@ async function makeScenario(name, config) {
 
 await mkdir(output, { recursive: true });
 for (const [name, config] of Object.entries(scenarios)) await makeScenario(name, config);
-process.stdout.write('Generated flat, tilted, partially clipped and low-light Y4M camera fixtures.\n');
+process.stdout.write('Generated portrait flat, tilted, partially clipped and low-light Y4M camera fixtures.\n');
