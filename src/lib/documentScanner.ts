@@ -41,7 +41,7 @@ function orderCorners(points: ScanPoint[]): ScanCorners {
   const cross = (rotated[1].x - rotated[0].x) * (rotated[2].y - rotated[1].y)
     - (rotated[1].y - rotated[0].y) * (rotated[2].x - rotated[1].x);
   if (cross < 0) rotated.splice(1, 3, rotated[3], rotated[2], rotated[1]);
-  return rotated as ScanCorners;
+  return rotated as unknown as ScanCorners;
 }
 
 function polygonArea(points: ScanPoint[]): number {
@@ -184,7 +184,9 @@ export function detectDocumentCorners(imageData: ImageData): ScanDetection | nul
       if (firstSide * secondSide >= 0) continue;
       const separation = Math.abs(firstSide - secondSide);
       if (separation < minimumSide || separation > Math.hypot(width, height) * 0.92) continue;
-      const angle = ((first.theta + second.theta) / 2) % 180;
+      const firstAngle = first.theta * 2 * Math.PI / 180;
+      const secondAngle = second.theta * 2 * Math.PI / 180;
+      const angle = (Math.atan2(Math.sin(firstAngle) + Math.sin(secondAngle), Math.cos(firstAngle) + Math.cos(secondAngle)) * 90 / Math.PI + 180) % 180;
       pairs.push({
         first,
         second,
@@ -225,7 +227,7 @@ export function detectDocumentCorners(imageData: ImageData): ScanDetection | nul
       const bounded = points.map((point) => ({
         x: clamp(point.x / width, 0, 1),
         y: clamp(point.y / height, 0, 1),
-      })) as ScanCorners;
+      })) as unknown as ScanCorners;
       const score = (firstPair.score + secondPair.score) * Math.pow(areaRatio, 0.72);
       if (score > bestScore) {
         bestScore = score;
@@ -316,7 +318,7 @@ export function warpDocumentCanvas(
   const transform = getPerspectiveTransform(pixelCorners.map((point) => ({
     x: point.x / (source.width - 1),
     y: point.y / (source.height - 1),
-  })) as ScanCorners);
+  })) as unknown as ScanCorners);
   const [h0, h1, h2, h3, h4, h5, h6, h7] = transform;
   const result = document.createElement('canvas');
   result.width = width;
