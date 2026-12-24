@@ -62,13 +62,13 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).toContain('فایل‌های ورودی و تنظیمات حفظ می‌شوند');
   });
 
-  it('keeps merge, split, compression and stamp tools disabled until explicitly selected', () => {
+  it('opens only the selected merge, split, compression or stamp workspace', () => {
     expect(source).toContain('merge: false, split: false, compression: false, stamp: false');
-    expect(source).toContain('{outputTools.merge && (');
-    expect(source).toContain('{outputTools.split && (');
-    expect(source).toContain('{outputTools.compression && (');
-    expect(source).toContain('{outputTools.stamp && (');
-    expect(source).toContain('هیچ عملیات خروجی بدون انتخاب تو اجرا نمی‌شود');
+    expect(source).toContain("activeTool === 'merge' && outputTools.merge");
+    expect(source).toContain("activeTool === 'split' && outputTools.split");
+    expect(source).toContain("activeTool === 'compression' && outputTools.compression");
+    expect(source).toContain("activeTool === 'stamp' && outputTools.stamp");
+    expect(source).toContain("setOutputTools({ merge: tool === 'merge', split: tool === 'split', compression: tool === 'compression', stamp: tool === 'stamp' })");
   });
 
 
