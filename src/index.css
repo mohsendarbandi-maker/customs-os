@@ -1033,3 +1033,5 @@ body{
 @media(prefers-reduced-motion:reduce){
   .pdf-studio-tool-card{transition:none!important}
 }
+
+/* Production deployment trigger: PDF Studio standalone full-screen workspace merged in PR #488. */
