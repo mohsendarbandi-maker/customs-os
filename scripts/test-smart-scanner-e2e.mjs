@@ -163,7 +163,7 @@ try {
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
     await page.getByRole('button', { name: 'گرفتن عکس سند' }).click();
     await waitForCaptured(page, 2, 'flat-second-page', runtimeErrors);
-    await page.getByRole('button', { name: 'پایان اسکن' }).click();
+    await page.getByRole('button', { name: 'پایان و ساخت PDF' }).click();
     const result = page.locator('[data-scan-pdf-result]');
     await result.waitFor({ state: 'visible', timeout: 30_000 });
     const parsed = JSON.parse(await result.textContent());
