@@ -13,7 +13,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
   push:
-    branches: [fix/ios-safari-camera-preview]
+    branches: [fix/ios-safari-camera-preview, feat/scanner-fullscreen-ai-editor]
   workflow_dispatch:
 
 permissions:

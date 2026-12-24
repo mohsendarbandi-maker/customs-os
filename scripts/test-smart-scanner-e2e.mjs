@@ -80,6 +80,32 @@ async function startScenario(name) {
       && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
       && video.videoWidth > 0 && video.videoHeight > 0;
   }, undefined, { timeout: 20_000 });
+  const fullScreenLayout = await page.evaluate(() => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const frame = document.querySelector('.pdf-doc-scanner .stage-frame');
+    const video = document.querySelector('.pdf-doc-scanner video');
+    const overlay = document.querySelector('.pdf-doc-scanner canvas.overlay');
+    const rect = (element) => {
+      const value = element.getBoundingClientRect();
+      return { x: value.x, y: value.y, width: value.width, height: value.height };
+    };
+    return {
+      viewport,
+      frame: frame ? rect(frame) : null,
+      video: video ? rect(video) : null,
+      overlay: overlay ? rect(overlay) : null,
+      fit: video ? getComputedStyle(video).objectFit : null,
+    };
+  });
+  for (const key of ['frame', 'video', 'overlay']) {
+    const rect = fullScreenLayout[key];
+    if (!rect || Math.abs(rect.width - 390) > 2 || Math.abs(rect.height - 844) > 2) {
+      throw new Error('Scanner ' + key + ' is not true full-screen on mobile: ' + JSON.stringify(fullScreenLayout));
+    }
+  }
+  if (fullScreenLayout.fit !== 'cover') {
+    throw new Error('Scanner camera is not using full-screen cover framing: ' + JSON.stringify(fullScreenLayout));
+  }
   const liveFrame = await page.evaluate(() => {
     const video = document.querySelector('.pdf-doc-scanner video');
     if (!(video instanceof HTMLVideoElement)) return null;
@@ -158,6 +184,31 @@ try {
     const { context, page, runtimeErrors } = await startScenario('flat');
     await waitForCaptured(page, 1, 'flat', runtimeErrors);
     await page.screenshot({ path: path.join(resultDirectory, 'flat-390x844.png'), fullPage: true });
+
+    // Exercise AI-assisted document review and reversible local text replacement.
+    await page.getByRole('button', { name: 'دستیار هوش مصنوعی' }).click();
+    await page.getByRole('button', { name: 'انتخاب ناحیه با کادر' }).click();
+    const aiFrame = page.locator('.ai-edit-frame');
+    const aiFrameBox = await aiFrame.boundingBox();
+    if (!aiFrameBox) throw new Error('AI region editor did not display the scanned page.');
+    await page.mouse.move(aiFrameBox.x + aiFrameBox.width * 0.16, aiFrameBox.y + aiFrameBox.height * 0.18);
+    await page.mouse.down();
+    await page.mouse.move(aiFrameBox.x + aiFrameBox.width * 0.82, aiFrameBox.y + aiFrameBox.height * 0.52);
+    await page.mouse.up();
+    await page.getByRole('textbox', { name: 'درخواست از AI' }).fill('متن داخل کادر را بخوان و اگر نیاز به اصلاح دارد توضیح بده.');
+    await page.route('**/api/ai', route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ answer: 'متن داخل ناحیه خوانده شد. متن جایگزین: نمونهٔ اصلاح‌شده', provider: 'cloudflare', model: 'fake-vision-model' }),
+    }));
+    await page.getByRole('button', { name: 'تحلیل تصویر با AI' }).click();
+    await page.getByText('متن داخل ناحیه خوانده شد. متن جایگزین: نمونهٔ اصلاح‌شده').waitFor({ state: 'visible' });
+    await page.getByRole('textbox', { name: 'متن جدید برای قرارگرفتن در کادر' }).fill('نمونهٔ اصلاح‌شده');
+    await page.getByRole('button', { name: 'اعمال روی نسخه اسکن' }).click();
+    await page.getByText('ویرایش روی نسخهٔ پردازش‌شده اعمال شد؛ تصویر اصلی اسکن دست‌نخورده باقی ماند.').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'دستیار هوش مصنوعی' }).click();
+    await page.getByRole('button', { name: 'بازگردانی' }).click();
+    await page.unroute('**/api/ai');
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
     await page.getByText('صفحات اسکن‌شده · 1').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();

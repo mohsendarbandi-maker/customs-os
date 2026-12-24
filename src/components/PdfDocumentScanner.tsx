@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PDFDocument } from 'pdf-lib';
 import {
-  Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2, Plus,
-  RefreshCw, RotateCcw, Scan, SlidersHorizontal, SwitchCamera, Trash2, X, Zap,
+  Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2,
+  RefreshCw, RotateCcw, Scan, Send, SlidersHorizontal, Sparkles, SwitchCamera, Trash2, Undo2, Wand2, X, Zap,
 } from 'lucide-react';
 import { DEFAULT_SCAN_CORNERS, type ScanCorners, type ScanFilter, type ScanPoint } from '../lib/documentScanner';
-import { INITIAL_AUTO_CAPTURE_STATE, step as stepAutoCapture, type AutoCaptureState } from '../lib/scannerState';
+import { getCoverCrop, INITIAL_AUTO_CAPTURE_STATE, mapCropQuadToSource, step as stepAutoCapture, type AutoCaptureState, type CoverCrop } from '../lib/scannerState';
 
 type Props = { onCancel: () => void; onComplete: (file: File) => void | Promise<void>; onSelectFile: () => void };
 type CameraStatus = 'opening' | 'live' | 'error';
@@ -45,6 +45,8 @@ type ScanPage = {
   corners: ScanCorners;
   filter: ScanFilter;
 };
+type AiRegion = { x: number; y: number; width: number; height: number };
+type AiProvider = 'default' | 'cloudflare' | 'grok' | 'openai' | 'gemini';
 type TorchTrack = Omit<MediaStreamTrack, 'getCapabilities'> & {
   getCapabilities?: () => MediaTrackCapabilities & { torch?: boolean };
 };
@@ -160,6 +162,22 @@ async function attachCameraPreview(video: HTMLVideoElement, stream: MediaStream)
   }
 }
 
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('خواندن تصویر برای دستیار هوش مصنوعی ناموفق بود.'));
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function selectionFromPoints(start: ScanPoint, end: ScanPoint): AiRegion {
+  const x = Math.min(start.x, end.x);
+  const y = Math.min(start.y, end.y);
+  return { x, y, width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) };
+}
+
 function responseBlob(response: WorkerResponse): Promise<Blob> {
   if (!response.pixels || !response.width || !response.height) return Promise.reject(new Error('خروجی پردازش تصویر ناقص است.'));
   const canvas = document.createElement('canvas');
@@ -246,16 +264,16 @@ async function makePdf(pages: ScanPage[], maximumEdge = MAX_EDGE, quality = 0.85
 }
 
 const css = `
-.pdf-doc-scanner{position:fixed;inset:0;height:100dvh;z-index:2147483000;background:#000;overflow:hidden;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
-.pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-around;align-items:center;padding:8px;gap:2px;z-index:4;pointer-events:none}
+.pdf-doc-scanner{position:fixed;inset:0;width:100vw;height:100dvh;min-height:100svh;z-index:2147483000;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
+.pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:8px 6px;gap:1px;z-index:4;pointer-events:none}
 .pdf-doc-scanner .bar>*{pointer-events:auto}
 .pdf-doc-scanner .top{top:0;padding-top:calc(8px + env(safe-area-inset-top));background:linear-gradient(#0009,transparent)}
 .pdf-doc-scanner .bottom{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000b)}
-.pdf-doc-scanner .tool{width:44px;height:44px;min-width:44px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
+.pdf-doc-scanner .tool{width:42px;height:42px;min-width:42px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
 .pdf-doc-scanner .tool:disabled{opacity:.35}
-.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
-.pdf-doc-scanner .stage-frame{position:relative;max-width:100vw;max-height:100dvh;overflow:hidden;background:#050505}
-.pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;z-index:0}
+.pdf-doc-scanner .stage-frame{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;overflow:hidden;background:#050505}
+.pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pdf-doc-scanner canvas.overlay{touch-action:none}
 .pdf-doc-scanner .shutter{width:76px;height:76px;border:5px solid #fff;border-radius:50%;background:conic-gradient(#35d27a var(--scan-progress,0%),#ffffff30 0);padding:5px;display:grid;place-items:center;box-shadow:0 0 0 4px #ffffff30}
 .pdf-doc-scanner .shutter-inner{width:100%;height:100%;border-radius:50%;background:#fff;display:grid;place-items:center;color:#111}
@@ -263,17 +281,30 @@ const css = `
 .pdf-doc-scanner .panel{position:absolute;z-index:5;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));max-height:48dvh;overflow:auto;border:1px solid #ffffff24;border-radius:18px;background:#101318f2;padding:12px;backdrop-filter:blur(14px)}
 .pdf-doc-scanner .thumb{width:68px;height:82px;object-fit:contain;background:#fff;border-radius:8px;border:2px solid transparent}
 .pdf-doc-scanner .thumb.active{border-color:#39d98a}
-.pdf-doc-scanner .edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:70px 12px 94px}
+.pdf-doc-scanner .edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:70px 12px 94px;z-index:7}
 .pdf-doc-scanner .edit-frame{position:relative;max-width:calc(100vw - 24px);max-height:calc(100dvh - 170px);overflow:hidden}
 .pdf-doc-scanner .edit-frame img,.pdf-doc-scanner .edit-frame svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .pdf-doc-scanner .loupe{position:absolute;z-index:7;right:14px;top:calc(68px + env(safe-area-inset-top));width:112px;height:112px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 24px #000b;background-repeat:no-repeat;pointer-events:none}
-.pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:400px){.pdf-doc-scanner .bar.top .tool{width:40px;height:40px;min-width:40px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top{gap:1px;padding-left:8px;padding-right:8px}.pdf-doc-scanner .bar.top .tool{width:34px;height:34px;min-width:34px}}
+
+.pdf-doc-scanner .ai-panel{position:absolute;z-index:8;left:10px;right:10px;bottom:calc(82px + env(safe-area-inset-bottom));max-height:54dvh;overflow:auto;border:1px solid #ffffff2b;border-radius:18px;background:#090d14f2;padding:12px;backdrop-filter:blur(16px);box-shadow:0 12px 42px #0009}
+.pdf-doc-scanner .ai-panel textarea,.pdf-doc-scanner .ai-panel input,.pdf-doc-scanner .ai-panel select{width:100%;min-height:40px;border:1px solid #ffffff28;border-radius:10px;background:#ffffff10;color:#fff;padding:8px 10px;font:inherit;font-size:12px;outline:none}
+.pdf-doc-scanner .ai-panel textarea{min-height:66px;resize:vertical}
+.pdf-doc-scanner .ai-panel button{min-height:38px;border-radius:10px;padding:7px 10px;font-size:11px;font-weight:700}
+.pdf-doc-scanner .ai-edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:calc(66px + env(safe-area-inset-top)) 12px calc(82px + env(safe-area-inset-bottom));background:#000;z-index:7}
+.pdf-doc-scanner .ai-edit-frame{position:relative;max-width:calc(100vw - 24px);max-height:calc(100dvh - 170px);overflow:hidden;touch-action:none;background:#111;border:1px solid #ffffff30;border-radius:4px}
+.pdf-doc-scanner .ai-edit-frame img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.pdf-doc-scanner .ai-region-box{position:absolute;border:2px solid #44e58f;background:#44e58f24;box-shadow:0 0 0 9999px #0006;pointer-events:none}
+
+.pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:430px){.pdf-doc-scanner .bar.top{padding-left:5px;padding-right:5px}.pdf-doc-scanner .bar.top .tool{width:36px;height:36px;min-width:36px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top .tool{width:33px;height:33px;min-width:33px}}
 `;
 
 export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSelectFile }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const detectCanvasRef = useRef<HTMLCanvasElement>(null);
+  const cameraCropRef = useRef<CoverCrop>({ x: 0, y: 0, width: 1, height: 1 });
+  const aiDrawStartRef = useRef<ScanPoint | null>(null);
+  const aiEditModeRef = useRef(false);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const pendingWorkerRef = useRef<PendingRequest | null>(null);
@@ -319,6 +350,15 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const [flashCapture, setFlashCapture] = useState(false);
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
   const [loupePoint, setLoupePoint] = useState<ScanPoint | null>(null);
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  const [aiEditMode, setAiEditMode] = useState(false);
+  const [aiRegion, setAiRegion] = useState<AiRegion | null>(null);
+  const [aiPrompt, setAiPrompt] = useState('این سند و بخش انتخاب‌شده را بررسی کن. متن دقیق داخل کادر را بخوان و برای ویرایش راهنمایی بده.');
+  const [aiReplacement, setAiReplacement] = useState('');
+  const [aiAnswer, setAiAnswer] = useState('');
+  const [aiProvider, setAiProvider] = useState<AiProvider>('default');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiUndo, setAiUndo] = useState<{ pageId: string; blob: Blob } | null>(null);
 
   // The refs keep the camera/worker loop stable while the UI switches modes or filters.
   scanModeRef.current = scanMode;
@@ -326,6 +366,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   editingPageIndexRef.current = editingPageIndex;
   detectionQuadRef.current = detectionQuad;
   manualCornersRef.current = manualCorners;
+  aiEditModeRef.current = aiEditMode;
 
   const replacePages = useCallback((next: ScanPage[] | ((previous: ScanPage[]) => ScanPage[])) => {
     const value = typeof next === 'function' ? next(pagesRef.current) : next;
@@ -416,9 +457,12 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (!context) throw new Error('دریافت تصویر برای پردازش ناموفق بود.');
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       const image = context.getImageData(0, 0, canvas.width, canvas.height);
-      const corners = scanModeRef.current === 'manual'
+      const previewCorners = scanModeRef.current === 'manual'
         ? copyQuad(manualCornersRef.current)
         : copyQuad(autoStateRef.current.smooth || detectionQuadRef.current || manualCornersRef.current);
+      // Detection/manual coordinates belong to the full-screen cover crop. Map
+      // them back to the original sensor frame before perspective correction.
+      const corners = mapCropQuadToSource(previewCorners, cameraCropRef.current);
       canvas.width = 1;
       canvas.height = 1;
       const response = await requestWorkerRef.current({
@@ -547,19 +591,28 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (cancelled) return;
       const video = videoRef.current;
       if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+        && video.videoWidth > 0 && video.videoHeight > 0) {
+        cameraCropRef.current = getCoverCrop(video.videoWidth, video.videoHeight, window.innerWidth || video.videoWidth, window.innerHeight || video.videoHeight);
+      }
+      if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
         && video.videoWidth > 0 && video.videoHeight > 0
         && scanModeRef.current === 'auto' && editingPageIndexRef.current === null
-        && !pauseDetectionRef.current && !workerBusyRef.current && !captureRunningRef.current
+        && !aiEditModeRef.current && !pauseDetectionRef.current && !workerBusyRef.current && !captureRunningRef.current
         && !captureRequestedRef.current) {
         const canvas = detectCanvasRef.current || document.createElement('canvas');
         detectCanvasRef.current = canvas;
-        const scale = Math.min(1, 480 / video.videoWidth);
-        canvas.width = Math.max(120, Math.round(video.videoWidth * scale));
-        canvas.height = Math.max(120, Math.round(video.videoHeight * scale));
+        const crop = cameraCropRef.current;
+        const cropX = crop.x * video.videoWidth;
+        const cropY = crop.y * video.videoHeight;
+        const cropWidth = crop.width * video.videoWidth;
+        const cropHeight = crop.height * video.videoHeight;
+        const scale = Math.min(1, 480 / Math.max(cropWidth, cropHeight));
+        canvas.width = Math.max(120, Math.round(cropWidth * scale));
+        canvas.height = Math.max(120, Math.round(cropHeight * scale));
         const context = canvas.getContext('2d', { willReadFrequently: true });
         if (context) {
           try {
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            context.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
             const image = context.getImageData(0, 0, canvas.width, canvas.height);
             const response = await requestWorkerRef.current({
               type: 'detect',
@@ -626,8 +679,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     const context = canvas.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    const quad = scanMode === 'manual' ? manualCorners : detectionQuad;
-    if (!quad || (detectionState === 'search' && scanMode === 'auto')) return;
+    const previewQuad = scanMode === 'manual' ? manualCorners : detectionQuad;
+    if (!previewQuad || (detectionState === 'search' && scanMode === 'auto')) return;
+    const quad = mapCropQuadToSource(previewQuad, cameraCropRef.current);
     context.beginPath();
     quad.forEach((point, index) => {
       const x = point.x * canvas.width;
@@ -871,21 +925,261 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
 
   const activePage = pages[activePageIndex];
   const aspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : 16 / 9;
-  const widthStyle = 'min(100vw, ' + (aspect * 100).toFixed(3) + 'dvh)';
   const progressStyle = { '--scan-progress': Math.round(captureProgress * 100) + '%' } as React.CSSProperties;
   const editAspect = activePage?.sourceWidth && activePage?.sourceHeight
     ? activePage.sourceWidth / activePage.sourceHeight : aspect;
+
   const editFrameStyle: React.CSSProperties = {
     aspectRatio: String(editAspect),
-    width: 'min(calc(100vw - 24px), ' + (editAspect * 100).toFixed(3) + 'dvh)',
+    width: 'min(calc(100vw - 24px), calc((100dvh - 170px) * ' + editAspect.toFixed(5) + '))',
     maxHeight: 'calc(100dvh - 170px)',
+  };
+  const aiEditFrameStyle: React.CSSProperties = {
+    aspectRatio: String(activePage?.outputWidth && activePage?.outputHeight ? activePage.outputWidth / activePage.outputHeight : editAspect),
+    width: 'min(calc(100vw - 24px), calc((100dvh - 170px) * ' + (activePage?.outputWidth && activePage?.outputHeight ? activePage.outputWidth / activePage.outputHeight : editAspect).toFixed(5) + '))',
+    maxHeight: 'calc(100dvh - 170px)',
+  };
+
+  const getAiImage = async (): Promise<Blob> => {
+    if (activePage) return activePage.outputBlob;
+    const video = videoRef.current;
+    if (!video || video.videoWidth < 2 || video.videoHeight < 2) throw new Error('برای تحلیل، ابتدا دوربین را آماده یا یک صفحه را اسکن کنید.');
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('ساخت تصویر برای AI ناموفق بود.');
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvasBlob(canvas, 0.88);
+  };
+
+  const askScannerAi = async () => {
+    if (aiBusy) return;
+    setAiBusy(true);
+    setAiAnswer('');
+    try {
+      const imageBlob = await getAiImage();
+      const dataUrl = await blobToDataUrl(imageBlob);
+      const comma = dataUrl.indexOf(',');
+      if (comma < 0) throw new Error('تبدیل تصویر برای AI ناموفق بود.');
+      const mimeType = imageBlob.type === 'image/png' ? 'image/png' : imageBlob.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+      const regionContext = aiRegion
+        ? 'Selected region in normalized page coordinates (0-1000): left=' + Math.round(aiRegion.x * 1000)
+          + ', top=' + Math.round(aiRegion.y * 1000) + ', width=' + Math.round(aiRegion.width * 1000)
+          + ', height=' + Math.round(aiRegion.height * 1000) + '.'
+        : 'No region was selected; analyze the entire visible scanned page.';
+      const response = await fetch('/api/ai', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: aiPrompt.trim() || 'این سند را بررسی کن، نوع سند و متن‌های مهم آن را توضیح بده.',
+          page_context: 'PDF Studio scanner. ' + regionContext + ' This is a visual assistance request, not a request to persist or upload a file.',
+          document_images: [{ data: dataUrl.slice(comma + 1), mime_type: mimeType, page_number: 1 }],
+          ...(aiProvider !== 'default' ? { provider: aiProvider } : {}),
+        }),
+      });
+      const payload = await response.json() as { answer?: string; message?: string; error?: string; provider?: string; model?: string };
+      if (!response.ok) throw new Error(payload.message || (payload.error === 'AI_NOT_CONFIGURED'
+        ? 'ارائه‌دهندهٔ انتخاب‌شده در تنظیمات Cloudflare فعال نیست.'
+        : payload.error === 'AI_RATE_LIMITED' ? 'سهمیهٔ AI فعلاً تمام شده است.'
+        : 'پاسخ هوش مصنوعی دریافت نشد.'));
+      const answer = String(payload.answer || '').trim();
+      if (!answer) throw new Error('پاسخ خالی از هوش مصنوعی دریافت شد.');
+      setAiAnswer(answer + (payload.provider ? '\n\nارائه‌دهنده: ' + payload.provider + (payload.model ? ' · ' + payload.model : '') : ''));
+      const suggestion = answer.match(/(?:متن جایگزین|متن پیشنهادی)\s*[:：]\s*([^\n]+)/i);
+      if (suggestion?.[1]) setAiReplacement(suggestion[1].trim().replace(/^["«]|["»]$/g, ''));
+    } catch (reason) {
+      setAiAnswer(reason instanceof Error ? reason.message : 'ارتباط با دستیار هوش مصنوعی ناموفق بود.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const applyAiReplacement = async () => {
+    if (!activePage || !aiRegion || !aiReplacement.trim()) return;
+    try {
+      const image = new Image();
+      image.src = activePage.outputUrl;
+      await new Promise<void>((resolve, reject) => {
+        if (image.complete && image.naturalWidth > 0) { resolve(); return; }
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error('تصویر صفحه برای ویرایش باز نشد.'));
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('ویرایش تصویر در این مرورگر پشتیبانی نمی‌شود.');
+      context.drawImage(image, 0, 0);
+      const left = clamp(Math.round(aiRegion.x * canvas.width), 0, canvas.width - 1);
+      const top = clamp(Math.round(aiRegion.y * canvas.height), 0, canvas.height - 1);
+      const width = clamp(Math.round(aiRegion.width * canvas.width), 1, canvas.width - left);
+      const height = clamp(Math.round(aiRegion.height * canvas.height), 1, canvas.height - top);
+      const pad = Math.max(2, Math.round(Math.min(width, height) * 0.035));
+      const samples: number[][] = [];
+      const strideX = Math.max(1, Math.floor(width / 90));
+      const strideY = Math.max(1, Math.floor(height / 90));
+      const sample = (x: number, y: number) => {
+        if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+        const pixel = context.getImageData(x, y, 1, 1).data;
+        samples.push([pixel[0], pixel[1], pixel[2]]);
+      };
+      for (let x = left; x < left + width; x += strideX) {
+        sample(x, top - pad);
+        sample(x, top + height + pad);
+      }
+      for (let y = top; y < top + height; y += strideY) {
+        sample(left - pad, y);
+        sample(left + width + pad, y);
+      }
+      const background = samples.length
+        ? [0, 1, 2].map(channel => Math.round(samples.reduce((sum, pixel) => sum + pixel[channel], 0) / samples.length))
+        : [255, 255, 255];
+      context.fillStyle = 'rgb(' + background.join(',') + ')';
+      context.fillRect(left, top, width, height);
+
+      const text = aiReplacement.trim().slice(0, 500);
+      const availableWidth = Math.max(4, width - pad * 2);
+      let fontSize = Math.max(10, Math.min(48, Math.floor(height * 0.55)));
+      let lines: string[] = [];
+      const makeLines = () => {
+        const words = text.split(/\s+/);
+        const result: string[] = [];
+        let line = '';
+        for (const word of words) {
+          const candidate = line ? line + ' ' + word : word;
+          if (context.measureText(candidate).width > availableWidth && line) {
+            result.push(line);
+            line = word;
+          } else line = candidate;
+        }
+        if (line) result.push(line);
+        return result;
+      };
+      do {
+        context.font = '500 ' + fontSize + 'px Vazirmatn, Arial, sans-serif';
+        lines = makeLines();
+        if (lines.length * fontSize * 1.18 <= height - pad * 2) break;
+        fontSize -= 1;
+      } while (fontSize > 9);
+      context.fillStyle = (background[0] * 0.299 + background[1] * 0.587 + background[2] * 0.114) > 145 ? '#171717' : '#ffffff';
+      context.direction = 'rtl';
+      context.textAlign = 'right';
+      context.textBaseline = 'middle';
+      context.font = '500 ' + fontSize + 'px Vazirmatn, Arial, sans-serif';
+      const lineHeight = fontSize * 1.18;
+      const totalHeight = lines.length * lineHeight;
+      const startY = top + (height - totalHeight) / 2 + lineHeight / 2;
+      lines.forEach((line, index) => context.fillText(line, left + width - pad, startY + index * lineHeight, availableWidth));
+      const editedBlob = await canvasBlob(canvas, 0.94);
+      const editedUrl = URL.createObjectURL(editedBlob);
+      setAiUndo({ pageId: activePage.id, blob: activePage.outputBlob });
+      URL.revokeObjectURL(activePage.outputUrl);
+      replacePages(previous => previous.map(page => page.id === activePage.id
+        ? { ...page, outputBlob: editedBlob, outputUrl: editedUrl, outputWidth: canvas.width, outputHeight: canvas.height }
+        : page));
+      // Keep the selected region visible so the user can see what changed
+      // and can undo the replacement without drawing the box again.
+      setAiPanelOpen(false);
+      setAiEditMode(false);
+      setFeedback('ویرایش روی نسخهٔ پردازش‌شده اعمال شد؛ تصویر اصلی اسکن دست‌نخورده باقی ماند.');
+    } catch (reason) {
+      setAiAnswer(reason instanceof Error ? reason.message : 'اعمال ویرایش ناموفق بود.');
+    }
+  };
+
+  const undoAiReplacement = () => {
+    if (!activePage || !aiUndo || aiUndo.pageId !== activePage.id) return;
+    const restoredUrl = URL.createObjectURL(aiUndo.blob);
+    URL.revokeObjectURL(activePage.outputUrl);
+    replacePages(previous => previous.map(page => page.id === activePage.id
+      ? { ...page, outputBlob: aiUndo.blob, outputUrl: restoredUrl }
+      : page));
+    setAiUndo(null);
+    setFeedback('آخرین ویرایش AI بازگردانی شد.');
+  };
+
+  const startAiRegionSelection = () => {
+    if (!activePage) return;
+    setAiRegion(null);
+    setAiEditMode(true);
+    pauseDetectionRef.current = true;
+    setAiPanelOpen(false);
+  };
+
+  const updateAiRegionFromEvent = (event: React.PointerEvent<HTMLDivElement>) => {
+    const frame = event.currentTarget.getBoundingClientRect();
+    const point = {
+      x: clamp((event.clientX - frame.left) / frame.width, 0, 1),
+      y: clamp((event.clientY - frame.top) / frame.height, 0, 1),
+    };
+    if (event.type === 'pointerdown') {
+      aiDrawStartRef.current = point;
+      setAiRegion({ x: point.x, y: point.y, width: 0, height: 0 });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+    if (!aiDrawStartRef.current) return;
+    setAiRegion(selectionFromPoints(aiDrawStartRef.current, point));
+    if (event.type === 'pointerup' || event.type === 'pointercancel') {
+      aiDrawStartRef.current = null;
+      setAiEditMode(false);
+      pauseDetectionRef.current = false;
+      setAiPanelOpen(true);
+    }
   };
 
   return createPortal(
     <div className="pdf-doc-scanner" role="dialog" aria-modal="true" aria-label="اسکن سند">
       <style>{css}</style>
 
-      {editingPageIndex !== null && activePage ? (
+      {/* Keep the camera video mounted while editing a captured page. Safari
+          detaches the MediaStream if the video node is removed and recreated. */}
+      <div className="stage" style={{ visibility: aiEditMode || editingPageIndex !== null ? 'hidden' : 'visible' }}>
+        <div className="stage-frame">
+          <video ref={videoRef} playsInline muted autoPlay/>
+          <canvas
+            ref={overlayCanvasRef}
+            className="overlay"
+            onPointerDown={scanMode === 'manual' ? handleLiveCorner : undefined}
+            onPointerMove={scanMode === 'manual' ? handleLiveCorner : undefined}
+            onPointerUp={() => { cornerDragRef.current = null; }}
+            onPointerCancel={() => { cornerDragRef.current = null; }}
+            aria-label="گوشه‌های سند"
+          />
+        </div>
+      </div>
+
+      {aiEditMode && activePage && (
+        <div className="ai-edit-stage">
+          <div
+            className="ai-edit-frame"
+            style={aiEditFrameStyle}
+            onPointerDown={updateAiRegionFromEvent}
+            onPointerMove={updateAiRegionFromEvent}
+            onPointerUp={updateAiRegionFromEvent}
+            onPointerCancel={updateAiRegionFromEvent}
+            aria-label="کادر انتخاب ناحیه برای دستیار هوش مصنوعی"
+          >
+            <img src={activePage.outputUrl} alt="صفحه اسکن‌شده برای انتخاب ناحیه AI" draggable={false}/>
+            {aiRegion && <div className="ai-region-box" style={{
+              left: (aiRegion.x * 100) + '%',
+              top: (aiRegion.y * 100) + '%',
+              width: (aiRegion.width * 100) + '%',
+              height: (aiRegion.height * 100) + '%',
+            }}/>}
+          </div>
+          <div className="absolute bottom-[calc(24px+env(safe-area-inset-bottom))] left-1/2 z-[5] flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/80 px-4 py-2 text-xs text-white">
+            <Crop size={15}/> دور متن یا بخش موردنظر کادر بکشید
+            <button type="button" onClick={() => { setAiEditMode(false); setAiRegion(null); pauseDetectionRef.current = false; }}
+              className="mr-2 rounded-full bg-white/15 px-3 py-1">انصراف</button>
+          </div>
+        </div>
+      )}
+
+      {editingPageIndex !== null && activePage && (
         <div className="edit-stage">
           <div className="edit-frame" style={editFrameStyle}>
             <img src={activePage.sourceUrl} alt="تصویر اصلی برای تنظیم برش"/>
@@ -920,21 +1214,6 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               className="min-h-10 rounded-lg bg-emerald-600 px-4 text-xs font-bold">تأیید برش</button>
             <button type="button" onClick={() => setEditingPageIndex(null)}
               className="min-h-10 rounded-lg border border-white/20 bg-black/60 px-4 text-xs">انصراف</button>
-          </div>
-        </div>
-      ) : (
-        <div className="stage">
-          <div className="stage-frame" style={{ aspectRatio: String(aspect), width: widthStyle }}>
-            <video ref={videoRef} playsInline muted autoPlay/>
-            <canvas
-              ref={overlayCanvasRef}
-              className="overlay"
-              onPointerDown={scanMode === 'manual' ? handleLiveCorner : undefined}
-              onPointerMove={scanMode === 'manual' ? handleLiveCorner : undefined}
-              onPointerUp={() => { cornerDragRef.current = null; }}
-              onPointerCancel={() => { cornerDragRef.current = null; }}
-              aria-label="گوشه‌های سند"
-            />
           </div>
         </div>
       )}
@@ -993,6 +1272,11 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
             }}><Crop size={19}/></button>
             <button type="button" className="tool" aria-label="فیلتر تصویر" onClick={() => { setPagePanelOpen(false); setFilterPanelOpen((value) => !value); }}><SlidersHorizontal size={19}/></button>
             <button type="button" className="tool" aria-label="صفحات اسکن‌شده" onClick={() => { setFilterPanelOpen(false); setPagePanelOpen((value) => !value); }}><ImageIcon size={19}/></button>
+            <button type="button" className="tool" aria-label="دستیار هوش مصنوعی" title="دستیار هوش مصنوعی" onClick={() => {
+              setPagePanelOpen(false);
+              setFilterPanelOpen(false);
+              setAiPanelOpen(value => !value);
+            }}><Sparkles size={19} className={aiPanelOpen ? 'text-emerald-300' : ''}/></button>
             <button type="button" className="tool" aria-label="پایان و ساخت PDF" disabled={!pages.length || saving} onClick={() => void finishScan()}><Check size={21}/></button>
           </div>
 
@@ -1022,6 +1306,59 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {aiPanelOpen && (
+            <section className="ai-panel" aria-label="دستیار هوش مصنوعی PDF Studio">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-black"><Sparkles size={17} className="text-emerald-300"/> دستیار هوشمند سند</div>
+                <button type="button" className="tool" aria-label="بستن دستیار هوش مصنوعی" onClick={() => setAiPanelOpen(false)}><X size={17}/></button>
+              </div>
+              <p className="mb-2 text-[10px] leading-5 text-slate-300">
+                تصویر فقط با زدن دکمهٔ تحلیل از طریق AI سایت پردازش می‌شود و در این مرحله در فایل‌منیجر یا پایگاه داده ذخیره نمی‌شود.
+              </p>
+              <label className="mb-1 block text-[10px] text-slate-300" htmlFor="scanner-ai-provider">موتور هوش مصنوعی</label>
+              <select id="scanner-ai-provider" value={aiProvider} onChange={event => setAiProvider(event.currentTarget.value as AiProvider)}>
+                <option value="default">پیش‌فرض تنظیم‌شده در سایت</option>
+                <option value="cloudflare">Cloudflare AI</option>
+                <option value="grok">Grok</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Gemini</option>
+              </select>
+              {activePage && (
+                <div className="my-2 flex flex-wrap gap-2">
+                  <button type="button" className="border border-emerald-400/60 bg-emerald-500/15 text-emerald-100"
+                    onClick={startAiRegionSelection}><Crop size={14} className="ml-1 inline"/> انتخاب ناحیه با کادر</button>
+                  {aiRegion && <button type="button" className="border border-white/15 bg-white/5" onClick={() => setAiRegion(null)}>حذف کادر</button>}
+                  {aiRegion && <span className="self-center text-[10px] text-emerald-200">ناحیه انتخاب شد</span>}
+                </div>
+              )}
+              <label className="mb-1 block text-[10px] text-slate-300" htmlFor="scanner-ai-prompt">درخواست از AI</label>
+              <textarea id="scanner-ai-prompt" value={aiPrompt} onChange={event => setAiPrompt(event.currentTarget.value)}
+                placeholder="مثلاً متن داخل کادر را بخوان؛ بگو این شماره چیست یا برای جایگزینی متن راهنمایی بده."/>
+              <div className="mt-2 flex gap-2">
+                <button type="button" onClick={() => void askScannerAi()} disabled={aiBusy}
+                  className="flex-1 bg-emerald-600 text-white disabled:opacity-50">
+                  {aiBusy ? <Loader2 size={14} className="ml-1 inline animate-spin"/> : <Send size={14} className="ml-1 inline"/>}
+                  {aiBusy ? 'در حال تحلیل…' : 'تحلیل تصویر با AI'}
+                </button>
+              </div>
+              {aiAnswer && <div className="mt-2 whitespace-pre-wrap rounded-xl border border-white/10 bg-white/5 p-2 text-xs leading-6 text-slate-100">{aiAnswer}</div>}
+              {activePage && aiRegion && (
+                <div className="mt-3 border-t border-white/10 pt-3">
+                  <label className="mb-1 block text-[10px] text-slate-300" htmlFor="scanner-ai-replacement">متن جدید برای قرارگرفتن در کادر</label>
+                  <input id="scanner-ai-replacement" value={aiReplacement} onChange={event => setAiReplacement(event.currentTarget.value)}
+                    placeholder="متن جایگزین را دقیق وارد کنید…"/>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void applyAiReplacement()} disabled={!aiReplacement.trim()}
+                      className="bg-blue-600 text-white disabled:opacity-40"><Wand2 size={14} className="ml-1 inline"/> اعمال روی نسخه اسکن</button>
+                    {aiUndo?.pageId === activePage.id && <button type="button" onClick={undoAiReplacement}
+                      className="border border-white/15 bg-white/5"><Undo2 size={14} className="ml-1 inline"/> بازگردانی</button>}
+                  </div>
+                  <p className="mt-2 text-[10px] leading-5 text-amber-100/80">این کار یک لایه ویرایش‌شده روی نسخه اسکن‌شده می‌سازد؛ تصویر اصلی دوربین حفظ می‌شود. برای اسناد رسمی، متن جایگزین را حتماً با اصل سند تطبیق دهید.</p>
                 </div>
               )}
             </section>

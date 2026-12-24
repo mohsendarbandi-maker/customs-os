@@ -47,8 +47,24 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(worker).toContain('cv.warpPerspective');
     expect(worker).toContain('function scanColor');
     expect(worker).toContain('owned[index]?.delete?.()');
-    expect(scanner).toContain('480 / video.videoWidth');
+    expect(scanner).toContain('480 / Math.max(cropWidth, cropHeight)');
+    expect(scanner).toContain('getCoverCrop(video.videoWidth, video.videoHeight');
+    expect(scanner).toContain('object-fit:cover');
+    expect(scanner).toContain('mapCropQuadToSource(previewCorners, cameraCropRef.current)');
     expect(scanner).toContain('workerBusyRef.current');
+  });
+
+  it('provides an authenticated AI helper and reversible selected-region text editing', () => {
+    expect(scanner).toContain('aria-label="دستیار هوش مصنوعی"');
+    expect(scanner).toContain("fetch('/api/ai'");
+    expect(scanner).toContain('document_images:');
+    expect(scanner).toContain('انتخاب ناحیه با کادر');
+    expect(scanner).toContain('applyAiReplacement');
+    expect(scanner).toContain('undoAiReplacement');
+    expect(scanner).toContain('setAiUndo({ pageId: activePage.id, blob: activePage.outputBlob })');
+    expect(scanner).toContain('URL.createObjectURL(editedBlob)');
+    expect(scanner).toContain('URL.createObjectURL(aiUndo.blob)');
+    expect(page).toContain("enabled: true },");
   });
 
   it('waits for a stable, sharp document and tracks a changed page signature before recapture', () => {

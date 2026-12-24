@@ -1967,7 +1967,7 @@ export const PdfStudioPage: React.FC = () => {
     { id: 'stamp', label: 'مهر و امضا', description: 'افزودن نوشته یا تصویر مهر روی صفحات', icon: Stamp, iconClass: 'bg-amber-500/10 text-amber-500', enabled: true },
     { id: 'text', label: 'استخراج متن و OCR', description: 'تبدیل متن PDF یا اسکن به فایل متنی', icon: FileImage, iconClass: 'bg-teal-500/10 text-teal-500', enabled: pdfToolkitEnabled },
     { id: 'recognition', label: 'آزمایشگاه تشخیص', description: 'آموزش الگوها و بررسی محدودهٔ فیلدها', icon: Sparkles, iconClass: 'bg-violet-500/10 text-violet-500', enabled: canOpenRecognition },
-    { id: 'scanner', label: 'اسکن با دوربین', description: 'گرفتن تصویر سند و تبدیل آن به PDF', icon: Camera, iconClass: 'bg-rose-500/10 text-rose-500', enabled: pdfToolkitEnabled },
+    { id: 'scanner', label: 'اسکن با دوربین', description: 'گرفتن تصویر سند و تبدیل آن به PDF', icon: Camera, iconClass: 'bg-rose-500/10 text-rose-500', enabled: true },
   ];
   const activeToolMeta = studioTools.find((tool) => tool.id === activeTool) || { label: 'PDF Studio', description: 'ابزارهای مدیریت و آماده‌سازی اسناد PDF', icon: FileText, iconClass: 'bg-blue-500/10 text-blue-500', enabled: true };
   const ActiveToolIcon = activeToolMeta.icon;
@@ -2121,13 +2121,13 @@ export const PdfStudioPage: React.FC = () => {
                 }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-right text-sm font-bold hover:bg-[var(--surface-hover)]">
                   <FilePlus2 size={17}/> انتخاب فایل
                 </button>
-                {pdfToolkitEnabled && <button type="button" role="menuitem" onClick={() => {
+                <button type="button" role="menuitem" onClick={() => {
                   setAddFileMenuOpen(false);
                   scannerReturnTool.current = 'pages';
                   setScannerOpen(true);
                 }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-right text-sm font-bold hover:bg-[var(--surface-hover)]">
                   <Camera size={17}/> اسکن سند
-                </button>}
+                </button>
               </div>}
             </div>
             <button type="button" onClick={() => void openFileManager()} disabled={busy || !organizationId} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-4 text-sm font-bold disabled:opacity-50">

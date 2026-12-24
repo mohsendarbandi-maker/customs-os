@@ -1,6 +1,40 @@
 export type ScanPoint = { x: number; y: number };
 export type ScanCorners = [ScanPoint, ScanPoint, ScanPoint, ScanPoint];
 
+
+export type CoverCrop = { x: number; y: number; width: number; height: number };
+
+/** Normalized source rectangle that exactly fills a target viewport with object-fit: cover. */
+export function getCoverCrop(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+): CoverCrop {
+  if (![sourceWidth, sourceHeight, targetWidth, targetHeight].every(value => Number.isFinite(value) && value > 0)) {
+    return { x: 0, y: 0, width: 1, height: 1 };
+  }
+  const sourceAspect = sourceWidth / sourceHeight;
+  const targetAspect = targetWidth / targetHeight;
+  if (sourceAspect > targetAspect) {
+    const width = targetAspect / sourceAspect;
+    return { x: (1 - width) / 2, y: 0, width, height: 1 };
+  }
+  const height = sourceAspect / targetAspect;
+  return { x: 0, y: (1 - height) / 2, width: 1, height };
+}
+
+export function mapCropPointToSource(point: ScanPoint, crop: CoverCrop): ScanPoint {
+  return {
+    x: clamp(crop.x + point.x * crop.width, 0, 1),
+    y: clamp(crop.y + point.y * crop.height, 0, 1),
+  };
+}
+
+export function mapCropQuadToSource(points: ScanCorners, crop: CoverCrop): ScanCorners {
+  return points.map(point => mapCropPointToSource(point, crop)) as ScanCorners;
+}
+
 export type ScanDetectionFrame = {
   quad: ScanCorners | null;
   sharp: number;
