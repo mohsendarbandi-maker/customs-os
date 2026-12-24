@@ -253,7 +253,7 @@ try {
     browser = null;
   }
 
-  for (const name of ['tilted', 'lowlight']) {
+  for (const name of ['tilted', 'lowlight', 'background']) {
     const { context, page, runtimeErrors } = await startScenario(name);
     await waitForCaptured(page, 1, name, runtimeErrors);
     await page.getByRole('button', { name: 'پایان و ساخت PDF' }).click();
