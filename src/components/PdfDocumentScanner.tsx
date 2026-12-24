@@ -246,7 +246,7 @@ async function makePdf(pages: ScanPage[], maximumEdge = MAX_EDGE, quality = 0.85
 }
 
 const css = `
-.pdf-doc-scanner{position:fixed;inset:0;height:100dvh;z-index:2147483000;background:#000;overflow:hidden;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
+.pdf-doc-scanner{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;min-height:100vh;min-height:100dvh;max-height:100dvh;z-index:2147483647!important;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;color:#fff;direction:rtl;font-family:inherit;isolation:isolate;contain:layout paint style}
 .pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-around;align-items:center;padding:8px;gap:2px;z-index:4;pointer-events:none}
 .pdf-doc-scanner .bar>*{pointer-events:auto}
 .pdf-doc-scanner .top{top:0;padding-top:calc(8px + env(safe-area-inset-top));background:linear-gradient(#0009,transparent)}
@@ -871,7 +871,6 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
 
   const activePage = pages[activePageIndex];
   const aspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : 16 / 9;
-  const widthStyle = 'min(100vw, ' + (aspect * 100).toFixed(3) + 'dvh)';
   const progressStyle = { '--scan-progress': Math.round(captureProgress * 100) + '%' } as React.CSSProperties;
   const editAspect = activePage?.sourceWidth && activePage?.sourceHeight
     ? activePage.sourceWidth / activePage.sourceHeight : aspect;
@@ -924,7 +923,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
         </div>
       ) : (
         <div className="stage">
-          <div className="stage-frame" style={{ aspectRatio: String(aspect), width: widthStyle }}>
+          <div className="stage-frame">
             <video ref={videoRef} playsInline muted autoPlay/>
             <canvas
               ref={overlayCanvasRef}
