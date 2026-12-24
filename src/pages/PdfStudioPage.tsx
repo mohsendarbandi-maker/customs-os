@@ -2683,7 +2683,7 @@ export const PdfStudioPage: React.FC = () => {
           setScannerOpen(false);
           setActiveTool('pages');
           setStudioTab('pages');
-          window.setTimeout(() => scannerInputRef.current?.click(), 120);
+          scannerInputRef.current?.click();
         }}
         onComplete={async (file) => {
           setScannerOpen(false);
