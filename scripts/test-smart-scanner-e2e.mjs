@@ -185,8 +185,21 @@ try {
     await waitForCaptured(page, 1, 'flat', runtimeErrors);
     await page.screenshot({ path: path.join(resultDirectory, 'flat-390x844.png'), fullPage: true });
 
-    // Exercise AI-assisted document review and reversible local text replacement.
-    await page.getByRole('button', { name: 'دستیار هوش مصنوعی' }).click();
+    // Every captured page opens in a large viewer with zoom and persistent color controls.
+    await page.getByRole('button', { name: 'بازکردن بزرگ آخرین صفحه' }).click();
+    await page.getByRole('dialog', { name: 'نمایش بزرگ صفحه اسکن‌شده' }).waitFor({ state: 'visible' });
+    await page.screenshot({ path: path.join(resultDirectory, 'flat-viewer-open-390x844.png'), fullPage: true });
+    await page.getByRole('button', { name: 'بزرگ‌نمایی تصویر' }).click();
+    const viewerZoom = await page.locator('.image-viewer').getAttribute('data-viewer-zoom');
+    if (viewerZoom !== '1.5') throw new Error('Image viewer zoom did not increase: ' + viewerZoom);
+    await page.getByRole('button', { name: 'ویرایش رنگ تصویر' }).click();
+    await page.getByRole('slider', { name: 'روشنایی تصویر' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('button', { name: 'اعمال تغییرات رنگ' }).click();
+    await page.getByText('تنظیم رنگ روی نسخه اسکن اعمال شد؛ تصویر اصلی محفوظ است.').waitFor({ state: 'visible' });
+
+    // Exercise AI-assisted region analysis and reversible text replacement from that viewer.
+    await page.getByRole('button', { name: 'ویرایش با هوش مصنوعی' }).click();
     await page.getByRole('button', { name: 'انتخاب ناحیه با کادر' }).click();
     const aiFrame = page.locator('.ai-edit-frame');
     const aiFrameBox = await aiFrame.boundingBox();
