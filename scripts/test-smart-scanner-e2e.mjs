@@ -72,6 +72,14 @@ async function startScenario(name) {
   await page.getByRole('menuitem', { name: 'اسکن سند' }).click();
   await page.locator('.pdf-doc-scanner').waitFor({ state: 'visible', timeout: 15_000 });
   await page.locator('[data-scan-state]').waitFor({ state: 'visible', timeout: 60_000 });
+  // The status label mounts before getUserMedia metadata and the first video
+  // frame. Wait for the actual preview, not merely for the scanner shell.
+  await page.waitForFunction(() => {
+    const video = document.querySelector('.pdf-doc-scanner video');
+    return video instanceof HTMLVideoElement && !video.paused
+      && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+      && video.videoWidth > 0 && video.videoHeight > 0;
+  }, undefined, { timeout: 20_000 });
   const liveFrame = await page.evaluate(() => {
     const video = document.querySelector('.pdf-doc-scanner video');
     if (!(video instanceof HTMLVideoElement)) return null;
