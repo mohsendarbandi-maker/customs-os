@@ -1079,7 +1079,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       replacePages(previous => previous.map(page => page.id === activePage.id
         ? { ...page, outputBlob: editedBlob, outputUrl: editedUrl, outputWidth: canvas.width, outputHeight: canvas.height }
         : page));
-      setAiRegion(null);
+      // Keep the selected region visible so the user can see what changed
+      // and can undo the replacement without drawing the box again.
       setAiPanelOpen(false);
       setAiEditMode(false);
       setFeedback('ویرایش روی نسخهٔ پردازش‌شده اعمال شد؛ تصویر اصلی اسکن دست‌نخورده باقی ماند.');
