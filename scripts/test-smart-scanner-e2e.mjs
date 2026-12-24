@@ -161,7 +161,7 @@ try {
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
     await page.getByText('صفحات اسکن‌شده · 1').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
-    await page.getByRole('button', { name: 'افزودن صفحه بعدی' }).click();
+    await page.getByRole('button', { name: 'گرفتن عکس سند' }).click();
     await waitForCaptured(page, 2, 'flat-second-page', runtimeErrors);
     await page.getByRole('button', { name: 'پایان اسکن' }).click();
     const result = page.locator('[data-scan-pdf-result]');
