@@ -15,11 +15,11 @@ describe('PDF Studio prepared output workflow', () => {
     expect(source).not.toContain("new TextDecoder('latin1').decode(new Uint8Array(fileBytes))");
   });
 
-  it('sets PDF.js workerSrc to a same-origin Vite-emitted module-worker URL', () => {
-    expect(source).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");
-    expect(source).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
+  it('sets PDF.js workerSrc to the stable same-origin worker copied from the installed package', () => {
+    expect(source).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';");
+    expect(source).not.toContain('pdfJsWorkerAssetUrl');
+    expect(source).not.toContain('pdf.worker.min.mjs?url');
     expect(source).not.toContain('GlobalWorkerOptions.workerPort');
-    expect(source).not.toContain('pdf.worker.min.mjs?worker');
   });
 
   it('bounds mobile PDF preview memory to a 24-page window and revokes off-screen thumbnails', () => {
