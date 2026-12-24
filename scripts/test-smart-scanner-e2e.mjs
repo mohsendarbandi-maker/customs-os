@@ -107,6 +107,37 @@ async function startScenario(name) {
     || liveFrame.mean < 8 || liveFrame.max < 35) {
     throw new Error('Camera element has no visible live video pixels for ' + name + ': ' + JSON.stringify(liveFrame));
   }
+  const fullScreenLayout = await page.evaluate(() => {
+    const rect = (selector) => {
+      const element = document.querySelector(selector);
+      if (!(element instanceof HTMLElement)) return null;
+      const box = element.getBoundingClientRect();
+      return { left: box.left, top: box.top, width: box.width, height: box.height };
+    };
+    const video = document.querySelector('.pdf-doc-scanner video');
+    const overlay = document.querySelector('.pdf-doc-scanner canvas.overlay');
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      scanner: rect('.pdf-doc-scanner'),
+      stage: rect('.pdf-doc-scanner .stage'),
+      frame: rect('.pdf-doc-scanner .stage-frame'),
+      video: rect('.pdf-doc-scanner video'),
+      overlay: rect('.pdf-doc-scanner canvas.overlay'),
+      videoFit: video instanceof HTMLVideoElement ? getComputedStyle(video).objectFit : '',
+      overlayFit: overlay instanceof HTMLCanvasElement ? getComputedStyle(overlay).objectFit : '',
+    };
+  });
+  const fitsViewport = (box) => Boolean(box)
+    && Math.abs(box.left) < 1 && Math.abs(box.top) < 1
+    && box.width >= fullScreenLayout.viewport.width - 1
+    && box.height >= fullScreenLayout.viewport.height - 1;
+  if (!fitsViewport(fullScreenLayout.scanner) || !fitsViewport(fullScreenLayout.stage)
+    || !fitsViewport(fullScreenLayout.frame) || !fitsViewport(fullScreenLayout.video)
+    || !fitsViewport(fullScreenLayout.overlay)
+    || fullScreenLayout.videoFit !== 'cover' || fullScreenLayout.overlayFit !== 'cover') {
+    throw new Error('Scanner camera, stage and overlay must cover the complete mobile viewport: '
+      + JSON.stringify(fullScreenLayout));
+  }
   await page.screenshot({ path: path.join(resultDirectory, name + '-camera-open-390x844.png'), fullPage: true });
   return { context, page, runtimeErrors };
 }
