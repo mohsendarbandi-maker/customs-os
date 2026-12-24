@@ -52,7 +52,12 @@ describe('native mobile and tablet workspace screens', () => {
   });
 
   it('keeps dedicated mobile workspaces for PDF Studio, file manager and settings', () => {
-    expect(pdf).toContain('className="mobile-app-page pdf-studio-page');
+    expect(pdf).toContain('className="pdf-studio-page min-h-[100dvh] w-full');
+    expect(pdf).toContain('pdf-studio-app-body');
+    expect(pdf).toContain('pdf-studio-tool-grid');
+    expect(shell).toContain("const isPdfStudioRoute = location.pathname === '/pdf-studio';");
+    expect(shell).toContain('pdf-studio-route-shell');
+    expect(shell).toContain('if (isPdfStudioRoute) return');
     expect(fileManager).toContain('className="mobile-app-page file-manager-page');
     expect(settings).toContain('settings-enterprise-page');
     expect(nativeCss).toContain('.pdf-studio-page nav[aria-label="بخش‌های PDF Studio"]');

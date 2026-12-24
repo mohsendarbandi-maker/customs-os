@@ -2001,9 +2001,9 @@ export const PdfStudioPage: React.FC = () => {
   };
 
   return (
-    <main className="mobile-app-page pdf-studio-page min-h-[calc(100dvh-64px)] bg-[var(--bg)] text-[var(--text)] p-3 md:p-6" dir="rtl">
-      <div className="mx-auto max-w-7xl space-y-4">
-        <header className="sticky top-0 z-30 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-3 shadow-sm backdrop-blur">
+    <main className="pdf-studio-page min-h-[100dvh] w-full bg-[var(--bg)] text-[var(--text)] p-0" dir="rtl">
+      <div className="pdf-studio-app-body mx-auto w-full max-w-none space-y-4">
+        <header className="pdf-studio-app-header sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 p-3 shadow-sm backdrop-blur">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               {activeTool !== 'home' ? (
@@ -2019,6 +2019,7 @@ export const PdfStudioPage: React.FC = () => {
             <div className="flex shrink-0 items-center gap-2">
               {activeTool === 'home' ? (
                 <>
+                  <Link to="/" className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">بازگشت به سامانه</Link>
                   <Link to="/file-manager" className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">فایل‌منیجر</Link>
                   <Link to="/office" className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">دبیرخانه</Link>
                 </>
@@ -2030,8 +2031,8 @@ export const PdfStudioPage: React.FC = () => {
         </header>
 
         {activeTool === 'home' && (
-          <section className="space-y-4">
-            <div className="overflow-hidden rounded-3xl border border-blue-500/25 bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 p-4 text-white shadow-lg md:p-6">
+          <section className="pdf-studio-home space-y-4">
+            <div className="pdf-studio-hero overflow-hidden rounded-3xl border border-blue-500/25 bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 p-4 text-white shadow-lg md:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="max-w-2xl">
                   <div className="text-[10px] font-bold tracking-[0.18em] text-blue-200/80">DOCUMENT WORKSPACE</div>
@@ -2054,11 +2055,11 @@ export const PdfStudioPage: React.FC = () => {
               <div><h2 className="font-black">ابزارهای PDF Studio</h2><p className="mt-1 text-[11px] text-[var(--muted)]">برای ورود به هر قابلیت، کارت مربوط به آن را انتخاب کن.</p></div>
               <span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-[10px] text-[var(--muted)]">{studioTools.filter((tool) => tool.enabled).length} ابزار</span>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="pdf-studio-tool-grid grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {studioTools.filter((tool) => tool.enabled).map((tool) => {
                 const Icon = tool.icon;
                 return (
-                  <button key={tool.id} type="button" onClick={() => openStudioTool(tool.id)} className="group flex min-h-36 flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-right shadow-sm transition hover:-translate-y-0.5 hover:border-blue-500/50 hover:shadow-md active:translate-y-0 md:min-h-40 md:p-4">
+                  <button key={tool.id} type="button" onClick={() => openStudioTool(tool.id)} className="pdf-studio-tool-card group flex min-h-36 flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-right shadow-sm transition hover:-translate-y-0.5 hover:border-blue-500/50 hover:shadow-md active:translate-y-0 md:min-h-40 md:p-4">
                     <div className="flex w-full items-center justify-between gap-2">
                       <span className={"grid h-11 w-11 place-items-center rounded-2xl " + tool.iconClass}><Icon size={22}/></span>
                       <span className="rounded-full bg-[var(--surface-2)] px-2 py-1 text-[9px] font-bold text-[var(--muted)]">باز کردن</span>
