@@ -79,7 +79,7 @@ export function formatPdfTextExport(pages: readonly PdfTextExportPage[]): string
   const sections = pages.map((page) => {
     const heading = String(page.fileName || 'document.pdf') + ' — صفحه ' + String(page.pageNumber);
     const body = String(page.text || '').trim() || 'متن قابل استخراج نیست.';
-    return heading + '\\n' + body;
+    return heading + '\n' + body;
   });
-  return '\\uFEFF' + sections.join('\\n\\n');
+  return '\uFEFF' + sections.join('\n\n');
 }
