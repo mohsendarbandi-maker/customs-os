@@ -14,6 +14,11 @@ const scenarios = {
   tilted: { polygon: [[142, 58], [366, 104], [330, 582], [112, 536]], bg: 82, paper: 235, border: 14 },
   partial: { polygon: [[42, 80], [382, 80], [382, 594], [42, 594]], bg: 74, paper: 232, border: 14 },
   lowlight: { polygon: [[122, 50], [358, 50], [358, 590], [122, 590]], bg: 18, paper: 76, border: 3 },
+  background: {
+    polygon: [[96, 95], [384, 95], [384, 550], [96, 550]],
+    bg: 74, paper: 235, border: 13,
+    outerFrame: [[10, 10], [470, 10], [470, 630], [10, 630]],
+  },
 };
 
 function pointInPolygon(x, y, points) {
@@ -40,6 +45,12 @@ async function makeScenario(name, config) {
   y.fill(config.bg);
   for (let py = 0; py < height; py++) {
     for (let px = 0; px < width; px++) {
+      if (config.outerFrame) {
+        const outerEdge = config.outerFrame.some((point, index) =>
+          pointSegmentDistance(px, py, point, config.outerFrame[(index + 1) % config.outerFrame.length]) < 4,
+        );
+        if (outerEdge) y[py * width + px] = 24;
+      }
       if (!pointInPolygon(px, py, config.polygon)) continue;
       const edge = config.polygon.some((point, index) =>
         pointSegmentDistance(px, py, point, config.polygon[(index + 1) % config.polygon.length]) < 3.5,
