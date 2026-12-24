@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_SCAN_CORNERS, type ScanCorners, type ScanFilter, type ScanPoint } from '../lib/documentScanner';
 import { INITIAL_AUTO_CAPTURE_STATE, step as stepAutoCapture, type AutoCaptureState } from '../lib/scannerState';
+import { getScanCoverCrop, scanSourceCornersToView, scanViewCornersToSource, type ScanCoverCrop } from '../lib/scannerGeometry';
 
 type Props = { onCancel: () => void; onComplete: (file: File) => void | Promise<void>; onSelectFile: () => void };
 type CameraStatus = 'opening' | 'live' | 'error';
@@ -160,6 +161,8 @@ async function attachCameraPreview(video: HTMLVideoElement, stream: MediaStream)
   }
 }
 
+const INITIAL_COVER_CROP: ScanCoverCrop = { left: 0, top: 0, width: 1, height: 1 };
+
 function responseBlob(response: WorkerResponse): Promise<Blob> {
   if (!response.pixels || !response.width || !response.height) return Promise.reject(new Error('خروجی پردازش تصویر ناقص است.'));
   const canvas = document.createElement('canvas');
@@ -246,16 +249,16 @@ async function makePdf(pages: ScanPage[], maximumEdge = MAX_EDGE, quality = 0.85
 }
 
 const css = `
-.pdf-doc-scanner{position:fixed;inset:0;height:100dvh;z-index:2147483000;background:#000;overflow:hidden;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
+.pdf-doc-scanner{position:fixed;inset:0;width:100vw;height:100dvh;min-height:100svh;z-index:2147483000;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
 .pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-around;align-items:center;padding:8px;gap:2px;z-index:4;pointer-events:none}
 .pdf-doc-scanner .bar>*{pointer-events:auto}
 .pdf-doc-scanner .top{top:0;padding-top:calc(8px + env(safe-area-inset-top));background:linear-gradient(#0009,transparent)}
 .pdf-doc-scanner .bottom{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000b)}
 .pdf-doc-scanner .tool{width:44px;height:44px;min-width:44px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
 .pdf-doc-scanner .tool:disabled{opacity:.35}
-.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
-.pdf-doc-scanner .stage-frame{position:relative;max-width:100vw;max-height:100dvh;overflow:hidden;background:#050505}
-.pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pdf-doc-scanner .stage{position:absolute;inset:0;display:block;overflow:hidden;background:#050505}
+.pdf-doc-scanner .stage-frame{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;background:#050505}
+.pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center}
 .pdf-doc-scanner canvas.overlay{touch-action:none}
 .pdf-doc-scanner .shutter{width:76px;height:76px;border:5px solid #fff;border-radius:50%;background:conic-gradient(#35d27a var(--scan-progress,0%),#ffffff30 0);padding:5px;display:grid;place-items:center;box-shadow:0 0 0 4px #ffffff30}
 .pdf-doc-scanner .shutter-inner{width:100%;height:100%;border-radius:50%;background:#fff;display:grid;place-items:center;color:#111}
@@ -289,6 +292,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const defaultFilterRef = useRef<ScanFilter>('color');
   const editingPageIndexRef = useRef<number | null>(null);
   const detectionQuadRef = useRef<ScanCorners | null>(null);
+  const coverCropRef = useRef<ScanCoverCrop>(INITIAL_COVER_CROP);
   const pagesRef = useRef<ScanPage[]>([]);
   const captureRef = useRef<() => Promise<void>>(async () => undefined);
   const requestWorkerRef = useRef<(payload: WorkerPayload, transfer?: Transferable[]) => Promise<WorkerResponse>>(
@@ -326,6 +330,22 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   editingPageIndexRef.current = editingPageIndex;
   detectionQuadRef.current = detectionQuad;
   manualCornersRef.current = manualCorners;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const previousRootOverflow = root.style.overflow;
+    const previousBodyOverflow = body.style.overflow;
+    const previousOverscroll = body.style.overscrollBehavior;
+    root.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    return () => {
+      root.style.overflow = previousRootOverflow;
+      body.style.overflow = previousBodyOverflow;
+      body.style.overscrollBehavior = previousOverscroll;
+    };
+  }, []);
 
   const replacePages = useCallback((next: ScanPage[] | ((previous: ScanPage[]) => ScanPage[])) => {
     const value = typeof next === 'function' ? next(pagesRef.current) : next;
@@ -416,9 +436,13 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (!context) throw new Error('دریافت تصویر برای پردازش ناموفق بود.');
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       const image = context.getImageData(0, 0, canvas.width, canvas.height);
-      const corners = scanModeRef.current === 'manual'
+      const viewport = video.getBoundingClientRect();
+      const coverCrop = getScanCoverCrop(video.videoWidth, video.videoHeight, viewport.width, viewport.height);
+      coverCropRef.current = coverCrop;
+      const viewCorners = scanModeRef.current === 'manual'
         ? copyQuad(manualCornersRef.current)
         : copyQuad(autoStateRef.current.smooth || detectionQuadRef.current || manualCornersRef.current);
+      const corners = scanViewCornersToSource(viewCorners, coverCrop);
       canvas.width = 1;
       canvas.height = 1;
       const response = await requestWorkerRef.current({
@@ -496,12 +520,16 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     const openCamera = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('مرورگر از دوربین زنده پشتیبانی نمی‌کند؛ انتخاب فایل را استفاده کنید.');
+        const viewportAspect = clamp(window.innerWidth / Math.max(1, window.innerHeight), 0.45, 2.4);
+        const idealWidth = Math.round(Math.min(1920, Math.max(720, 1440 * viewportAspect)));
+        const idealHeight = Math.round(idealWidth / viewportAspect);
         localStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             facingMode: { ideal: cameraFacing },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: idealWidth },
+            height: { ideal: idealHeight },
+            aspectRatio: { ideal: viewportAspect },
           },
         });
         if (cancelled) {
@@ -567,8 +595,14 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               height: canvas.height,
               pixels: image.data.buffer,
             }, [image.data.buffer]);
+            const viewport = video.getBoundingClientRect();
+            const coverCrop = getScanCoverCrop(video.videoWidth, video.videoHeight, viewport.width, viewport.height);
+            coverCropRef.current = coverCrop;
+            const visibleQuad = response.type === 'detected' && response.quad
+              ? scanSourceCornersToView(response.quad, coverCrop)
+              : null;
             const result = stepAutoCapture({
-              quad: response.type === 'detected' ? response.quad || null : null,
+              quad: visibleQuad,
               sharp: response.sharp || 0,
               sig: response.sig ? Array.from(response.sig) : [],
             }, performance.now(), autoStateRef.current);
@@ -626,8 +660,12 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     const context = canvas.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    const quad = scanMode === 'manual' ? manualCorners : detectionQuad;
-    if (!quad || (detectionState === 'search' && scanMode === 'auto')) return;
+    const viewQuad = scanMode === 'manual' ? manualCorners : detectionQuad;
+    if (!viewQuad || (detectionState === 'search' && scanMode === 'auto')) return;
+    const crop = video && video.videoWidth > 0 && video.videoHeight > 0
+      ? getScanCoverCrop(video.videoWidth, video.videoHeight, canvas.clientWidth, canvas.clientHeight)
+      : coverCropRef.current;
+    const quad = scanViewCornersToSource(viewQuad, crop);
     context.beginPath();
     quad.forEach((point, index) => {
       const x = point.x * canvas.width;
@@ -870,8 +908,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   }, []);
 
   const activePage = pages[activePageIndex];
-  const aspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : 16 / 9;
-  const widthStyle = 'min(100vw, ' + (aspect * 100).toFixed(3) + 'dvh)';
+  const aspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : 9 / 16;
   const progressStyle = { '--scan-progress': Math.round(captureProgress * 100) + '%' } as React.CSSProperties;
   const editAspect = activePage?.sourceWidth && activePage?.sourceHeight
     ? activePage.sourceWidth / activePage.sourceHeight : aspect;
@@ -924,7 +961,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
         </div>
       ) : (
         <div className="stage">
-          <div className="stage-frame" style={{ aspectRatio: String(aspect), width: widthStyle }}>
+          <div className="stage-frame">
             <video ref={videoRef} playsInline muted autoPlay/>
             <canvas
               ref={overlayCanvasRef}
