@@ -15,6 +15,7 @@ export default defineConfig({
       maximumFileSizeToCacheInBytes:24*1024*1024
     }
   })],
+  worker:{format:'es'},
   resolve:{alias:{'@':path.resolve(__dirname,'./src')}},
   build:{outDir:'dist',sourcemap:false,rollupOptions:{output:{entryFileNames:`assets/[name]-${buildId}-[hash].js`,chunkFileNames:`assets/[name]-${buildId}-[hash].js`,assetFileNames:`assets/[name]-${buildId}-[hash][extname]`}}}
 });
