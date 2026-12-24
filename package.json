@@ -22,7 +22,8 @@
     "audit:cloudflare-deps": "node scripts/audit-cloudflare-dependencies.mjs",
     "prebuild": "node scripts/copy-tesseract-assets.mjs",
     "pretest": "node scripts/copy-tesseract-assets.mjs",
-    "test:webkit-calendar": "playwright test e2e/jalali-calendar-webkit.pw.ts --project=webkit"
+    "test:webkit-calendar": "playwright test e2e/jalali-calendar-webkit.pw.ts --project=webkit",
+    "test:scanner-e2e": "node scripts/test-smart-scanner-e2e.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",
@@ -37,7 +38,8 @@
     "tesseract.js": "^6.0.1",
     "zod": "^3.22.4",
     "pdf-lib": "^1.17.1",
-    "fflate": "^0.8.2"
+    "fflate": "^0.8.2",
+    "@techstark/opencv-js": "5.0.0-release.1"
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.12",

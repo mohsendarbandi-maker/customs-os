@@ -2,7 +2,7 @@ name: Customs OS Build
 
 on:
   push:
-    branches: [main, 'fix/**', 'rebuild/cloudflare-free-first']
+    branches: [main, 'fix/**', 'feat/**', 'rebuild/cloudflare-free-first']
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
       VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr
@@ -29,6 +29,21 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+      - name: PDF Studio smart scanner fake-camera end-to-end tests
+        if: github.ref == 'refs/heads/feat/smart-scanner'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          npm run test:scanner-e2e
+      - name: Upload PDF Studio scanner screenshots
+        if: always() && github.ref == 'refs/heads/feat/smart-scanner'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-studio-smart-scanner-playwright-results
+          path: test-results/smart-scanner/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Publish isolated recovery app assets to staging branch
         if: github.ref == 'refs/heads/rebuild/cloudflare-free-first'
         shell: bash

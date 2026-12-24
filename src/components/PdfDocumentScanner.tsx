@@ -1,95 +1,413 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { PDFDocument } from 'pdf-lib';
 import {
-  Camera, Check, Crop, RefreshCw, RotateCcw, Sun, X, Zap,
+  Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2, Plus,
+  RefreshCw, RotateCcw, Scan, SlidersHorizontal, SwitchCamera, Trash2, X, Zap,
 } from 'lucide-react';
-import {
-  DEFAULT_SCAN_CORNERS,
-  detectDocumentCorners,
-  renderDocumentScanFilter,
-  warpDocumentCanvas,
-  type ScanCorners,
-  type ScanFilter,
-  type ScanPoint,
-} from '../lib/documentScanner';
+import { DEFAULT_SCAN_CORNERS, type ScanCorners, type ScanFilter, type ScanPoint } from '../lib/documentScanner';
+import { INITIAL_AUTO_CAPTURE_STATE, step as stepAutoCapture, type AutoCaptureState } from '../lib/scannerState';
 
-type PdfDocumentScannerProps = {
-  onCancel: () => void;
-  onComplete: (file: File) => void | Promise<void>;
-  onFallback: () => void;
-};
-
+type Props = { onCancel: () => void; onComplete: (file: File) => void | Promise<void>; onSelectFile: () => void };
 type CameraStatus = 'opening' | 'live' | 'error';
 type CameraFacing = 'environment' | 'user';
+type DetectionState = 'search' | 'partial' | 'ready' | 'done';
+type WorkerPayload = {
+  type: 'detect' | 'process';
+  width: number;
+  height: number;
+  pixels: ArrayBuffer;
+  corners?: ScanCorners;
+  filter?: ScanFilter;
+};
+type WorkerResponse = {
+  id: number;
+  type: 'detected' | 'processed' | 'error';
+  quad?: ScanCorners | null;
+  sharp?: number;
+  sig?: Float32Array;
+  width?: number;
+  height?: number;
+  pixels?: ArrayBuffer;
+  message?: string;
+};
+type PendingRequest = { id: number; resolve: (value: WorkerResponse) => void; reject: (error: Error) => void };
+type ScanPage = {
+  id: string;
+  sourceBlob: Blob;
+  sourceUrl: string;
+  outputBlob: Blob;
+  outputUrl: string;
+  sourceWidth: number;
+  sourceHeight: number;
+  outputWidth: number;
+  outputHeight: number;
+  corners: ScanCorners;
+  filter: ScanFilter;
+};
 type TorchTrack = Omit<MediaStreamTrack, 'getCapabilities'> & {
   getCapabilities?: () => MediaTrackCapabilities & { torch?: boolean };
 };
 
-const FILTERS: Array<{ id: ScanFilter; label: string; caption: string }> = [
-  { id: 'color', label: 'رنگ طبیعی', caption: 'رنگ و وضوح' },
-  { id: 'document', label: 'سند خوانا', caption: 'متن واضح‌تر' },
-  { id: 'grayscale', label: 'خاکستری', caption: 'سیاه‌وسفید نرم' },
-  { id: 'bw', label: 'متن سیاه‌وسفید', caption: 'کنتراست بالا' },
-  { id: 'original', label: 'بدون فیلتر', caption: 'تصویر اصلی' },
+const MAX_EDGE = 2200;
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
+const FILTERS: Array<{ id: ScanFilter; label: string }> = [
+  { id: 'color', label: 'اسکن رنگی' },
+  { id: 'document', label: 'سند خوانا' },
+  { id: 'original', label: 'اصل تصویر' },
+  { id: 'grayscale', label: 'خاکستری' },
+  { id: 'bw', label: 'سیاه‌وسفید' },
 ];
-
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const cornersToSvg = (corners: ScanCorners) => corners.map((point) =>
-  (point.x * 1000).toFixed(1) + ',' + (point.y * 1000).toFixed(1),
-).join(' ');
+const copyQuad = (quad: ScanCorners): ScanCorners => quad.map((point) => ({ ...point })) as ScanCorners;
 
-export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
-  onCancel, onComplete, onFallback,
-}) => {
+function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob
+    ? resolve(blob) : reject(new Error('ساخت تصویر JPEG ناموفق بود.')), 'image/jpeg', quality));
+}
+
+function responseBlob(response: WorkerResponse): Promise<Blob> {
+  if (!response.pixels || !response.width || !response.height) return Promise.reject(new Error('خروجی پردازش تصویر ناقص است.'));
+  const canvas = document.createElement('canvas');
+  canvas.width = response.width;
+  canvas.height = response.height;
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) return Promise.reject(new Error('پیش‌نمایش اسکن ساخته نشد.'));
+  context.putImageData(new ImageData(new Uint8ClampedArray(response.pixels), response.width, response.height), 0, 0);
+  return canvasBlob(canvas, 0.85).finally(() => { canvas.width = 1; canvas.height = 1; });
+}
+
+async function blobToImageData(blob: Blob): Promise<{ image: ImageData; width: number; height: number }> {
+  const bitmap = await createImageBitmap(blob);
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(2, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(2, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) {
+    bitmap.close();
+    throw new Error('خواندن تصویر اصلی ناموفق بود.');
+  }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const result = { image: context.getImageData(0, 0, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
+  canvas.width = 1;
+  canvas.height = 1;
+  return result;
+}
+
+async function rotateJpeg(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.height;
+  canvas.height = bitmap.width;
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) {
+    bitmap.close();
+    throw new Error('چرخاندن صفحه ناموفق بود.');
+  }
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate(Math.PI / 2);
+  context.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+  bitmap.close();
+  const result = await canvasBlob(canvas, 0.85);
+  canvas.width = 1;
+  canvas.height = 1;
+  return result;
+}
+
+async function makePdf(pages: ScanPage[], maximumEdge = MAX_EDGE, quality = 0.85): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  for (const item of pages) {
+    let source = item.outputBlob;
+    if (maximumEdge < MAX_EDGE || quality < 0.85) {
+      const bitmap = await createImageBitmap(source);
+      const scale = Math.min(1, maximumEdge / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(2, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(2, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d', { alpha: false });
+      if (!context) {
+        bitmap.close();
+        throw new Error('فشرده‌سازی صفحات PDF ناموفق بود.');
+      }
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      source = await canvasBlob(canvas, quality);
+      canvas.width = 1;
+      canvas.height = 1;
+    }
+    const jpeg = await pdf.embedJpg(await source.arrayBuffer());
+    const landscape = jpeg.width > jpeg.height;
+    const pageWidth = landscape ? 841.89 : 595.28;
+    const pageHeight = landscape ? 595.28 : 841.89;
+    const margin = 18;
+    const scale = Math.min((pageWidth - margin * 2) / jpeg.width, (pageHeight - margin * 2) / jpeg.height);
+    const width = jpeg.width * scale;
+    const height = jpeg.height * scale;
+    const page = pdf.addPage([pageWidth, pageHeight]);
+    page.drawImage(jpeg, { x: (pageWidth - width) / 2, y: (pageHeight - height) / 2, width, height });
+  }
+  return pdf.save({ useObjectStreams: true });
+}
+
+const css = `
+.pdf-doc-scanner{position:fixed;inset:0;height:100dvh;z-index:2147483000;background:#000;overflow:hidden;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
+.pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-around;align-items:center;padding:8px;gap:2px;z-index:4;pointer-events:none}
+.pdf-doc-scanner .bar>*{pointer-events:auto}
+.pdf-doc-scanner .top{top:0;padding-top:calc(8px + env(safe-area-inset-top));background:linear-gradient(#0009,transparent)}
+.pdf-doc-scanner .bottom{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000b)}
+.pdf-doc-scanner .tool{width:44px;height:44px;min-width:44px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
+.pdf-doc-scanner .tool:disabled{opacity:.35}
+.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
+.pdf-doc-scanner .stage-frame{position:relative;max-width:100vw;max-height:100dvh;overflow:hidden;background:#050505}
+.pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pdf-doc-scanner canvas.overlay{touch-action:none}
+.pdf-doc-scanner .shutter{width:76px;height:76px;border:5px solid #fff;border-radius:50%;background:conic-gradient(#35d27a var(--scan-progress,0%),#ffffff30 0);padding:5px;display:grid;place-items:center;box-shadow:0 0 0 4px #ffffff30}
+.pdf-doc-scanner .shutter-inner{width:100%;height:100%;border-radius:50%;background:#fff;display:grid;place-items:center;color:#111}
+.pdf-doc-scanner .status{position:absolute;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:3;max-width:calc(100vw - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:999px;background:#0009;padding:7px 12px;font-size:12px;backdrop-filter:blur(8px)}
+.pdf-doc-scanner .panel{position:absolute;z-index:5;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));max-height:48dvh;overflow:auto;border:1px solid #ffffff24;border-radius:18px;background:#101318f2;padding:12px;backdrop-filter:blur(14px)}
+.pdf-doc-scanner .thumb{width:68px;height:82px;object-fit:contain;background:#fff;border-radius:8px;border:2px solid transparent}
+.pdf-doc-scanner .thumb.active{border-color:#39d98a}
+.pdf-doc-scanner .edit-stage{position:absolute;inset:0;display:grid;place-items:center;padding:70px 12px 94px}
+.pdf-doc-scanner .edit-frame{position:relative;max-width:calc(100vw - 24px);max-height:calc(100dvh - 170px);overflow:hidden}
+.pdf-doc-scanner .edit-frame img,.pdf-doc-scanner .edit-frame svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pdf-doc-scanner .loupe{position:absolute;z-index:7;right:14px;top:calc(68px + env(safe-area-inset-top));width:112px;height:112px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 24px #000b;background-repeat:no-repeat;pointer-events:none}
+.pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:400px){.pdf-doc-scanner .bar.top .tool{width:40px;height:40px;min-width:40px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top{gap:1px;padding-left:8px;padding-right:8px}.pdf-doc-scanner .bar.top .tool{width:34px;height:34px;min-width:34px}}
+`;
+
+export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSelectFile }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const detectionCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const originalScanCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const outputCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const draggingCornerRef = useRef<number | null>(null);
-  const cornersRef = useRef<ScanCorners>(DEFAULT_SCAN_CORNERS);
+  const detectCanvasRef = useRef<HTMLCanvasElement>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const pendingWorkerRef = useRef<PendingRequest | null>(null);
+  const requestIdRef = useRef(0);
+  const workerBusyRef = useRef(false);
+  const cameraReadyRef = useRef(false);
+  const captureRunningRef = useRef(false);
+  const captureRequestedRef = useRef(false);
+  const pauseDetectionRef = useRef(false);
+  const autoStateRef = useRef<AutoCaptureState>(INITIAL_AUTO_CAPTURE_STATE);
+  const manualCornersRef = useRef<ScanCorners>(copyQuad(DEFAULT_SCAN_CORNERS));
+  const scanModeRef = useRef<'auto' | 'manual'>('auto');
+  const defaultFilterRef = useRef<ScanFilter>('color');
+  const editingPageIndexRef = useRef<number | null>(null);
+  const detectionQuadRef = useRef<ScanCorners | null>(null);
+  const pagesRef = useRef<ScanPage[]>([]);
+  const captureRef = useRef<() => Promise<void>>(async () => undefined);
+  const requestWorkerRef = useRef<(payload: WorkerPayload, transfer?: Transferable[]) => Promise<WorkerResponse>>(
+    () => Promise.reject(new Error('موتور پردازش اسکن آماده نیست.')),
+  );
+  const cornerDragRef = useRef<{ index: number; pointerId: number } | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('opening');
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState('');
-  const [cameraActive, setCameraActive] = useState(true);
-  const [cameraSession, setCameraSession] = useState(0);
   const [cameraFacing, setCameraFacing] = useState<CameraFacing>('environment');
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
   const [scanMode, setScanMode] = useState<'auto' | 'manual'>('auto');
-  const [corners, setCorners] = useState<ScanCorners>(DEFAULT_SCAN_CORNERS);
-  const [detectionConfidence, setDetectionConfidence] = useState(0);
-  const [captured, setCaptured] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [filter, setFilter] = useState<ScanFilter>('color');
+  const [manualCorners, setManualCorners] = useState<ScanCorners>(copyQuad(DEFAULT_SCAN_CORNERS));
+  const [detectionState, setDetectionState] = useState<DetectionState>('search');
+  const [detectionQuad, setDetectionQuad] = useState<ScanCorners | null>(null);
+  const [captureProgress, setCaptureProgress] = useState(0);
+  const [pages, setPages] = useState<ScanPage[]>([]);
+  const [activePageIndex, setActivePageIndex] = useState(0);
+  const [pagePanelOpen, setPagePanelOpen] = useState(false);
+  const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [defaultFilter, setDefaultFilter] = useState<ScanFilter>('color');
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [torchAvailable, setTorchAvailable] = useState(false);
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [flashCapture, setFlashCapture] = useState(false);
+  const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
+  const [loupePoint, setLoupePoint] = useState<ScanPoint | null>(null);
 
-  const updateCorners = useCallback((next: ScanCorners) => {
-    cornersRef.current = next;
-    setCorners(next);
+  // The refs keep the camera/worker loop stable while the UI switches modes or filters.
+  scanModeRef.current = scanMode;
+  defaultFilterRef.current = defaultFilter;
+  editingPageIndexRef.current = editingPageIndex;
+  detectionQuadRef.current = detectionQuad;
+  manualCornersRef.current = manualCorners;
+
+  const replacePages = useCallback((next: ScanPage[] | ((previous: ScanPage[]) => ScanPage[])) => {
+    const value = typeof next === 'function' ? next(pagesRef.current) : next;
+    pagesRef.current = value;
+    setPages(value);
   }, []);
 
+  const runWorker = useCallback((payload: WorkerPayload, transfer: Transferable[] = []) => new Promise<WorkerResponse>((resolve, reject) => {
+    const worker = workerRef.current;
+    if (!worker) {
+      reject(new Error('موتور پردازش اسکن آماده نیست؛ دوباره اسکنر را باز کنید.'));
+      return;
+    }
+    if (workerBusyRef.current) {
+      reject(new Error('پردازش قبلی هنوز تمام نشده است.'));
+      return;
+    }
+    const id = ++requestIdRef.current;
+    workerBusyRef.current = true;
+    pendingWorkerRef.current = { id, resolve, reject };
+    try {
+      worker.postMessage({ ...payload, id }, transfer);
+    } catch (reason) {
+      workerBusyRef.current = false;
+      pendingWorkerRef.current = null;
+      reject(reason instanceof Error ? reason : new Error('ارسال فریم به موتور اسکن ناموفق بود.'));
+    }
+  }), []);
+
+  requestWorkerRef.current = runWorker;
+
+  const processSource = useCallback(async (sourceBlob: Blob, corners: ScanCorners, filter: ScanFilter) => {
+    pauseDetectionRef.current = true;
+    try {
+      for (let attempt = 0; workerBusyRef.current && attempt < 100; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 12));
+      }
+      if (workerBusyRef.current) throw new Error('موتور اسکن پاسخ نداد؛ دوباره تلاش کنید.');
+      const input = await blobToImageData(sourceBlob);
+      const response = await requestWorkerRef.current({
+        type: 'process', width: input.width, height: input.height,
+        pixels: input.image.data.buffer, corners, filter,
+      }, [input.image.data.buffer]);
+      if (response.type === 'error') throw new Error(response.message || 'پردازش تصویر ناموفق بود.');
+      const outputBlob = await responseBlob(response);
+      return {
+        outputBlob,
+        outputWidth: response.width || 0,
+        outputHeight: response.height || 0,
+      };
+    } finally {
+      pauseDetectionRef.current = false;
+    }
+  }, []);
+
+  const capturePhoto = useCallback(async () => {
+    if (!cameraReadyRef.current || captureRunningRef.current) return;
+    if (workerBusyRef.current) {
+      captureRequestedRef.current = true;
+      return;
+    }
+    captureRequestedRef.current = false;
+    captureRunningRef.current = true;
+    pauseDetectionRef.current = true;
+    setProcessing(true);
+    setFeedback('');
+    try {
+      const video = videoRef.current;
+      if (!cameraReadyRef.current || !video || video.videoWidth < 2 || video.videoHeight < 2) throw new Error('تصویر دوربین هنوز آماده نیست.');
+      // Keep a full-resolution JPEG for review/manual re-cropping. The worker input
+      // is independently downscaled to the 2200px processing limit for mobile safety.
+      const sourceCanvas = document.createElement('canvas');
+      sourceCanvas.width = video.videoWidth;
+      sourceCanvas.height = video.videoHeight;
+      const sourceContext = sourceCanvas.getContext('2d', { alpha: false });
+      if (!sourceContext) throw new Error('دریافت تصویر اصلی دوربین ناموفق بود.');
+      sourceContext.drawImage(video, 0, 0, sourceCanvas.width, sourceCanvas.height);
+      const sourceBlob = await canvasBlob(sourceCanvas, 0.94);
+      const sourceWidth = sourceCanvas.width;
+      const sourceHeight = sourceCanvas.height;
+      sourceCanvas.width = 1;
+      sourceCanvas.height = 1;
+      const scale = Math.min(1, MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(2, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(2, Math.round(video.videoHeight * scale));
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('دریافت تصویر برای پردازش ناموفق بود.');
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const corners = scanModeRef.current === 'manual'
+        ? copyQuad(manualCornersRef.current)
+        : copyQuad(autoStateRef.current.smooth || detectionQuadRef.current || manualCornersRef.current);
+      canvas.width = 1;
+      canvas.height = 1;
+      const response = await requestWorkerRef.current({
+        type: 'process',
+        width: sourceWidth,
+        height: sourceHeight,
+        pixels: image.data.buffer,
+        corners,
+        filter: defaultFilterRef.current,
+      }, [image.data.buffer]);
+      if (response.type === 'error') throw new Error(response.message || 'پردازش عکس ناموفق بود.');
+      const outputBlob = await responseBlob(response);
+      const page: ScanPage = {
+        id: crypto.randomUUID(),
+        sourceBlob,
+        sourceUrl: URL.createObjectURL(sourceBlob),
+        outputBlob,
+        outputUrl: URL.createObjectURL(outputBlob),
+        sourceWidth,
+        sourceHeight,
+        outputWidth: response.width || 1,
+        outputHeight: response.height || 1,
+        corners,
+        filter: defaultFilterRef.current,
+      };
+      replacePages((previous) => [...previous, page]);
+      setActivePageIndex(pagesRef.current.length - 1);
+      setFlashCapture(true);
+      window.setTimeout(() => setFlashCapture(false), 170);
+      try { navigator.vibrate?.(45); } catch {}
+      setFeedback('صفحه ' + pagesRef.current.length + ' ثبت شد؛ صفحه بعد را مقابل دوربین قرار دهید.');
+    } catch (reason) {
+      setFeedback(reason instanceof Error ? reason.message : 'گرفتن عکس سند ناموفق بود.');
+    } finally {
+      setProcessing(false);
+      captureRunningRef.current = false;
+      pauseDetectionRef.current = false;
+      if (captureRequestedRef.current) window.setTimeout(() => { void captureRef.current(); }, 0);
+    }
+  }, [replacePages]);
+
+  captureRef.current = capturePhoto;
+
   useEffect(() => {
-    if (!cameraActive) return undefined;
     let cancelled = false;
+    let animationFrame = 0;
     let localStream: MediaStream | null = null;
     setCameraStatus('opening');
     setCameraError('');
-    setVideoSize({ width: 0, height: 0 });
+    cameraReadyRef.current = false;
+    setCameraReady(false);
+    setFeedback('');
+
+    const worker = new Worker(new URL('../lib/documentScanner.worker.ts', import.meta.url), {
+      type: 'module',
+      name: 'pdf-document-scanner-opencv',
+    });
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const response = event.data;
+      const pending = pendingWorkerRef.current;
+      if (!pending || response.id !== pending.id) return;
+      pendingWorkerRef.current = null;
+      workerBusyRef.current = false;
+      if (response.type === 'error') pending.reject(new Error(response.message || 'پردازش اسکن ناموفق بود.'));
+      else pending.resolve(response);
+    };
+    worker.onerror = () => {
+      const pending = pendingWorkerRef.current;
+      pendingWorkerRef.current = null;
+      workerBusyRef.current = false;
+      pending?.reject(new Error('بارگذاری OpenCV و WebAssembly ناموفق بود؛ انتخاب فایل را استفاده کنید.'));
+    };
 
     const openCamera = async () => {
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('مرورگر اجازه دسترسی مستقیم به دوربین را نمی‌دهد. از گزینه دوربین سیستم استفاده کنید.');
-        }
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('مرورگر از دوربین زنده پشتیبانی نمی‌کند؛ انتخاب فایل را استفاده کنید.');
         localStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             facingMode: { ideal: cameraFacing },
             width: { ideal: 1920 },
-            height: { ideal: 1440 },
+            height: { ideal: 1080 },
           },
         });
         if (cancelled) {
@@ -97,178 +415,172 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
           return;
         }
         streamRef.current = localStream;
+        setTorchEnabled(false);
         const track = localStream.getVideoTracks()[0] as TorchTrack | undefined;
         setTorchAvailable(Boolean(track?.getCapabilities?.().torch));
-        // Mount the live-video element before attaching the stream. This keeps
-        // the same video node alive for metadata, preview and manual corner controls.
         setCameraStatus('live');
         await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
         const video = videoRef.current;
         if (!video) throw new Error('نمایش زنده دوربین آماده نشد.');
         video.srcObject = localStream;
+        video.muted = true;
+        video.setAttribute('playsinline', '');
         await video.play();
         if (cancelled) return;
+        cameraReadyRef.current = true;
+        setCameraReady(true);
+        setVideoSize({ width: video.videoWidth, height: video.videoHeight });
       } catch (reason) {
         if (cancelled) return;
-        const errorName = reason instanceof Error ? reason.name : '';
-        const message = errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError'
-          ? 'دسترسی دوربین رد شده است. مجوز Camera را در تنظیمات مرورگر فعال کنید.'
-          : errorName === 'NotFoundError' || errorName === 'DevicesNotFoundError'
-            ? 'دوربین در این دستگاه پیدا نشد.'
-            : reason instanceof Error
-              ? reason.message
-              : 'باز کردن دوربین ناموفق بود.';
+        const name = reason instanceof Error ? reason.name : '';
+        const message = name === 'NotAllowedError' || name === 'PermissionDeniedError'
+          ? 'اجازه دسترسی به دوربین رد شده است. مجوز Camera را در تنظیمات مرورگر فعال کنید یا «انتخاب فایل» را بزنید.'
+          : name === 'NotFoundError' || name === 'DevicesNotFoundError'
+            ? 'دوربینی در این دستگاه پیدا نشد. سند را از فایل‌ها انتخاب کنید.'
+            : reason instanceof Error ? reason.message : 'باز کردن دوربین ناموفق بود.';
         setCameraError(message);
         setCameraStatus('error');
         localStream?.getTracks().forEach((track) => track.stop());
+        worker.terminate();
+        workerRef.current = null;
       }
     };
 
-    void openCamera();
-    return () => {
-      cancelled = true;
-      localStream?.getTracks().forEach((track) => track.stop());
-      if (streamRef.current === localStream) streamRef.current = null;
-    };
-  }, [cameraActive, cameraFacing, cameraSession]);
-
-  useEffect(() => {
-    if (!cameraActive || cameraStatus !== 'live' || scanMode !== 'auto') return undefined;
-    let disposed = false;
-    let timeout = 0;
-
-    const inspectFrame = () => {
-      if (disposed) return;
+    const inspectFrame = async () => {
+      if (cancelled) return;
       const video = videoRef.current;
-      if (video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
-        && video.videoWidth > 0 && video.videoHeight > 0) {
-        const canvas = detectionCanvasRef.current || document.createElement('canvas');
-        detectionCanvasRef.current = canvas;
-        const scale = Math.min(1, 360 / Math.max(video.videoWidth, video.videoHeight));
+      if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+        && video.videoWidth > 0 && video.videoHeight > 0
+        && scanModeRef.current === 'auto' && editingPageIndexRef.current === null
+        && !pauseDetectionRef.current && !workerBusyRef.current && !captureRunningRef.current
+        && !captureRequestedRef.current) {
+        const canvas = detectCanvasRef.current || document.createElement('canvas');
+        detectCanvasRef.current = canvas;
+        const scale = Math.min(1, 480 / video.videoWidth);
         canvas.width = Math.max(120, Math.round(video.videoWidth * scale));
         canvas.height = Math.max(120, Math.round(video.videoHeight * scale));
         const context = canvas.getContext('2d', { willReadFrequently: true });
         if (context) {
           try {
             context.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const detected = detectDocumentCorners(context.getImageData(0, 0, canvas.width, canvas.height));
-            if (detected && detected.confidence >= 0.18) {
-              setDetectionConfidence(detected.confidence);
-              const previous = cornersRef.current;
-              const delta = detected.corners.reduce((largest, point, index) =>
-                Math.max(largest, Math.abs(point.x - previous[index].x), Math.abs(point.y - previous[index].y)), 0);
-              if (delta > 0.008) updateCorners(detected.corners);
-            } else {
-              setDetectionConfidence(0);
-            }
-          } catch {
-            setDetectionConfidence(0);
+            const image = context.getImageData(0, 0, canvas.width, canvas.height);
+            const response = await requestWorkerRef.current({
+              type: 'detect',
+              width: canvas.width,
+              height: canvas.height,
+              pixels: image.data.buffer,
+            }, [image.data.buffer]);
+            const result = stepAutoCapture({
+              quad: response.type === 'detected' ? response.quad || null : null,
+              sharp: response.sharp || 0,
+              sig: response.sig ? Array.from(response.sig) : [],
+            }, performance.now(), autoStateRef.current);
+            autoStateRef.current = result.next;
+            setDetectionState(result.state);
+            setDetectionQuad(result.quad || null);
+            setCaptureProgress(result.progress || 0);
+            if (result.shoot) captureRequestedRef.current = true;
+          } catch (reason) {
+            const message = reason instanceof Error ? reason.message : 'تشخیص سند ناموفق بود.';
+            setCameraError(message);
+            setCameraStatus('error');
+            cameraReadyRef.current = false;
+            localStream?.getTracks().forEach((track) => track.stop());
           }
         }
       }
-      timeout = window.setTimeout(inspectFrame, 420);
+      if (captureRequestedRef.current && !workerBusyRef.current && !captureRunningRef.current) {
+        window.setTimeout(() => { void captureRef.current(); }, 0);
+      }
+      if (!cancelled) animationFrame = window.requestAnimationFrame(inspectFrame);
     };
 
-    inspectFrame();
+    void openCamera().then(() => {
+      if (!cancelled) animationFrame = window.requestAnimationFrame(inspectFrame);
+    });
+
     return () => {
-      disposed = true;
-      window.clearTimeout(timeout);
+      cancelled = true;
+      window.cancelAnimationFrame(animationFrame);
+      cameraReadyRef.current = false;
+      setCameraReady(false);
+      localStream?.getTracks().forEach((track) => track.stop());
+      if (streamRef.current === localStream) streamRef.current = null;
+      worker.terminate();
+      if (workerRef.current === worker) workerRef.current = null;
+      const pending = pendingWorkerRef.current;
+      pendingWorkerRef.current = null;
+      workerBusyRef.current = false;
+      pending?.reject(new Error('اسکنر بسته شد.'));
     };
-  }, [cameraActive, cameraStatus, scanMode, updateCorners]);
+  }, [cameraFacing]);
 
-  const onVideoMetadata = () => {
+  useEffect(() => {
+    const canvas = overlayCanvasRef.current;
+    if (!canvas) return;
     const video = videoRef.current;
-    if (video) setVideoSize({ width: video.videoWidth, height: video.videoHeight });
-  };
-
-  const captureDocument = () => {
-    const video = videoRef.current;
-    if (!video || video.videoWidth < 2 || video.videoHeight < 2) {
-      setFeedback('تصویر دوربین هنوز آماده نیست.');
-      return;
+    if (video?.videoWidth && video?.videoHeight) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    } else if (videoSize.width && videoSize.height) {
+      canvas.width = videoSize.width;
+      canvas.height = videoSize.height;
     }
-    setProcessing(true);
-    setFeedback('');
-    try {
-      const scale = Math.min(1, 1900 / Math.max(video.videoWidth, video.videoHeight));
-      const captureCanvas = document.createElement('canvas');
-      captureCanvas.width = Math.max(2, Math.round(video.videoWidth * scale));
-      captureCanvas.height = Math.max(2, Math.round(video.videoHeight * scale));
-      const context = captureCanvas.getContext('2d', { willReadFrequently: true });
-      if (!context) throw new Error('دریافت تصویر دوربین ناموفق بود.');
-      context.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
-
-      const warped = warpDocumentCanvas(captureCanvas, cornersRef.current, 2200);
-      originalScanCanvasRef.current = warped;
-      const processed = renderDocumentScanFilter(warped, filter);
-      outputCanvasRef.current = processed;
-      setPreviewUrl(processed.toDataURL('image/jpeg', 0.92));
-      setCaptured(true);
-      setCameraActive(false);
-      setFeedback('برش سند آماده است؛ رنگ را انتخاب کنید یا دوباره عکس بگیرید.');
-    } catch (reason) {
-      setFeedback(reason instanceof Error ? reason.message : 'پردازش تصویر اسکن ناموفق بود.');
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  const changeFilter = (nextFilter: ScanFilter) => {
-    const original = originalScanCanvasRef.current;
-    if (!original) return;
-    setFilter(nextFilter);
-    try {
-      const processed = renderDocumentScanFilter(original, nextFilter);
-      outputCanvasRef.current = processed;
-      setPreviewUrl(processed.toDataURL('image/jpeg', 0.92));
-    } catch (reason) {
-      setFeedback(reason instanceof Error ? reason.message : 'اعمال فیلتر ناموفق بود.');
-    }
-  };
-
-  const retake = () => {
-    setCaptured(false);
-    setPreviewUrl('');
-    setFeedback('');
-    setCameraActive(true);
-    setCameraSession((value) => value + 1);
-  };
-
-  const saveScan = async () => {
-    const canvas = outputCanvasRef.current;
-    if (!canvas || saving) return;
-    setSaving(true);
-    try {
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((result) => {
-          if (result) resolve(result);
-          else reject(new Error('ساخت فایل تصویر خروجی ناموفق بود.'));
-        }, 'image/jpeg', 0.94);
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const quad = scanMode === 'manual' ? manualCorners : detectionQuad;
+    if (!quad || (detectionState === 'search' && scanMode === 'auto')) return;
+    context.beginPath();
+    quad.forEach((point, index) => {
+      const x = point.x * canvas.width;
+      const y = point.y * canvas.height;
+      if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+    });
+    context.closePath();
+    context.fillStyle = detectionState === 'partial' ? 'rgba(251,191,36,.12)' : 'rgba(74,222,128,.10)';
+    context.fill();
+    context.strokeStyle = detectionState === 'partial' ? '#fbbf24' : '#4ade80';
+    context.lineWidth = Math.max(3, canvas.width / 480);
+    context.stroke();
+    if (scanMode === 'manual') {
+      quad.forEach((point) => {
+        context.beginPath();
+        context.arc(point.x * canvas.width, point.y * canvas.height, Math.max(14, canvas.width / 70), 0, Math.PI * 2);
+        context.fillStyle = '#087be8';
+        context.fill();
+        context.strokeStyle = '#fff';
+        context.lineWidth = 3;
+        context.stroke();
       });
-      const file = new File([blob], 'scan-' + new Date().toISOString().replace(/[:.]/g, '-') + '.jpg', {
-        type: 'image/jpeg',
-        lastModified: Date.now(),
-      });
-      await onComplete(file);
-    } catch (reason) {
-      setFeedback(reason instanceof Error ? reason.message : 'ذخیره اسکن ناموفق بود.');
-    } finally {
-      setSaving(false);
     }
+  }, [detectionQuad, detectionState, manualCorners, scanMode, videoSize]);
+
+  const setCorners = (next: ScanCorners) => {
+    const copy = copyQuad(next);
+    manualCornersRef.current = copy;
+    setManualCorners(copy);
   };
 
-  const updateDraggedCorner = (event: React.PointerEvent<SVGSVGElement>) => {
-    const index = draggingCornerRef.current;
-    if (index === null) return;
+  const handleLiveCorner = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    const point: ScanPoint = {
-      x: clamp((event.clientX - rect.left) / rect.width, 0.015, 0.985),
-      y: clamp((event.clientY - rect.top) / rect.height, 0.015, 0.985),
-    };
-    const next = [...cornersRef.current] as ScanCorners;
-    next[index] = point;
-    updateCorners(next);
-    setDetectionConfidence(0);
+    const x = clamp((event.clientX - rect.left) / rect.width, 0.01, 0.99);
+    const y = clamp((event.clientY - rect.top) / rect.height, 0.01, 0.99);
+    if (event.type === 'pointerdown') {
+      const nearest = manualCornersRef.current.reduce((best, point, index) => {
+        const distance = Math.hypot(point.x - x, point.y - y);
+        return distance < best.distance ? { index, distance } : best;
+      }, { index: -1, distance: Number.POSITIVE_INFINITY });
+      if (nearest.distance > 0.16) return;
+      cornerDragRef.current = { index: nearest.index, pointerId: event.pointerId };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    }
+    const drag = cornerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const next = copyQuad(manualCornersRef.current);
+    next[drag.index] = { x, y };
+    setCorners(next);
   };
 
   const toggleTorch = async () => {
@@ -276,9 +588,7 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
     if (!track?.applyConstraints) return;
     const next = !torchEnabled;
     try {
-      await track.applyConstraints({
-        advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
-      });
+      await track.applyConstraints({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] });
       setTorchEnabled(next);
     } catch {
       setFeedback('چراغ این دوربین از طریق مرورگر قابل کنترل نیست.');
@@ -286,160 +596,385 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
     }
   };
 
-  const stageAspect = videoSize.width > 0 && videoSize.height > 0
-    ? videoSize.width / videoSize.height
-    : 4 / 3;
-  const stageStyle: React.CSSProperties = {
-    aspectRatio: String(stageAspect),
-    width: 'min(100%, calc(58dvh * ' + stageAspect + '))',
-    maxHeight: '58dvh',
+  const processPage = async (index: number, corners: ScanCorners, filter: ScanFilter) => {
+    const page = pagesRef.current[index];
+    if (!page || processing) return;
+    setProcessing(true);
+    pauseDetectionRef.current = true;
+    try {
+      for (let attempt = 0; workerBusyRef.current && attempt < 100; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 12));
+      }
+      if (workerBusyRef.current) throw new Error('موتور اسکن پاسخ نداد؛ دوباره تلاش کنید.');
+      const input = await blobToImageData(page.sourceBlob);
+      const response = await requestWorkerRef.current({
+        type: 'process', width: input.width, height: input.height,
+        pixels: input.image.data.buffer, corners, filter,
+      }, [input.image.data.buffer]);
+      if (response.type === 'error') throw new Error(response.message || 'پردازش صفحه ناموفق بود.');
+      const outputBlob = await responseBlob(response);
+      const outputUrl = URL.createObjectURL(outputBlob);
+      const latest = pagesRef.current[index];
+      if (latest) URL.revokeObjectURL(latest.outputUrl);
+      replacePages((previous) => previous.map((item, current) => current === index
+        ? { ...item, corners: copyQuad(corners), filter, outputBlob, outputUrl,
+          outputWidth: response.width || 1, outputHeight: response.height || 1 }
+        : item));
+      setFeedback('تغییرات صفحه ذخیره شد.');
+    } catch (reason) {
+      setFeedback(reason instanceof Error ? reason.message : 'اعمال تغییرات صفحه ناموفق بود.');
+    } finally {
+      setProcessing(false);
+      pauseDetectionRef.current = false;
+    }
   };
 
-  return (
-    <div className="fixed inset-0 z-[180] flex flex-col overflow-y-auto bg-slate-950 text-white" dir="rtl" role="dialog" aria-modal="true" aria-label="اسکن هوشمند سند">
-      <header className="sticky top-0 z-10 flex min-h-16 items-center justify-between gap-3 border-b border-white/10 bg-slate-950/95 px-3 py-2 backdrop-blur">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-blue-500/15 text-blue-300"><Camera size={21}/></span>
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-black">اسکنر هوشمند PDF</h2>
-            <p className="mt-0.5 truncate text-[10px] text-slate-400">تشخیص چهار گوشه · اصلاح پرسپکتیو · رنگ و وضوح</p>
+  const selectFilter = (filter: ScanFilter) => {
+    setDefaultFilter(filter);
+    setFilterPanelOpen(false);
+    if (pages.length) void processPage(activePageIndex, pages[activePageIndex].corners, filter);
+  };
+
+  const editPageCorner = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (editingPageIndex === null) return;
+    const page = pagesRef.current[editingPageIndex];
+    if (!page) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = clamp((event.clientX - rect.left) / rect.width, 0.01, 0.99);
+    const y = clamp((event.clientY - rect.top) / rect.height, 0.01, 0.99);
+    if (event.type === 'pointerdown') {
+      const nearest = page.corners.reduce((best, point, index) => {
+        const distance = Math.hypot(point.x - x, point.y - y);
+        return distance < best.distance ? { index, distance } : best;
+      }, { index: -1, distance: Number.POSITIVE_INFINITY });
+      if (nearest.distance > 0.2) return;
+      cornerDragRef.current = { index: nearest.index, pointerId: event.pointerId };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    }
+    const drag = cornerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const next = copyQuad(page.corners);
+    next[drag.index] = { x, y };
+    replacePages((previous) => previous.map((item, index) => index === editingPageIndex
+      ? { ...item, corners: next } : item));
+    setLoupePoint({ x, y });
+  };
+
+  const finishPageCornerEdit = () => {
+    const drag = cornerDragRef.current;
+    if (!drag || editingPageIndex === null) return;
+    cornerDragRef.current = null;
+    const page = pagesRef.current[editingPageIndex];
+    if (page) void processPage(editingPageIndex, page.corners, page.filter);
+    setLoupePoint(null);
+  };
+
+  const deletePage = (index: number) => {
+    const page = pagesRef.current[index];
+    if (!page) return;
+    URL.revokeObjectURL(page.sourceUrl);
+    URL.revokeObjectURL(page.outputUrl);
+    replacePages((previous) => previous.filter((_, current) => current !== index));
+    setActivePageIndex(Math.max(0, Math.min(index, pages.length - 2)));
+    if (editingPageIndex === index) setEditingPageIndex(null);
+  };
+
+  const movePage = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= pages.length) return;
+    replacePages((previous) => {
+      const next = [...previous];
+      const [page] = next.splice(index, 1);
+      next.splice(target, 0, page);
+      return next;
+    });
+    setActivePageIndex(target);
+  };
+
+  const rotatePage = async (index: number) => {
+    const page = pages[index];
+    if (!page || processing) return;
+    setProcessing(true);
+    try {
+      const bitmap = await createImageBitmap(page.outputBlob);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.height;
+      canvas.height = bitmap.width;
+      const context = canvas.getContext('2d', { alpha: false });
+      if (!context) {
+        bitmap.close();
+        throw new Error('چرخش صفحه ناموفق بود.');
+      }
+      context.translate(canvas.width / 2, canvas.height / 2);
+      context.rotate(Math.PI / 2);
+      context.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+      bitmap.close();
+      const rotatedWidth = canvas.width;
+      const rotatedHeight = canvas.height;
+      const blob = await canvasBlob(canvas, 0.85);
+      canvas.width = 1;
+      canvas.height = 1;
+      const url = URL.createObjectURL(blob);
+      URL.revokeObjectURL(page.outputUrl);
+      replacePages((previous) => previous.map((item, current) => current === index
+        ? { ...item, outputBlob: blob, outputUrl: url, outputWidth: rotatedWidth, outputHeight: rotatedHeight }
+        : item));
+    } catch (reason) {
+      setFeedback(reason instanceof Error ? reason.message : 'چرخش صفحه ناموفق بود.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const finishScan = async () => {
+    if (saving || processing) return;
+    if (!pages.length) {
+      setFeedback('برای ساخت PDF ابتدا حداقل یک صفحه اسکن کنید.');
+      return;
+    }
+    setSaving(true);
+    setFeedback('در حال ساخت PDF چندصفحه‌ای…');
+    try {
+      let bytes = await makePdf(pages);
+      if (bytes.byteLength > MAX_PDF_BYTES) bytes = await makePdf(pages, 1600, 0.76);
+      if (bytes.byteLength > MAX_PDF_BYTES) bytes = await makePdf(pages, 1200, 0.66);
+      if (bytes.byteLength > MAX_PDF_BYTES) {
+        throw new Error('حجم PDF از سقف ۲۰ مگابایت آرشیو تلگرام بیشتر است؛ صفحات را در چند فایل جداگانه بسازید.');
+      }
+      const pdfBuffer = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(pdfBuffer).set(bytes);
+      const file = new File([pdfBuffer], 'PDF-Studio-Scan-' + new Date().toISOString().replace(/[:.]/g, '-') + '.pdf', {
+        type: 'application/pdf', lastModified: Date.now(),
+      });
+      await onComplete(file);
+    } catch (reason) {
+      setFeedback(reason instanceof Error ? reason.message : 'ساخت PDF چندصفحه‌ای ناموفق بود.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const closeScanner = () => {
+    pagesRef.current.forEach((page) => {
+      URL.revokeObjectURL(page.sourceUrl);
+      URL.revokeObjectURL(page.outputUrl);
+    });
+    pagesRef.current = [];
+    onCancel();
+  };
+
+  useEffect(() => () => {
+    pagesRef.current.forEach((page) => {
+      URL.revokeObjectURL(page.sourceUrl);
+      URL.revokeObjectURL(page.outputUrl);
+    });
+    pagesRef.current = [];
+  }, []);
+
+  const activePage = pages[activePageIndex];
+  const aspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : 16 / 9;
+  const widthStyle = 'min(100vw, ' + (aspect * 100).toFixed(3) + 'dvh)';
+  const progressStyle = { '--scan-progress': Math.round(captureProgress * 100) + '%' } as React.CSSProperties;
+  const editAspect = activePage?.sourceWidth && activePage?.sourceHeight
+    ? activePage.sourceWidth / activePage.sourceHeight : aspect;
+  const editFrameStyle: React.CSSProperties = {
+    aspectRatio: String(editAspect),
+    width: 'min(calc(100vw - 24px), ' + (editAspect * 100).toFixed(3) + 'dvh)',
+    maxHeight: 'calc(100dvh - 170px)',
+  };
+
+  return createPortal(
+    <div className="pdf-doc-scanner" role="dialog" aria-modal="true" aria-label="اسکن سند">
+      <style>{css}</style>
+
+      {editingPageIndex !== null && activePage ? (
+        <div className="edit-stage">
+          <div className="edit-frame" style={editFrameStyle}>
+            <img src={activePage.sourceUrl} alt="تصویر اصلی برای تنظیم برش"/>
+            <svg
+              viewBox={'0 0 ' + activePage.sourceWidth + ' ' + activePage.sourceHeight}
+              className="absolute inset-0 h-full w-full"
+              onPointerDown={editPageCorner}
+              onPointerMove={editPageCorner}
+              onPointerUp={finishPageCornerEdit}
+              onPointerCancel={finishPageCornerEdit}
+              aria-label="تنظیم چهار گوشه صفحه"
+            >
+              <polygon
+                points={activePage.corners.map((point) =>
+                  (point.x * activePage.sourceWidth) + ',' + (point.y * activePage.sourceHeight),
+                ).join(' ')}
+                fill="rgba(34,197,94,.12)" stroke="#4ade80" strokeWidth="7" strokeLinejoin="round"
+              />
+              {activePage.corners.map((point, index) => (
+                <circle key={index} cx={point.x * activePage.sourceWidth} cy={point.y * activePage.sourceHeight}
+                  r={Math.max(18, activePage.sourceWidth / 45)} fill="#087be8" fillOpacity=".85" stroke="#fff" strokeWidth="5"/>
+              ))}
+            </svg>
+          </div>
+          {loupePoint && <div className="loupe" style={{
+            backgroundImage: 'url(' + activePage.sourceUrl + ')',
+            backgroundSize: '300% 300%',
+            backgroundPosition: (loupePoint.x * 100) + '% ' + (loupePoint.y * 100) + '%',
+          }}/>}
+          <div className="absolute bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-[4] flex -translate-x-1/2 gap-2">
+            <button type="button" onClick={() => { void processPage(editingPageIndex, activePage.corners, activePage.filter); setEditingPageIndex(null); }}
+              className="min-h-10 rounded-lg bg-emerald-600 px-4 text-xs font-bold">تأیید برش</button>
+            <button type="button" onClick={() => setEditingPageIndex(null)}
+              className="min-h-10 rounded-lg border border-white/20 bg-black/60 px-4 text-xs">انصراف</button>
           </div>
         </div>
-        <button type="button" onClick={onCancel} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/5" aria-label="بستن اسکنر"><X size={19}/></button>
-      </header>
+      ) : (
+        <div className="stage">
+          <div className="stage-frame" style={{ aspectRatio: String(aspect), width: widthStyle }}>
+            <video ref={videoRef} playsInline muted autoPlay/>
+            <canvas
+              ref={overlayCanvasRef}
+              className="overlay"
+              onPointerDown={scanMode === 'manual' ? handleLiveCorner : undefined}
+              onPointerMove={scanMode === 'manual' ? handleLiveCorner : undefined}
+              onPointerUp={() => { cornerDragRef.current = null; }}
+              onPointerCancel={() => { cornerDragRef.current = null; }}
+              aria-label="گوشه‌های سند"
+            />
+          </div>
+        </div>
+      )}
 
-      {!captured ? (
+      {cameraStatus === 'opening' && (
+        <div className="status" role="status"><Loader2 size={15} className="ml-1 inline animate-spin"/> در حال باز کردن دوربین و موتور اسکن…</div>
+      )}
+      {cameraStatus === 'error' && (
+        <div className="absolute inset-0 z-[8] grid place-items-center bg-black/90 p-6 text-center">
+          <div className="max-w-sm">
+            <Camera size={35} className="mx-auto text-blue-300"/>
+            <p className="mt-4 font-black">دوربین یا موتور اسکن در دسترس نیست</p>
+            <p className="mt-2 text-sm leading-7 text-slate-300">{cameraError}</p>
+            <button type="button" onClick={onSelectFile} className="mt-5 min-h-12 rounded-xl bg-blue-600 px-6 text-sm font-bold">انتخاب فایل</button>
+            <button type="button" onClick={closeScanner} className="mr-2 mt-5 min-h-12 rounded-xl border border-white/20 px-5 text-sm">بستن</button>
+          </div>
+        </div>
+      )}
+
+      {cameraStatus === 'live' && (
         <>
-          <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-3 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex rounded-xl border border-white/10 bg-white/5 p-1">
-                <button type="button" onClick={() => setScanMode('auto')} aria-pressed={scanMode === 'auto'} className={'rounded-lg px-4 py-2 text-xs font-bold ' + (scanMode === 'auto' ? 'bg-blue-600 text-white' : 'text-slate-300')}>تشخیص خودکار</button>
-                <button type="button" onClick={() => setScanMode('manual')} aria-pressed={scanMode === 'manual'} className={'rounded-lg px-4 py-2 text-xs font-bold ' + (scanMode === 'manual' ? 'bg-blue-600 text-white' : 'text-slate-300')}>تنظیم دستی</button>
-              </div>
-              <div className="flex items-center gap-2">
-                {torchAvailable && <button type="button" onClick={() => void toggleTorch()} className={'grid h-10 w-10 place-items-center rounded-xl border ' + (torchEnabled ? 'border-amber-300 bg-amber-400/15 text-amber-200' : 'border-white/10 bg-white/5 text-slate-200')} aria-label="چراغ دوربین"><Zap size={17}/></button>}
-                <button type="button" onClick={() => setCameraFacing((value) => value === 'environment' ? 'user' : 'environment')} className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/5" aria-label="تعویض دوربین"><RotateCcw size={17}/></button>
-              </div>
-            </div>
+          <div className="status" role="status" data-scan-state={detectionState} data-scan-mode={scanMode}>
+            {processing ? 'در حال اصلاح و رنگ‌پردازی صفحه…' :
+              editingPageIndex !== null ? 'چهار گوشه را دقیق تنظیم کنید؛ ذره‌بین گوشه فعال را بزرگ می‌کند.' :
+              scanMode === 'manual' ? 'گوشه‌های آبی را روی لبه‌های کاغذ قرار دهید.' :
+              detectionState === 'search' ? 'سند را مقابل دوربین قرار دهید؛ تا تشخیص صفحه کادری رسم نمی‌شود.' :
+              detectionState === 'partial' ? 'کمی دورتر؛ همه گوشه‌های سند را داخل تصویر بیاورید.' :
+              detectionState === 'done' ? 'صفحه ثبت شد؛ سند بعدی را مقابل دوربین قرار دهید.' :
+              'دوربین را ثابت نگه دارید؛ ثبت خودکار تا لحظه عکس ادامه دارد.'}
+          </div>
+          {flashCapture && <div className="pointer-events-none absolute inset-0 z-[6] bg-white/75"/>}
 
-            {cameraStatus === 'opening' && (
-              <div className="grid min-h-[48dvh] place-items-center rounded-3xl border border-white/10 bg-slate-900">
-                <div className="text-center">
-                  <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-blue-500/15 text-blue-300"><Camera size={25}/></div>
-                  <p className="mt-3 text-sm font-bold">در حال باز کردن دوربین…</p>
-                  <p className="mt-1 text-xs text-slate-400">درخواست مجوز دوربین را تأیید کنید.</p>
-                </div>
-              </div>
-            )}
-
-            {cameraStatus === 'error' && (
-              <div className="grid min-h-[48dvh] place-items-center rounded-3xl border border-amber-300/20 bg-slate-900 p-5 text-center">
-                <div className="max-w-sm">
-                  <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-amber-400/10 text-amber-200"><Camera size={25}/></div>
-                  <h3 className="mt-3 font-black">دوربین در دسترس نیست</h3>
-                  <p className="mt-2 text-xs leading-6 text-slate-300">{cameraError}</p>
-                  <button type="button" onClick={onFallback} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-xs font-bold"><Camera size={16}/> استفاده از دوربین سیستم</button>
-                  <button type="button" onClick={() => { setCameraStatus('opening'); setCameraError(''); setCameraActive(true); setCameraSession((value) => value + 1); }} className="mr-2 mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 px-4 text-xs font-bold"><RefreshCw size={15}/> تلاش مجدد</button>
-                </div>
-              </div>
-            )}
-
-            {cameraStatus === 'live' && (
-              <div className="flex flex-1 flex-col gap-3">
-                <div className="rounded-3xl border border-white/10 bg-slate-900 p-2 shadow-2xl">
-                  <div className="flex min-h-[48dvh] items-center justify-center overflow-hidden rounded-2xl bg-black">
-                    <div className="relative overflow-hidden" style={stageStyle}>
-                      <video ref={videoRef} onLoadedMetadata={onVideoMetadata} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-fill"/>
-                      <svg
-                        viewBox="0 0 1000 1000"
-                        preserveAspectRatio="none"
-                        className="absolute inset-0 h-full w-full"
-                        onPointerMove={scanMode === 'manual' ? updateDraggedCorner : undefined}
-                        onPointerUp={() => { draggingCornerRef.current = null; }}
-                        onPointerCancel={() => { draggingCornerRef.current = null; }}
-                        style={{ touchAction: 'none' }}
-                        aria-label="گوشه‌های سند"
-                      >
-                        <polygon points={cornersToSvg(corners)} fill="rgba(34,197,94,.12)" stroke="#4ade80" strokeWidth="7" strokeLinejoin="round"/>
-                        {corners.map((point, index) => (
-                          <g key={index}>
-                            <circle cx={point.x * 1000} cy={point.y * 1000} r="38" fill="#16a34a" fillOpacity=".18" stroke="#4ade80" strokeWidth="7"/>
-                            {scanMode === 'manual' && <circle
-                              cx={point.x * 1000}
-                              cy={point.y * 1000}
-                              r="54"
-                              fill="transparent"
-                              style={{ cursor: 'grab', touchAction: 'none' }}
-                              onPointerDown={(event) => {
-                                draggingCornerRef.current = index;
-                                event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId);
-                                event.preventDefault();
-                              }}
-                            />}
-                          </g>
-                        ))}
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className={'h-2.5 w-2.5 rounded-full ' + (detectionConfidence > 0 ? 'bg-emerald-400' : 'bg-amber-400')}/>
-                    <span className="font-bold">{scanMode === 'manual' ? 'چهار گوشه را با انگشت جابه‌جا کنید' : detectionConfidence > 0 ? 'سند تشخیص داده شد؛ دوربین را ثابت نگه دارید' : 'در جست‌وجوی لبه‌های سند…'}</span>
-                  </div>
-                  {scanMode === 'manual' && <button type="button" onClick={() => updateCorners(DEFAULT_SCAN_CORNERS)} className="text-[10px] font-bold text-blue-300">بازنشانی کادر</button>}
-                </div>
-                {feedback && <p className="rounded-lg bg-amber-400/10 px-3 py-2 text-xs text-amber-100">{feedback}</p>}
-              </div>
-            )}
+          <div className="bar top">
+            <button type="button" className="tool" aria-label="بستن" onClick={closeScanner}><X size={21}/></button>
+            <button type="button" className="tool" aria-label="فلاش" disabled={!torchAvailable} onClick={() => void toggleTorch()}>
+              <Zap size={19} className={torchEnabled ? 'text-amber-300' : ''}/>
+            </button>
+            <button type="button" className="tool" aria-label="تعویض دوربین" onClick={() => setCameraFacing((value) => value === 'environment' ? 'user' : 'environment')}>
+              <SwitchCamera size={19}/>
+            </button>
+            <button type="button" className="tool" aria-label="حالت خودکار یا دستی" onClick={() => {
+              const next = scanMode === 'auto' ? 'manual' : 'auto';
+              scanModeRef.current = next;
+              setScanMode(next);
+              autoStateRef.current = INITIAL_AUTO_CAPTURE_STATE;
+              setDetectionState('search');
+              setDetectionQuad(null);
+            }}><Scan size={19} className={scanMode === 'auto' ? 'text-emerald-300' : 'text-blue-300'}/></button>
+            <button type="button" className="tool" aria-label="برش دستی صفحه" onClick={() => {
+              if (editingPageIndex !== null) setEditingPageIndex(null);
+              else if (activePage) setEditingPageIndex(activePageIndex);
+              else {
+                scanModeRef.current = 'manual';
+                setScanMode('manual');
+              }
+            }}><Crop size={19}/></button>
+            <button type="button" className="tool" aria-label="فیلتر تصویر" onClick={() => { setPagePanelOpen(false); setFilterPanelOpen((value) => !value); }}><SlidersHorizontal size={19}/></button>
+            <button type="button" className="tool" aria-label="صفحات اسکن‌شده" onClick={() => { setFilterPanelOpen(false); setPagePanelOpen((value) => !value); }}><ImageIcon size={19}/></button>
+            <button type="button" className="tool" aria-label="پایان و ساخت PDF" disabled={!pages.length || saving} onClick={() => void finishScan()}><Check size={21}/></button>
           </div>
 
-          <footer className="sticky bottom-0 z-10 border-t border-white/10 bg-slate-950/95 p-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur">
-            <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3">
-              <button type="button" onClick={onCancel} className="min-h-12 rounded-xl border border-white/15 px-4 text-xs font-bold">انصراف</button>
-              {cameraStatus === 'live' && (
-                <button type="button" onClick={captureDocument} disabled={processing} className="grid h-16 w-16 shrink-0 place-items-center rounded-full border-[5px] border-white/70 bg-blue-600 text-white shadow-[0_0_0_5px_rgba(37,99,235,.25)] disabled:opacity-50" aria-label="گرفتن عکس سند">
-                  {processing ? <RefreshCw className="animate-spin" size={25}/> : <Camera size={26}/>}
-                </button>
+          {pagePanelOpen && (
+            <section className="panel" aria-label="مدیریت صفحات">
+              <div className="mb-3 flex items-center justify-between">
+                <strong className="text-sm">صفحات اسکن‌شده · {pages.length}</strong>
+                <button className="tool" aria-label="بستن صفحات" onClick={() => setPagePanelOpen(false)}><X size={17}/></button>
+              </div>
+              {pages.length === 0 ? <p className="py-5 text-center text-xs text-slate-400">هنوز صفحه‌ای ثبت نشده است.</p> : (
+                <div className="flex flex-wrap gap-3">
+                  {pages.map((page, index) => (
+                    <div key={page.id} className="w-[84px] text-center">
+                      <button type="button" onClick={() => { setActivePageIndex(index); setPagePanelOpen(false); }} aria-label={'انتخاب صفحه ' + (index + 1)}>
+                        <img src={page.outputUrl} alt={'صفحه ' + (index + 1)} className={'thumb ' + (index === activePageIndex ? 'active' : '')}/>
+                      </button>
+                      <div className="mt-1 text-[10px] text-slate-300">صفحه {index + 1}</div>
+                      <div className="mt-1 flex justify-center gap-1">
+                        <button className="tool !h-8 !w-8 !min-w-8" aria-label="بالا بردن صفحه" disabled={index === 0} onClick={() => movePage(index, -1)}><ChevronRight size={14}/></button>
+                        <button className="tool !h-8 !w-8 !min-w-8" aria-label="پایین بردن صفحه" disabled={index === pages.length - 1} onClick={() => movePage(index, 1)}><ChevronLeft size={14}/></button>
+                        <button className="tool !h-8 !w-8 !min-w-8" aria-label="چرخش صفحه" onClick={() => void rotatePage(index)}><RotateCcw size={14}/></button>
+                        <button className="tool !h-8 !w-8 !min-w-8" aria-label="عکس مجدد یا حذف صفحه" onClick={() => deletePage(index)}><Trash2 size={14}/></button>
+                      </div>
+                      <div className="mt-1 flex justify-center gap-2">
+                        <button type="button" className="text-[10px] text-blue-200" onClick={() => { setActivePageIndex(index); setEditingPageIndex(index); setPagePanelOpen(false); }}>تنظیم برش</button>
+                        <button type="button" className="text-[10px] text-amber-200" onClick={() => { deletePage(index); setPagePanelOpen(false); setFeedback('صفحه حذف شد؛ دوباره مقابل دوربین قرار دهید.'); }}>عکس مجدد</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
-              {cameraStatus !== 'live' && <button type="button" onClick={onFallback} className="min-h-12 rounded-xl bg-blue-600 px-4 text-xs font-bold">دوربین سیستم</button>}
-              <button type="button" onClick={() => setScanMode('manual')} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/15 px-3 text-xs font-bold"><Crop size={16}/> برش دستی</button>
-            </div>
-          </footer>
-        </>
-      ) : (
-        <>
-          <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-3 p-3">
-            <div className="flex items-center justify-between gap-3">
-              <div><h3 className="font-black">پیش‌نمایش سند اصلاح‌شده</h3><p className="mt-1 text-[10px] text-slate-400">پرسپکتیو و برش چهارگوشه اعمال شده است.</p></div>
-              <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-[10px] font-bold text-emerald-200">آماده PDF</span>
-            </div>
-            {previewUrl && <div className="grid min-h-[35dvh] flex-1 place-items-center overflow-hidden rounded-2xl border border-white/10 bg-slate-900 p-2"><img src={previewUrl} alt="پیش‌نمایش اسکن سند" className="max-h-[55dvh] max-w-full rounded-lg object-contain shadow-2xl"/></div>}
-            <section>
+            </section>
+          )}
+
+          {filterPanelOpen && (
+            <section className="panel" aria-label="فیلترهای اسکن">
               <div className="mb-2 flex items-center justify-between">
-                <h4 className="text-xs font-black">اصلاح رنگ و خوانایی</h4>
-                <Sun size={16} className="text-amber-200"/>
+                <strong className="text-sm">فیلتر تصویر</strong>
+                <button className="tool" aria-label="بستن فیلترها" onClick={() => setFilterPanelOpen(false)}><X size={17}/></button>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                {FILTERS.map((item) => (
-                  <button key={item.id} type="button" onClick={() => changeFilter(item.id)} aria-pressed={filter === item.id} className={'rounded-xl border px-3 py-2.5 text-right ' + (filter === item.id ? 'border-blue-400 bg-blue-500/15' : 'border-white/10 bg-white/5')}>
-                    <span className="block text-xs font-bold">{item.label}</span>
-                    <span className="mt-1 block text-[9px] text-slate-400">{item.caption}</span>
+                {FILTERS.map((filter) => (
+                  <button key={filter.id} type="button" onClick={() => void selectFilter(filter.id)} aria-pressed={defaultFilter === filter.id}
+                    className={'min-h-10 rounded-lg border px-2 text-xs font-bold ' + (defaultFilter === filter.id ? 'border-emerald-300 bg-emerald-500/20 text-emerald-100' : 'border-white/15 bg-white/5')}>
+                    {filter.label}
                   </button>
                 ))}
               </div>
             </section>
-            {feedback && <p className="rounded-lg bg-amber-400/10 px-3 py-2 text-xs text-amber-100">{feedback}</p>}
+          )}
+
+          {feedback && (
+            <div data-scan-feedback="true" className="absolute bottom-[calc(94px+env(safe-area-inset-bottom))] left-1/2 z-[3] max-w-[90vw] -translate-x-1/2 rounded-xl bg-black/80 px-3 py-2 text-center text-xs text-slate-100">{feedback}</div>
+          )}
+
+          {activePage && editingPageIndex === null && (
+            <button type="button" className="absolute bottom-[calc(100px+env(safe-area-inset-bottom))] right-3 z-[3] flex items-center gap-2 rounded-xl border border-white/15 bg-black/65 p-1.5"
+              onClick={() => setPagePanelOpen(true)} aria-label="مشاهده آخرین صفحه اسکن‌شده">
+              <img src={activePage.outputUrl} alt="پیش‌نمایش آخرین صفحه" className="h-14 w-11 rounded object-cover"/>
+              <span className="pl-1 text-[10px]">صفحه {activePageIndex + 1} از {pages.length}</span>
+            </button>
+          )}
+
+          <div className="bar bottom">
+            <button type="button" className="tool" aria-label="بازنشانی کادر دستی" onClick={() => setCorners(copyQuad(DEFAULT_SCAN_CORNERS))}><RefreshCw size={18}/></button>
+            <button type="button" className="shutter" style={progressStyle} aria-label="گرفتن عکس سند"
+              disabled={processing || saving || !cameraReady || editingPageIndex !== null}
+              onClick={() => { captureRequestedRef.current = true; void captureRef.current(); }}>
+              <span className="shutter-inner">{processing ? <Loader2 className="animate-spin" size={25}/> : <Camera size={27}/>}</span>
+            </button>
+            <button type="button" className="tool" aria-label="افزودن صفحه بعدی" disabled={!cameraReady || processing || editingPageIndex !== null}
+              onClick={() => { captureRequestedRef.current = true; void captureRef.current(); }}><Plus size={19}/></button>
+            <button type="button" className="tool" aria-label="پایان اسکن" disabled={!pages.length || saving} onClick={() => void finishScan()}>
+              {saving ? <Loader2 className="animate-spin" size={20}/> : <Check size={20}/>}
+            </button>
           </div>
-          <footer className="sticky bottom-0 z-10 border-t border-white/10 bg-slate-950/95 p-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur">
-            <div className="mx-auto flex w-full max-w-4xl gap-2">
-              <button type="button" onClick={retake} disabled={saving} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/15 px-4 text-xs font-bold disabled:opacity-40"><RefreshCw size={16}/> عکس دوباره</button>
-              <button type="button" onClick={() => void saveScan()} disabled={saving} className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-black disabled:opacity-40">{saving ? <RefreshCw className="animate-spin" size={16}/> : <Check size={17}/>} افزودن سند به PDF Studio</button>
-            </div>
-          </footer>
         </>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 };

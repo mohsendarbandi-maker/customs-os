@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 // Production release trigger: PDF Studio app shell and owner toolkit activation.
 import {
-  ArrowDown, ArrowUp, Camera, Check, ChevronLeft, FileDown, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Save, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
+  ArrowDown, ArrowUp, Camera, Check, ChevronDown, ChevronLeft, FileDown, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Save, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib/appFileTransfer';
@@ -174,7 +174,6 @@ export const PdfStudioPage: React.FC = () => {
   const handledTransferIds = useRef(new Set<string>());
   const organizationId = profile?.organization_id || '';
   const inputRef = useRef<HTMLInputElement>(null);
-  const scannerInputRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const sampleInputRef = useRef<HTMLInputElement>(null);
   const sourcePdfs = useRef(new Map<string, SourcePdfEntry>());
@@ -205,6 +204,7 @@ export const PdfStudioPage: React.FC = () => {
   });
   const [pdfToolkitEnabled, setPdfToolkitEnabled] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [addFileMenuOpen, setAddFileMenuOpen] = useState(false);
   const scannerReturnTool = useRef<PdfStudioTool>('home');
   const [saveFolderOpen, setSaveFolderOpen] = useState(false);
   const [saveFolderLoading, setSaveFolderLoading] = useState(false);
@@ -2049,7 +2049,7 @@ export const PdfStudioPage: React.FC = () => {
                 </div>
               </div>
               <div className="mt-5 grid grid-cols-2 gap-2 sm:max-w-xl">
-                <button type="button" onClick={() => { openStudioTool('pages'); window.setTimeout(() => inputRef.current?.click(), 80); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 hover:bg-blue-50"><Upload size={16}/> افزودن PDF یا تصویر</button>
+                <button type="button" onClick={() => { openStudioTool('pages'); setAddFileMenuOpen(true); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 hover:bg-blue-50"><Upload size={16}/> افزودن PDF یا تصویر <ChevronDown size={16}/></button>
                 <button type="button" onClick={() => { openStudioTool('pages'); void openFileManager(); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/15"><Folder size={16}/> انتخاب از فایل‌منیجر</button>
               </div>
 
@@ -2108,26 +2108,31 @@ export const PdfStudioPage: React.FC = () => {
         {activeTool !== 'home' && (
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white disabled:opacity-50">
-              <Upload size={17}/> افزودن فایل یا تصویر
-            </button>
+            <div className="relative">
+              <button type="button" onClick={() => setAddFileMenuOpen((open) => !open)} disabled={busy}
+                aria-haspopup="menu" aria-expanded={addFileMenuOpen}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white disabled:opacity-50">
+                <Upload size={17}/> افزودن فایل یا تصویر <ChevronDown size={16}/>
+              </button>
+              {addFileMenuOpen && <div role="menu" className="absolute right-0 top-full z-30 mt-2 min-w-48 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl">
+                <button type="button" role="menuitem" onClick={() => {
+                  setAddFileMenuOpen(false);
+                  inputRef.current?.click();
+                }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-right text-sm font-bold hover:bg-[var(--surface-hover)]">
+                  <FilePlus2 size={17}/> انتخاب فایل
+                </button>
+                {pdfToolkitEnabled && <button type="button" role="menuitem" onClick={() => {
+                  setAddFileMenuOpen(false);
+                  scannerReturnTool.current = 'pages';
+                  setScannerOpen(true);
+                }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-right text-sm font-bold hover:bg-[var(--surface-hover)]">
+                  <Camera size={17}/> اسکن سند
+                </button>}
+              </div>}
+            </div>
             <button type="button" onClick={() => void openFileManager()} disabled={busy || !organizationId} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-4 text-sm font-bold disabled:opacity-50">
               <Files size={17}/> فراخوانی از فایل‌منیجر
             </button>
-
-            {pdfToolkitEnabled && <button type="button" onClick={() => { scannerReturnTool.current = 'pages'; setScannerOpen(true); }} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 text-sm font-bold text-emerald-500 disabled:opacity-50">
-              <Camera size={17}/> اسکن هوشمند با دوربین
-            </button>}
-            <input ref={inputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple className="hidden" onChange={(event) => {
-              const chosen = Array.from(event.currentTarget.files || []);
-              event.currentTarget.value = '';
-              void loadFiles(chosen);
-            }}/>
-            {pdfToolkitEnabled && <input ref={scannerInputRef} type="file" accept="image/jpeg,image/png" capture="environment" multiple className="hidden" onChange={(event) => {
-              const chosen = Array.from(event.currentTarget.files || []);
-              event.currentTarget.value = '';
-              void loadFiles(chosen);
-            }}/>}
             <span className="text-xs text-[var(--muted)]">{documents.length} فایل · {pages.length} صفحه · {formatSize(totalBytes)}</span>
             <div className="flex-1"/>
             <button type="button" onClick={resetWorkspace} disabled={busy || !documents.length} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--border)] px-3 text-xs disabled:opacity-40"><Trash2 size={15}/> پاک‌سازی</button>
@@ -2673,17 +2678,18 @@ export const PdfStudioPage: React.FC = () => {
           {error && <button type="button" onClick={() => setError('')} className="mr-2 align-middle"><X size={15}/></button>}
         </div>}
       </div>
+      <input ref={inputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple className="hidden" onChange={(event) => { const chosen = Array.from(event.currentTarget.files || []); event.currentTarget.value = ''; void loadFiles(chosen); }}/>
       {scannerOpen && <PdfDocumentScanner
         onCancel={() => {
           setScannerOpen(false);
           setActiveTool(scannerReturnTool.current);
           if (scannerReturnTool.current === 'pages') setStudioTab('pages');
         }}
-        onFallback={() => {
+        onSelectFile={() => {
           setScannerOpen(false);
           setActiveTool('pages');
           setStudioTab('pages');
-          scannerInputRef.current?.click();
+          inputRef.current?.click();
         }}
         onComplete={async (file) => {
           setScannerOpen(false);

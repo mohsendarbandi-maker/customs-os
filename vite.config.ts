@@ -10,11 +10,13 @@ export default defineConfig({
     strategies:'injectManifest',srcDir:'src',filename:'sw.ts',injectRegister:false,registerType:'prompt',manifest:false,
     devOptions:{enabled:false},injectManifest:{
       // Keep the bundled PDF.js module worker offline-available in installed PWAs.
-      globPatterns:['**/*.{js,mjs,css,html,ico,png,svg,woff2}'],
+      globPatterns:['**/*.{js,mjs,wasm,css,html,ico,png,svg,woff2}'],
       globIgnores:['**/ocr/**'],
-      maximumFileSizeToCacheInBytes:4*1024*1024
+      maximumFileSizeToCacheInBytes:24*1024*1024
     }
   })],
+  optimizeDeps:{include:['@techstark/opencv-js']},
+  worker:{format:'es'},
   resolve:{alias:{'@':path.resolve(__dirname,'./src')}},
   build:{outDir:'dist',sourcemap:false,rollupOptions:{output:{entryFileNames:`assets/[name]-${buildId}-[hash].js`,chunkFileNames:`assets/[name]-${buildId}-[hash].js`,assetFileNames:`assets/[name]-${buildId}-[hash][extname]`}}}
 });
