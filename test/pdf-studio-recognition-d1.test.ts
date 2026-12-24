@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const pageSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/PdfStudioPage.tsx'), 'utf8');
 const apiSource = fs.readFileSync(path.resolve(__dirname, '../worker/pdf-recognition-api.ts'), 'utf8');
+const copyAssets = fs.readFileSync(path.resolve(__dirname, '../scripts/copy-tesseract-assets.mjs'), 'utf8');
 
 describe('PDF Studio recognition sample D1 integration', () => {
   it('uses the authenticated D1 API instead of Supabase for recognition samples', () => {
@@ -76,10 +77,11 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 30_000)');
   });
 
-  it('loads the PDF.js module worker from the same origin to avoid mobile-domain CORS failures', () => {
-    expect(pageSource).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
-    expect(pageSource).not.toContain("pdfJsWorkerUrl.hostname = 'darbandicommercial.ir'");
-    expect(pageSource).toContain("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url");
+  it('loads the matching PDF.js module worker from a stable same-origin path', () => {
+    expect(pageSource).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';");
+    expect(pageSource).not.toContain('pdfJsWorkerAssetUrl');
+    expect(copyAssets).toContain("require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')");
+    expect(copyAssets).toContain("path.join(projectRoot,'public','pdfjs')");
   });
 
   it('soft-deletes the sample through D1 and preserves the stored record', () => {

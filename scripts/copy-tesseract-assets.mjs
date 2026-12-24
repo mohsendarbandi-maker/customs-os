@@ -47,6 +47,19 @@ async function main(){
   await mkdir(destination,{recursive:true});
   for(const [source,name] of assets) await copyRequired(source,name);
   process.stdout.write('Self-hosted Persian and English OCR assets are ready in public/ocr.\n');
+
+  // Keep the PDF.js worker at a stable same-origin path. The file is copied
+  // from the installed pdfjs-dist package, so API and worker versions match.
+  const pdfWorkerSource=require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
+  const pdfWorkerInfo=await stat(pdfWorkerSource).catch(()=>null);
+  if(!pdfWorkerInfo?.isFile()||pdfWorkerInfo.size<1024){
+    throw new Error('Required PDF.js module worker is missing or unexpectedly small: '+pdfWorkerSource);
+  }
+  const pdfWorkerDestination=path.join(projectRoot,'public','pdfjs');
+  await rm(pdfWorkerDestination,{recursive:true,force:true});
+  await mkdir(pdfWorkerDestination,{recursive:true});
+  await copyFile(pdfWorkerSource,path.join(pdfWorkerDestination,'pdf.worker.min.mjs'));
+  process.stdout.write('PDF.js legacy worker ready: public/pdfjs/pdf.worker.min.mjs ('+pdfWorkerInfo.size+' bytes)\n');
 }
 
 main().catch(error=>{

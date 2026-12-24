@@ -9,6 +9,7 @@ import { PDFDocument, degrees } from 'pdf-lib';
 import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { PdfDocumentScanner } from '../components/PdfDocumentScanner';
 import { downloadTelegramArchivedFile } from '../lib/fileManager';
 import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
 import {
@@ -25,12 +26,11 @@ import {
 } from '../lib/pdfRecognition';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { LARGE_PDF_NO_AUTO_PREVIEW_BYTES, loadPdfDocumentFromFile } from '../lib/pdfFileRangeTransport';
-import pdfJsWorkerAssetUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 // Keep the PDF.js module worker on the exact origin serving PDF Studio.
 // Rewriting mobile.darbandicommercial.ir to another hostname triggers CORS
 // and makes PDF.js fall back to a blocked cross-origin fake worker.
-GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString();
+GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
 
 type PdfStudioTool = 'home' | 'pages' | 'merge' | 'split' | 'compression' | 'stamp' | 'text' | 'recognition' | 'scanner';
 type SourceDocument = { id: string; file: File; pageCount: number; hasProtectedFeatures: boolean; convertedFromImage: boolean };
@@ -204,6 +204,8 @@ export const PdfStudioPage: React.FC = () => {
     merge: false, split: false, compression: false, stamp: false,
   });
   const [pdfToolkitEnabled, setPdfToolkitEnabled] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const scannerReturnTool = useRef<PdfStudioTool>('home');
   const [saveFolderOpen, setSaveFolderOpen] = useState(false);
   const [saveFolderLoading, setSaveFolderLoading] = useState(false);
   const [saveFolderSaving, setSaveFolderSaving] = useState(false);
@@ -1972,9 +1974,10 @@ export const PdfStudioPage: React.FC = () => {
 
   const openStudioTool = (tool: PdfStudioTool) => {
     if (tool === 'scanner') {
+      scannerReturnTool.current = activeTool === 'home' ? 'home' : 'pages';
       setActiveTool('pages');
       setStudioTab('pages');
-      window.setTimeout(() => scannerInputRef.current?.click(), 80);
+      setScannerOpen(true);
       return;
     }
     setActiveTool(tool);
@@ -2112,8 +2115,8 @@ export const PdfStudioPage: React.FC = () => {
               <Files size={17}/> فراخوانی از فایل‌منیجر
             </button>
 
-            {pdfToolkitEnabled && <button type="button" onClick={() => scannerInputRef.current?.click()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 text-sm font-bold text-emerald-500 disabled:opacity-50">
-              <Camera size={17}/> اسکن با دوربین موبایل
+            {pdfToolkitEnabled && <button type="button" onClick={() => { scannerReturnTool.current = 'pages'; setScannerOpen(true); }} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 text-sm font-bold text-emerald-500 disabled:opacity-50">
+              <Camera size={17}/> اسکن هوشمند با دوربین
             </button>}
             <input ref={inputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple className="hidden" onChange={(event) => {
               const chosen = Array.from(event.currentTarget.files || []);
@@ -2670,6 +2673,26 @@ export const PdfStudioPage: React.FC = () => {
           {error && <button type="button" onClick={() => setError('')} className="mr-2 align-middle"><X size={15}/></button>}
         </div>}
       </div>
+      {scannerOpen && <PdfDocumentScanner
+        onCancel={() => {
+          setScannerOpen(false);
+          setActiveTool(scannerReturnTool.current);
+          if (scannerReturnTool.current === 'pages') setStudioTab('pages');
+        }}
+        onFallback={() => {
+          setScannerOpen(false);
+          setActiveTool('pages');
+          setStudioTab('pages');
+          scannerInputRef.current?.click();
+        }}
+        onComplete={async (file) => {
+          setScannerOpen(false);
+          setActiveTool('pages');
+          setStudioTab('pages');
+          setError('');
+          await loadFiles([file]);
+        }}
+      />}
     </main>
   );
 };
