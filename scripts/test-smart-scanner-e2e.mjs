@@ -205,7 +205,7 @@ try {
     await page.getByText('متن داخل ناحیه خوانده شد. متن جایگزین: نمونهٔ اصلاح‌شده').waitFor({ state: 'visible' });
     await page.getByRole('textbox', { name: 'متن جدید برای قرارگرفتن در کادر' }).fill('نمونهٔ اصلاح‌شده');
     await page.getByRole('button', { name: 'اعمال روی نسخه اسکن' }).click();
-    await page.getByText('ویرایش روی نسخهٔ پردازش‌شده اعمال شد؛ تصویر اصلی دوربین دست‌نخورده باقی ماند.').waitFor({ state: 'visible' });
+    await page.getByText('ویرایش روی نسخهٔ پردازش‌شده اعمال شد؛ تصویر اصلی اسکن دست‌نخورده باقی ماند.').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: 'دستیار هوش مصنوعی' }).click();
     await page.getByRole('button', { name: 'بازگردانی' }).click();
     await page.unroute('**/api/ai');
