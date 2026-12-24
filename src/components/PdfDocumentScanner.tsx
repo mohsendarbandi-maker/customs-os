@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera, Check, ChevronLeft, Crop, RefreshCw, RotateCcw, Sun, X, Zap,
 } from 'lucide-react';
@@ -66,10 +66,10 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [feedback, setFeedback] = useState('');
 
-  const updateCorners = (next: ScanCorners) => {
+  const updateCorners = useCallback((next: ScanCorners) => {
     cornersRef.current = next;
     setCorners(next);
-  };
+  }, []);
 
   useEffect(() => {
     if (!cameraActive) return undefined;
@@ -174,7 +174,7 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
       disposed = true;
       window.clearTimeout(timeout);
     };
-  }, [cameraActive, cameraStatus, scanMode]);
+  }, [cameraActive, cameraStatus, scanMode, updateCorners]);
 
   const onVideoMetadata = () => {
     const video = videoRef.current;
