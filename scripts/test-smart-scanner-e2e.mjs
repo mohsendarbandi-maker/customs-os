@@ -237,6 +237,9 @@ try {
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
     await page.getByText('صفحات اسکن‌شده · 1').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
+    // The static fake-camera fixture is the same page; switch to manual mode
+    // before deliberately taking a second, explicit test capture.
+    await page.getByRole('button', { name: 'حالت خودکار یا دستی' }).click();
     await page.getByRole('button', { name: 'گرفتن عکس سند' }).click();
     await waitForCaptured(page, 2, 'flat-second-page', runtimeErrors);
     await page.getByRole('button', { name: 'پایان و ساخت PDF' }).click();
