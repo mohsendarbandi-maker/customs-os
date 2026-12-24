@@ -31,6 +31,7 @@ import pdfJsWorkerAssetUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 // and makes PDF.js fall back to a blocked cross-origin fake worker.
 GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString();
 
+type PdfStudioTool = 'home' | 'pages' | 'merge' | 'split' | 'compression' | 'stamp' | 'text' | 'recognition' | 'scanner';
 type SourceDocument = { id: string; file: File; pageCount: number; hasProtectedFeatures: boolean; convertedFromImage: boolean };
 type ShipmentDraftDocumentMeta = {
   id: string; name: string; displayName: string; documentType: string; tags: string[];
@@ -189,6 +190,7 @@ export const PdfStudioPage: React.FC = () => {
   const [packageName, setPackageName] = useState('اسناد خروجی');
   const [outputPreset, setOutputPreset] = useState<'custom' | 'shipPass' | 'guarantee' | 'standard'>('custom');
   const [studioTab, setStudioTab] = useState<'pages' | 'outputs' | 'recognition'>('pages');
+  const [activeTool, setActiveTool] = useState<PdfStudioTool>('home');
   const [compressionSettings, setCompressionSettings] = useState<CompressionSettings>({
     mode: 'smart', quality: 0.9, dpi: 240, grayscale: false,
   });
@@ -1971,6 +1973,39 @@ export const PdfStudioPage: React.FC = () => {
     }
   };
 
+  const canOpenRecognition = ['owner', 'admin', 'broker', 'accountant', 'warehouse'].includes(String(profile?.role || ''));
+  const studioTools: Array<{ id: PdfStudioTool; label: string; description: string; icon: React.ComponentType<{ size?: number; className?: string }>; iconClass: string; enabled: boolean }> = [
+    { id: 'pages', label: 'مدیریت صفحات', description: 'مرتب‌سازی، چرخش، انتخاب و حذف صفحات', icon: FileText, iconClass: 'bg-blue-500/10 text-blue-500', enabled: true },
+    { id: 'merge', label: 'ادغام و استخراج', description: 'ترکیب فایل‌ها یا خروجی از صفحات انتخابی', icon: Files, iconClass: 'bg-cyan-500/10 text-cyan-500', enabled: true },
+    { id: 'split', label: 'تفکیک PDF', description: 'تقسیم سند و ساخت بسته‌های جداگانه', icon: Scissors, iconClass: 'bg-orange-500/10 text-orange-500', enabled: true },
+    { id: 'compression', label: 'فشرده‌سازی', description: 'کاهش حجم با کنترل کیفیت و خوانایی', icon: FileDown, iconClass: 'bg-emerald-500/10 text-emerald-500', enabled: true },
+    { id: 'stamp', label: 'مهر و امضا', description: 'افزودن نوشته یا تصویر مهر روی صفحات', icon: Stamp, iconClass: 'bg-amber-500/10 text-amber-500', enabled: true },
+    { id: 'text', label: 'استخراج متن و OCR', description: 'تبدیل متن PDF یا اسکن به فایل متنی', icon: FileImage, iconClass: 'bg-teal-500/10 text-teal-500', enabled: pdfToolkitEnabled },
+    { id: 'recognition', label: 'آزمایشگاه تشخیص', description: 'آموزش الگوها و بررسی محدودهٔ فیلدها', icon: Sparkles, iconClass: 'bg-violet-500/10 text-violet-500', enabled: canOpenRecognition },
+    { id: 'scanner', label: 'اسکن با دوربین', description: 'گرفتن تصویر سند و تبدیل آن به PDF', icon: Camera, iconClass: 'bg-rose-500/10 text-rose-500', enabled: pdfToolkitEnabled },
+  ];
+  const activeToolMeta = studioTools.find((tool) => tool.id === activeTool) || { label: 'PDF Studio', description: 'ابزارهای مدیریت و آماده‌سازی اسناد PDF', icon: FileText, iconClass: 'bg-blue-500/10 text-blue-500', enabled: true };
+  const ActiveToolIcon = activeToolMeta.icon;
+
+  const openStudioTool = (tool: PdfStudioTool) => {
+    if (tool === 'scanner') {
+      setActiveTool('pages');
+      setStudioTab('pages');
+      window.setTimeout(() => scannerInputRef.current?.click(), 80);
+      return;
+    }
+    setActiveTool(tool);
+    if (tool === 'pages') { setStudioTab('pages'); return; }
+    if (tool === 'recognition') { setStudioTab('recognition'); return; }
+    setStudioTab('outputs');
+    setOutputTools({ merge: tool === 'merge', split: tool === 'split', compression: tool === 'compression', stamp: tool === 'stamp' });
+  };
+
+  useEffect(() => {
+    if (!shipmentReturnBundle) return;
+    setActiveTool('pages');
+    setStudioTab('pages');
+  }, [shipmentReturnBundle]);
   const resetWorkspace = () => {
     sourcePdfs.current.clear();
     for (const url of thumbnailUrls.current.values()) URL.revokeObjectURL(url);
@@ -1985,21 +2020,73 @@ export const PdfStudioPage: React.FC = () => {
   return (
     <main className="mobile-app-page pdf-studio-page min-h-[calc(100dvh-64px)] bg-[var(--bg)] text-[var(--text)] p-3 md:p-6" dir="rtl">
       <div className="mx-auto max-w-7xl space-y-4">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <div className="grid h-11 w-11 place-items-center rounded-2xl bg-blue-500/15 text-blue-400"><FileText size={23}/></div>
-              <div>
-                <h1 className="text-xl md:text-2xl font-black">PDF Studio</h1>
-                <p className="mt-1 text-xs text-[var(--muted)]">مدیریت صفحات، ادغام، جداسازی، چرخش، مهر و بهینه‌سازی PDF در مرورگر</p>
+        <header className="sticky top-0 z-30 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-3 shadow-sm backdrop-blur">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              {activeTool !== 'home' ? (
+                <button type="button" onClick={() => setActiveTool('home')} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)]" aria-label="بازگشت به خانه ابزارها"><ChevronLeft size={19}/></button>
+              ) : (
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-blue-600 text-white shadow-sm"><FileText size={23}/></div>
+              )}
+              <div className="min-w-0">
+                <h1 className="truncate text-lg font-black md:text-xl">{activeTool === 'home' ? 'PDF Studio' : activeToolMeta.label}</h1>
+                <p className="mt-0.5 truncate text-[11px] text-[var(--muted)]">{activeTool === 'home' ? 'مرکز ابزارهای اسناد و PDF' : activeToolMeta.description}</p>
               </div>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link to="/file-manager" className="rounded-xl border border-[var(--border)] px-3 py-2 text-xs font-bold">فایل‌منیجر</Link>
-            <Link to="/office" className="rounded-xl border border-[var(--border)] px-3 py-2 text-xs font-bold">دبیرخانه</Link>
+            <div className="flex shrink-0 items-center gap-2">
+              {activeTool === 'home' ? (
+                <>
+                  <Link to="/file-manager" className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">فایل‌منیجر</Link>
+                  <Link to="/office" className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">دبیرخانه</Link>
+                </>
+              ) : (
+                <button type="button" onClick={() => setActiveTool('home')} className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">همه ابزارها</button>
+              )}
+            </div>
           </div>
         </header>
+
+        {activeTool === 'home' && (
+          <section className="space-y-4">
+            <div className="overflow-hidden rounded-3xl border border-blue-500/25 bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 p-4 text-white shadow-lg md:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="max-w-2xl">
+                  <div className="text-[10px] font-bold tracking-[0.18em] text-blue-200/80">DOCUMENT WORKSPACE</div>
+                  <h2 className="mt-2 text-xl font-black md:text-2xl">همه ابزارهای PDF در یک محیط</h2>
+                  <p className="mt-2 text-xs leading-6 text-blue-100/80">یک ابزار را انتخاب کن؛ همان ابزار در محیط کاری مستقل باز می‌شود. فایل‌ها و خروجی‌های آماده بین ابزارها حفظ می‌شوند.</p>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="min-w-[72px] rounded-xl border border-white/10 bg-white/10 px-2 py-2"><div className="text-lg font-black tabular-nums">{documents.length}</div><div className="text-[10px] text-blue-100/75">فایل</div></div>
+                  <div className="min-w-[72px] rounded-xl border border-white/10 bg-white/10 px-2 py-2"><div className="text-lg font-black tabular-nums">{pages.length}</div><div className="text-[10px] text-blue-100/75">صفحه</div></div>
+                  <div className="min-w-[72px] rounded-xl border border-white/10 bg-white/10 px-2 py-2"><div className="text-lg font-black tabular-nums">{readyOutputs.length}</div><div className="text-[10px] text-blue-100/75">خروجی</div></div>
+                </div>
+              </div>
+              <div className="mt-5 grid grid-cols-2 gap-2 sm:max-w-xl">
+                <button type="button" onClick={() => { openStudioTool('pages'); window.setTimeout(() => inputRef.current?.click(), 80); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 hover:bg-blue-50"><Upload size={16}/> افزودن PDF یا تصویر</button>
+                <button type="button" onClick={() => { openStudioTool('pages'); void openFileManager(); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/15"><Folder size={16}/> انتخاب از فایل‌منیجر</button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div><h2 className="font-black">ابزارهای PDF Studio</h2><p className="mt-1 text-[11px] text-[var(--muted)]">برای ورود به هر قابلیت، کارت مربوط به آن را انتخاب کن.</p></div>
+              <span className="rounded-full border border-[var(--border)] px-2.5 py-1 text-[10px] text-[var(--muted)]">{studioTools.filter((tool) => tool.enabled).length} ابزار</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {studioTools.filter((tool) => tool.enabled).map((tool) => {
+                const Icon = tool.icon;
+                return (
+                  <button key={tool.id} type="button" onClick={() => openStudioTool(tool.id)} className="group flex min-h-36 flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-right shadow-sm transition hover:-translate-y-0.5 hover:border-blue-500/50 hover:shadow-md active:translate-y-0 md:min-h-40 md:p-4">
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className={"grid h-11 w-11 place-items-center rounded-2xl " + tool.iconClass}><Icon size={22}/></span>
+                      <span className="rounded-full bg-[var(--surface-2)] px-2 py-1 text-[9px] font-bold text-[var(--muted)]">باز کردن</span>
+                    </div>
+                    <span className="mt-4 block text-xs font-black leading-5 md:text-sm">{tool.label}</span>
+                    <span className="mt-1 block text-[10px] leading-5 text-[var(--muted)]">{tool.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {shipmentReturnBundle && (
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3">
@@ -2013,43 +2100,18 @@ export const PdfStudioPage: React.FC = () => {
           </section>
         )}
 
-        <section className="overflow-hidden rounded-3xl border border-blue-500/25 bg-gradient-to-br from-slate-950 via-blue-950 to-indigo-900 p-4 text-white shadow-lg md:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[10px] font-bold tracking-[0.18em] text-blue-200/80">WORKSPACE · PDF TOOLS</div>
-              <h2 className="mt-1 text-lg font-black md:text-xl">میز کار اسناد</h2>
-              <p className="mt-1 max-w-2xl text-xs leading-6 text-blue-100/80">فایل‌ها را ترکیب، مرتب، اصلاح و آماده کن؛ سپس بدون دانلود مجدد به چت یا فایل‌منیجر بفرست.</p>
+        {activeTool !== 'home' && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className={"grid h-11 w-11 shrink-0 place-items-center rounded-2xl " + activeToolMeta.iconClass}><ActiveToolIcon size={22}/></span>
+              <div className="min-w-0"><h2 className="font-black">{activeToolMeta.label}</h2><p className="mt-1 text-[10px] text-[var(--muted)]">{documents.length} فایل · {pages.length} صفحه · {readyOutputs.length} خروجی آماده</p></div>
             </div>
-            <div className="flex flex-wrap gap-2 text-[11px]">
-              <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5">{documents.length} فایل ورودی</span>
-              <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5">{pages.length} صفحه</span>
-              <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5">{readyOutputs.length} خروجی آماده</span>
-            </div>
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <button type="button" onClick={() => inputRef.current?.click()} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 transition hover:bg-blue-50">
-              <Upload size={15}/>افزودن فایل
-            </button>
-            <button type="button" onClick={() => void openFileManager()} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/15">
-              <Folder size={15}/>ورود از فایل‌منیجر
-            </button>
-            <button type="button" onClick={() => openQuickOutputPreset('shipPass')} disabled={!pages.length} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-cyan-200/30 bg-cyan-300/15 px-3 text-xs font-bold text-cyan-50 transition hover:bg-cyan-300/25 disabled:opacity-40">
-              <Files size={15}/>پاس کشتی · یک PDF
-            </button>
-            <button type="button" onClick={() => openQuickOutputPreset('standard')} disabled={!pages.length} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-200/30 bg-emerald-300/15 px-3 text-xs font-bold text-emerald-50 transition hover:bg-emerald-300/25 disabled:opacity-40">
-              <ShieldCheck size={15}/>خروجی استاندارد
-            </button>
-          </div>
-        </section>
+            <button type="button" onClick={() => setActiveTool('home')} className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">بازگشت به ابزارها</button>
+          </section>
+        )}
 
-        <nav className="sticky top-0 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-sm" aria-label="بخش‌های PDF Studio">
-          <button type="button" onClick={() => setStudioTab('pages')} className={'min-h-10 rounded-xl px-2 text-xs font-bold ' + (studioTab === 'pages' ? 'bg-blue-600 text-white' : 'text-[var(--muted)]')}>صفحات ({pages.length})</button>
-          <button type="button" onClick={() => setStudioTab('outputs')} className={'min-h-10 rounded-xl px-2 text-xs font-bold ' + (studioTab === 'outputs' ? 'bg-blue-600 text-white' : 'text-[var(--muted)]')}>خروجی و فشرده‌سازی</button>
-          {['owner', 'admin', 'broker', 'accountant', 'warehouse'].includes(String(profile?.role || '')) && (
-            <button type="button" onClick={() => setStudioTab('recognition')} className={'min-h-10 rounded-xl px-2 text-xs font-bold ' + (studioTab === 'recognition' ? 'bg-blue-600 text-white' : 'text-[var(--muted)]')}>آزمایشگاه تشخیص</button>
-          )}
-        </nav>
 
+        {activeTool !== 'home' && (
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white disabled:opacity-50">
@@ -2079,14 +2141,14 @@ export const PdfStudioPage: React.FC = () => {
             <button type="button" onClick={resetWorkspace} disabled={busy || !documents.length} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--border)] px-3 text-xs disabled:opacity-40"><Trash2 size={15}/> پاک‌سازی</button>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2">
+          {activeTool === 'pages' &&           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" onClick={removeSelected} disabled={busy || !selectedCount} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-red-500/30 px-3 text-xs text-red-400 disabled:opacity-40"><Minus size={15}/> حذف صفحات</button>
             <button type="button" onClick={rotateSelected} disabled={busy || !selectedCount} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-xs disabled:opacity-40"><RotateCw size={15}/> چرخش ۹۰ درجه</button>
             <button type="button" onClick={selectAll} disabled={busy || !pages.length} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--border)] px-3 text-xs disabled:opacity-40"><Check size={14}/> انتخاب همه</button>
             <button type="button" onClick={clearSelection} disabled={busy || !selectedCount} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--border)] px-3 text-xs disabled:opacity-40"><X size={14}/> لغو انتخاب</button>
-          </div>
+          </div>}
         </section>
-
+        )}
         {fileManagerOpen && (
           <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2151,7 +2213,7 @@ export const PdfStudioPage: React.FC = () => {
           </section>
         )}
 
-        {(studioTab === 'pages' || studioTab === 'outputs') && (
+        {activeTool !== 'home' && activeTool !== 'recognition' && (studioTab === 'pages' || studioTab === 'outputs') && (
         <section className="grid gap-4">
           {studioTab === 'pages' && <div className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -2210,37 +2272,13 @@ export const PdfStudioPage: React.FC = () => {
           {studioTab === 'outputs' && (
             <>
               <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h2 className="font-black">ابزارهای اختیاری خروجی</h2>
-                    <p className="mt-1 text-xs leading-5 text-[var(--muted)]">فقط ابزارهایی را که لازم داری فعال کن. هیچ عملیات خروجی بدون انتخاب تو اجرا نمی‌شود.</p>
-                  </div>
-                  <span className="text-[10px] text-[var(--muted)]">{Object.values(outputTools).filter(Boolean).length} ابزار فعال</span>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {([
-                    { key: 'merge', label: 'ادغام و استخراج', detail: 'ساخت یک PDF از صفحات' },
-                    { key: 'split', label: 'تفکیک صفحات', detail: 'چند PDF مستقل' },
-                    { key: 'compression', label: 'فشرده‌سازی', detail: 'کاهش حجم PDF' },
-                    { key: 'stamp', label: 'مهر و امضا', detail: 'افزودن متن یا تصویر' },
-                  ] as const).map((tool) => (
-                    <label key={tool.key} className={'flex min-h-[74px] cursor-pointer items-start gap-2 rounded-xl border p-3 transition ' + (outputTools[tool.key] ? 'border-blue-500 bg-blue-500/10' : 'border-[var(--border)] bg-[var(--surface-2)]')}>
-                      <input
-                        type="checkbox"
-                        checked={outputTools[tool.key]}
-                        onChange={(event) => setOutputTools((previous) => ({ ...previous, [tool.key]: event.target.checked }))}
-                        className="mt-1 h-4 w-4 shrink-0"
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-bold">{tool.label}</span>
-                        <span className="mt-1 block text-[10px] text-[var(--muted)]">{tool.detail}</span>
-                      </span>
-                    </label>
-                  ))}
+                <div className="flex items-center gap-3">
+                  <span className={"grid h-10 w-10 place-items-center rounded-xl " + activeToolMeta.iconClass}><ActiveToolIcon size={20}/></span>
+                  <div><h2 className="text-sm font-black">{activeToolMeta.label}</h2><p className="mt-1 text-[11px] text-[var(--muted)]">این ابزار در محیط مستقل اجرا می‌شود؛ برای تغییر قابلیت به خانهٔ ابزارها برگرد.</p></div>
                 </div>
               </section>
 
-              {pdfToolkitEnabled && (
+              {activeTool === 'text' && pdfToolkitEnabled && (
                 <section className="rounded-2xl border border-emerald-500/25 bg-[var(--surface)] p-3 md:p-4">
                   <div className="flex items-start gap-3">
                     <div className="rounded-xl bg-emerald-500/10 p-2 text-emerald-500"><FileDown size={20}/></div>
@@ -2299,7 +2337,7 @@ export const PdfStudioPage: React.FC = () => {
               )}
 
               <aside className="grid gap-3 md:grid-cols-2">
-                {outputTools.merge && (
+                {activeTool === 'merge' && outputTools.merge && (
                   <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
                     <h3 className="mb-2 font-black">ادغام و استخراج صفحات</h3>
                     <p className="text-[11px] leading-5 text-[var(--muted)]">صفحات را با ترتیب فعلی به یک PDF تبدیل کن. برای استخراج فقط صفحات انتخاب‌شده، ابتدا آن‌ها را در تب صفحات انتخاب کن.</p>
@@ -2314,7 +2352,7 @@ export const PdfStudioPage: React.FC = () => {
                   </section>
                 )}
 
-                {outputTools.split && (
+                {activeTool === 'split' && outputTools.split && (
                   <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
                     <h3 className="mb-3 font-black">ساخت بسته اسناد یا تفکیک صفحات</h3>
                     <label className="block text-xs text-[var(--muted)]">قالب تفکیک</label>
@@ -2355,7 +2393,7 @@ export const PdfStudioPage: React.FC = () => {
                   </section>
                 )}
 
-                {outputTools.stamp && (
+                {activeTool === 'stamp' && outputTools.stamp && (
                   <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
                     <h3 className="mb-3 font-black">مهر، امضا و متن</h3>
                     <label className="block text-xs text-[var(--muted)]">متن فارسی یا انگلیسی</label>
@@ -2367,7 +2405,7 @@ export const PdfStudioPage: React.FC = () => {
                   </section>
                 )}
 
-                {outputTools.compression && (
+                {activeTool === 'compression' && outputTools.compression && (
                   <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="font-black">فشرده‌سازی هوشمند پیشرفته</h3>
@@ -2426,7 +2464,7 @@ export const PdfStudioPage: React.FC = () => {
                   </section>
                 )}
 
-                {!Object.values(outputTools).some(Boolean) && (
+                {false && !Object.values(outputTools).some(Boolean) && (
                   <section className="grid min-h-40 place-items-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center md:col-span-2">
                     <div>
                       <div className="font-bold">هنوز ابزاری فعال نیست</div>
@@ -2440,7 +2478,7 @@ export const PdfStudioPage: React.FC = () => {
         </section>
         )}
 
-        {studioTab === 'recognition' && (
+        {activeTool === 'recognition' && canOpenRecognition && (
           <section className="space-y-3">
             <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
