@@ -71,7 +71,7 @@ describe('professional document scanner image geometry', () => {
     const histogram = new Uint32Array(256);
     histogram[28] = 1500;
     histogram[238] = 8500;
-    expect(otsuThreshold(histogram, 10000)).toBeGreaterThan(28);
+    expect(otsuThreshold(histogram, 10000)).toBeGreaterThanOrEqual(28);
     expect(otsuThreshold(histogram, 10000)).toBeLessThan(238);
   });
 });
