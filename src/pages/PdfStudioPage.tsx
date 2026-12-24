@@ -1268,7 +1268,7 @@ export const PdfStudioPage: React.FC = () => {
             .map((entry: any) => typeof entry.str === 'string' ? entry.str : '')
             .filter(Boolean)
             .join(' ')
-            .replace(/\\s+/g, ' ')
+            .replace(/\s+/g, ' ')
             .trim();
 
           if (withOcr && pageText.length < 5) {
@@ -1311,7 +1311,7 @@ export const PdfStudioPage: React.FC = () => {
       const text = formatPdfTextExport(extractedPages);
       const sourceNames = [...new Set(extractedPages.map((page) => page.fileName))];
       const baseName = sourceNames.length === 1
-        ? sourceNames[0].replace(/\\.[^.]+$/, '')
+        ? sourceNames[0].replace(/\.[^.]+$/, '')
         : (packageName.trim() || 'PDF-Export');
       queueOutputs([{
         blob: new Blob([text], { type: 'text/plain;charset=utf-8' }),
