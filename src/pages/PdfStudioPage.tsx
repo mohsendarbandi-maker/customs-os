@@ -216,6 +216,8 @@ export const PdfStudioPage: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    let timedOut = false;
+    let timeoutId = 0;
     let objectUrl = '';
     setSamplePreviewUrl('');
     setSampleSelection(null);
@@ -229,31 +231,61 @@ export const PdfStudioPage: React.FC = () => {
           if (!cancelled) setSamplePreviewUrl(objectUrl);
           return;
         }
-        const bytes = await sampleFile.arrayBuffer();
-        const pdf = await getDocument({ data: new Uint8Array(bytes) }).promise;
+
+        // Use the range-backed PDF.js loader instead of materializing the full sample
+        // in memory. Large PDFs remain previewable on iPhone/iPad.
+        const loading = loadPdfDocumentFromFile(sampleFile, { preview: true });
+        void loading.then((latePdf) => {
+          if (cancelled || timedOut) void latePdf.destroy().catch(() => undefined);
+        }).catch(() => undefined);
+        const pdf = await Promise.race([
+          loading,
+          new Promise<never>((_, reject) => {
+            timeoutId = window.setTimeout(() => {
+              timedOut = true;
+              reject(new Error('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید؛ فایل را کوچک‌تر یا دوباره انتخاب کنید.'));
+            }, 45_000);
+          }),
+        ]);
         try {
           if (pageNumber > pdf.numPages) throw new Error('شماره صفحه از تعداد صفحات نمونه بیشتر است.');
           const page = await pdf.getPage(pageNumber);
-          const base = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: Math.min(1.6, 1200 / Math.max(base.width, base.height)) });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.ceil(viewport.width));
-          canvas.height = Math.max(1, Math.ceil(viewport.height));
-          const context = canvas.getContext('2d', { alpha: false });
-          if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
-          context.fillStyle = '#fff';
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: context, viewport }).promise;
-          const url = canvas.toDataURL('image/jpeg', 0.78);
-          canvas.width = 1;
-          canvas.height = 1;
-          if (!cancelled) setSamplePreviewUrl(url);
-        } finally { await pdf.destroy(); }
+          try {
+            const base = page.getViewport({ scale: 1 });
+            const viewport = page.getViewport({ scale: Math.min(1.6, 1200 / Math.max(base.width, base.height)) });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.ceil(viewport.width));
+            canvas.height = Math.max(1, Math.ceil(viewport.height));
+            try {
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
+              context.fillStyle = '#fff';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              await page.render({ canvasContext: context, viewport }).promise;
+              const url = canvas.toDataURL('image/jpeg', 0.78);
+              if (!cancelled) setSamplePreviewUrl(url);
+            } finally {
+              canvas.width = 1;
+              canvas.height = 1;
+            }
+          } finally {
+            page.cleanup();
+          }
+        } finally {
+          await pdf.destroy();
+        }
       } catch (previewError) {
         if (!cancelled) setError(previewError instanceof Error ? previewError.message : 'پیش‌نمایش صفحه نمونه ناموفق بود.');
-      } finally { if (!cancelled) setSamplePreviewLoading(false); }
+      } finally {
+        if (timeoutId) window.clearTimeout(timeoutId);
+        if (!cancelled) setSamplePreviewLoading(false);
+      }
     })();
-    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    return () => {
+      cancelled = true;
+      if (timeoutId) window.clearTimeout(timeoutId);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [sampleFile, sampleMapPage]);
 
   const selectedPages = useMemo(() => pages.filter((page) => page.selected), [pages]);
@@ -1421,12 +1453,12 @@ export const PdfStudioPage: React.FC = () => {
     setTrainingProgress('آماده‌سازی نمونه در همین دستگاه…');
     setError('');
     try {
-      const sourceBytes = await sampleFile.arrayBuffer();
-      const isImage = /^image\//i.test(sampleFile.type) || /\.(png|jpe?g)$/i.test(sampleFile.name);
-      let pdfBytes: Uint8Array = new Uint8Array(sourceBytes.slice(0));
+      const isImage = /^image\\//i.test(sampleFile.type) || /\\.(png|jpe?g)$/i.test(sampleFile.name);
+      let pdf: any;
       if (isImage) {
+        const sourceBytes = await sampleFile.arrayBuffer();
         const imagePdf = await PDFDocument.create();
-        const image = sampleFile.type === 'image/png' || /\.png$/i.test(sampleFile.name)
+        const image = sampleFile.type === 'image/png' || /\\.png$/i.test(sampleFile.name)
           ? await imagePdf.embedPng(sourceBytes)
           : await imagePdf.embedJpg(sourceBytes);
         const scale = Math.min(1, 1440 / Math.max(image.width, image.height));
@@ -1434,9 +1466,13 @@ export const PdfStudioPage: React.FC = () => {
         const height = image.height * scale;
         const page = imagePdf.addPage([width, height]);
         page.drawImage(image, { x: 0, y: 0, width, height });
-        pdfBytes = await imagePdf.save();
+        const pdfBytes = await imagePdf.save();
+        pdf = await getDocument({ data: new Uint8Array(pdfBytes) }).promise;
+      } else {
+        // Sample PDFs use the same bounded range transport as the main workspace;
+        // never read a large sample into one contiguous mobile-browser buffer.
+        pdf = await loadPdfDocumentFromFile(sampleFile, { preview: true });
       }
-      const pdf = await getDocument({ data: new Uint8Array(pdfBytes.slice(0)) }).promise;
       const samplePageCount = pdf.numPages;
       const pageFeatures: DocumentPageFeatures[] = [];
       let worker: PdfOcrWorker | null = null;
