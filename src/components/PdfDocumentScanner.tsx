@@ -20,7 +20,7 @@ type PdfDocumentScannerProps = {
 
 type CameraStatus = 'opening' | 'live' | 'error';
 type CameraFacing = 'environment' | 'user';
-type TorchTrack = MediaStreamTrack & {
+type TorchTrack = Omit<MediaStreamTrack, 'getCapabilities'> & {
   getCapabilities?: () => MediaTrackCapabilities & { torch?: boolean };
 };
 
