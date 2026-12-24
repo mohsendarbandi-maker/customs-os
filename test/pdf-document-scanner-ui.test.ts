@@ -25,7 +25,8 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(scanner).toContain('document.body');
     expect(scanner).toContain('navigator.mediaDevices?.getUserMedia');
     expect(scanner).toContain("facingMode: { ideal: cameraFacing }");
-    expect(scanner).toContain("height: { ideal: 1080 }");
+    expect(scanner).toContain("height: { ideal: portraitViewport ? 1920 : 1440 }");
+    expect(scanner).toContain("aspectRatio: { ideal: portraitViewport ? 3 / 4 : 4 / 3 }");
     expect(scanner).toContain('playsinline');
     expect(scanner).toContain('onSelectFile');
     expect(scanner).toContain('aria-label="فلاش"');
@@ -43,6 +44,9 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(scanner).toContain("new URL('../lib/documentScanner.worker.ts', import.meta.url)");
     expect(worker).toContain("import('@techstark/opencv-js')");
     expect(worker).toContain('cv.findContours');
+    expect(worker).toContain('edgeSideCoverage');
+    expect(worker).toContain('support.minimum < 0.18');
+    expect(worker).toContain('support.average < 0.42');
     expect(worker).toContain('cv.getPerspectiveTransform');
     expect(worker).toContain('cv.warpPerspective');
     expect(worker).toContain('function scanColor');
@@ -52,6 +56,8 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(scanner).toContain('object-fit:cover');
     expect(scanner).toContain('mapCropQuadToSource(previewCorners, cameraCropRef.current)');
     expect(scanner).toContain('workerBusyRef.current');
+    expect(scanner).toContain('width: inputWidth,');
+    expect(scanner).toContain('height: inputHeight,');
   });
 
   it('provides an authenticated AI helper and reversible selected-region text editing', () => {
@@ -65,6 +71,23 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(scanner).toContain('URL.createObjectURL(editedBlob)');
     expect(scanner).toContain('URL.createObjectURL(aiUndo.blob)');
     expect(page).toContain("enabled: true },");
+  });
+
+  it('opens each captured page in a zoomable viewer with source-based color controls', () => {
+    expect(scanner).toContain('نمایش بزرگ صفحه اسکن‌شده');
+    expect(scanner).toContain('openImageViewer(index)');
+    expect(scanner).toContain('aria-label="بزرگ‌نمایی تصویر"');
+    expect(scanner).toContain('aria-label="ویرایش رنگ تصویر"');
+    expect(scanner).toContain('aria-label="روشنایی تصویر"');
+    expect(scanner).toContain('aria-label="کنتراست تصویر"');
+    expect(scanner).toContain('aria-label="اشباع رنگ تصویر"');
+    expect(scanner).toContain('baseOutputBlob || page.outputBlob');
+    expect(scanner).toContain('ویرایش با هوش مصنوعی');
+    expect(scanner).toContain('تنظیم چهار گوشه');
+  });
+
+  it('hides the PDF Studio status/error toast while the camera portal is open', () => {
+    expect(page).toContain('!scannerOpen && (status || error)');
   });
 
   it('waits for a stable, sharp document and tracks a changed page signature before recapture', () => {
