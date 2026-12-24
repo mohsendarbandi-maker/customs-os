@@ -47,6 +47,12 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(worker).toContain('edgeSideCoverage');
     expect(worker).toContain('support.minimum < 0.18');
     expect(worker).toContain('support.average < 0.42');
+    expect(worker).toContain('cv.RETR_LIST');
+    expect(worker).toContain('ratio > 0.82');
+    expect(worker).toContain('src.cols * 0.028');
+    expect(scanner).toContain("confidence: response.type === 'detected' ? response.confidence || 0 : 0");
+    expect(scanner).toContain("detectionState === 'ready' || detectionState === 'done'");
+    expect(scanner).toContain("detectionStateRef.current !== 'ready'");
     expect(worker).toContain('cv.getPerspectiveTransform');
     expect(worker).toContain('cv.warpPerspective');
     expect(worker).toContain('function scanColor');
