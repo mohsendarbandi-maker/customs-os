@@ -1453,12 +1453,12 @@ export const PdfStudioPage: React.FC = () => {
     setTrainingProgress('آماده‌سازی نمونه در همین دستگاه…');
     setError('');
     try {
-      const isImage = /^image\\//i.test(sampleFile.type) || /\\.(png|jpe?g)$/i.test(sampleFile.name);
+      const isImage = /^image\//i.test(sampleFile.type) || /\.(png|jpe?g)$/i.test(sampleFile.name);
       let pdf: any;
       if (isImage) {
         const sourceBytes = await sampleFile.arrayBuffer();
         const imagePdf = await PDFDocument.create();
-        const image = sampleFile.type === 'image/png' || /\\.png$/i.test(sampleFile.name)
+        const image = sampleFile.type === 'image/png' || /\.png$/i.test(sampleFile.name)
           ? await imagePdf.embedPng(sourceBytes)
           : await imagePdf.embedJpg(sourceBytes);
         const scale = Math.min(1, 1440 / Math.max(image.width, image.height));
