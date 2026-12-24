@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FilePicker, type FilePickerHandle } from '../components/FilePicker';
+import { UNIVERSAL_FILE_PICKER_ENABLED } from '../lib/pdfFeatureFlags';
 import {
   ArrowDown, ArrowUp, Check, ChevronLeft, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
 } from 'lucide-react';
@@ -92,6 +94,7 @@ export const PdfStudioPage: React.FC = () => {
   const handledTransferIds = useRef(new Set<string>());
   const organizationId = profile?.organization_id || '';
   const inputRef = useRef<HTMLInputElement>(null);
+  const filePickerRef = useRef<FilePickerHandle | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const sampleInputRef = useRef<HTMLInputElement>(null);
   const sourcePdfs = useRef(new Map<string, PDFDocument>());
@@ -1214,7 +1217,7 @@ export const PdfStudioPage: React.FC = () => {
             </div>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <button type="button" onClick={() => inputRef.current?.click()} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 transition hover:bg-blue-50">
+            <button type="button" onClick={() => UNIVERSAL_FILE_PICKER_ENABLED ? filePickerRef.current?.open() : inputRef.current?.click()} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 transition hover:bg-blue-50">
               <Upload size={15}/>افزودن فایل
             </button>
             <button type="button" onClick={() => void openFileManager()} className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white transition hover:bg-white/15">
@@ -1239,17 +1242,28 @@ export const PdfStudioPage: React.FC = () => {
 
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 md:p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white disabled:opacity-50">
+            <button type="button" onClick={() => UNIVERSAL_FILE_PICKER_ENABLED ? filePickerRef.current?.open() : inputRef.current?.click()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white disabled:opacity-50">
               <Upload size={17}/> افزودن فایل یا تصویر
             </button>
             <button type="button" onClick={() => void openFileManager()} disabled={busy || !organizationId} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-4 text-sm font-bold disabled:opacity-50">
               <Files size={17}/> فراخوانی از فایل‌منیجر
             </button>
-            <input ref={inputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple className="hidden" onChange={(event) => {
-              const chosen = Array.from(event.currentTarget.files || []);
-              event.currentTarget.value = '';
-              void loadFiles(chosen);
-            }}/>
+            {UNIVERSAL_FILE_PICKER_ENABLED ? (
+              <FilePicker
+                ref={filePickerRef}
+                accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg"
+                multiple
+                allowPageSelection
+                initialOutputMode="original"
+                onFilesSelected={(files) => void loadFiles(files)}
+              />
+            ) : (
+              <input ref={inputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple className="hidden" onChange={(event) => {
+                const chosen = Array.from(event.currentTarget.files || []);
+                event.currentTarget.value = '';
+                void loadFiles(chosen);
+              }}/>
+            )}
             <span className="text-xs text-[var(--muted)]">{documents.length} فایل · {pages.length} صفحه · {formatSize(totalBytes)}</span>
             <div className="flex-1"/>
             <button type="button" onClick={resetWorkspace} disabled={busy || !documents.length} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--border)] px-3 text-xs disabled:opacity-40"><Trash2 size={15}/> پاک‌سازی</button>
@@ -1367,7 +1381,7 @@ export const PdfStudioPage: React.FC = () => {
                   <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-blue-500/10 text-blue-400"><FilePlus2 size={26}/></div>
                   <div className="font-bold">فایل PDF را به این محیط اضافه کنید</div>
                   <p className="max-w-sm text-xs leading-6 text-[var(--muted)]">می‌توانید PDF و تصویرهای کالا یا لیبل را بارگذاری کنید، یا چند فایل را در چند نوبت از فایل‌منیجر فراخوانی کنید.</p>
-                  <button type="button" onClick={() => inputRef.current?.click()} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white">انتخاب فایل</button>
+                  <button type="button" onClick={() => UNIVERSAL_FILE_PICKER_ENABLED ? filePickerRef.current?.open() : inputRef.current?.click()} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white">انتخاب فایل</button>
                 </div>
               </div>
             )}
