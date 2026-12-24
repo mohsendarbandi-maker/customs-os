@@ -264,16 +264,16 @@ async function makePdf(pages: ScanPage[], maximumEdge = MAX_EDGE, quality = 0.85
 }
 
 const css = `
-.pdf-doc-scanner{position:fixed;inset:0;height:100dvh;z-index:2147483000;background:#000;overflow:hidden;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
-.pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-around;align-items:center;padding:8px;gap:2px;z-index:4;pointer-events:none}
+.pdf-doc-scanner{position:fixed;inset:0;width:100vw;height:100dvh;min-height:100svh;z-index:2147483000;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
+.pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:8px 6px;gap:1px;z-index:4;pointer-events:none}
 .pdf-doc-scanner .bar>*{pointer-events:auto}
 .pdf-doc-scanner .top{top:0;padding-top:calc(8px + env(safe-area-inset-top));background:linear-gradient(#0009,transparent)}
 .pdf-doc-scanner .bottom{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000b)}
-.pdf-doc-scanner .tool{width:44px;height:44px;min-width:44px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
+.pdf-doc-scanner .tool{width:42px;height:42px;min-width:42px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
 .pdf-doc-scanner .tool:disabled{opacity:.35}
 .pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}
-.pdf-doc-scanner .stage-frame{position:relative;max-width:100vw;max-height:100dvh;overflow:hidden;background:#050505}
-.pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pdf-doc-scanner .stage-frame{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;overflow:hidden;background:#050505}
+.pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pdf-doc-scanner canvas.overlay{touch-action:none}
 .pdf-doc-scanner .shutter{width:76px;height:76px;border:5px solid #fff;border-radius:50%;background:conic-gradient(#35d27a var(--scan-progress,0%),#ffffff30 0);padding:5px;display:grid;place-items:center;box-shadow:0 0 0 4px #ffffff30}
 .pdf-doc-scanner .shutter-inner{width:100%;height:100%;border-radius:50%;background:#fff;display:grid;place-items:center;color:#111}
@@ -285,7 +285,7 @@ const css = `
 .pdf-doc-scanner .edit-frame{position:relative;max-width:calc(100vw - 24px);max-height:calc(100dvh - 170px);overflow:hidden}
 .pdf-doc-scanner .edit-frame img,.pdf-doc-scanner .edit-frame svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .pdf-doc-scanner .loupe{position:absolute;z-index:7;right:14px;top:calc(68px + env(safe-area-inset-top));width:112px;height:112px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 24px #000b;background-repeat:no-repeat;pointer-events:none}
-.pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:400px){.pdf-doc-scanner .bar.top .tool{width:40px;height:40px;min-width:40px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top{gap:1px;padding-left:8px;padding-right:8px}.pdf-doc-scanner .bar.top .tool{width:34px;height:34px;min-width:34px}}
+.pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:430px){.pdf-doc-scanner .bar.top{padding-left:5px;padding-right:5px}.pdf-doc-scanner .bar.top .tool{width:36px;height:36px;min-width:36px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top .tool{width:33px;height:33px;min-width:33px}}
 `;
 
 export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSelectFile }) => {
@@ -445,9 +445,12 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (!context) throw new Error('دریافت تصویر برای پردازش ناموفق بود.');
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       const image = context.getImageData(0, 0, canvas.width, canvas.height);
-      const corners = scanModeRef.current === 'manual'
+      const previewCorners = scanModeRef.current === 'manual'
         ? copyQuad(manualCornersRef.current)
         : copyQuad(autoStateRef.current.smooth || detectionQuadRef.current || manualCornersRef.current);
+      // Detection/manual coordinates belong to the full-screen cover crop. Map
+      // them back to the original sensor frame before perspective correction.
+      const corners = mapCropQuadToSource(previewCorners, cameraCropRef.current);
       canvas.width = 1;
       canvas.height = 1;
       const response = await requestWorkerRef.current({
@@ -582,13 +585,19 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
         && !captureRequestedRef.current) {
         const canvas = detectCanvasRef.current || document.createElement('canvas');
         detectCanvasRef.current = canvas;
-        const scale = Math.min(1, 480 / video.videoWidth);
-        canvas.width = Math.max(120, Math.round(video.videoWidth * scale));
-        canvas.height = Math.max(120, Math.round(video.videoHeight * scale));
+        const crop = getCoverCrop(video.videoWidth, video.videoHeight, window.innerWidth || video.videoWidth, window.innerHeight || video.videoHeight);
+        cameraCropRef.current = crop;
+        const cropX = crop.x * video.videoWidth;
+        const cropY = crop.y * video.videoHeight;
+        const cropWidth = crop.width * video.videoWidth;
+        const cropHeight = crop.height * video.videoHeight;
+        const scale = Math.min(1, 480 / Math.max(cropWidth, cropHeight));
+        canvas.width = Math.max(120, Math.round(cropWidth * scale));
+        canvas.height = Math.max(120, Math.round(cropHeight * scale));
         const context = canvas.getContext('2d', { willReadFrequently: true });
         if (context) {
           try {
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            context.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
             const image = context.getImageData(0, 0, canvas.width, canvas.height);
             const response = await requestWorkerRef.current({
               type: 'detect',
@@ -655,8 +664,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     const context = canvas.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    const quad = scanMode === 'manual' ? manualCorners : detectionQuad;
-    if (!quad || (detectionState === 'search' && scanMode === 'auto')) return;
+    const previewQuad = scanMode === 'manual' ? manualCorners : detectionQuad;
+    if (!previewQuad || (detectionState === 'search' && scanMode === 'auto')) return;
+    const quad = mapCropQuadToSource(previewQuad, cameraCropRef.current);
     context.beginPath();
     quad.forEach((point, index) => {
       const x = point.x * canvas.width;
@@ -900,7 +910,6 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
 
   const activePage = pages[activePageIndex];
   const aspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : 16 / 9;
-  const widthStyle = 'min(100vw, ' + (aspect * 100).toFixed(3) + 'dvh)';
   const progressStyle = { '--scan-progress': Math.round(captureProgress * 100) + '%' } as React.CSSProperties;
   const editAspect = activePage?.sourceWidth && activePage?.sourceHeight
     ? activePage.sourceWidth / activePage.sourceHeight : aspect;
@@ -953,7 +962,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
         </div>
       ) : (
         <div className="stage">
-          <div className="stage-frame" style={{ aspectRatio: String(aspect), width: widthStyle }}>
+          <div className="stage-frame">
             <video ref={videoRef} playsInline muted autoPlay/>
             <canvas
               ref={overlayCanvasRef}
