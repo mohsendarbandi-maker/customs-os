@@ -33,3 +33,6 @@ supabase/.temp
 
 # Generated self-hosted Tesseract OCR runtime assets
 /public/ocr/
+
+# Generated camera test fixtures and scanner screenshots
+test-results/

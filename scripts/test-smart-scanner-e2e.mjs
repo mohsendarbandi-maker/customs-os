@@ -1,0 +1,160 @@
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from '@playwright/test';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fixtureDirectory = path.join(root, 'test-results', 'scanner-fixtures');
+const resultDirectory = path.join(root, 'test-results', 'smart-scanner');
+const baseURL = 'http://127.0.0.1:4180';
+const scenarios = ['flat', 'tilted', 'partial', 'lowlight'];
+
+await rm(resultDirectory, { recursive: true, force: true });
+await mkdir(resultDirectory, { recursive: true });
+execFileSync(process.execPath, [path.join(root, 'scripts/generate-scanner-camera-fixtures.mjs')], {
+  cwd: root,
+  stdio: 'inherit',
+});
+
+const server = spawn(process.execPath, [
+  path.join(root, 'node_modules/vite/bin/vite.js'),
+  '--host', '127.0.0.1',
+  '--port', '4180',
+  '--strictPort',
+], { cwd: root, stdio: 'inherit' });
+
+let browser = null;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitForServer() {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (server.exitCode !== null) throw new Error('Vite dev server exited before the scanner fixture became available.');
+    try {
+      const response = await fetch(baseURL + '/e2e/fixtures/smart-scanner.html');
+      if (response.ok) return;
+    } catch {}
+    await sleep(1000);
+  }
+  throw new Error('Vite dev server did not become ready in 60 seconds.');
+}
+
+async function startScenario(name) {
+  const videoPath = path.join(fixtureDirectory, name + '.y4m');
+  browser = await chromium.launch({
+    headless: true,
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      '--autoplay-policy=no-user-gesture-required',
+      '--disable-dev-shm-usage',
+      '--use-file-for-fake-video-capture=' + videoPath,
+    ],
+  });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+  });
+  await context.grantPermissions(['camera'], { origin: baseURL });
+  const page = await context.newPage();
+  const runtimeErrors = [];
+  page.on('pageerror', (error) => runtimeErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') runtimeErrors.push(message.text());
+  });
+  await page.goto(baseURL + '/e2e/fixtures/smart-scanner.html', {
+    waitUntil: 'domcontentloaded',
+    timeout: 45_000,
+  });
+  await page.getByRole('button', { name: 'افزودن فایل یا تصویر' }).click();
+  await page.getByRole('menuitem', { name: 'اسکن سند' }).click();
+  await page.locator('.pdf-doc-scanner').waitFor({ state: 'visible', timeout: 15_000 });
+  await page.locator('[data-scan-state]').waitFor({ state: 'visible', timeout: 60_000 });
+  return { context, page, runtimeErrors };
+}
+
+async function waitForCaptured(page, count) {
+  await page.waitForFunction((wanted) => {
+    const feedback = document.querySelector('[data-scan-feedback]')?.textContent || '';
+    const match = feedback.match(/صفحه\s+(\d+)\s+ثبت\s+شد/);
+    return match && Number(match[1]) >= wanted;
+  }, count, { timeout: 40_000 });
+}
+
+try {
+  await waitForServer();
+
+  {
+    const { context, page, runtimeErrors } = await startScenario('flat');
+    await waitForCaptured(page, 1);
+    await page.screenshot({ path: path.join(resultDirectory, 'flat-390x844.png'), fullPage: true });
+    await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
+    await page.getByText('صفحات اسکن‌شده · 1').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
+    await page.getByRole('button', { name: 'افزودن صفحه بعدی' }).click();
+    await waitForCaptured(page, 2);
+    await page.getByRole('button', { name: 'پایان اسکن' }).click();
+    const result = page.locator('[data-scan-pdf-result]');
+    await result.waitFor({ state: 'visible', timeout: 30_000 });
+    const parsed = JSON.parse(await result.textContent());
+    if (parsed.type !== 'application/pdf' || parsed.pages !== 2 || parsed.size <= 0 || parsed.size > 20 * 1024 * 1024) {
+      throw new Error('Flat-camera scan did not produce the expected two-page bounded PDF: ' + JSON.stringify(parsed));
+    }
+    if (runtimeErrors.length) throw new Error('Flat-camera page runtime errors: ' + runtimeErrors.join(' | '));
+    console.log('PASS flat: auto capture, two-page PDF, <=20MB, 390x844 screenshot');
+    await context.close();
+    await browser.close();
+    browser = null;
+  }
+
+  for (const name of ['tilted', 'lowlight']) {
+    const { context, page, runtimeErrors } = await startScenario(name);
+    await waitForCaptured(page, 1);
+    await page.getByRole('button', { name: 'پایان اسکن' }).click();
+    const result = page.locator('[data-scan-pdf-result]');
+    await result.waitFor({ state: 'visible', timeout: 30_000 });
+    const parsed = JSON.parse(await result.textContent());
+    if (parsed.type !== 'application/pdf' || parsed.pages !== 1 || parsed.size > 20 * 1024 * 1024) {
+      throw new Error(name + ' scan did not produce a one-page bounded PDF: ' + JSON.stringify(parsed));
+    }
+    if (runtimeErrors.length) throw new Error(name + ' runtime errors: ' + runtimeErrors.join(' | '));
+    console.log('PASS ' + name + ': auto-detected and exported a one-page PDF');
+    await context.close();
+    await browser.close();
+    browser = null;
+  }
+
+  {
+    const { context, page, runtimeErrors } = await startScenario('partial');
+    await page.waitForFunction(() => {
+      const state = document.querySelector('[data-scan-state]')?.getAttribute('data-scan-state');
+      return state === 'partial' || state === 'search';
+    }, undefined, { timeout: 20_000 });
+    await sleep(1400);
+    const feedback = await page.locator('[data-scan-feedback]').textContent().catch(() => '');
+    if ((feedback || '').includes('ثبت شد')) throw new Error('Partially clipped page was auto-captured unexpectedly.');
+    await page.getByRole('button', { name: 'حالت خودکار یا دستی' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-scan-mode]')?.getAttribute('data-scan-mode') === 'manual');
+    await page.getByRole('button', { name: 'گرفتن عکس سند' }).click();
+    await waitForCaptured(page, 1);
+    await page.getByRole('button', { name: 'پایان اسکن' }).click();
+    const result = page.locator('[data-scan-pdf-result]');
+    await result.waitFor({ state: 'visible', timeout: 30_000 });
+    const parsed = JSON.parse(await result.textContent());
+    if (parsed.type !== 'application/pdf' || parsed.pages !== 1) {
+      throw new Error('Manual recovery for the partially clipped page failed: ' + JSON.stringify(parsed));
+    }
+    if (runtimeErrors.length) throw new Error('Partial/manual runtime errors: ' + runtimeErrors.join(' | '));
+    console.log('PASS partial: no unsafe auto-capture; manual mode recovered the scan');
+    await context.close();
+    await browser.close();
+    browser = null;
+  }
+
+  console.log('All smart-scanner fake-camera scenarios passed.');
+} finally {
+  if (browser) await browser.close().catch(() => undefined);
+  server.kill('SIGTERM');
+}
