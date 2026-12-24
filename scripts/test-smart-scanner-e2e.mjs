@@ -200,8 +200,12 @@ try {
     await brightnessSlider.scrollIntoViewIfNeeded();
     await brightnessSlider.focus();
     await page.keyboard.press('ArrowRight');
-    const applyColorButton = adjustmentPanel.locator('button[aria-label="اعمال تغییرات رنگ"]');
+    const applyColorButton = adjustmentPanel.locator('button').last();
     await applyColorButton.waitFor({ state: 'visible', timeout: 5_000 });
+    const applyColorLabel = await applyColorButton.textContent();
+    if (!(applyColorLabel || '').includes('اعمال تغییرات رنگ')) {
+      throw new Error('The image adjustment panel does not expose its apply action: ' + (applyColorLabel || 'empty'));
+    }
     await applyColorButton.scrollIntoViewIfNeeded();
     await applyColorButton.click();
     await page.getByText('تنظیم رنگ روی نسخه اسکن اعمال شد؛ تصویر اصلی محفوظ است.').waitFor({ state: 'visible' });
