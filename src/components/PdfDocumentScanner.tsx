@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { PDFDocument } from 'pdf-lib';
 import {
   Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2,
-  RefreshCw, RotateCcw, Scan, Send, SlidersHorizontal, Sparkles, SwitchCamera, Trash2, Undo2, X, Zap,
+  RefreshCw, RotateCcw, Scan, Send, SlidersHorizontal, Sparkles, SwitchCamera, Trash2, Undo2, Wand2, X, Zap,
 } from 'lucide-react';
 import { DEFAULT_SCAN_CORNERS, type ScanCorners, type ScanFilter, type ScanPoint } from '../lib/documentScanner';
-import { getCoverCrop, INITIAL_AUTO_CAPTURE_STATE, mapCropQuadToSource, mapCropPointToSource, step as stepAutoCapture, type AutoCaptureState, type CoverCrop } from '../lib/scannerState';
+import { getCoverCrop, INITIAL_AUTO_CAPTURE_STATE, mapCropQuadToSource, step as stepAutoCapture, type AutoCaptureState, type CoverCrop } from '../lib/scannerState';
 
 type Props = { onCancel: () => void; onComplete: (file: File) => void | Promise<void>; onSelectFile: () => void };
 type CameraStatus = 'opening' | 'live' | 'error';
@@ -591,14 +591,17 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (cancelled) return;
       const video = videoRef.current;
       if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+        && video.videoWidth > 0 && video.videoHeight > 0) {
+        cameraCropRef.current = getCoverCrop(video.videoWidth, video.videoHeight, window.innerWidth || video.videoWidth, window.innerHeight || video.videoHeight);
+      }
+      if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
         && video.videoWidth > 0 && video.videoHeight > 0
         && scanModeRef.current === 'auto' && editingPageIndexRef.current === null
         && !aiEditModeRef.current && !pauseDetectionRef.current && !workerBusyRef.current && !captureRunningRef.current
         && !captureRequestedRef.current) {
         const canvas = detectCanvasRef.current || document.createElement('canvas');
         detectCanvasRef.current = canvas;
-        const crop = getCoverCrop(video.videoWidth, video.videoHeight, window.innerWidth || video.videoWidth, window.innerHeight || video.videoHeight);
-        cameraCropRef.current = crop;
+        const crop = cameraCropRef.current;
         const cropX = crop.x * video.videoWidth;
         const cropY = crop.y * video.videoHeight;
         const cropWidth = crop.width * video.videoWidth;
