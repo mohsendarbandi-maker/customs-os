@@ -19,7 +19,7 @@ describe('PDF Studio professional camera scanner', () => {
   it('offers automatic and manual four-corner selection before capture', () => {
     expect(scanner).toContain("setScanMode('auto')");
     expect(scanner).toContain("setScanMode('manual')");
-    expect(scanner).toContain('onPointerMove={scanMode === \\'manual\\' ? updateDraggedCorner : undefined}');
+    expect(scanner).toContain("onPointerMove={scanMode === 'manual' ? updateDraggedCorner : undefined}");
     expect(scanner).toContain('draggingCornerRef.current = index');
     expect(scanner).toContain('detectDocumentCorners');
     expect(scanner).toContain('warpDocumentCanvas');
