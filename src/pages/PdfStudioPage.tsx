@@ -1265,10 +1265,14 @@ export const PdfStudioPage: React.FC = () => {
         try {
           const textContent = await sourcePage.getTextContent();
           pageText = (textContent.items as any[])
-            .map((entry: any) => typeof entry.str === 'string' ? entry.str : '')
-            .filter(Boolean)
-            .join(' ')
-            .replace(/\s+/g, ' ')
+            .map((entry: any) => {
+              const value = typeof entry.str === 'string' ? entry.str : '';
+              return value + (entry.hasEOL ? '\n' : ' ');
+            })
+            .join('')
+            .replace(/[ \t]+\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .replace(/[ \t]{2,}/g, ' ')
             .trim();
 
           if (withOcr && pageText.length < 5) {
