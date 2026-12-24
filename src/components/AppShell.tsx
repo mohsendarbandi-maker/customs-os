@@ -576,9 +576,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
 
 
-  // Only auth/onboarding pages intentionally bypass the shared application shell.
-  // Chat and Reminders stay inside the same route tree so mobile gets one global tab bar.
-  const bare = location.pathname === '/login' || location.pathname === '/onboarding';
+  // PDF Studio is a standalone workspace: it owns the full viewport and must not
+  // inherit the Customs OS sidebar, mobile dock, or global page header.
+  // Auth/onboarding pages also intentionally bypass the shared application shell.
+  const bare = location.pathname === '/login' || location.pathname === '/onboarding' || location.pathname === '/pdf-studio';
 
   const visibleNav = nav.filter((x) => canSee(x, profile?.role));
   const query = mobileSearch.trim().toLowerCase();
