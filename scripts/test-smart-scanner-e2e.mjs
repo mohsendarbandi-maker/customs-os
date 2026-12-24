@@ -72,6 +72,33 @@ async function startScenario(name) {
   await page.getByRole('menuitem', { name: 'اسکن سند' }).click();
   await page.locator('.pdf-doc-scanner').waitFor({ state: 'visible', timeout: 15_000 });
   await page.locator('[data-scan-state]').waitFor({ state: 'visible', timeout: 60_000 });
+  const liveFrame = await page.evaluate(() => {
+    const video = document.querySelector('.pdf-doc-scanner video');
+    if (!(video instanceof HTMLVideoElement)) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 48;
+    canvas.height = 48;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context || video.videoWidth < 2 || video.videoHeight < 2) return {
+      readyState: video.readyState, width: video.videoWidth, height: video.videoHeight, mean: 0, max: 0,
+    };
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let sum = 0, max = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const luminance = (pixels[index] * 0.299) + (pixels[index + 1] * 0.587) + (pixels[index + 2] * 0.114);
+      sum += luminance;
+      max = Math.max(max, luminance);
+    }
+    return {
+      readyState: video.readyState, width: video.videoWidth, height: video.videoHeight,
+      paused: video.paused, mean: sum / (pixels.length / 4), max,
+    };
+  });
+  if (!liveFrame || liveFrame.width < 2 || liveFrame.height < 2 || liveFrame.paused
+    || liveFrame.mean < 8 || liveFrame.max < 35) {
+    throw new Error('Camera element has no visible live video pixels for ' + name + ': ' + JSON.stringify(liveFrame));
+  }
   await page.screenshot({ path: path.join(resultDirectory, name + '-camera-open-390x844.png'), fullPage: true });
   return { context, page, runtimeErrors };
 }
