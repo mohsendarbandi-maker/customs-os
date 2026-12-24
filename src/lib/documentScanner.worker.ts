@@ -85,6 +85,37 @@ function rightAngles(points: Quad): boolean {
   });
 }
 
+function edgeSideCoverage(edge: any, quad: Quad): { average: number; minimum: number } {
+  const pixels = edge.data as Uint8Array;
+  const width = edge.cols as number;
+  const height = edge.rows as number;
+  if (!pixels || !width || !height) return { average: 0, minimum: 0 };
+  const coverage: number[] = [];
+  for (let side = 0; side < 4; side += 1) {
+    const start = quad[side], end = quad[(side + 1) % 4];
+    const dx = end.x - start.x, dy = end.y - start.y;
+    let hits = 0;
+    const samples = 36;
+    for (let sample = 1; sample <= samples; sample += 1) {
+      const ratio = sample / (samples + 1);
+      const x = start.x + dx * ratio, y = start.y + dy * ratio;
+      let supported = false;
+      for (let offsetY = -3; offsetY <= 3 && !supported; offsetY += 1) {
+        for (let offsetX = -3; offsetX <= 3; offsetX += 1) {
+          const px = Math.round(x + offsetX), py = Math.round(y + offsetY);
+          if (px >= 0 && px < width && py >= 0 && py < height && pixels[py * width + px] > 0) {
+            supported = true;
+            break;
+          }
+        }
+      }
+      if (supported) hits += 1;
+    }
+    coverage.push(hits / samples);
+  }
+  return { average: coverage.reduce((sum, value) => sum + value, 0) / 4, minimum: Math.min(...coverage) };
+}
+
 function detect(cv: CvApi, image: ImageData) {
   const owned: any[] = [];
   const keep = <T>(value: T): T => { owned.push(value); return value; };
@@ -111,6 +142,7 @@ function detect(cv: CvApi, image: ImageData) {
 
     let best: Quad | null = null;
     let bestScore = 0;
+    let bestConfidence = 0;
 
     for (const candidate of [bin, edge]) {
       const contourInput = keep(candidate.clone());
@@ -140,9 +172,21 @@ function detect(cv: CvApi, image: ImageData) {
             { x: values[6], y: values[7] },
           ]);
           if (!rightAngles(quad)) continue;
-          const score = ratio * fill;
+          // Ignore page-shaped background frames and incomplete edges. All four sides
+          // must be visible in the Canny edge map before a candidate can auto-capture.
+          const marginX = src.cols * 0.012, marginY = src.rows * 0.012;
+          if (quad.some(point => point.x <= marginX || point.x >= src.cols - marginX
+            || point.y <= marginY || point.y >= src.rows - marginY)) continue;
+          const widthEstimate = (distance(quad[0], quad[1]) + distance(quad[3], quad[2])) / 2;
+          const heightEstimate = (distance(quad[0], quad[3]) + distance(quad[1], quad[2])) / 2;
+          const aspect = widthEstimate / Math.max(1, heightEstimate);
+          if (aspect < 0.2 || aspect > 5) continue;
+          const support = edgeSideCoverage(edge, quad);
+          if (support.minimum < 0.18 || support.average < 0.42) continue;
+          const score = ratio * fill * support.average * Math.sqrt(support.minimum);
           if (score > bestScore) {
             bestScore = score;
+            bestConfidence = support.average * 0.55 + support.minimum * 0.45;
             best = quad.map((point) => ({ x: point.x / src.cols, y: point.y / src.rows })) as Quad;
           }
         } finally {
@@ -164,7 +208,7 @@ function detect(cv: CvApi, image: ImageData) {
       cv.warpPerspective(gray, thumbnail, transform, new cv.Size(64, 64), cv.INTER_AREA, cv.BORDER_REPLICATE);
       sig = Float32Array.from(thumbnail.data, (value: number) => value);
     }
-    return { quad: best, sharp, sig };
+    return { quad: best, confidence: bestConfidence, sharp, sig };
   } finally {
     for (let index = owned.length - 1; index >= 0; index -= 1) {
       try { owned[index]?.delete?.(); } catch {}
@@ -281,7 +325,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       const signature = result.sig;
       workerScope.postMessage({
         id: request.id, type: 'detected',
-        quad: result.quad, sharp: result.sharp, sig: signature,
+        quad: result.quad, confidence: result.confidence, sharp: result.sharp, sig: signature,
       }, [signature.buffer]);
       return;
     }
