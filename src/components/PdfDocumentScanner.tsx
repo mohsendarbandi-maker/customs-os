@@ -435,6 +435,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('دریافت تصویر برای پردازش ناموفق بود.');
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const processingWidth = canvas.width;
+      const processingHeight = canvas.height;
       const image = context.getImageData(0, 0, canvas.width, canvas.height);
       const viewport = video.getBoundingClientRect();
       const coverCrop = getScanCoverCrop(video.videoWidth, video.videoHeight, viewport.width, viewport.height);
@@ -447,8 +449,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       canvas.height = 1;
       const response = await requestWorkerRef.current({
         type: 'process',
-        width: sourceWidth,
-        height: sourceHeight,
+        width: processingWidth,
+        height: processingHeight,
         pixels: image.data.buffer,
         corners,
         filter: defaultFilterRef.current,
