@@ -931,12 +931,12 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
 
   const editFrameStyle: React.CSSProperties = {
     aspectRatio: String(editAspect),
-    width: 'min(calc(100vw - 24px), ' + (editAspect * 100).toFixed(3) + 'dvh)',
+    width: 'min(calc(100vw - 24px), calc((100dvh - 170px) * ' + editAspect.toFixed(5) + '))',
     maxHeight: 'calc(100dvh - 170px)',
   };
   const aiEditFrameStyle: React.CSSProperties = {
     aspectRatio: String(activePage?.outputWidth && activePage?.outputHeight ? activePage.outputWidth / activePage.outputHeight : editAspect),
-    width: 'min(calc(100vw - 24px), ' + ((activePage?.outputWidth && activePage?.outputHeight ? activePage.outputWidth / activePage.outputHeight : editAspect) * 100).toFixed(3) + 'dvh)',
+    width: 'min(calc(100vw - 24px), calc((100dvh - 170px) * ' + (activePage?.outputWidth && activePage?.outputHeight ? activePage.outputWidth / activePage.outputHeight : editAspect).toFixed(5) + '))',
     maxHeight: 'calc(100dvh - 170px)',
   };
 
