@@ -66,6 +66,100 @@ function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
     ? resolve(blob) : reject(new Error('ساخت تصویر JPEG ناموفق بود.')), 'image/jpeg', quality));
 }
 
+
+async function waitForVideoEvent(
+  video: HTMLVideoElement,
+  eventName: 'loadedmetadata' | 'loadeddata' | 'playing',
+  ready: () => boolean,
+  timeoutMs = 10000,
+): Promise<void> {
+  if (ready()) return;
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      video.removeEventListener(eventName, onReady);
+      video.removeEventListener('error', onError);
+    };
+    const onReady = () => {
+      if (!ready()) return;
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error('جریان تصویر دوربین در Safari آماده نشد؛ مجوز دوربین را بررسی یا «انتخاب فایل» را انتخاب کنید.'));
+    };
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error('تصویر زنده دوربین در زمان مناسب آماده نشد؛ صفحه را بازخوانی یا «انتخاب فایل» را انتخاب کنید.'));
+    }, timeoutMs);
+    video.addEventListener(eventName, onReady);
+    video.addEventListener('error', onError, { once: true });
+  });
+}
+
+async function attachCameraPreview(video: HTMLVideoElement, stream: MediaStream): Promise<void> {
+  video.pause();
+  video.muted = true;
+  video.defaultMuted = true;
+  video.autoplay = true;
+  video.playsInline = true;
+  video.setAttribute('muted', '');
+  video.setAttribute('autoplay', '');
+  video.setAttribute('playsinline', '');
+  video.srcObject = stream;
+
+  await waitForVideoEvent(video, 'loadedmetadata', () => video.videoWidth > 0 && video.videoHeight > 0);
+  await video.play();
+  await waitForVideoEvent(
+    video,
+    'playing',
+    () => !video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
+  );
+  await waitForVideoEvent(
+    video,
+    'loadeddata',
+    () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0,
+  );
+
+  // Safari may resolve play() before its first composited camera frame. Do not
+  // enable capture/detection until a real video frame has reached the element.
+  const frameVideo = video as HTMLVideoElement & {
+    requestVideoFrameCallback?: (callback: () => void) => number;
+  };
+  if (typeof frameVideo.requestVideoFrameCallback === 'function') {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error(
+        'دوربین باز شد اما فریم زنده‌ای نمایش داده نشد؛ مجوز Camera را بررسی یا «انتخاب فایل» را انتخاب کنید.',
+      )), 8000);
+      frameVideo.requestVideoFrameCallback?.(() => {
+        window.clearTimeout(timeout);
+        resolve();
+      });
+    });
+  } else {
+    const start = video.currentTime;
+    const deadline = performance.now() + 8000;
+    await new Promise<void>((resolve, reject) => {
+      const check = () => {
+        if (video.currentTime > start + 0.01 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          resolve();
+          return;
+        }
+        if (performance.now() >= deadline) {
+          reject(new Error('فریم زنده دوربین دریافت نشد؛ «انتخاب فایل» را انتخاب کنید.'));
+          return;
+        }
+        window.requestAnimationFrame(check);
+      };
+      window.requestAnimationFrame(check);
+    });
+  }
+  if (!stream.active || stream.getVideoTracks().every((track) => track.readyState !== 'live')) {
+    throw new Error('اتصال دوربین قطع شده است؛ دوباره اسکنر را باز کنید.');
+  }
+}
+
 function responseBlob(response: WorkerResponse): Promise<Blob> {
   if (!response.pixels || !response.width || !response.height) return Promise.reject(new Error('خروجی پردازش تصویر ناقص است.'));
   const canvas = document.createElement('canvas');
@@ -419,13 +513,16 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
         const track = localStream.getVideoTracks()[0] as TorchTrack | undefined;
         setTorchAvailable(Boolean(track?.getCapabilities?.().torch));
         setCameraStatus('live');
-        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-        const video = videoRef.current;
-        if (!video) throw new Error('نمایش زنده دوربین آماده نشد.');
-        video.srcObject = localStream;
-        video.muted = true;
-        video.setAttribute('playsinline', '');
-        await video.play();
+        // React may commit the live camera surface after the current task. Wait
+        // for the mounted element instead of assuming one animation frame is enough.
+        let video: HTMLVideoElement | null = null;
+        for (let attempt = 0; attempt < 30 && !video && !cancelled; attempt += 1) {
+          video = videoRef.current;
+          if (!video) await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+        }
+        if (cancelled) return;
+        if (!video) throw new Error('نمایش زنده دوربین آماده نشد؛ دوباره اسکنر را باز کنید.');
+        await attachCameraPreview(video, localStream);
         if (cancelled) return;
         cameraReadyRef.current = true;
         setCameraReady(true);
@@ -965,11 +1062,6 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               disabled={processing || saving || !cameraReady || editingPageIndex !== null}
               onClick={() => { captureRequestedRef.current = true; void captureRef.current(); }}>
               <span className="shutter-inner">{processing ? <Loader2 className="animate-spin" size={25}/> : <Camera size={27}/>}</span>
-            </button>
-            <button type="button" className="tool" aria-label="افزودن صفحه بعدی" disabled={!cameraReady || processing || editingPageIndex !== null}
-              onClick={() => { captureRequestedRef.current = true; void captureRef.current(); }}><Plus size={19}/></button>
-            <button type="button" className="tool" aria-label="پایان اسکن" disabled={!pages.length || saving} onClick={() => void finishScan()}>
-              {saving ? <Loader2 className="animate-spin" size={20}/> : <Check size={20}/>}
             </button>
           </div>
         </>
