@@ -66,6 +66,14 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)');
   });
 
+  it('range-loads recognition lab PDFs and bounds preview and save waits', () => {
+    expect(pageSource).toContain("loadPdfDocumentFromFile(sampleFile, { preview: true })");
+    expect(pageSource).toContain('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید');
+    expect(pageSource).toContain('samplePageCount > 100');
+    expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)');
+    expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 30_000)');
+  });
+
   it('loads the PDF.js module worker from the same origin to avoid mobile-domain CORS failures', () => {
     expect(pageSource).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
     expect(pageSource).not.toContain("pdfJsWorkerUrl.hostname = 'darbandicommercial.ir'");
