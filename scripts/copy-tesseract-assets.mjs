@@ -50,8 +50,7 @@ async function main(){
 
   // Keep the PDF.js worker at a stable same-origin path. The file is copied
   // from the installed pdfjs-dist package, so API and worker versions match.
-  const pdfWorkerRoot=packageRoot('pdfjs-dist');
-  const pdfWorkerSource=path.join(pdfWorkerRoot,'legacy','build','pdf.worker.min.mjs');
+  const pdfWorkerSource=require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
   const pdfWorkerInfo=await stat(pdfWorkerSource).catch(()=>null);
   if(!pdfWorkerInfo?.isFile()||pdfWorkerInfo.size<1024){
     throw new Error('Required PDF.js module worker is missing or unexpectedly small: '+pdfWorkerSource);
