@@ -59,6 +59,13 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(apiSource).toContain('FROM declaration_field_evidence WHERE organization_id=?');
   });
 
+  it('uses the self-hosted same-origin Tesseract worker for every PDF Studio OCR flow', () => {
+    expect(pageSource).toContain("import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker'");
+    expect(pageSource.match(/createPdfOcrWorker\\(/g)?.length).toBe(3);
+    expect(pageSource).not.toContain("createWorker('fas+eng')");
+    expect(pageSource).toContain('PDF_OCR_PROGRESS_LABELS');
+  });
+
   it('loads the PDF.js module worker from the same origin to avoid mobile-domain CORS failures', () => {
     expect(pageSource).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
     expect(pageSource).not.toContain("pdfJsWorkerUrl.hostname = 'darbandicommercial.ir'");
