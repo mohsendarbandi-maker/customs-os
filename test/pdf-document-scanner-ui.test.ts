@@ -67,7 +67,7 @@ describe('PDF Studio smart multi-page document scanner', () => {
     expect(scanner).toContain('انتخاب ناحیه با کادر');
     expect(scanner).toContain('applyAiReplacement');
     expect(scanner).toContain('undoAiReplacement');
-    expect(scanner).toContain('setAiUndo({ pageId: activePage.id, blob: activePage.outputBlob })');
+    expect(scanner).toContain('setAiUndo({ pageId: activePage.id, blob: activePage.outputBlob,');
     expect(scanner).toContain('URL.createObjectURL(editedBlob)');
     expect(scanner).toContain('URL.createObjectURL(aiUndo.blob)');
     expect(page).toContain("enabled: true },");
