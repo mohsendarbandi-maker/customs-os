@@ -2065,6 +2065,11 @@ export const PdfStudioPage: React.FC = () => {
                 <button type="button" onClick={() => { openStudioTool('pages'); window.setTimeout(() => inputRef.current?.click(), 80); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 hover:bg-blue-50"><Upload size={16}/> افزودن PDF یا تصویر</button>
                 <button type="button" onClick={() => { openStudioTool('pages'); void openFileManager(); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/15"><Folder size={16}/> انتخاب از فایل‌منیجر</button>
               </div>
+              {String(profile?.role || '') === 'owner' && (
+                <button type="button" onClick={togglePdfToolkit} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-[11px] font-bold text-white hover:bg-white/15">
+                  <Sparkles size={15}/>{pdfToolkitEnabled ? 'ابزارهای تکمیلی فعال هستند' : 'فعال‌سازی ابزارهای تکمیلی'}
+                </button>
+              )}
             </div>
             <div className="flex items-center justify-between gap-2 px-1">
               <div><h2 className="font-black">ابزارهای PDF Studio</h2><p className="mt-1 text-[11px] text-[var(--muted)]">برای ورود به هر قابلیت، کارت مربوط به آن را انتخاب کن.</p></div>
