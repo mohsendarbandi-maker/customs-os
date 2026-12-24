@@ -81,7 +81,7 @@ function extractHoughLines(imageData: ImageData): { lines: HoughLine[]; maxVotes
     );
   }
 
-  const edgePoints: Array<{ x: number; y: number; angle: number }> = [];
+  const edgePoints: Array<{ x: number; y: number; angle: number; rhoSign: number }> = [];
   const edgeThreshold = 92;
   for (let y = 1; y < height - 1; y += 1) {
     for (let x = 1; x < width - 1; x += 1) {
@@ -91,10 +91,19 @@ function extractHoughLines(imageData: ImageData): { lines: HoughLine[]; maxVotes
       const gy = -gray[index - width - 1] - 2 * gray[index - width] - gray[index - width + 1]
         + gray[index + width - 1] + 2 * gray[index + width] + gray[index + width + 1];
       if (Math.abs(gx) + Math.abs(gy) < edgeThreshold) continue;
-      let angle = Math.round(Math.atan2(gy, gx) * 90 / Math.PI);
-      if (angle < 0) angle += 180;
-      if (angle >= 180) angle -= 180;
-      edgePoints.push({ x, y, angle });
+      // Hough line normals are unoriented: opposite gradient directions map
+      // to the same angle in [0, 180), with rho's sign flipped accordingly.
+      let angle = Math.round(Math.atan2(gy, gx) * 180 / Math.PI);
+      let rhoSign = 1;
+      if (angle < 0) {
+        angle += 180;
+        rhoSign = -1;
+      }
+      if (angle >= 180) {
+        angle -= 180;
+        rhoSign = -1;
+      }
+      edgePoints.push({ x, y, angle, rhoSign });
     }
   }
 
@@ -113,8 +122,16 @@ function extractHoughLines(imageData: ImageData): { lines: HoughLine[]; maxVotes
 
   for (const point of edgePoints) {
     for (let offset = -10; offset <= 10; offset += 1) {
-      const theta = (point.angle + offset + 180) % 180;
-      const rho = Math.round(point.x * cosines[theta] + point.y * sines[theta]) + diagonal;
+      let theta = point.angle + offset;
+      let rhoSign = point.rhoSign;
+      if (theta < 0) {
+        theta += 180;
+        rhoSign *= -1;
+      } else if (theta >= 180) {
+        theta -= 180;
+        rhoSign *= -1;
+      }
+      const rho = Math.round((point.x * cosines[theta] + point.y * sines[theta]) * rhoSign) + diagonal;
       if (rho >= 0 && rho < rhoCount) {
         const index = theta * rhoCount + rho;
         if (accumulator[index] < 65535) accumulator[index] += 1;
