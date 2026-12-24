@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   angleOk,
+  getCoverCrop,
+  mapCropPointToSource,
   INITIAL_AUTO_CAPTURE_STATE,
   order,
   step,
@@ -84,5 +86,30 @@ describe('scanner auto-capture stability step', () => {
     expect(result.shoot).not.toBe(true);
     expect(result.progress).toBe(0);
     expect(result.next.captured).toBeNull();
+  });
+});
+
+
+describe('full-screen camera crop mapping', () => {
+  it('crops a landscape camera feed to the portrait phone viewport', () => {
+    const crop = getCoverCrop(1920, 1080, 390, 844);
+    expect(crop.y).toBe(0);
+    expect(crop.height).toBe(1);
+    expect(crop.width).toBeCloseTo(0.2598, 3);
+    expect(crop.x).toBeCloseTo((1 - crop.width) / 2, 5);
+  });
+
+  it('maps displayed preview coordinates back to full-resolution camera coordinates', () => {
+    const crop = getCoverCrop(1920, 1080, 390, 844);
+    const source = mapCropPointToSource({ x: 0.5, y: 0.5 }, crop);
+    expect(source.x).toBeCloseTo(0.5, 5);
+    expect(source.y).toBeCloseTo(0.5, 5);
+    const left = mapCropPointToSource({ x: 0, y: 0.5 }, crop);
+    expect(left.x).toBeGreaterThan(0.35);
+    expect(left.x).toBeLessThan(0.4);
+  });
+
+  it('keeps a matching portrait camera feed uncropped', () => {
+    expect(getCoverCrop(390, 844, 390, 844)).toEqual({ x: 0, y: 0, width: 1, height: 1 });
   });
 });
