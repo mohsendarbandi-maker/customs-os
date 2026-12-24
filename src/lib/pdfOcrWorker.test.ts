@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   getPdfOcrAssetPaths,
+  getPdfOcrWorkerOptions,
   PDF_OCR_WORKER_INIT_TIMEOUT_MS,
 } from './pdfOcrWorker';
 
@@ -14,6 +15,11 @@ describe('PDF Studio OCR worker assets', () => {
     expect(new URL(paths.workerPath).origin).toBe('https://mobile.darbandicommercial.ir');
     expect(new URL(paths.corePath).origin).toBe('https://mobile.darbandicommercial.ir');
     expect(new URL(paths.langPath).origin).toBe('https://mobile.darbandicommercial.ir');
+
+    const options = getPdfOcrWorkerOptions('https://mobile.darbandicommercial.ir');
+    expect(options.workerBlobURL).toBe(false);
+    expect(options.gzip).toBe(true);
+    expect(Object.values(options).every(value => !String(value).includes('cdn.jsdelivr.net'))).toBe(true);
   });
 
   it('keeps the language directory slash-free and exposes a finite worker initialization limit', () => {
