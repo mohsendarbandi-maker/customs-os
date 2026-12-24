@@ -72,15 +72,48 @@ async function startScenario(name) {
   await page.getByRole('menuitem', { name: 'اسکن سند' }).click();
   await page.locator('.pdf-doc-scanner').waitFor({ state: 'visible', timeout: 15_000 });
   await page.locator('[data-scan-state]').waitFor({ state: 'visible', timeout: 60_000 });
+  await page.screenshot({ path: path.join(resultDirectory, name + '-camera-open-390x844.png'), fullPage: true });
   return { context, page, runtimeErrors };
 }
 
-async function waitForCaptured(page, count) {
-  await page.waitForFunction((wanted) => {
-    const feedback = document.querySelector('[data-scan-feedback]')?.textContent || '';
-    const match = feedback.match(/صفحه\s+(\d+)\s+ثبت\s+شد/);
-    return match && Number(match[1]) >= wanted;
-  }, count, { timeout: 40_000 });
+async function waitForCaptured(page, count, scenario, runtimeErrors = []) {
+  try {
+    await page.waitForFunction((wanted) => {
+      const feedback = document.querySelector('[data-scan-feedback]')?.textContent || '';
+      const match = feedback.match(/صفحه\s+(\d+)\s+ثبت\s+شد/);
+      return match && Number(match[1]) >= wanted;
+    }, count, { timeout: 40_000 });
+  } catch (reason) {
+    const diagnostics = await page.evaluate(() => {
+      const video = document.querySelector('.pdf-doc-scanner video');
+      const status = document.querySelector('[data-scan-state]');
+      const scanner = document.querySelector('.pdf-doc-scanner');
+      const overlay = document.querySelector('.pdf-doc-scanner canvas.overlay');
+      return {
+        bodyText: (scanner?.innerText || document.body.innerText || '').slice(0, 1800),
+        state: status?.getAttribute('data-scan-state') || null,
+        mode: status?.getAttribute('data-scan-mode') || null,
+        statusText: status?.textContent || null,
+        video: video ? {
+          readyState: video.readyState,
+          width: video.videoWidth,
+          height: video.videoHeight,
+          paused: video.paused,
+          currentTime: video.currentTime,
+        } : null,
+        overlay: overlay ? { width: overlay.width, height: overlay.height } : null,
+        scannerPresent: Boolean(scanner),
+        workerAssets: performance.getEntriesByType('resource')
+          .map((entry) => entry.name)
+          .filter((name) => /scanner|opencv|worker/i.test(name))
+          .slice(-20),
+      };
+    });
+    const diagnosticPath = path.join(resultDirectory, scenario + '-failure-390x844.png');
+    await page.screenshot({ path: diagnosticPath, fullPage: true }).catch(() => undefined);
+    throw new Error('Fake camera did not auto-capture ' + scenario + ': '
+      + JSON.stringify({ diagnostics, runtimeErrors, screenshot: diagnosticPath, cause: String(reason) }));
+  }
 }
 
 try {
@@ -88,13 +121,13 @@ try {
 
   {
     const { context, page, runtimeErrors } = await startScenario('flat');
-    await waitForCaptured(page, 1);
+    await waitForCaptured(page, 1, 'flat', runtimeErrors);
     await page.screenshot({ path: path.join(resultDirectory, 'flat-390x844.png'), fullPage: true });
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
     await page.getByText('صفحات اسکن‌شده · 1').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
     await page.getByRole('button', { name: 'افزودن صفحه بعدی' }).click();
-    await waitForCaptured(page, 2);
+    await waitForCaptured(page, 2, 'flat-second-page', runtimeErrors);
     await page.getByRole('button', { name: 'پایان اسکن' }).click();
     const result = page.locator('[data-scan-pdf-result]');
     await result.waitFor({ state: 'visible', timeout: 30_000 });
@@ -111,7 +144,7 @@ try {
 
   for (const name of ['tilted', 'lowlight']) {
     const { context, page, runtimeErrors } = await startScenario(name);
-    await waitForCaptured(page, 1);
+    await waitForCaptured(page, 1, name, runtimeErrors);
     await page.getByRole('button', { name: 'پایان اسکن' }).click();
     const result = page.locator('[data-scan-pdf-result]');
     await result.waitFor({ state: 'visible', timeout: 30_000 });
@@ -138,7 +171,7 @@ try {
     await page.getByRole('button', { name: 'حالت خودکار یا دستی' }).click();
     await page.waitForFunction(() => document.querySelector('[data-scan-mode]')?.getAttribute('data-scan-mode') === 'manual');
     await page.getByRole('button', { name: 'گرفتن عکس سند' }).click();
-    await waitForCaptured(page, 1);
+    await waitForCaptured(page, 1, 'partial-manual', runtimeErrors);
     await page.getByRole('button', { name: 'پایان اسکن' }).click();
     const result = page.locator('[data-scan-pdf-result]');
     await result.waitFor({ state: 'visible', timeout: 30_000 });
