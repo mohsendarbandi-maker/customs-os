@@ -31,13 +31,13 @@ describe('PDF Studio page selection', () => {
   it('exports extracted text as UTF-8 text with source and page boundaries', () => {
     const output = formatPdfTextExport([
       { fileName: 'بارنامه.pdf', pageNumber: 1, text: 'شماره بارنامه ۱۲۳۴' },
-      { fileName: 'قبض انبار.pdf', pageNumber: 2, text: '' },
+      { fileName: 'قبض انبار.pdf', pageNumber: 2, text: 'سطر اول\\nسطر دوم' },
     ]);
     expect(output.charCodeAt(0)).toBe(0xfeff);
     expect(output).toContain('بارنامه.pdf — صفحه 1');
     expect(output).toContain('شماره بارنامه ۱۲۳۴');
     expect(output).toContain('قبض انبار.pdf — صفحه 2');
-    expect(output).toContain('متن قابل استخراج نیست.');
+    expect(output).toContain('سطر اول\\nسطر دوم');
   });
 
 });
