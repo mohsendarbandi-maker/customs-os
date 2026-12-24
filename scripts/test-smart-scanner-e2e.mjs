@@ -199,7 +199,7 @@ try {
     const brightnessSlider = adjustmentPanel.getByRole('slider', { name: 'روشنایی تصویر' });
     await brightnessSlider.waitFor({ state: 'visible', timeout: 5_000 });
     await brightnessSlider.evaluate((element) => {
-      const slider = element as HTMLInputElement;
+      const slider = element;
       slider.value = '106';
       slider.dispatchEvent(new Event('input', { bubbles: true }));
       slider.dispatchEvent(new Event('change', { bubbles: true }));
