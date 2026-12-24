@@ -477,6 +477,10 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
 
   const capturePhoto = useCallback(async () => {
     if (!cameraReadyRef.current || captureRunningRef.current) return;
+    if (scanModeRef.current === 'auto' && detectionStateRef.current !== 'ready') {
+      setFeedback('هنوز چهار گوشهٔ واضحی از برگه تشخیص داده نشده است؛ کادر را دستی تنظیم کنید یا کمی زاویه و فاصله را تغییر دهید.');
+      return;
+    }
     if (workerBusyRef.current) {
       captureRequestedRef.current = true;
       return;
@@ -512,10 +516,6 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       const inputWidth = canvas.width;
       const inputHeight = canvas.height;
       const image = context.getImageData(0, 0, inputWidth, inputHeight);
-      if (scanModeRef.current === 'auto' && detectionStateRef.current !== 'ready') {
-        setFeedback('هنوز چهار گوشهٔ واضحی از برگه تشخیص داده نشده است؛ کادر را دستی تنظیم کنید یا کمی زاویه و فاصله را تغییر دهید.');
-        return;
-      }
       const previewCorners = scanModeRef.current === 'manual'
         ? copyQuad(manualCornersRef.current)
         : copyQuad(autoStateRef.current.smooth || detectionQuadRef.current || manualCornersRef.current);
