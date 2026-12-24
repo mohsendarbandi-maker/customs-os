@@ -53,9 +53,9 @@ type TorchTrack = Omit<MediaStreamTrack, 'getCapabilities'> & {
 const MAX_EDGE = 2200;
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const FILTERS: Array<{ id: ScanFilter; label: string }> = [
-  { id: 'color', label: 'اسکن رنگی' },
-  { id: 'document', label: 'سند خوانا' },
-  { id: 'original', label: 'اصل تصویر' },
+  { id: 'color', label: 'اسکن رنگی هوشمند' },
+  { id: 'document', label: 'متن خوانا' },
+  { id: 'original', label: 'رنگ طبیعی' },
   { id: 'grayscale', label: 'خاکستری' },
   { id: 'bw', label: 'سیاه‌وسفید' },
 ];
