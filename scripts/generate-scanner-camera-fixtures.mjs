@@ -15,7 +15,7 @@ const scenarios = {
   partial: { polygon: [[42, 80], [382, 80], [382, 594], [42, 594]], bg: 74, paper: 232, border: 14 },
   lowlight: { polygon: [[122, 50], [358, 50], [358, 590], [122, 590]], bg: 18, paper: 76, border: 3 },
   background: {
-    polygon: [[96, 95], [384, 95], [384, 550], [96, 550]],
+    polygon: [[150, 105], [330, 105], [330, 540], [150, 540]],
     bg: 74, paper: 235, border: 13,
     outerFrame: [[10, 10], [470, 10], [470, 630], [10, 630]],
   },
