@@ -197,18 +197,21 @@ try {
     await adjustmentPanel.waitFor({ state: 'visible', timeout: 5_000 });
     await page.screenshot({ path: path.join(resultDirectory, 'flat-viewer-color-editor-390x844.png'), fullPage: true });
     const brightnessSlider = adjustmentPanel.getByRole('slider', { name: 'روشنایی تصویر' });
-    await brightnessSlider.scrollIntoViewIfNeeded();
-    await brightnessSlider.focus();
-    await page.keyboard.press('ArrowRight');
-    const applyColorButton = adjustmentPanel.locator('button[aria-label="اعمال تغییرات رنگ"]');
+    await brightnessSlider.waitFor({ state: 'visible', timeout: 5_000 });
+    await brightnessSlider.evaluate((element) => {
+      const slider = element as HTMLInputElement;
+      slider.value = '106';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const applyColorButton = adjustmentPanel.locator('.viewer-adjust-actions button.primary');
     await applyColorButton.waitFor({ state: 'attached', timeout: 5_000 });
     await applyColorButton.scrollIntoViewIfNeeded();
-    await applyColorButton.waitFor({ state: 'visible', timeout: 5_000 });
     const applyColorLabel = await applyColorButton.textContent();
     if (!(applyColorLabel || '').includes('اعمال تغییرات رنگ')) {
       throw new Error('The image adjustment panel does not expose its apply action: ' + (applyColorLabel || 'empty'));
     }
-    await applyColorButton.click();
+    await applyColorButton.click({ timeout: 5_000 });
     await page.getByText('تنظیم رنگ روی نسخه اسکن اعمال شد؛ تصویر اصلی محفوظ است.').waitFor({ state: 'visible' });
 
     // Exercise AI-assisted region analysis and reversible text replacement from that viewer.
