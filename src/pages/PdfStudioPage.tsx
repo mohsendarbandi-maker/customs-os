@@ -787,6 +787,7 @@ export const PdfStudioPage: React.FC = () => {
           await loadFiles(files);
           setStatus(files.length + ' فایل انتقال‌یافته از بخش دیگر به PDF Studio اضافه شد.');
         }
+        setActiveTool('pages');
         setStudioTab('pages');
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'دریافت فایل انتقالی ناموفق بود.'))
@@ -1239,8 +1240,9 @@ export const PdfStudioPage: React.FC = () => {
   };
 
   const openQuickOutputPreset = (preset: 'shipPass' | 'standard') => {
+    setActiveTool('split');
     setStudioTab('outputs');
-    setOutputTools((previous) => ({ ...previous, split: true }));
+    setOutputTools({ merge: false, split: true, compression: false, stamp: false });
     applyOutputPreset(preset);
   };
 
@@ -2024,7 +2026,7 @@ export const PdfStudioPage: React.FC = () => {
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               {activeTool !== 'home' ? (
-                <button type="button" onClick={() => setActiveTool('home')} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)]" aria-label="بازگشت به خانه ابزارها"><ChevronLeft size={19}/></button>
+                <button type="button" onClick={() => { setActiveTool('home'); setFileManagerOpen(false); }} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--border)] bg-[var(--surface-2)]" aria-label="بازگشت به خانه ابزارها"><ChevronLeft size={19}/></button>
               ) : (
                 <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-blue-600 text-white shadow-sm"><FileText size={23}/></div>
               )}
@@ -2040,7 +2042,7 @@ export const PdfStudioPage: React.FC = () => {
                   <Link to="/office" className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">دبیرخانه</Link>
                 </>
               ) : (
-                <button type="button" onClick={() => setActiveTool('home')} className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">همه ابزارها</button>
+                <button type="button" onClick={() => { setActiveTool('home'); setFileManagerOpen(false); }} className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">همه ابزارها</button>
               )}
             </div>
           </div>
@@ -2090,6 +2092,12 @@ export const PdfStudioPage: React.FC = () => {
                 );
               })}
             </div>
+            {pages.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-2">
+                <button type="button" onClick={() => openQuickOutputPreset('shipPass')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-cyan-500/25 bg-cyan-500/5 px-3 text-xs font-bold text-cyan-600"><Files size={16}/>ساخت PDF پاس کشتی</button>
+                <button type="button" onClick={() => openQuickOutputPreset('standard')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3 text-xs font-bold text-emerald-600"><ShieldCheck size={16}/>ساخت PDF استاندارد</button>
+              </div>
+            )}
           </section>
         )}
 
@@ -2111,7 +2119,7 @@ export const PdfStudioPage: React.FC = () => {
               <span className={"grid h-11 w-11 shrink-0 place-items-center rounded-2xl " + activeToolMeta.iconClass}><ActiveToolIcon size={22}/></span>
               <div className="min-w-0"><h2 className="font-black">{activeToolMeta.label}</h2><p className="mt-1 text-[10px] text-[var(--muted)]">{documents.length} فایل · {pages.length} صفحه · {readyOutputs.length} خروجی آماده</p></div>
             </div>
-            <button type="button" onClick={() => setActiveTool('home')} className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">بازگشت به ابزارها</button>
+            <button type="button" onClick={() => { setActiveTool('home'); setFileManagerOpen(false); }} className="rounded-xl border border-[var(--border)] px-3 py-2 text-[11px] font-bold">بازگشت به ابزارها</button>
           </section>
         )}
 
