@@ -2673,7 +2673,7 @@ export const PdfStudioPage: React.FC = () => {
           </div>
         )}
 
-        {(status || error) && <div className={'rounded-xl border p-3 text-sm ' + (error ? 'border-red-500/30 bg-red-500/5 text-red-400' : 'border-emerald-500/20 bg-emerald-500/5 text-emerald-500')}>
+        {!scannerOpen && (status || error) && <div className={'rounded-xl border p-3 text-sm ' + (error ? 'border-red-500/30 bg-red-500/5 text-red-400' : 'border-emerald-500/20 bg-emerald-500/5 text-emerald-500')}>
           {error || status}
           {error && <button type="button" onClick={() => setError('')} className="mr-2 align-middle"><X size={15}/></button>}
         </div>}
