@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PDFDocument } from 'pdf-lib';
 import {
-  Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2, Plus,
-  RefreshCw, RotateCcw, Scan, SlidersHorizontal, SwitchCamera, Trash2, X, Zap,
+  Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2,
+  RefreshCw, RotateCcw, Scan, Send, SlidersHorizontal, Sparkles, SwitchCamera, Trash2, Undo2, X, Zap,
 } from 'lucide-react';
 import { DEFAULT_SCAN_CORNERS, type ScanCorners, type ScanFilter, type ScanPoint } from '../lib/documentScanner';
-import { INITIAL_AUTO_CAPTURE_STATE, step as stepAutoCapture, type AutoCaptureState } from '../lib/scannerState';
+import { getCoverCrop, INITIAL_AUTO_CAPTURE_STATE, mapCropQuadToSource, mapCropPointToSource, step as stepAutoCapture, type AutoCaptureState, type CoverCrop } from '../lib/scannerState';
 
 type Props = { onCancel: () => void; onComplete: (file: File) => void | Promise<void>; onSelectFile: () => void };
 type CameraStatus = 'opening' | 'live' | 'error';
@@ -45,6 +45,8 @@ type ScanPage = {
   corners: ScanCorners;
   filter: ScanFilter;
 };
+type AiRegion = { x: number; y: number; width: number; height: number };
+type AiProvider = 'default' | 'cloudflare' | 'grok' | 'openai' | 'gemini';
 type TorchTrack = Omit<MediaStreamTrack, 'getCapabilities'> & {
   getCapabilities?: () => MediaTrackCapabilities & { torch?: boolean };
 };
@@ -158,6 +160,22 @@ async function attachCameraPreview(video: HTMLVideoElement, stream: MediaStream)
   if (!stream.active || stream.getVideoTracks().every((track) => track.readyState !== 'live')) {
     throw new Error('اتصال دوربین قطع شده است؛ دوباره اسکنر را باز کنید.');
   }
+}
+
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('خواندن تصویر برای دستیار هوش مصنوعی ناموفق بود.'));
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تصویر قابل تبدیل نیست.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function selectionFromPoints(start: ScanPoint, end: ScanPoint): AiRegion {
+  const x = Math.min(start.x, end.x);
+  const y = Math.min(start.y, end.y);
+  return { x, y, width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y) };
 }
 
 function responseBlob(response: WorkerResponse): Promise<Blob> {
@@ -274,6 +292,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const detectCanvasRef = useRef<HTMLCanvasElement>(null);
+  const cameraCropRef = useRef<CoverCrop>({ x: 0, y: 0, width: 1, height: 1 });
+  const aiDrawStartRef = useRef<ScanPoint | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const pendingWorkerRef = useRef<PendingRequest | null>(null);
@@ -319,6 +339,15 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const [flashCapture, setFlashCapture] = useState(false);
   const [editingPageIndex, setEditingPageIndex] = useState<number | null>(null);
   const [loupePoint, setLoupePoint] = useState<ScanPoint | null>(null);
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  const [aiEditMode, setAiEditMode] = useState(false);
+  const [aiRegion, setAiRegion] = useState<AiRegion | null>(null);
+  const [aiPrompt, setAiPrompt] = useState('این سند و بخش انتخاب‌شده را بررسی کن. متن دقیق داخل کادر را بخوان و برای ویرایش راهنمایی بده.');
+  const [aiReplacement, setAiReplacement] = useState('');
+  const [aiAnswer, setAiAnswer] = useState('');
+  const [aiProvider, setAiProvider] = useState<AiProvider>('default');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiUndo, setAiUndo] = useState<{ pageId: string; blob: Blob } | null>(null);
 
   // The refs keep the camera/worker loop stable while the UI switches modes or filters.
   scanModeRef.current = scanMode;
