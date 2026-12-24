@@ -69,6 +69,8 @@ describe('PDF Studio recognition sample D1 integration', () => {
   it('range-loads recognition lab PDFs and bounds preview and save waits', () => {
     expect(pageSource).toContain("loadPdfDocumentFromFile(sampleFile, { preview: true })");
     expect(pageSource).toContain('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید');
+    expect(pageSource).toContain('Promise.race([renderTask.promise, previewTimeout])');
+    expect(pageSource).toContain('renderTask.cancel()');
     expect(pageSource).toContain('samplePageCount > 100');
     expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)');
     expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 30_000)');
