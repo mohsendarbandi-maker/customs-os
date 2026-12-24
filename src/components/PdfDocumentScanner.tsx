@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Camera, Check, ChevronLeft, Crop, RefreshCw, RotateCcw, Sun, X, Zap,
+  Camera, Check, Crop, RefreshCw, RotateCcw, Sun, X, Zap,
 } from 'lucide-react';
 import {
   DEFAULT_SCAN_CORNERS,
