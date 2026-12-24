@@ -46,6 +46,18 @@ describe('scanner auto-capture stability step', () => {
     expect(result.quad).toBeUndefined();
   });
 
+  it('rejects low-confidence contours instead of auto-capturing a background rectangle', () => {
+    const weak = step({ ...frame, confidence: 0.2 }, 100, INITIAL_AUTO_CAPTURE_STATE);
+    expect(weak.state).toBe('search');
+    expect(weak.quad).toBeUndefined();
+    const almostEntireFrame = step({ ...frame, quad: [
+      { x: 0.01, y: 0.01 }, { x: 0.99, y: 0.01 },
+      { x: 0.99, y: 0.99 }, { x: 0.01, y: 0.99 },
+    ] as ScanCorners }, 120, INITIAL_AUTO_CAPTURE_STATE);
+    expect(almostEntireFrame.state).toBe('search');
+    expect(almostEntireFrame.shoot).not.toBe(true);
+  });
+
   it('shows a partial state when the page touches the frame boundary', () => {
     const partial = { ...frame, quad: [
       { x: 0.002, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.9 }, { x: 0.1, y: 0.9 },
