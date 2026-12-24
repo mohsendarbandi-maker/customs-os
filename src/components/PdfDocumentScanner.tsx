@@ -47,7 +47,6 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
   const outputCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingCornerRef = useRef<number | null>(null);
   const cornersRef = useRef<ScanCorners>(DEFAULT_SCAN_CORNERS);
-  const lastDetectionRef = useRef(0);
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('opening');
   const [cameraError, setCameraError] = useState('');
@@ -70,13 +69,6 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
   const updateCorners = (next: ScanCorners) => {
     cornersRef.current = next;
     setCorners(next);
-  };
-
-  const stopCamera = () => {
-    const activeStream = streamRef.current;
-    streamRef.current = null;
-    activeStream?.getTracks().forEach((track) => track.stop());
-    setTorchEnabled(false);
   };
 
   useEffect(() => {
@@ -107,12 +99,15 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
         streamRef.current = localStream;
         const track = localStream.getVideoTracks()[0] as TorchTrack | undefined;
         setTorchAvailable(Boolean(track?.getCapabilities?.().torch));
+        // Mount the live-video element before attaching the stream. This keeps
+        // the same video node alive for metadata, preview and manual corner controls.
+        setCameraStatus('live');
+        await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
         const video = videoRef.current;
         if (!video) throw new Error('نمایش زنده دوربین آماده نشد.');
         video.srcObject = localStream;
         await video.play();
         if (cancelled) return;
-        setCameraStatus('live');
       } catch (reason) {
         if (cancelled) return;
         const errorName = reason instanceof Error ? reason.name : '';
@@ -180,11 +175,6 @@ export const PdfDocumentScanner: React.FC<PdfDocumentScannerProps> = ({
       window.clearTimeout(timeout);
     };
   }, [cameraActive, cameraStatus, scanMode]);
-
-  useEffect(() => () => {
-    stopCamera();
-    if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
-  }, []);
 
   const onVideoMetadata = () => {
     const video = videoRef.current;
