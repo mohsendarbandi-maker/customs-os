@@ -120,7 +120,6 @@ type FileManagerFolder = { id: string; parent_id: string | null; display_name: s
 type SourcePdfEntry = { file: File; document?: PDFDocument };
 const PAGE_PREVIEW_WINDOW_SIZE = 24;
 const DEFAULT_PDF_PAGE_AREA = 595 * 842;
-const PDF_STUDIO_TOOLKIT_STORAGE_KEY = 'customs-os-pdf-studio-toolkit:v1';
 const PDF_OCR_PROGRESS_LABELS: Record<string, string> = {
   'loading tesseract core': 'بارگذاری هسته OCR',
   'initializing tesseract': 'راه‌اندازی موتور OCR',
@@ -246,28 +245,9 @@ export const PdfStudioPage: React.FC = () => {
   const [selectedFileManagerIds, setSelectedFileManagerIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
-    if (String(profile?.role || '') !== 'owner') {
-      setPdfToolkitEnabled(false);
-      return;
-    }
-    let enabled = searchParams.get('pdfToolkit') === '1';
-    try {
-      enabled = enabled || localStorage.getItem(PDF_STUDIO_TOOLKIT_STORAGE_KEY) === '1';
-    } catch {
-      // A blocked local-storage API keeps the extended toolkit disabled by default.
-    }
-    setPdfToolkitEnabled(enabled);
-  }, [profile?.role, searchParams]);
-
-  const togglePdfToolkit = () => {
-    const next = !pdfToolkitEnabled;
-    setPdfToolkitEnabled(next);
-    try {
-      localStorage.setItem(PDF_STUDIO_TOOLKIT_STORAGE_KEY, next ? '1' : '0');
-    } catch {
-      setError('ذخیره تنظیم آزمایشی در این مرورگر مسدود است؛ ابزار فقط تا زمان باز بودن همین صفحه فعال می‌ماند.');
-    }
-  };
+    // The owner toolkit is enabled by default; no experimental toggle is shown.
+    setPdfToolkitEnabled(String(profile?.role || '') === 'owner');
+  }, [profile?.role]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2067,11 +2047,7 @@ export const PdfStudioPage: React.FC = () => {
                 <button type="button" onClick={() => { openStudioTool('pages'); window.setTimeout(() => inputRef.current?.click(), 80); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-3 text-xs font-black text-slate-900 hover:bg-blue-50"><Upload size={16}/> افزودن PDF یا تصویر</button>
                 <button type="button" onClick={() => { openStudioTool('pages'); void openFileManager(); }} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/15"><Folder size={16}/> انتخاب از فایل‌منیجر</button>
               </div>
-              {String(profile?.role || '') === 'owner' && (
-                <button type="button" onClick={togglePdfToolkit} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 text-[11px] font-bold text-white hover:bg-white/15">
-                  <Sparkles size={15}/>{pdfToolkitEnabled ? 'ابزارهای تکمیلی فعال هستند' : 'فعال‌سازی ابزارهای تکمیلی'}
-                </button>
-              )}
+
             </div>
             <div className="flex items-center justify-between gap-2 px-1">
               <div><h2 className="font-black">ابزارهای PDF Studio</h2><p className="mt-1 text-[11px] text-[var(--muted)]">برای ورود به هر قابلیت، کارت مربوط به آن را انتخاب کن.</p></div>
@@ -2133,9 +2109,7 @@ export const PdfStudioPage: React.FC = () => {
             <button type="button" onClick={() => void openFileManager()} disabled={busy || !organizationId} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-4 text-sm font-bold disabled:opacity-50">
               <Files size={17}/> فراخوانی از فایل‌منیجر
             </button>
-            {String(profile?.role || '') === 'owner' && <button type="button" onClick={togglePdfToolkit} className={'inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-xs font-bold ' + (pdfToolkitEnabled ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500' : 'border-[var(--border)] text-[var(--muted)]')}>
-              <Sparkles size={16}/>{pdfToolkitEnabled ? 'ابزارهای تکمیلی فعال' : 'فعال‌سازی ابزارهای تکمیلی'}
-            </button>}
+
             {pdfToolkitEnabled && <button type="button" onClick={() => scannerInputRef.current?.click()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 text-sm font-bold text-emerald-500 disabled:opacity-50">
               <Camera size={17}/> اسکن با دوربین موبایل
             </button>}
