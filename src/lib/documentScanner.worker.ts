@@ -148,7 +148,7 @@ function detect(cv: CvApi, image: ImageData) {
       const contourInput = keep(candidate.clone());
       const list = keep(new cv.MatVector());
       const hierarchy = keep(new cv.Mat());
-      cv.findContours(contourInput, list, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+      cv.findContours(contourInput, list, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
 
       for (let index = 0; index < list.size(); index += 1) {
         const contour = list.get(index);
@@ -162,7 +162,7 @@ function detect(cv: CvApi, image: ImageData) {
           const area = cv.contourArea(approximation);
           const ratio = area / (src.cols * src.rows);
           const fill = cv.contourArea(contour) / Math.max(1, area);
-          if (ratio < 0.2 || ratio > 0.985 || fill < 0.75) continue;
+          if (ratio < 0.16 || ratio > 0.82 || fill < 0.72) continue;
 
           const values = approximation.data32S;
           const quad = orderPoints([
@@ -174,19 +174,23 @@ function detect(cv: CvApi, image: ImageData) {
           if (!rightAngles(quad)) continue;
           // Ignore page-shaped background frames and incomplete edges. All four sides
           // must be visible in the Canny edge map before a candidate can auto-capture.
-          const marginX = src.cols * 0.012, marginY = src.rows * 0.012;
+          const marginX = src.cols * 0.028, marginY = src.rows * 0.028;
           if (quad.some(point => point.x <= marginX || point.x >= src.cols - marginX
             || point.y <= marginY || point.y >= src.rows - marginY)) continue;
           const widthEstimate = (distance(quad[0], quad[1]) + distance(quad[3], quad[2])) / 2;
           const heightEstimate = (distance(quad[0], quad[3]) + distance(quad[1], quad[2])) / 2;
           const aspect = widthEstimate / Math.max(1, heightEstimate);
-          if (aspect < 0.2 || aspect > 5) continue;
+          // Accept portrait pages, receipts and landscape cards, but not a whole-table
+          // or camera-frame rectangle whose geometry is unrelated to a document.
+          if (aspect < 0.28 || aspect > 2.45) continue;
           const support = edgeSideCoverage(edge, quad);
           if (support.minimum < 0.18 || support.average < 0.42) continue;
-          const score = ratio * fill * support.average * Math.sqrt(support.minimum);
+          const edgeConfidence = support.average * 0.58 + support.minimum * 0.42;
+          const sizePenalty = 1 - Math.max(0, ratio - 0.58) * 1.65;
+          const score = Math.sqrt(ratio) * fill * edgeConfidence * Math.max(0.25, sizePenalty);
           if (score > bestScore) {
             bestScore = score;
-            bestConfidence = support.average * 0.55 + support.minimum * 0.45;
+            bestConfidence = edgeConfidence * Math.max(0.45, sizePenalty);
             best = quad.map((point) => ({ x: point.x / src.cols, y: point.y / src.rows })) as Quad;
           }
         } finally {
