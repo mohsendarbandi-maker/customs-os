@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(__dirname, '..');
+const copyAssets = fs.readFileSync(path.join(root, 'scripts/copy-tesseract-assets.mjs'), 'utf8');
 
 function sourceFiles(directory: string): string[] {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -31,9 +32,13 @@ describe('PDF.js browser compatibility', () => {
       expect(content).toContain('pdfjs-dist/legacy/build/pdf.mjs');
     }
 
-    // The shared range-loading helper uses the legacy API but does not own
-    // worker configuration. The PDF Studio page wires the matching legacy
-    // module worker once for all PDF.js consumers.
-    expect(consumers.some(({ content }) => content.includes('pdfjs-dist/legacy/build/pdf.worker'))).toBe(true);
+    // The worker is copied from the installed pdfjs-dist package to a stable,
+    // same-origin public path so installed PWAs never depend on a hashed URL.
+    const pdfStudio = consumers.find(({ file }) => file.endsWith(path.join('pages', 'PdfStudioPage.tsx')));
+    expect(pdfStudio?.content).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';");
+    expect(copyAssets).toContain("require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')");
+    expect(copyAssets).toContain("path.join(projectRoot,'public','pdfjs')");
+    expect(copyAssets).toContain("'pdf.worker.min.mjs'");
+
   });
 });
