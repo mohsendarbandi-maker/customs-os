@@ -81,7 +81,7 @@ function rightAngles(points: Quad): boolean {
     const bx = b.x - point.x;
     const by = b.y - point.y;
     const denominator = Math.hypot(ax, ay) * Math.hypot(bx, by);
-    return denominator > 1e-8 && Math.abs((ax * bx + ay * by) / denominator) < 0.55;
+    return denominator > 1e-8 && Math.abs((ax * bx + ay * by) / denominator) < 0.72;
   });
 }
 
@@ -92,6 +92,7 @@ function detect(cv: CvApi, image: ImageData) {
     const src = keep(cv.matFromImageData(image));
     const gray = keep(new cv.Mat());
     const bin = keep(new cv.Mat());
+    const adaptive = keep(new cv.Mat());
     const edge = keep(new cv.Mat());
     const kernel = keep(cv.Mat.ones(5, 5, cv.CV_8U));
     const lap = keep(new cv.Mat());
@@ -106,13 +107,17 @@ function detect(cv: CvApi, image: ImageData) {
     cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
     cv.threshold(gray, bin, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
     cv.morphologyEx(bin, bin, cv.MORPH_CLOSE, kernel);
-    cv.Canny(gray, edge, 40, 120);
+    // Adaptive threshold keeps the paper boundary detectable when a document
+    // crosses uneven light, a shadow, or a bright tabletop.
+    cv.adaptiveThreshold(gray, adaptive, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY, 31, 9);
+    cv.morphologyEx(adaptive, adaptive, cv.MORPH_CLOSE, kernel);
+    cv.Canny(gray, edge, 35, 110);
     cv.dilate(edge, edge, kernel);
 
     let best: Quad | null = null;
     let bestScore = 0;
 
-    for (const candidate of [bin, edge]) {
+    for (const candidate of [bin, adaptive, edge]) {
       const contourInput = keep(candidate.clone());
       const list = keep(new cv.MatVector());
       const hierarchy = keep(new cv.Mat());
@@ -130,7 +135,7 @@ function detect(cv: CvApi, image: ImageData) {
           const area = cv.contourArea(approximation);
           const ratio = area / (src.cols * src.rows);
           const fill = cv.contourArea(contour) / Math.max(1, area);
-          if (ratio < 0.2 || ratio > 0.985 || fill < 0.75) continue;
+          if (ratio < 0.12 || ratio > 0.992 || fill < 0.62) continue;
 
           const values = approximation.data32S;
           const quad = orderPoints([
