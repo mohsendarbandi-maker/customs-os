@@ -302,7 +302,7 @@ export function warpDocumentCanvas(
   const pixelCorners = corners.map((point) => ({
     x: clamp(point.x, 0, 1) * (source.width - 1),
     y: clamp(point.y, 0, 1) * (source.height - 1),
-  })) as ScanCorners;
+  })) as unknown as ScanCorners;
   const outputWidth = Math.max(
     distance(pixelCorners[0], pixelCorners[1]),
     distance(pixelCorners[3], pixelCorners[2]),
