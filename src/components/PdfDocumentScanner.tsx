@@ -26,6 +26,7 @@ type WorkerResponse = {
   type: 'detected' | 'processed' | 'error';
   quad?: ScanCorners | null;
   sharp?: number;
+  confidence?: number;
   sig?: Float32Array;
   width?: number;
   height?: number;
@@ -339,6 +340,9 @@ const css = `
 .pdf-doc-scanner .viewer-adjustments{max-height:30dvh;overflow:auto;border:1px solid #ffffff20;border-radius:14px;background:#111923;padding:10px;}
 .pdf-doc-scanner .viewer-slider{display:grid;grid-template-columns:78px 1fr 34px;align-items:center;gap:8px;margin:6px 0;font-size:11px;}
 .pdf-doc-scanner .viewer-slider input{width:100%;accent-color:#34d399;}
+.pdf-doc-scanner .viewer-adjust-actions{position:sticky;bottom:-10px;z-index:2;display:flex;justify-content:flex-end;gap:8px;margin:10px -10px -10px;padding:10px;background:#111923;border-top:1px solid #ffffff18;}
+.pdf-doc-scanner .viewer-adjust-actions button{min-height:40px;border:1px solid #ffffff28;border-radius:10px;background:#ffffff0d;color:#fff;padding:7px 14px;font:inherit;font-size:12px;font-weight:800;}
+.pdf-doc-scanner .viewer-adjust-actions button.primary{background:#087be8;border-color:#087be8;color:#fff;}
 .pdf-doc-scanner .fullscreen-help{position:absolute;z-index:15;top:calc(58px + env(safe-area-inset-top));left:12px;right:12px;border:1px solid #ffffff28;border-radius:16px;background:#0b111bf5;padding:14px;box-shadow:0 12px 40px #000b;font-size:12px;line-height:2;}
 
 .pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:430px){.pdf-doc-scanner .bar.top{padding-left:5px;padding-right:5px}.pdf-doc-scanner .bar.top .tool{width:36px;height:36px;min-width:36px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top .tool{width:33px;height:33px;min-width:33px}}
@@ -366,6 +370,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const defaultFilterRef = useRef<ScanFilter>('color');
   const editingPageIndexRef = useRef<number | null>(null);
   const detectionQuadRef = useRef<ScanCorners | null>(null);
+  const detectionStateRef = useRef<DetectionState>('search');
   const pagesRef = useRef<ScanPage[]>([]);
   const captureRef = useRef<() => Promise<void>>(async () => undefined);
   const requestWorkerRef = useRef<(payload: WorkerPayload, transfer?: Transferable[]) => Promise<WorkerResponse>>(
@@ -475,6 +480,10 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
 
   const capturePhoto = useCallback(async () => {
     if (!cameraReadyRef.current || captureRunningRef.current) return;
+    if (scanModeRef.current === 'auto' && detectionStateRef.current !== 'ready') {
+      setFeedback('هنوز چهار گوشهٔ واضحی از برگه تشخیص داده نشده است؛ کادر را دستی تنظیم کنید یا کمی زاویه و فاصله را تغییر دهید.');
+      return;
+    }
     if (workerBusyRef.current) {
       captureRequestedRef.current = true;
       return;
@@ -682,12 +691,14 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
             }, [image.data.buffer]);
             const result = stepAutoCapture({
               quad: response.type === 'detected' ? response.quad || null : null,
+              confidence: response.type === 'detected' ? response.confidence || 0 : 0,
               sharp: response.sharp || 0,
               sig: response.sig ? Array.from(response.sig) : [],
             }, performance.now(), autoStateRef.current);
             autoStateRef.current = result.next;
+            detectionStateRef.current = result.state;
             setDetectionState(result.state);
-            setDetectionQuad(result.state === 'partial' ? null : result.quad || null);
+            setDetectionQuad(result.state === 'ready' || result.state === 'done' ? result.quad || null : null);
             setCaptureProgress(result.progress || 0);
             if (result.shoot) captureRequestedRef.current = true;
           } catch (reason) {
@@ -739,8 +750,10 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     const context = canvas.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    const previewQuad = scanMode === 'manual' ? manualCorners : detectionQuad;
-    if (!previewQuad || (detectionState === 'search' && scanMode === 'auto')) return;
+    const previewQuad = scanMode === 'manual'
+      ? manualCorners
+      : (detectionState === 'ready' || detectionState === 'done' ? detectionQuad : null);
+    if (!previewQuad) return;
     const quad = mapCropQuadToSource(previewQuad, cameraCropRef.current);
     context.beginPath();
     quad.forEach((point, index) => {
@@ -749,9 +762,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
     });
     context.closePath();
-    context.fillStyle = detectionState === 'partial' ? 'rgba(251,191,36,.12)' : 'rgba(74,222,128,.10)';
+    context.fillStyle = scanMode === 'manual' ? 'rgba(59,130,246,.12)' : 'rgba(74,222,128,.10)';
     context.fill();
-    context.strokeStyle = detectionState === 'partial' ? '#fbbf24' : '#4ade80';
+    context.strokeStyle = scanMode === 'manual' ? '#60a5fa' : '#4ade80';
     context.lineWidth = Math.max(3, canvas.width / 480);
     context.stroke();
     if (scanMode === 'manual') {
@@ -1363,6 +1376,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               scanModeRef.current = next;
               setScanMode(next);
               autoStateRef.current = INITIAL_AUTO_CAPTURE_STATE;
+              detectionStateRef.current = 'search';
               setDetectionState('search');
               setDetectionQuad(null);
             }}><Scan size={19} className={scanMode === 'auto' ? 'text-emerald-300' : 'text-blue-300'}/></button>
@@ -1371,6 +1385,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               else if (activePage) setEditingPageIndex(activePageIndex);
               else {
                 scanModeRef.current = 'manual';
+                detectionStateRef.current = 'search';
+                setDetectionState('search');
+                setDetectionQuad(null);
                 setScanMode('manual');
               }
             }}><Crop size={19}/></button>
@@ -1462,7 +1479,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
                         <span className="text-left tabular-nums">{viewerAdjustments[key]}</span>
                       </label>
                     ))}
-                    <div className="mt-2 flex justify-end gap-2">
+                    <div className="viewer-adjust-actions">
                       <button type="button" onClick={() => setViewerEditorOpen(false)}>انصراف</button>
                       <button type="button" className="primary" aria-label="اعمال تغییرات رنگ" disabled={processing}
                         onClick={() => void applyViewerAdjustments()}>{processing ? 'در حال پردازش…' : 'اعمال تغییرات رنگ'}</button>

@@ -197,17 +197,21 @@ try {
     await adjustmentPanel.waitFor({ state: 'visible', timeout: 5_000 });
     await page.screenshot({ path: path.join(resultDirectory, 'flat-viewer-color-editor-390x844.png'), fullPage: true });
     const brightnessSlider = adjustmentPanel.getByRole('slider', { name: 'روشنایی تصویر' });
-    await brightnessSlider.scrollIntoViewIfNeeded();
-    await brightnessSlider.focus();
-    await page.keyboard.press('ArrowRight');
-    const applyColorButton = adjustmentPanel.locator('button').last();
-    await applyColorButton.waitFor({ state: 'visible', timeout: 5_000 });
+    await brightnessSlider.waitFor({ state: 'visible', timeout: 5_000 });
+    await brightnessSlider.evaluate((element) => {
+      const slider = element;
+      slider.value = '106';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const applyColorButton = adjustmentPanel.locator('.viewer-adjust-actions button.primary');
+    await applyColorButton.waitFor({ state: 'attached', timeout: 5_000 });
+    await applyColorButton.scrollIntoViewIfNeeded();
     const applyColorLabel = await applyColorButton.textContent();
     if (!(applyColorLabel || '').includes('اعمال تغییرات رنگ')) {
       throw new Error('The image adjustment panel does not expose its apply action: ' + (applyColorLabel || 'empty'));
     }
-    await applyColorButton.scrollIntoViewIfNeeded();
-    await applyColorButton.click();
+    await applyColorButton.click({ timeout: 5_000 });
     await page.getByText('تنظیم رنگ روی نسخه اسکن اعمال شد؛ تصویر اصلی محفوظ است.').waitFor({ state: 'visible' });
 
     // Exercise AI-assisted region analysis and reversible text replacement from that viewer.
@@ -237,6 +241,9 @@ try {
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
     await page.getByText('صفحات اسکن‌شده · 1').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: 'صفحات اسکن‌شده' }).click();
+    // The static fake-camera fixture is the same page; switch to manual mode
+    // before deliberately taking a second, explicit test capture.
+    await page.getByRole('button', { name: 'حالت خودکار یا دستی' }).click();
     await page.getByRole('button', { name: 'گرفتن عکس سند' }).click();
     await waitForCaptured(page, 2, 'flat-second-page', runtimeErrors);
     await page.getByRole('button', { name: 'پایان و ساخت PDF' }).click();
@@ -253,7 +260,7 @@ try {
     browser = null;
   }
 
-  for (const name of ['tilted', 'lowlight']) {
+  for (const name of ['tilted', 'lowlight', 'background']) {
     const { context, page, runtimeErrors } = await startScenario(name);
     await waitForCaptured(page, 1, name, runtimeErrors);
     await page.getByRole('button', { name: 'پایان و ساخت PDF' }).click();

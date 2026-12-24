@@ -37,6 +37,7 @@ export function mapCropQuadToSource(points: ScanCorners, crop: CoverCrop): ScanC
 
 export type ScanDetectionFrame = {
   quad: ScanCorners | null;
+  confidence?: number;
   sharp: number;
   sig: number[];
 };
@@ -117,6 +118,26 @@ function meanAbsoluteDifference(first: number[], second: number[]): number {
   return total / first.length;
 }
 
+function normalizedQuadArea(points: ScanCorners): number {
+  let area = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const next = points[(index + 1) % points.length];
+    area += points[index].x * next.y - next.x * points[index].y;
+  }
+  return Math.abs(area) / 2;
+}
+
+function plausibleDetection(frame: ScanDetectionFrame): frame is ScanDetectionFrame & { quad: ScanCorners } {
+  if (!frame.quad || (frame.confidence ?? 1) < 0.42) return false;
+  const points = frame.quad;
+  if (!angleOk(points, 0.62)) return false;
+  const area = normalizedQuadArea(points);
+  if (area < 0.16 || area > 0.82) return false;
+  const minEdge = Math.min(...points.map((point, index) => distance(point, points[(index + 1) % 4])));
+  if (minEdge < 0.12) return false;
+  return true;
+}
+
 export function step(
   frame: ScanDetectionFrame,
   now: number,
@@ -129,7 +150,7 @@ export function step(
     captured: previous.captured ? [...previous.captured] : null,
   };
 
-  if (!frame.quad) {
+  if (!plausibleDetection(frame)) {
     next.lostAt ||= now;
     next.since = now;
     if (now - next.lostAt > 500) {
@@ -151,7 +172,7 @@ export function step(
     })) as ScanCorners;
 
   const inside = next.smooth.every((point) =>
-    point.x > 0.012 && point.x < 0.988 && point.y > 0.012 && point.y < 0.988,
+    point.x > 0.028 && point.x < 0.972 && point.y > 0.028 && point.y < 0.972,
   );
   if (next.captured && meanAbsoluteDifference(frame.sig, next.captured) > 14) {
     next.captured = null;
