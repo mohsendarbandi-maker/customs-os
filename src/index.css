@@ -941,3 +941,95 @@ body{
   grid-template-columns:minmax(0,1fr)!important;
  }
 }
+
+
+/* PDF Studio is a real standalone workspace, not a page inside the Customs OS shell. */
+.pdf-studio-route-shell{
+  width:100%;
+  min-width:0;
+  min-height:100dvh;
+  overflow-x:hidden;
+  background:var(--bg);
+  isolation:isolate;
+}
+.pdf-studio-page{
+  display:block;
+  width:100%;
+  min-width:0;
+  min-height:100dvh!important;
+  margin:0!important;
+  padding:0!important;
+  overflow-x:hidden;
+  background:var(--bg);
+}
+.pdf-studio-app-body{
+  display:flex;
+  flex-direction:column;
+  gap:18px!important;
+  width:100%!important;
+  max-width:none!important;
+  min-height:100dvh;
+  margin:0!important;
+  padding:0 clamp(12px,2.1vw,30px) 28px!important;
+}
+.pdf-studio-app-header{
+  position:sticky!important;
+  top:0!important;
+  z-index:80!important;
+  width:calc(100% + clamp(24px,4.2vw,60px));
+  margin:0 calc(-1 * clamp(12px,2.1vw,30px)) 2px!important;
+  padding:calc(10px + env(safe-area-inset-top)) clamp(14px,2.1vw,30px) 12px!important;
+  border:0!important;
+  border-bottom:1px solid var(--border)!important;
+  border-radius:0!important;
+  box-shadow:0 8px 26px rgba(2,8,23,.07)!important;
+  backdrop-filter:blur(20px);
+}
+.pdf-studio-home{display:flex;flex-direction:column;gap:18px!important;width:100%;max-width:none!important}
+.pdf-studio-hero{
+  position:relative;
+  min-height:190px;
+  padding:clamp(18px,2.6vw,32px)!important;
+  border-radius:26px!important;
+  box-shadow:0 20px 50px rgba(2,8,23,.16)!important;
+}
+.pdf-studio-tool-grid{
+  display:grid!important;
+  grid-template-columns:repeat(4,minmax(0,1fr))!important;
+  gap:14px!important;
+  width:100%;
+}
+.pdf-studio-tool-card{
+  min-height:164px!important;
+  padding:18px!important;
+  border-radius:20px!important;
+  text-align:right;
+  box-shadow:0 8px 24px rgba(2,8,23,.055)!important;
+}
+.pdf-studio-tool-card>div:first-child>span:first-child{
+  width:52px!important;height:52px!important;border-radius:17px!important;
+}
+.pdf-studio-tool-card>div:first-child>span:first-child svg{width:24px;height:24px}
+@media(max-width:1050px){
+  .pdf-studio-tool-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+}
+@media(max-width:680px){
+  .pdf-studio-app-body{gap:13px!important;padding:0 10px calc(18px + env(safe-area-inset-bottom))!important}
+  .pdf-studio-app-header{
+    width:calc(100% + 20px);
+    margin:0 -10px 0!important;
+    padding:calc(8px + env(safe-area-inset-top)) 10px 10px!important;
+  }
+  .pdf-studio-app-header h1{font-size:17px!important}
+  .pdf-studio-app-header a,.pdf-studio-app-header button{min-height:38px;padding:8px 9px!important;font-size:10px!important}
+  .pdf-studio-home{gap:13px!important}
+  .pdf-studio-hero{min-height:0;padding:16px!important;border-radius:19px!important}
+  .pdf-studio-hero h2{font-size:19px!important}
+  .pdf-studio-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important}
+  .pdf-studio-tool-card{min-height:142px!important;padding:12px!important;border-radius:16px!important}
+  .pdf-studio-tool-card>div:first-child>span:first-child{width:44px!important;height:44px!important;border-radius:14px!important}
+  .pdf-studio-tool-card>div:first-child>span:first-child svg{width:21px;height:21px}
+}
+@media(prefers-reduced-motion:reduce){
+  .pdf-studio-tool-card{transition:none!important}
+}
