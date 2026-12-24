@@ -59,7 +59,7 @@ async function main(){
   await rm(pdfWorkerDestination,{recursive:true,force:true});
   await mkdir(pdfWorkerDestination,{recursive:true});
   await copyFile(pdfWorkerSource,path.join(pdfWorkerDestination,'pdf.worker.min.mjs'));
-  process.stdout.write('PDF.js legacy worker ready: public/pdfjs/pdf.worker.min.mjs ('+pdfWorkerInfo.size+' bytes)\\n');
+  process.stdout.write('PDF.js legacy worker ready: public/pdfjs/pdf.worker.min.mjs ('+pdfWorkerInfo.size+' bytes)\n');
 }
 
 main().catch(error=>{
