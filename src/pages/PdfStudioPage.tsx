@@ -269,6 +269,8 @@ export const PdfStudioPage: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    let timedOut = false;
+    let timeoutId = 0;
     let objectUrl = '';
     setSamplePreviewUrl('');
     setSampleSelection(null);
@@ -282,31 +284,65 @@ export const PdfStudioPage: React.FC = () => {
           if (!cancelled) setSamplePreviewUrl(objectUrl);
           return;
         }
-        const bytes = await sampleFile.arrayBuffer();
-        const pdf = await getDocument({ data: new Uint8Array(bytes) }).promise;
+
+        // Use the range-backed PDF.js loader instead of materializing the full sample
+        // in memory. Large PDFs remain previewable on iPhone/iPad.
+        const loading = loadPdfDocumentFromFile(sampleFile, { preview: true });
+        void loading.then((latePdf) => {
+          if (cancelled || timedOut) void latePdf.destroy().catch(() => undefined);
+        }).catch(() => undefined);
+        const previewTimeout = new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            timedOut = true;
+            reject(new Error('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید؛ فایل را کوچک‌تر یا دوباره انتخاب کنید.'));
+          }, 45_000);
+        });
+        const pdf = await Promise.race([loading, previewTimeout]);
         try {
           if (pageNumber > pdf.numPages) throw new Error('شماره صفحه از تعداد صفحات نمونه بیشتر است.');
           const page = await pdf.getPage(pageNumber);
-          const base = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: Math.min(1.6, 1200 / Math.max(base.width, base.height)) });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.ceil(viewport.width));
-          canvas.height = Math.max(1, Math.ceil(viewport.height));
-          const context = canvas.getContext('2d', { alpha: false });
-          if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
-          context.fillStyle = '#fff';
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: context, viewport }).promise;
-          const url = canvas.toDataURL('image/jpeg', 0.78);
-          canvas.width = 1;
-          canvas.height = 1;
-          if (!cancelled) setSamplePreviewUrl(url);
-        } finally { await pdf.destroy(); }
+          try {
+            const base = page.getViewport({ scale: 1 });
+            const viewport = page.getViewport({ scale: Math.min(1.6, 1200 / Math.max(base.width, base.height)) });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.ceil(viewport.width));
+            canvas.height = Math.max(1, Math.ceil(viewport.height));
+            try {
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
+              context.fillStyle = '#fff';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              const renderTask = page.render({ canvasContext: context, viewport });
+              try {
+                await Promise.race([renderTask.promise, previewTimeout]);
+              } catch (renderError) {
+                renderTask.cancel();
+                throw renderError;
+              }
+              const url = canvas.toDataURL('image/jpeg', 0.78);
+              if (!cancelled) setSamplePreviewUrl(url);
+            } finally {
+              canvas.width = 1;
+              canvas.height = 1;
+            }
+          } finally {
+            page.cleanup();
+          }
+        } finally {
+          await pdf.destroy();
+        }
       } catch (previewError) {
         if (!cancelled) setError(previewError instanceof Error ? previewError.message : 'پیش‌نمایش صفحه نمونه ناموفق بود.');
-      } finally { if (!cancelled) setSamplePreviewLoading(false); }
+      } finally {
+        if (timeoutId) window.clearTimeout(timeoutId);
+        if (!cancelled) setSamplePreviewLoading(false);
+      }
     })();
-    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    return () => {
+      cancelled = true;
+      if (timeoutId) window.clearTimeout(timeoutId);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [sampleFile, sampleMapPage]);
 
   const selectedPages = useMemo(() => pages.filter((page) => page.selected), [pages]);
@@ -603,7 +639,19 @@ export const PdfStudioPage: React.FC = () => {
     }
     setRecognitionLoading(true);
     try {
-      const response = await fetch('/api/pdf-recognition/samples', { credentials: 'same-origin', cache: 'no-store' });
+      const requestController = new AbortController();
+      const requestTimeout = window.setTimeout(() => requestController.abort(), 30_000);
+      let response: Response;
+      try {
+        response = await fetch('/api/pdf-recognition/samples', {
+          credentials: 'same-origin', cache: 'no-store', signal: requestController.signal,
+        });
+      } catch (requestError) {
+        if (requestController.signal.aborted) throw new Error('دریافت الگوهای تشخیص بیش از ۳۰ ثانیه طول کشید؛ اتصال را بررسی کنید.');
+        throw requestError;
+      } finally {
+        window.clearTimeout(requestTimeout);
+      }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص ناموفق بود.');
       setRecognitionSamples((payload.samples || []) as RecognitionSample[]);
@@ -1666,10 +1714,10 @@ export const PdfStudioPage: React.FC = () => {
     setTrainingProgress('آماده‌سازی نمونه در همین دستگاه…');
     setError('');
     try {
-      const sourceBytes = await sampleFile.arrayBuffer();
       const isImage = /^image\//i.test(sampleFile.type) || /\.(png|jpe?g)$/i.test(sampleFile.name);
-      let pdfBytes: Uint8Array = new Uint8Array(sourceBytes.slice(0));
+      let pdf: any;
       if (isImage) {
+        const sourceBytes = await sampleFile.arrayBuffer();
         const imagePdf = await PDFDocument.create();
         const image = sampleFile.type === 'image/png' || /\.png$/i.test(sampleFile.name)
           ? await imagePdf.embedPng(sourceBytes)
@@ -1679,47 +1727,68 @@ export const PdfStudioPage: React.FC = () => {
         const height = image.height * scale;
         const page = imagePdf.addPage([width, height]);
         page.drawImage(image, { x: 0, y: 0, width, height });
-        pdfBytes = await imagePdf.save();
+        const pdfBytes = await imagePdf.save();
+        pdf = await getDocument({ data: new Uint8Array(pdfBytes) }).promise;
+      } else {
+        // Sample PDFs use the same bounded range transport as the main workspace;
+        // never read a large sample into one contiguous mobile-browser buffer.
+        pdf = await loadPdfDocumentFromFile(sampleFile, { preview: true });
       }
-      const pdf = await getDocument({ data: new Uint8Array(pdfBytes.slice(0)) }).promise;
       const samplePageCount = pdf.numPages;
       const pageFeatures: DocumentPageFeatures[] = [];
       let worker: PdfOcrWorker | null = null;
       try {
+        if (samplePageCount > 100) throw new Error('برای آموزش هر نمونه حداکثر ۱۰۰ صفحه مجاز است؛ لطفاً نمونه را کوتاه‌تر کنید.');
         for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
           setTrainingProgress('تحلیل صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
           const page = await pdf.getPage(pageNumber);
-          const unitViewport = page.getViewport({ scale: 1 });
-          const textContent = await page.getTextContent();
-          let features = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
-          if (features.tokens.length < 4) {
-            if (!worker) {
-              setTrainingProgress('بارگذاری موتور OCR محلی فارسی و انگلیسی…');
-              worker = await createPdfOcrWorker((phase, progress) => {
-                setTrainingProgress(formatPdfOcrProgress(phase, progress));
-              });
+          try {
+            const unitViewport = page.getViewport({ scale: 1 });
+            const textContent = await page.getTextContent();
+            let features = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
+            if (features.tokens.length < 4) {
+              if (!worker) {
+                setTrainingProgress('بارگذاری موتور OCR محلی فارسی و انگلیسی…');
+                worker = await createPdfOcrWorker((phase, progress) => {
+                  const labels: Record<string, string> = {
+                    'loading tesseract core': 'بارگذاری هسته OCR',
+                    'initializing tesseract': 'راه‌اندازی موتور OCR',
+                    'loading language traineddata': 'بارگذاری زبان فارسی و انگلیسی',
+                    'initializing api': 'آماده‌سازی تشخیص متن',
+                    'recognizing text': 'خواندن متن اسکن',
+                  };
+                  const label = labels[phase] || 'آماده‌سازی OCR';
+                  setTrainingProgress(label + (progress > 0 ? ' · ' + Math.round(progress * 100) + '٪' : '…'));
+                });
+              }
+              const viewport = page.getViewport({ scale: Math.min(2.4, 1800 / Math.max(unitViewport.width, unitViewport.height)) });
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.ceil(viewport.width));
+              canvas.height = Math.max(1, Math.ceil(viewport.height));
+              try {
+                const context = canvas.getContext('2d', { alpha: false });
+                if (!context) throw new Error('امکان آماده‌سازی تصویر نمونه برای OCR وجود ندارد.');
+                context.fillStyle = '#fff';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                await page.render({ canvasContext: context, viewport }).promise;
+                setTrainingProgress('خواندن متن صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
+                const result = await worker.recognize(canvas);
+                const ocrData = result.data as any;
+                const ocrWords = (ocrData.words || []).map((word: any) => ({
+                  text: word.text,
+                  bbox: word.bbox,
+                  confidence: word.confidence,
+                }));
+                features = buildDocumentPageFeaturesFromText(ocrData.text || '', ocrWords, canvas.width, canvas.height);
+              } finally {
+                canvas.width = 1;
+                canvas.height = 1;
+              }
             }
-            const viewport = page.getViewport({ scale: Math.min(2.4, 1800 / Math.max(unitViewport.width, unitViewport.height)) });
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.ceil(viewport.width));
-            canvas.height = Math.max(1, Math.ceil(viewport.height));
-            const context = canvas.getContext('2d', { alpha: false });
-            if (!context) throw new Error('امکان آماده‌سازی تصویر نمونه برای OCR وجود ندارد.');
-            context.fillStyle = '#fff';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: context, viewport }).promise;
-            const result = await worker.recognize(canvas);
-            const ocrData = result.data as any;
-            const ocrWords = (ocrData.words || []).map((word: any) => ({
-              text: word.text,
-              bbox: word.bbox,
-              confidence: word.confidence,
-            }));
-            features = buildDocumentPageFeaturesFromText(ocrData.text || '', ocrWords, canvas.width, canvas.height);
-            canvas.width = 1;
-            canvas.height = 1;
+            pageFeatures.push(features);
+          } finally {
+            page.cleanup();
           }
-          pageFeatures.push(features);
         }
       } finally {
         await worker?.terminate();
@@ -1728,10 +1797,15 @@ export const PdfStudioPage: React.FC = () => {
       if (sampleFieldMappings.some(mapping => mapping.page_number > samplePageCount)) throw new Error('شماره صفحه یکی از نقشه‌ها از تعداد صفحات نمونه بیشتر است.');
       const maskTerms = sampleMaskTerms.split(/[،,;\\n]/).map(value => value.trim()).filter(Boolean).slice(0, 100);
       const anonymizedPages = pageFeatures.map(features => anonymizeDocumentPageFeatures(features, maskTerms));
-      const response = await fetch('/api/pdf-recognition/samples', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      setTrainingProgress('ارسال الگوی ناشناس به پایگاه اطلاعات…');
+      const requestController = new AbortController();
+      const requestTimeout = window.setTimeout(() => requestController.abort(), 45_000);
+      let response: Response;
+      try {
+        response = await fetch('/api/pdf-recognition/samples', {
+          method: 'POST', credentials: 'same-origin', signal: requestController.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
           documentType: sampleDocumentType, pageCount: samplePageCount,
           sourceMimeType: sampleFile.type || (/\\.png$/i.test(sampleFile.name) ? 'image/png' : /\\.jpe?g$/i.test(sampleFile.name) ? 'image/jpeg' : 'application/pdf'),
           maskingApplied: true, maskingReviewed: sampleMaskingReviewed, maskTerms,
@@ -1739,8 +1813,14 @@ export const PdfStudioPage: React.FC = () => {
           fieldMappings: sampleFieldMappings.map(({ field_key, page_number, x, y, width, height }) => ({
             fieldKey: field_key, pageNumber: page_number, x, y, width, height,
           })),
-        }),
-      });
+          }),
+        });
+      } catch (requestError) {
+        if (requestController.signal.aborted) throw new Error('پاسخ سرور برای ذخیره نمونه دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.');
+        throw requestError;
+      } finally {
+        window.clearTimeout(requestTimeout);
+      }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'ذخیره الگوی ناشناس در D1 ناموفق بود.');
       if (payload.duplicate) {
