@@ -180,7 +180,7 @@ try {
   for (const name of ['tilted', 'lowlight']) {
     const { context, page, runtimeErrors } = await startScenario(name);
     await waitForCaptured(page, 1, name, runtimeErrors);
-    await page.getByRole('button', { name: 'پایان اسکن' }).click();
+    await page.getByRole('button', { name: 'پایان و ساخت PDF' }).click();
     const result = page.locator('[data-scan-pdf-result]');
     await result.waitFor({ state: 'visible', timeout: 30_000 });
     const parsed = JSON.parse(await result.textContent());
@@ -207,7 +207,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-scan-mode]')?.getAttribute('data-scan-mode') === 'manual');
     await page.getByRole('button', { name: 'گرفتن عکس سند' }).click();
     await waitForCaptured(page, 1, 'partial-manual', runtimeErrors);
-    await page.getByRole('button', { name: 'پایان اسکن' }).click();
+    await page.getByRole('button', { name: 'پایان و ساخت PDF' }).click();
     const result = page.locator('[data-scan-pdf-result]');
     await result.waitFor({ state: 'visible', timeout: 30_000 });
     const parsed = JSON.parse(await result.textContent());
