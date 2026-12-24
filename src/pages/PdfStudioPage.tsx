@@ -5,7 +5,7 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib/appFileTransfer';
 import { PDFDocument, degrees } from 'pdf-lib';
-import { createWorker } from 'tesseract.js';
+import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { downloadTelegramArchivedFile } from '../lib/fileManager';
@@ -120,6 +120,17 @@ type SourcePdfEntry = { file: File; document?: PDFDocument };
 const PAGE_PREVIEW_WINDOW_SIZE = 24;
 const DEFAULT_PDF_PAGE_AREA = 595 * 842;
 const PDF_STUDIO_TOOLKIT_STORAGE_KEY = 'customs-os-pdf-studio-toolkit:v1';
+const PDF_OCR_PROGRESS_LABELS: Record<string, string> = {
+  'loading tesseract core': 'بارگذاری هسته OCR',
+  'initializing tesseract': 'راه‌اندازی موتور OCR',
+  'loading language traineddata': 'بارگذاری زبان فارسی و انگلیسی',
+  'initializing api': 'آماده‌سازی تشخیص متن',
+  'recognizing text': 'خواندن متن اسکن',
+};
+const formatPdfOcrProgress = (phase: string, progress: number) => {
+  const label = PDF_OCR_PROGRESS_LABELS[phase] || 'آماده‌سازی OCR';
+  return label + (progress > 0 ? ' · ' + Math.round(progress * 100) + '٪' : '…');
+};
 const EMPTY_PAGE_FEATURES: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
 const PROTECTED_PDF_FEATURES_PATTERN = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i;
 const containsProtectedPdfFeatures = async (file: File): Promise<boolean> => {
@@ -1247,7 +1258,7 @@ export const PdfStudioPage: React.FC = () => {
     setRecognitionProgress(withOcr ? 'آماده‌سازی استخراج متن و OCR…' : 'آماده‌سازی استخراج متن PDF…');
     const previewDocuments = new Map<string, any>();
     const extractedPages: Array<{ fileName: string; pageNumber: number; text: string }> = [];
-    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    let worker: PdfOcrWorker | null = null;
     try {
       for (let index = 0; index < extractionPages.length; index += 1) {
         const item = extractionPages[index];
@@ -1277,8 +1288,10 @@ export const PdfStudioPage: React.FC = () => {
 
           if (withOcr && pageText.length < 5) {
             if (!worker) {
-              setRecognitionProgress('راه‌اندازی OCR فارسی و انگلیسی…');
-              worker = await createWorker('fas+eng');
+              setRecognitionProgress('راه‌اندازی OCR محلی فارسی و انگلیسی…');
+              worker = await createPdfOcrWorker((phase, progress) => {
+                setRecognitionProgress(formatPdfOcrProgress(phase, progress));
+              });
             }
             setRecognitionProgress('خواندن اسکن صفحه ' + (index + 1) + ' از ' + extractionPages.length + ' با OCR…');
             const baseViewport = sourcePage.getViewport({ scale: 1 });
@@ -1671,7 +1684,7 @@ export const PdfStudioPage: React.FC = () => {
       const pdf = await getDocument({ data: new Uint8Array(pdfBytes.slice(0)) }).promise;
       const samplePageCount = pdf.numPages;
       const pageFeatures: DocumentPageFeatures[] = [];
-      let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+      let worker: PdfOcrWorker | null = null;
       try {
         for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
           setTrainingProgress('تحلیل صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
@@ -1681,8 +1694,10 @@ export const PdfStudioPage: React.FC = () => {
           let features = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
           if (features.tokens.length < 4) {
             if (!worker) {
-              setTrainingProgress('بارگذاری موتور OCR فارسی و انگلیسی…');
-              worker = await createWorker('fas+eng');
+              setTrainingProgress('بارگذاری موتور OCR محلی فارسی و انگلیسی…');
+              worker = await createPdfOcrWorker((phase, progress) => {
+                setTrainingProgress(formatPdfOcrProgress(phase, progress));
+              });
             }
             const viewport = page.getViewport({ scale: Math.min(2.4, 1800 / Math.max(unitViewport.width, unitViewport.height)) });
             const canvas = document.createElement('canvas');
@@ -1761,7 +1776,7 @@ export const PdfStudioPage: React.FC = () => {
     setBusy(true);
     setRecognitionProgress('مقایسه با الگوهای ذخیره‌شده…');
     setError('');
-    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    let worker: PdfOcrWorker | null = null;
     const previewDocuments = new Map<string, any>();
     let matched = 0;
     try {
@@ -1795,8 +1810,10 @@ export const PdfStudioPage: React.FC = () => {
           }
         } else if (withOcr && features.tokens.length < 4 && source) {
           if (!worker) {
-            setRecognitionProgress('راه‌اندازی OCR فارسی/انگلیسی…');
-            worker = await createWorker('fas+eng');
+            setRecognitionProgress('راه‌اندازی OCR محلی فارسی/انگلیسی…');
+            worker = await createPdfOcrWorker((phase, progress) => {
+              setRecognitionProgress(formatPdfOcrProgress(phase, progress));
+            });
           }
           let preview = previewDocuments.get(pageItem.documentId);
           if (!preview) {
