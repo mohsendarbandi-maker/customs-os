@@ -530,7 +530,19 @@ export const PdfStudioPage: React.FC = () => {
     }
     setRecognitionLoading(true);
     try {
-      const response = await fetch('/api/pdf-recognition/samples', { credentials: 'same-origin', cache: 'no-store' });
+      const requestController = new AbortController();
+      const requestTimeout = window.setTimeout(() => requestController.abort(), 30_000);
+      let response: Response;
+      try {
+        response = await fetch('/api/pdf-recognition/samples', {
+          credentials: 'same-origin', cache: 'no-store', signal: requestController.signal,
+        });
+      } catch (requestError) {
+        if (requestController.signal.aborted) throw new Error('دریافت الگوهای تشخیص بیش از ۳۰ ثانیه طول کشید؛ اتصال را بررسی کنید.');
+        throw requestError;
+      } finally {
+        window.clearTimeout(requestTimeout);
+      }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص ناموفق بود.');
       setRecognitionSamples((payload.samples || []) as RecognitionSample[]);
