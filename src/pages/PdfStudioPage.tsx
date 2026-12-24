@@ -1956,7 +1956,7 @@ export const PdfStudioPage: React.FC = () => {
   };
 
   const canOpenRecognition = ['owner', 'admin', 'broker', 'accountant', 'warehouse'].includes(String(profile?.role || ''));
-  const studioTools: Array<{ id: PdfStudioTool; label: string; description: string; icon: React.ComponentType<{ size?: number; className?: string }>; iconClass: string; enabled: boolean }> = [
+  const studioTools: Array<{ id: PdfStudioTool; label: string; description: string; icon: React.ElementType; iconClass: string; enabled: boolean }> = [
     { id: 'pages', label: 'مدیریت صفحات', description: 'مرتب‌سازی، چرخش، انتخاب و حذف صفحات', icon: FileText, iconClass: 'bg-blue-500/10 text-blue-500', enabled: true },
     { id: 'merge', label: 'ادغام و استخراج', description: 'ترکیب فایل‌ها یا خروجی از صفحات انتخابی', icon: Files, iconClass: 'bg-cyan-500/10 text-cyan-500', enabled: true },
     { id: 'split', label: 'تفکیک PDF', description: 'تقسیم سند و ساخت بسته‌های جداگانه', icon: Scissors, iconClass: 'bg-orange-500/10 text-orange-500', enabled: true },
