@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PDFDocument } from 'pdf-lib';
 import {
-  Camera, Check, ChevronLeft, ChevronRight, Crop, Images, Loader2,
+  Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2, Plus,
   RefreshCw, RotateCcw, Scan, SlidersHorizontal, SwitchCamera, Trash2, X, Zap,
 } from 'lucide-react';
 import { DEFAULT_SCAN_CORNERS, type ScanCorners, type ScanFilter, type ScanPoint } from '../lib/documentScanner';
@@ -203,6 +203,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const cornerDragRef = useRef<{ index: number; pointerId: number } | null>(null);
 
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('opening');
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [cameraFacing, setCameraFacing] = useState<CameraFacing>('environment');
   const [videoSize, setVideoSize] = useState({ width: 0, height: 0 });
@@ -299,7 +300,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     setFeedback('');
     try {
       const video = videoRef.current;
-      if (!video || video.videoWidth < 2 || video.videoHeight < 2) throw new Error('تصویر دوربین هنوز آماده نیست.');
+      if (!cameraReadyRef.current || !video || video.videoWidth < 2 || video.videoHeight < 2) throw new Error('تصویر دوربین هنوز آماده نیست.');
       // Keep a full-resolution JPEG for review/manual re-cropping. The worker input
       // is independently downscaled to the 2200px processing limit for mobile safety.
       const sourceCanvas = document.createElement('canvas');
@@ -374,6 +375,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     setCameraStatus('opening');
     setCameraError('');
     cameraReadyRef.current = false;
+    setCameraReady(false);
     setFeedback('');
 
     const worker = new Worker(new URL('../lib/documentScanner.worker.ts', import.meta.url), {
@@ -426,6 +428,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
         await video.play();
         if (cancelled) return;
         cameraReadyRef.current = true;
+        setCameraReady(true);
         setVideoSize({ width: video.videoWidth, height: video.videoHeight });
       } catch (reason) {
         if (cancelled) return;
@@ -500,6 +503,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       cancelled = true;
       window.cancelAnimationFrame(animationFrame);
       cameraReadyRef.current = false;
+      setCameraReady(false);
       localStream?.getTracks().forEach((track) => track.stop());
       if (streamRef.current === localStream) streamRef.current = null;
       worker.terminate();
@@ -738,7 +742,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (bytes.byteLength > MAX_PDF_BYTES) {
         throw new Error('حجم PDF از سقف ۲۰ مگابایت آرشیو تلگرام بیشتر است؛ صفحات را در چند فایل جداگانه بسازید.');
       }
-      const file = new File([bytes], 'PDF-Studio-Scan-' + new Date().toISOString().replace(/[:.]/g, '-') + '.pdf', {
+      const pdfBuffer = new ArrayBuffer(bytes.byteLength);
+      new Uint8Array(pdfBuffer).set(bytes);
+      const file = new File([pdfBuffer], 'PDF-Studio-Scan-' + new Date().toISOString().replace(/[:.]/g, '-') + '.pdf', {
         type: 'application/pdf', lastModified: Date.now(),
       });
       await onComplete(file);
@@ -889,7 +895,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
               }
             }}><Crop size={19}/></button>
             <button type="button" className="tool" aria-label="فیلتر تصویر" onClick={() => { setPagePanelOpen(false); setFilterPanelOpen((value) => !value); }}><SlidersHorizontal size={19}/></button>
-            <button type="button" className="tool" aria-label="صفحات اسکن‌شده" onClick={() => { setFilterPanelOpen(false); setPagePanelOpen((value) => !value); }}><Images size={19}/></button>
+            <button type="button" className="tool" aria-label="صفحات اسکن‌شده" onClick={() => { setFilterPanelOpen(false); setPagePanelOpen((value) => !value); }}><ImageIcon size={19}/></button>
             <button type="button" className="tool" aria-label="پایان و ساخت PDF" disabled={!pages.length || saving} onClick={() => void finishScan()}><Check size={21}/></button>
           </div>
 

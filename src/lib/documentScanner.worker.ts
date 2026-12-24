@@ -240,7 +240,7 @@ function applyFilter(cv: CvApi, source: any, filter: string) {
   }
 }
 
-function process(cv: CvApi, image: ImageData, corners: Quad, filter: string) {
+function processScanImage(cv: CvApi, image: ImageData, corners: Quad, filter: string) {
   const owned: any[] = [];
   const keep = <T>(value: T): T => { owned.push(value); return value; };
   try {
@@ -286,7 +286,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       return;
     }
     if (!request.corners) throw new Error('چهار گوشه سند برای اصلاح تصویر ارسال نشده است.');
-    const result = process(cv, image, request.corners, request.filter || 'color');
+    const result = processScanImage(cv, image, request.corners, request.filter || 'color');
     workerScope.postMessage({
       id: request.id, type: 'processed',
       width: result.width, height: result.height, pixels: result.pixels.buffer,
