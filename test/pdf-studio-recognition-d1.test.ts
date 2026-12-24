@@ -59,6 +59,13 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(apiSource).toContain('FROM declaration_field_evidence WHERE organization_id=?');
   });
 
+  it('loads Tesseract worker, WASM and Persian language data from the same-origin OCR assets', () => {
+    expect(pageSource).toContain("import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker'");
+    expect(pageSource).toContain('createPdfOcrWorker(');
+    expect(pageSource).not.toContain("createWorker('fas+eng')");
+    expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)');
+  });
+
   it('loads the PDF.js module worker from the same origin to avoid mobile-domain CORS failures', () => {
     expect(pageSource).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
     expect(pageSource).not.toContain("pdfJsWorkerUrl.hostname = 'darbandicommercial.ir'");
