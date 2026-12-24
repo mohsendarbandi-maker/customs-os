@@ -1,15 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, Check, ChevronLeft, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
+  ArrowDown, ArrowUp, Camera, Check, ChevronLeft, FileDown, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Save, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { createAppFileTransfer, consumeAppFileTransferWithContext } from '../lib/appFileTransfer';
 import { PDFDocument, degrees } from 'pdf-lib';
-import { createWorker } from 'tesseract.js';
+import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { downloadTelegramArchivedFile } from '../lib/fileManager';
-import { PDF_STUDIO_PRESETS, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from '../lib/pdfStudioUtils';
+import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
+import {
+  createCloudflareFileManagerUploadIdempotencyKey,
+  getCloudflareFileManagerArchiveStatus,
+  listCloudflareFileManagerFolders,
+  uploadCloudflareFileManagerFile,
+  type CloudflareFileManagerFolder,
+} from '../lib/cloudflareFileManager';
+import { PDF_STUDIO_PRESETS, formatPdfTextExport, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from '../lib/pdfStudioUtils';
 import {
   buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, estimateJpegBytesFromSamples,
   recognizeDocumentPage, anonymizeDocumentPageFeatures, type DocumentPageFeatures, type RecognitionSample, type RecognitionFieldMapping,
@@ -111,6 +119,18 @@ type FileManagerFolder = { id: string; parent_id: string | null; display_name: s
 type SourcePdfEntry = { file: File; document?: PDFDocument };
 const PAGE_PREVIEW_WINDOW_SIZE = 24;
 const DEFAULT_PDF_PAGE_AREA = 595 * 842;
+const PDF_STUDIO_TOOLKIT_STORAGE_KEY = 'customs-os-pdf-studio-toolkit:v1';
+const PDF_OCR_PROGRESS_LABELS: Record<string, string> = {
+  'loading tesseract core': 'بارگذاری هسته OCR',
+  'initializing tesseract': 'راه‌اندازی موتور OCR',
+  'loading language traineddata': 'بارگذاری زبان فارسی و انگلیسی',
+  'initializing api': 'آماده‌سازی تشخیص متن',
+  'recognizing text': 'خواندن متن اسکن',
+};
+const formatPdfOcrProgress = (phase: string, progress: number) => {
+  const label = PDF_OCR_PROGRESS_LABELS[phase] || 'آماده‌سازی OCR';
+  return label + (progress > 0 ? ' · ' + Math.round(progress * 100) + '٪' : '…');
+};
 const EMPTY_PAGE_FEATURES: DocumentPageFeatures = { tokens: [], anchors: [], numericShapes: [], textLength: 0 };
 const PROTECTED_PDF_FEATURES_PATTERN = /\/ByteRange\s*\[|\/Type\s*\/Sig\b|\/FT\s*\/Sig\b|\/AcroForm\b|\/XFA\b|\/EmbeddedFiles\b|\/Filespec\b|\/Outlines\b|\/StructTreeRoot\b|\/OutputIntents\b|\/AF\s*\[|\/Annots\b|\/PageLabels\b|\/OCProperties\b|\/OpenAction\b|\/JavaScript\b|\/Perms\b|\/Collection\b|\/Threads\b/i;
 const containsProtectedPdfFeatures = async (file: File): Promise<boolean> => {
@@ -153,6 +173,7 @@ export const PdfStudioPage: React.FC = () => {
   const handledTransferIds = useRef(new Set<string>());
   const organizationId = profile?.organization_id || '';
   const inputRef = useRef<HTMLInputElement>(null);
+  const scannerInputRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const sampleInputRef = useRef<HTMLInputElement>(null);
   const sourcePdfs = useRef(new Map<string, SourcePdfEntry>());
@@ -180,6 +201,14 @@ export const PdfStudioPage: React.FC = () => {
   const [outputTools, setOutputTools] = useState<OutputTools>({
     merge: false, split: false, compression: false, stamp: false,
   });
+  const [pdfToolkitEnabled, setPdfToolkitEnabled] = useState(false);
+  const [saveFolderOpen, setSaveFolderOpen] = useState(false);
+  const [saveFolderLoading, setSaveFolderLoading] = useState(false);
+  const [saveFolderSaving, setSaveFolderSaving] = useState(false);
+  const [saveFolders, setSaveFolders] = useState<CloudflareFileManagerFolder[]>([]);
+  const [saveFolderId, setSaveFolderId] = useState('');
+  const [saveOutputIds, setSaveOutputIds] = useState<string[]>([]);
+  const [saveFolderProgress, setSaveFolderProgress] = useState('');
   const [compressionStorageReady, setCompressionStorageReady] = useState(false);
   const [recognitionSamples, setRecognitionSamples] = useState<RecognitionSample[]>([]);
   const [recognitionLoading, setRecognitionLoading] = useState(false);
@@ -215,7 +244,33 @@ export const PdfStudioPage: React.FC = () => {
   const [selectedFileManagerIds, setSelectedFileManagerIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
+    if (String(profile?.role || '') !== 'owner') {
+      setPdfToolkitEnabled(false);
+      return;
+    }
+    let enabled = searchParams.get('pdfToolkit') === '1';
+    try {
+      enabled = enabled || localStorage.getItem(PDF_STUDIO_TOOLKIT_STORAGE_KEY) === '1';
+    } catch {
+      // A blocked local-storage API keeps the extended toolkit disabled by default.
+    }
+    setPdfToolkitEnabled(enabled);
+  }, [profile?.role, searchParams]);
+
+  const togglePdfToolkit = () => {
+    const next = !pdfToolkitEnabled;
+    setPdfToolkitEnabled(next);
+    try {
+      localStorage.setItem(PDF_STUDIO_TOOLKIT_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      setError('ذخیره تنظیم آزمایشی در این مرورگر مسدود است؛ ابزار فقط تا زمان باز بودن همین صفحه فعال می‌ماند.');
+    }
+  };
+
+  useEffect(() => {
     let cancelled = false;
+    let timedOut = false;
+    let timeoutId = 0;
     let objectUrl = '';
     setSamplePreviewUrl('');
     setSampleSelection(null);
@@ -229,31 +284,65 @@ export const PdfStudioPage: React.FC = () => {
           if (!cancelled) setSamplePreviewUrl(objectUrl);
           return;
         }
-        const bytes = await sampleFile.arrayBuffer();
-        const pdf = await getDocument({ data: new Uint8Array(bytes) }).promise;
+
+        // Use the range-backed PDF.js loader instead of materializing the full sample
+        // in memory. Large PDFs remain previewable on iPhone/iPad.
+        const loading = loadPdfDocumentFromFile(sampleFile, { preview: true });
+        void loading.then((latePdf) => {
+          if (cancelled || timedOut) void latePdf.destroy().catch(() => undefined);
+        }).catch(() => undefined);
+        const previewTimeout = new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            timedOut = true;
+            reject(new Error('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید؛ فایل را کوچک‌تر یا دوباره انتخاب کنید.'));
+          }, 45_000);
+        });
+        const pdf = await Promise.race([loading, previewTimeout]);
         try {
           if (pageNumber > pdf.numPages) throw new Error('شماره صفحه از تعداد صفحات نمونه بیشتر است.');
           const page = await pdf.getPage(pageNumber);
-          const base = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: Math.min(1.6, 1200 / Math.max(base.width, base.height)) });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.ceil(viewport.width));
-          canvas.height = Math.max(1, Math.ceil(viewport.height));
-          const context = canvas.getContext('2d', { alpha: false });
-          if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
-          context.fillStyle = '#fff';
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: context, viewport }).promise;
-          const url = canvas.toDataURL('image/jpeg', 0.78);
-          canvas.width = 1;
-          canvas.height = 1;
-          if (!cancelled) setSamplePreviewUrl(url);
-        } finally { await pdf.destroy(); }
+          try {
+            const base = page.getViewport({ scale: 1 });
+            const viewport = page.getViewport({ scale: Math.min(1.6, 1200 / Math.max(base.width, base.height)) });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.ceil(viewport.width));
+            canvas.height = Math.max(1, Math.ceil(viewport.height));
+            try {
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) throw new Error('پیش‌نمایش صفحه آماده نشد.');
+              context.fillStyle = '#fff';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              const renderTask = page.render({ canvasContext: context, viewport });
+              try {
+                await Promise.race([renderTask.promise, previewTimeout]);
+              } catch (renderError) {
+                renderTask.cancel();
+                throw renderError;
+              }
+              const url = canvas.toDataURL('image/jpeg', 0.78);
+              if (!cancelled) setSamplePreviewUrl(url);
+            } finally {
+              canvas.width = 1;
+              canvas.height = 1;
+            }
+          } finally {
+            page.cleanup();
+          }
+        } finally {
+          await pdf.destroy();
+        }
       } catch (previewError) {
         if (!cancelled) setError(previewError instanceof Error ? previewError.message : 'پیش‌نمایش صفحه نمونه ناموفق بود.');
-      } finally { if (!cancelled) setSamplePreviewLoading(false); }
+      } finally {
+        if (timeoutId) window.clearTimeout(timeoutId);
+        if (!cancelled) setSamplePreviewLoading(false);
+      }
     })();
-    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    return () => {
+      cancelled = true;
+      if (timeoutId) window.clearTimeout(timeoutId);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [sampleFile, sampleMapPage]);
 
   const selectedPages = useMemo(() => pages.filter((page) => page.selected), [pages]);
@@ -454,7 +543,8 @@ export const PdfStudioPage: React.FC = () => {
 
   const transferReadyOutput = async (output: ReadyOutput, target: 'chat' | 'file-manager') => {
     try {
-      const file = new File([output.blob], output.name, { type: 'application/pdf', lastModified: Date.now() });
+      const outputType = output.blob.type || (output.name.toLowerCase().endsWith('.txt') ? 'text/plain;charset=utf-8' : 'application/pdf');
+      const file = new File([output.blob], output.name, { type: outputType, lastModified: Date.now() });
       const transferId = await createAppFileTransfer([file], target);
       navigate(target === 'chat'
         ? '/chat?fileTransfer=' + encodeURIComponent(transferId)
@@ -463,6 +553,25 @@ export const PdfStudioPage: React.FC = () => {
       setError(reason instanceof Error ? reason.message : 'انتقال خروجی ناموفق بود.');
     }
   };
+  const saveFolderOptions = useMemo(() => {
+    const eligible = saveFolders.filter((folder) => Boolean(folder.shipment_id) ||
+      (Boolean(folder.client_id) && ['client', 'custom'].includes(folder.folder_type)));
+    const byId = new Map(saveFolders.map((folder) => [folder.id, folder]));
+    return eligible.map((folder) => {
+      const segments = [folder.display_name];
+      let parentId = folder.parent_id;
+      let hops = 0;
+      while (parentId && hops < 30) {
+        const parent = byId.get(parentId);
+        if (!parent) break;
+        segments.unshift(parent.display_name);
+        parentId = parent.parent_id;
+        hops += 1;
+      }
+      return { id: folder.id, label: folder.relative_path || segments.join(' / ') };
+    }).sort((left, right) => left.label.localeCompare(right.label, 'fa'));
+  }, [saveFolders]);
+
   const currentFileManagerFolder = useMemo(
     () => fileManagerFolders.find((folder) => folder.id === fileManagerCurrentFolderId) || null,
     [fileManagerFolders, fileManagerCurrentFolderId],
@@ -530,7 +639,19 @@ export const PdfStudioPage: React.FC = () => {
     }
     setRecognitionLoading(true);
     try {
-      const response = await fetch('/api/pdf-recognition/samples', { credentials: 'same-origin', cache: 'no-store' });
+      const requestController = new AbortController();
+      const requestTimeout = window.setTimeout(() => requestController.abort(), 30_000);
+      let response: Response;
+      try {
+        response = await fetch('/api/pdf-recognition/samples', {
+          credentials: 'same-origin', cache: 'no-store', signal: requestController.signal,
+        });
+      } catch (requestError) {
+        if (requestController.signal.aborted) throw new Error('دریافت الگوهای تشخیص بیش از ۳۰ ثانیه طول کشید؛ اتصال را بررسی کنید.');
+        throw requestError;
+      } finally {
+        window.clearTimeout(requestTimeout);
+      }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'دریافت الگوهای تشخیص ناموفق بود.');
       setRecognitionSamples((payload.samples || []) as RecognitionSample[]);
@@ -1177,6 +1298,190 @@ export const PdfStudioPage: React.FC = () => {
       setBusy(false);
     }
   };
+  const extractPdfText = async (withOcr: boolean) => {
+    const extractionPages = selectedPages.length ? selectedPages : pages;
+    if (!extractionPages.length) return setError('ابتدا فایل PDF یا اسکن را اضافه کنید.');
+    setBusy(true);
+    setError('');
+    setRecognitionProgress(withOcr ? 'آماده‌سازی استخراج متن و OCR…' : 'آماده‌سازی استخراج متن PDF…');
+    const previewDocuments = new Map<string, any>();
+    const extractedPages: Array<{ fileName: string; pageNumber: number; text: string }> = [];
+    let worker: PdfOcrWorker | null = null;
+    try {
+      for (let index = 0; index < extractionPages.length; index += 1) {
+        const item = extractionPages[index];
+        const documentMeta = documents.find((document) => document.id === item.documentId);
+        const source = sourcePdfs.current.get(item.documentId);
+        if (!documentMeta || !source) continue;
+        let preview = previewDocuments.get(item.documentId);
+        if (!preview) {
+          preview = await loadPdfDocumentFromFile(source.file);
+          previewDocuments.set(item.documentId, preview);
+        }
+        setRecognitionProgress('استخراج متن صفحه ' + (index + 1) + ' از ' + extractionPages.length + '…');
+        const sourcePage = await preview.getPage(item.pageIndex + 1);
+        let pageText = '';
+        try {
+          const textContent = await sourcePage.getTextContent();
+          pageText = (textContent.items as any[])
+            .map((entry: any) => {
+              const value = typeof entry.str === 'string' ? entry.str : '';
+              return value + (entry.hasEOL ? '\n' : ' ');
+            })
+            .join('')
+            .replace(/[ \t]+\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .replace(/[ \t]{2,}/g, ' ')
+            .trim();
+
+          if (withOcr && pageText.length < 5) {
+            if (!worker) {
+              setRecognitionProgress('راه‌اندازی OCR محلی فارسی و انگلیسی…');
+              worker = await createPdfOcrWorker((phase, progress) => {
+                setRecognitionProgress(formatPdfOcrProgress(phase, progress));
+              });
+            }
+            setRecognitionProgress('خواندن اسکن صفحه ' + (index + 1) + ' از ' + extractionPages.length + ' با OCR…');
+            const baseViewport = sourcePage.getViewport({ scale: 1 });
+            const scale = Math.min(2.2, 1700 / Math.max(baseViewport.width, baseViewport.height));
+            const viewport = sourcePage.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.ceil(viewport.width));
+            canvas.height = Math.max(1, Math.ceil(viewport.height));
+            try {
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) throw new Error('آماده‌سازی تصویر برای OCR ناموفق بود.');
+              context.fillStyle = '#fff';
+              context.fillRect(0, 0, canvas.width, canvas.height);
+              await sourcePage.render({ canvasContext: context, viewport }).promise;
+              const result = await worker.recognize(canvas);
+              pageText = String((result.data as any)?.text || '').trim();
+            } finally {
+              canvas.width = 1;
+              canvas.height = 1;
+            }
+          }
+        } finally {
+          sourcePage.cleanup();
+        }
+        extractedPages.push({ fileName: documentMeta.file.name, pageNumber: item.pageIndex + 1, text: pageText });
+        if (index % 2 === 0) await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      }
+
+      if (!extractedPages.some((page) => page.text.trim())) {
+        throw new Error(withOcr
+          ? 'از صفحات انتخاب‌شده متنی استخراج نشد؛ کیفیت تصویر یا زبان سند را بررسی کنید.'
+          : 'لایه متنی قابل انتخاب پیدا نشد. برای اسناد اسکن‌شده، گزینه «استخراج TXT همراه OCR» را اجرا کنید.');
+      }
+      const text = formatPdfTextExport(extractedPages);
+      const sourceNames = [...new Set(extractedPages.map((page) => page.fileName))];
+      const baseName = sourceNames.length === 1
+        ? sourceNames[0].replace(/\.[^.]+$/, '')
+        : (packageName.trim() || 'PDF-Export');
+      queueOutputs([{
+        blob: new Blob([text], { type: 'text/plain;charset=utf-8' }),
+        name: safeName(baseName) + '-text.txt',
+        description: withOcr ? 'متن PDF همراه OCR فارسی و انگلیسی برای صفحات اسکن‌شده' : 'استخراج لایه متنی PDF بدون OCR',
+      }]);
+      setStatus('فایل TXT از ' + extractedPages.length + ' صفحه آماده شد؛ فایل PDF اصلی تغییر نکرد.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'استخراج متن PDF ناموفق بود.');
+    } finally {
+      if (worker) await worker.terminate().catch(() => undefined);
+      await Promise.all([...previewDocuments.values()].map((preview) => preview.destroy().catch(() => undefined)));
+      setRecognitionProgress('');
+      setBusy(false);
+    }
+  };
+
+  const openSaveFolderPicker = async (outputIds: string[]) => {
+    const targets = readyOutputs.filter((output) => outputIds.includes(output.id));
+    if (!targets.length) return setError('هیچ خروجی آماده‌ای برای ذخیره انتخاب نشده است.');
+    setSaveOutputIds(targets.map((output) => output.id));
+    setSaveFolderProgress('');
+    if (!isCloudflareD1AuthHost()) {
+      try {
+        const files = targets.map((output) => new File([output.blob], output.name, {
+          type: output.blob.type || (output.name.toLowerCase().endsWith('.txt') ? 'text/plain;charset=utf-8' : 'application/pdf'),
+          lastModified: Date.now(),
+        }));
+        const transferId = await createAppFileTransfer(files, 'file-manager');
+        navigate('/file-manager?fileTransfer=' + encodeURIComponent(transferId));
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : 'انتقال خروجی به فایل‌منیجر ناموفق بود.');
+      }
+      return;
+    }
+    setSaveFolderOpen(true);
+    setSaveFolderLoading(true);
+    setError('');
+    try {
+      const archive = await getCloudflareFileManagerArchiveStatus();
+      if (!archive.configured) throw new Error('آرشیو تلگرام برای فایل‌منیجر فعال نیست؛ ابتدا اتصال آرشیو فایل را در تنظیمات بررسی کنید.');
+      const result = await listCloudflareFileManagerFolders();
+      const eligible = result.folders.filter((folder) => Boolean(folder.shipment_id) ||
+        (Boolean(folder.client_id) && ['client', 'custom'].includes(folder.folder_type)));
+      if (!eligible.length) throw new Error('پوشه قابل ذخیره‌سازی در فایل‌منیجر پیدا نشد.');
+      setSaveFolders(result.folders);
+      setSaveFolderId((current) => eligible.some((folder) => folder.id === current) ? current : eligible[0].id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'دریافت پوشه‌های فایل‌منیجر ناموفق بود.');
+      setSaveFolderOpen(false);
+    } finally {
+      setSaveFolderLoading(false);
+    }
+  };
+
+  const saveOutputsToSelectedFolder = async () => {
+    const folder = saveFolders.find((item) => item.id === saveFolderId);
+    const targets = readyOutputs.filter((output) => saveOutputIds.includes(output.id));
+    if (!folder) return setError('پوشه مقصد را انتخاب کنید.');
+    if (!targets.length) return setError('خروجی‌های انتخاب‌شده دیگر در فهرست موجود نیستند.');
+    setSaveFolderSaving(true);
+    setSaveFolderProgress('در حال بررسی مقصد آرشیو تلگرام…');
+    setError('');
+    let saved = 0;
+    try {
+      const archive = await getCloudflareFileManagerArchiveStatus();
+      if (!archive.configured) throw new Error('مقصد آرشیو تلگرام در حال حاضر آماده نیست.');
+      for (const output of targets) {
+        const file = new File([output.blob], output.name, {
+          type: output.blob.type || (output.name.toLowerCase().endsWith('.txt') ? 'text/plain;charset=utf-8' : 'application/pdf'),
+          lastModified: Date.now(),
+        });
+        if (file.size > 20 * 1024 * 1024) {
+          throw new Error('حجم «' + output.name + '» از سقف ۲۰ مگابایت آرشیو فعلی تلگرام بیشتر است؛ فایل برای دانلود محلی آماده می‌ماند.');
+        }
+        setSaveFolderProgress('در حال ذخیره ' + (saved + 1) + ' از ' + targets.length + ': ' + output.name);
+        const documentType = output.name.toLowerCase().endsWith('.txt') ? 'PDF_TEXT_EXPORT' : 'PDF_STUDIO_OUTPUT';
+        const idempotencyKey = await createCloudflareFileManagerUploadIdempotencyKey(file, {
+          folderId: folder.id,
+          documentType,
+          documentName: output.name,
+          tags: ['PDF Studio'],
+          operationSections: [],
+        });
+        await uploadCloudflareFileManagerFile(file, {
+          folderId: folder.id,
+          documentType,
+          documentName: output.name,
+          tags: ['PDF Studio'],
+          operationSections: [],
+          idempotencyKey,
+        });
+        saved += 1;
+      }
+      setSaveFolderOpen(false);
+      setSaveFolderProgress('');
+      setStatus(saved + ' فایل مستقیماً در پوشه «' + (folder.relative_path || folder.display_name) + '» و آرشیو تلگرام ذخیره شد؛ خروجی‌ها و فایل‌های اصلی در PDF Studio باقی ماندند.');
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : 'ذخیره در پوشه فایل‌منیجر ناموفق بود.';
+      setError(saved ? saved + ' فایل ذخیره شد؛ ادامه ارسال متوقف شد: ' + detail : detail);
+    } finally {
+      setSaveFolderSaving(false);
+    }
+  };
+
   const addTextStamp = async () => {
     const text = selectedText.trim();
     if (!text) return setError('متن مهر یا یادداشت را وارد کنید.');
@@ -1409,10 +1714,10 @@ export const PdfStudioPage: React.FC = () => {
     setTrainingProgress('آماده‌سازی نمونه در همین دستگاه…');
     setError('');
     try {
-      const sourceBytes = await sampleFile.arrayBuffer();
       const isImage = /^image\//i.test(sampleFile.type) || /\.(png|jpe?g)$/i.test(sampleFile.name);
-      let pdfBytes: Uint8Array = new Uint8Array(sourceBytes.slice(0));
+      let pdf: any;
       if (isImage) {
+        const sourceBytes = await sampleFile.arrayBuffer();
         const imagePdf = await PDFDocument.create();
         const image = sampleFile.type === 'image/png' || /\.png$/i.test(sampleFile.name)
           ? await imagePdf.embedPng(sourceBytes)
@@ -1422,45 +1727,68 @@ export const PdfStudioPage: React.FC = () => {
         const height = image.height * scale;
         const page = imagePdf.addPage([width, height]);
         page.drawImage(image, { x: 0, y: 0, width, height });
-        pdfBytes = await imagePdf.save();
+        const pdfBytes = await imagePdf.save();
+        pdf = await getDocument({ data: new Uint8Array(pdfBytes) }).promise;
+      } else {
+        // Sample PDFs use the same bounded range transport as the main workspace;
+        // never read a large sample into one contiguous mobile-browser buffer.
+        pdf = await loadPdfDocumentFromFile(sampleFile, { preview: true });
       }
-      const pdf = await getDocument({ data: new Uint8Array(pdfBytes.slice(0)) }).promise;
       const samplePageCount = pdf.numPages;
       const pageFeatures: DocumentPageFeatures[] = [];
-      let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+      let worker: PdfOcrWorker | null = null;
       try {
+        if (samplePageCount > 100) throw new Error('برای آموزش هر نمونه حداکثر ۱۰۰ صفحه مجاز است؛ لطفاً نمونه را کوتاه‌تر کنید.');
         for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
           setTrainingProgress('تحلیل صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
           const page = await pdf.getPage(pageNumber);
-          const unitViewport = page.getViewport({ scale: 1 });
-          const textContent = await page.getTextContent();
-          let features = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
-          if (features.tokens.length < 4) {
-            if (!worker) {
-              setTrainingProgress('بارگذاری موتور OCR فارسی و انگلیسی…');
-              worker = await createWorker('fas+eng');
+          try {
+            const unitViewport = page.getViewport({ scale: 1 });
+            const textContent = await page.getTextContent();
+            let features = buildDocumentPageFeatures(textContent.items as any[], unitViewport.width, unitViewport.height);
+            if (features.tokens.length < 4) {
+              if (!worker) {
+                setTrainingProgress('بارگذاری موتور OCR محلی فارسی و انگلیسی…');
+                worker = await createPdfOcrWorker((phase, progress) => {
+                  const labels: Record<string, string> = {
+                    'loading tesseract core': 'بارگذاری هسته OCR',
+                    'initializing tesseract': 'راه‌اندازی موتور OCR',
+                    'loading language traineddata': 'بارگذاری زبان فارسی و انگلیسی',
+                    'initializing api': 'آماده‌سازی تشخیص متن',
+                    'recognizing text': 'خواندن متن اسکن',
+                  };
+                  const label = labels[phase] || 'آماده‌سازی OCR';
+                  setTrainingProgress(label + (progress > 0 ? ' · ' + Math.round(progress * 100) + '٪' : '…'));
+                });
+              }
+              const viewport = page.getViewport({ scale: Math.min(2.4, 1800 / Math.max(unitViewport.width, unitViewport.height)) });
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.ceil(viewport.width));
+              canvas.height = Math.max(1, Math.ceil(viewport.height));
+              try {
+                const context = canvas.getContext('2d', { alpha: false });
+                if (!context) throw new Error('امکان آماده‌سازی تصویر نمونه برای OCR وجود ندارد.');
+                context.fillStyle = '#fff';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                await page.render({ canvasContext: context, viewport }).promise;
+                setTrainingProgress('خواندن متن صفحه ' + pageNumber + ' از ' + pdf.numPages + '…');
+                const result = await worker.recognize(canvas);
+                const ocrData = result.data as any;
+                const ocrWords = (ocrData.words || []).map((word: any) => ({
+                  text: word.text,
+                  bbox: word.bbox,
+                  confidence: word.confidence,
+                }));
+                features = buildDocumentPageFeaturesFromText(ocrData.text || '', ocrWords, canvas.width, canvas.height);
+              } finally {
+                canvas.width = 1;
+                canvas.height = 1;
+              }
             }
-            const viewport = page.getViewport({ scale: Math.min(2.4, 1800 / Math.max(unitViewport.width, unitViewport.height)) });
-            const canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, Math.ceil(viewport.width));
-            canvas.height = Math.max(1, Math.ceil(viewport.height));
-            const context = canvas.getContext('2d', { alpha: false });
-            if (!context) throw new Error('امکان آماده‌سازی تصویر نمونه برای OCR وجود ندارد.');
-            context.fillStyle = '#fff';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: context, viewport }).promise;
-            const result = await worker.recognize(canvas);
-            const ocrData = result.data as any;
-            const ocrWords = (ocrData.words || []).map((word: any) => ({
-              text: word.text,
-              bbox: word.bbox,
-              confidence: word.confidence,
-            }));
-            features = buildDocumentPageFeaturesFromText(ocrData.text || '', ocrWords, canvas.width, canvas.height);
-            canvas.width = 1;
-            canvas.height = 1;
+            pageFeatures.push(features);
+          } finally {
+            page.cleanup();
           }
-          pageFeatures.push(features);
         }
       } finally {
         await worker?.terminate();
@@ -1469,10 +1797,15 @@ export const PdfStudioPage: React.FC = () => {
       if (sampleFieldMappings.some(mapping => mapping.page_number > samplePageCount)) throw new Error('شماره صفحه یکی از نقشه‌ها از تعداد صفحات نمونه بیشتر است.');
       const maskTerms = sampleMaskTerms.split(/[،,;\\n]/).map(value => value.trim()).filter(Boolean).slice(0, 100);
       const anonymizedPages = pageFeatures.map(features => anonymizeDocumentPageFeatures(features, maskTerms));
-      const response = await fetch('/api/pdf-recognition/samples', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      setTrainingProgress('ارسال الگوی ناشناس به پایگاه اطلاعات…');
+      const requestController = new AbortController();
+      const requestTimeout = window.setTimeout(() => requestController.abort(), 45_000);
+      let response: Response;
+      try {
+        response = await fetch('/api/pdf-recognition/samples', {
+          method: 'POST', credentials: 'same-origin', signal: requestController.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
           documentType: sampleDocumentType, pageCount: samplePageCount,
           sourceMimeType: sampleFile.type || (/\\.png$/i.test(sampleFile.name) ? 'image/png' : /\\.jpe?g$/i.test(sampleFile.name) ? 'image/jpeg' : 'application/pdf'),
           maskingApplied: true, maskingReviewed: sampleMaskingReviewed, maskTerms,
@@ -1480,8 +1813,14 @@ export const PdfStudioPage: React.FC = () => {
           fieldMappings: sampleFieldMappings.map(({ field_key, page_number, x, y, width, height }) => ({
             fieldKey: field_key, pageNumber: page_number, x, y, width, height,
           })),
-        }),
-      });
+          }),
+        });
+      } catch (requestError) {
+        if (requestController.signal.aborted) throw new Error('پاسخ سرور برای ذخیره نمونه دریافت نشد؛ اتصال را بررسی و دوباره تلاش کنید.');
+        throw requestError;
+      } finally {
+        window.clearTimeout(requestTimeout);
+      }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'ذخیره الگوی ناشناس در D1 ناموفق بود.');
       if (payload.duplicate) {
@@ -1517,7 +1856,7 @@ export const PdfStudioPage: React.FC = () => {
     setBusy(true);
     setRecognitionProgress('مقایسه با الگوهای ذخیره‌شده…');
     setError('');
-    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    let worker: PdfOcrWorker | null = null;
     const previewDocuments = new Map<string, any>();
     let matched = 0;
     try {
@@ -1551,8 +1890,10 @@ export const PdfStudioPage: React.FC = () => {
           }
         } else if (withOcr && features.tokens.length < 4 && source) {
           if (!worker) {
-            setRecognitionProgress('راه‌اندازی OCR فارسی/انگلیسی…');
-            worker = await createWorker('fas+eng');
+            setRecognitionProgress('راه‌اندازی OCR محلی فارسی/انگلیسی…');
+            worker = await createPdfOcrWorker((phase, progress) => {
+              setRecognitionProgress(formatPdfOcrProgress(phase, progress));
+            });
           }
           let preview = previewDocuments.get(pageItem.documentId);
           if (!preview) {
@@ -1717,11 +2058,22 @@ export const PdfStudioPage: React.FC = () => {
             <button type="button" onClick={() => void openFileManager()} disabled={busy || !organizationId} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] px-4 text-sm font-bold disabled:opacity-50">
               <Files size={17}/> فراخوانی از فایل‌منیجر
             </button>
+            {String(profile?.role || '') === 'owner' && <button type="button" onClick={togglePdfToolkit} className={'inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-xs font-bold ' + (pdfToolkitEnabled ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500' : 'border-[var(--border)] text-[var(--muted)]')}>
+              <Sparkles size={16}/>{pdfToolkitEnabled ? 'ابزارهای تکمیلی فعال' : 'فعال‌سازی ابزارهای تکمیلی'}
+            </button>}
+            {pdfToolkitEnabled && <button type="button" onClick={() => scannerInputRef.current?.click()} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 text-sm font-bold text-emerald-500 disabled:opacity-50">
+              <Camera size={17}/> اسکن با دوربین موبایل
+            </button>}
             <input ref={inputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg" multiple className="hidden" onChange={(event) => {
               const chosen = Array.from(event.currentTarget.files || []);
               event.currentTarget.value = '';
               void loadFiles(chosen);
             }}/>
+            {pdfToolkitEnabled && <input ref={scannerInputRef} type="file" accept="image/jpeg,image/png" capture="environment" multiple className="hidden" onChange={(event) => {
+              const chosen = Array.from(event.currentTarget.files || []);
+              event.currentTarget.value = '';
+              void loadFiles(chosen);
+            }}/>}
             <span className="text-xs text-[var(--muted)]">{documents.length} فایل · {pages.length} صفحه · {formatSize(totalBytes)}</span>
             <div className="flex-1"/>
             <button type="button" onClick={resetWorkspace} disabled={busy || !documents.length} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-[var(--border)] px-3 text-xs disabled:opacity-40"><Trash2 size={15}/> پاک‌سازی</button>
@@ -1888,6 +2240,23 @@ export const PdfStudioPage: React.FC = () => {
                 </div>
               </section>
 
+              {pdfToolkitEnabled && (
+                <section className="rounded-2xl border border-emerald-500/25 bg-[var(--surface)] p-3 md:p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="rounded-xl bg-emerald-500/10 p-2 text-emerald-500"><FileDown size={20}/></div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-black">استخراج متن PDF و ساخت TXT</h3>
+                      <p className="mt-1 text-xs leading-5 text-[var(--muted)]">متن قابل انتخاب را از همه صفحات استخراج کن؛ در حالت OCR، صفحات اسکن‌شده نیز با زبان فارسی و انگلیسی خوانده می‌شوند. فایل اصلی تغییری نمی‌کند. اگر صفحه‌ای انتخاب شده باشد، فقط همان صفحات استخراج می‌شوند.</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button type="button" onClick={() => void extractPdfText(false)} disabled={busy || !pages.length} className="min-h-11 rounded-xl border border-[var(--border)] px-3 py-2 text-xs font-bold disabled:opacity-40">استخراج متن قابل انتخاب PDF</button>
+                    <button type="button" onClick={() => void extractPdfText(true)} disabled={busy || !pages.length} className="min-h-11 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">استخراج TXT همراه OCR اسکن‌ها</button>
+                  </div>
+                  {recognitionProgress && <p className="mt-2 text-xs text-[var(--muted)]">{recognitionProgress}</p>}
+                </section>
+              )}
+
               {readyOutputs.length > 0 && (
                 <section className="rounded-2xl border border-blue-500/30 bg-[var(--surface)] p-3 md:p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1895,7 +2264,10 @@ export const PdfStudioPage: React.FC = () => {
                       <h2 className="font-black">فایل‌های آماده دانلود</h2>
                       <p className="mt-1 text-[11px] text-[var(--muted)]">فایل‌ها خودکار باز یا دانلود نمی‌شوند. دانلود هر خروجی را جداگانه بزن؛ فایل‌های ورودی و تنظیمات باقی می‌مانند.</p>
                     </div>
-                    <span className="text-xs font-bold text-blue-400">{readyOutputs.length} خروجی</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-blue-400">{readyOutputs.length} خروجی</span>
+                      {pdfToolkitEnabled && <button type="button" onClick={() => void openSaveFolderPicker(readyOutputs.map((item) => item.id))} disabled={saveFolderLoading || saveFolderSaving} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 text-[11px] font-bold text-emerald-500 disabled:opacity-40"><Save size={14}/> ذخیره همه در پوشه دلخواه</button>}
+                    </div>
                   </div>
                   <div className="space-y-2">
                     {readyOutputs.map((output) => (
@@ -1910,6 +2282,9 @@ export const PdfStudioPage: React.FC = () => {
                           <button type="button" onClick={() => downloadReadyOutput(output)} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white">
                             <FileText size={14}/>{output.downloadedAt ? 'دانلود دوباره' : 'دانلود'}
                           </button>
+                          {pdfToolkitEnabled && <button type="button" onClick={() => void openSaveFolderPicker([output.id])} disabled={saveFolderLoading || saveFolderSaving} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-emerald-500/30 px-2.5 text-xs font-bold text-emerald-500 disabled:opacity-40">
+                            <Save size={14}/>ذخیره در پوشه
+                          </button>}
                           <button type="button" onClick={() => void transferReadyOutput(output, 'file-manager')} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 text-xs font-bold">
                             <Folder size={14}/>فایل‌منیجر
                           </button>
@@ -2233,6 +2608,34 @@ export const PdfStudioPage: React.FC = () => {
               <p className="mt-2 text-[11px] leading-5 text-[var(--muted)]">تشخیص متن PDF سریع‌تر است. OCR برای صفحات اسکن‌شده زمان بیشتری می‌گیرد و فقط با زدن دکمه جداگانه اجرا می‌شود تا روی سرعت کار روزمره اثر نگذارد.</p>
             </section>
           </section>
+        )}
+
+        {saveFolderOpen && (
+          <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label="ذخیره خروجی در پوشه فایل‌منیجر">
+            <section className="w-full max-w-xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-black">انتخاب پوشه ذخیره‌سازی</h3>
+                  <p className="mt-1 text-xs text-[var(--muted)]">{saveOutputIds.length} خروجی انتخاب شده · ذخیره در D1 و آرشیو تلگرام</p>
+                </div>
+                <button type="button" onClick={() => setSaveFolderOpen(false)} disabled={saveFolderSaving} className="rounded-lg border border-[var(--border)] p-2 disabled:opacity-40" aria-label="بستن"><X size={16}/></button>
+              </div>
+              {saveFolderLoading ? <p className="py-6 text-center text-sm text-[var(--muted)]">در حال دریافت پوشه‌ها…</p> : (
+                <>
+                  <label className="mt-4 block text-xs font-bold text-[var(--muted)]">پوشه مقصد</label>
+                  <select value={saveFolderId} onChange={(event) => setSaveFolderId(event.target.value)} disabled={saveFolderSaving} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3 text-sm">
+                    {saveFolderOptions.map((folder) => <option key={folder.id} value={folder.id}>{folder.label}</option>)}
+                  </select>
+                  <p className="mt-2 text-[11px] leading-5 text-[var(--muted)]">فایل‌ها با نام خروجی فعلی ذخیره می‌شوند. فایل‌های ورودی و خروجی‌های آماده دانلود حذف یا جایگزین نمی‌شوند. سقف فعلی آرشیو تلگرام برای هر فایل ۲۰ مگابایت است.</p>
+                  {saveFolderProgress && <p className="mt-3 text-xs text-emerald-500">{saveFolderProgress}</p>}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void saveOutputsToSelectedFolder()} disabled={saveFolderSaving || !saveFolderId || !saveFolderOptions.length} className="min-h-11 flex-1 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-40">{saveFolderSaving ? 'در حال ذخیره…' : 'ذخیره در پوشه انتخاب‌شده'}</button>
+                    <button type="button" onClick={() => setSaveFolderOpen(false)} disabled={saveFolderSaving} className="min-h-11 rounded-xl border border-[var(--border)] px-4 text-sm disabled:opacity-40">انصراف</button>
+                  </div>
+                </>
+              )}
+            </section>
+          </div>
         )}
 
         {(status || error) && <div className={'rounded-xl border p-3 text-sm ' + (error ? 'border-red-500/30 bg-red-500/5 text-red-400' : 'border-emerald-500/20 bg-emerald-500/5 text-emerald-500')}>

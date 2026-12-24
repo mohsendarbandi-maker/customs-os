@@ -59,6 +59,23 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(apiSource).toContain('FROM declaration_field_evidence WHERE organization_id=?');
   });
 
+  it('loads Tesseract worker, WASM and Persian language data from the same-origin OCR assets', () => {
+    expect(pageSource).toContain("import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker'");
+    expect(pageSource).toContain('createPdfOcrWorker(');
+    expect(pageSource).not.toContain("createWorker('fas+eng')");
+    expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)');
+  });
+
+  it('range-loads recognition lab PDFs and bounds preview and save waits', () => {
+    expect(pageSource).toContain("loadPdfDocumentFromFile(sampleFile, { preview: true })");
+    expect(pageSource).toContain('آماده‌سازی پیش‌نمایش بیش از ۴۵ ثانیه طول کشید');
+    expect(pageSource).toContain('Promise.race([renderTask.promise, previewTimeout])');
+    expect(pageSource).toContain('renderTask.cancel()');
+    expect(pageSource).toContain('samplePageCount > 100');
+    expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 45_000)');
+    expect(pageSource).toContain('requestTimeout = window.setTimeout(() => requestController.abort(), 30_000)');
+  });
+
   it('loads the PDF.js module worker from the same origin to avoid mobile-domain CORS failures', () => {
     expect(pageSource).toContain('GlobalWorkerOptions.workerSrc = new URL(pdfJsWorkerAssetUrl, window.location.origin).toString()');
     expect(pageSource).not.toContain("pdfJsWorkerUrl.hostname = 'darbandicommercial.ir'");
@@ -70,4 +87,10 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(apiSource).toContain('SET deleted_at=?, updated_at=?');
     expect(apiSource).not.toContain('DELETE FROM pdf_document_recognition_samples');
   });
+  it('keeps all three PDF Studio OCR flows on the local worker and reports initialization progress', () => {
+    expect(pageSource.split('createPdfOcrWorker(').length - 1).toBe(3);
+    expect(pageSource).toContain('PDF_OCR_PROGRESS_LABELS');
+    expect(pageSource).not.toContain("createWorker('fas+eng')");
+  });
+
 });

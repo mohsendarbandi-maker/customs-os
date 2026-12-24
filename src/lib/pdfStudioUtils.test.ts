@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from './pdfStudioUtils';
+import { formatPdfTextExport, pageExpressionForMatches, parsePageSelection, suggestDocumentLabel } from './pdfStudioUtils';
 
 describe('PDF Studio page selection', () => {
   it('supports ranges and explicit page lists in one field', () => {
@@ -28,4 +28,16 @@ describe('PDF Studio page selection', () => {
       { label: 'مانیفست الکترونیک' },
     ], [/قبض انبار/])).toBe('2');
   });
+  it('exports extracted text as UTF-8 text with source and page boundaries', () => {
+    const output = formatPdfTextExport([
+      { fileName: 'بارنامه.pdf', pageNumber: 1, text: 'شماره بارنامه ۱۲۳۴' },
+      { fileName: 'قبض انبار.pdf', pageNumber: 2, text: 'سطر اول\\nسطر دوم' },
+    ]);
+    expect(output.charCodeAt(0)).toBe(0xfeff);
+    expect(output).toContain('بارنامه.pdf — صفحه 1');
+    expect(output).toContain('شماره بارنامه ۱۲۳۴');
+    expect(output).toContain('قبض انبار.pdf — صفحه 2');
+    expect(output).toContain('سطر اول\\nسطر دوم');
+  });
+
 });
