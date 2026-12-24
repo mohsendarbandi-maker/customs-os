@@ -340,6 +340,9 @@ const css = `
 .pdf-doc-scanner .viewer-adjustments{max-height:30dvh;overflow:auto;border:1px solid #ffffff20;border-radius:14px;background:#111923;padding:10px;}
 .pdf-doc-scanner .viewer-slider{display:grid;grid-template-columns:78px 1fr 34px;align-items:center;gap:8px;margin:6px 0;font-size:11px;}
 .pdf-doc-scanner .viewer-slider input{width:100%;accent-color:#34d399;}
+.pdf-doc-scanner .viewer-adjust-actions{position:sticky;bottom:-10px;z-index:2;display:flex;justify-content:flex-end;gap:8px;margin:10px -10px -10px;padding:10px;background:#111923;border-top:1px solid #ffffff18;}
+.pdf-doc-scanner .viewer-adjust-actions button{min-height:40px;border:1px solid #ffffff28;border-radius:10px;background:#ffffff0d;color:#fff;padding:7px 14px;font:inherit;font-size:12px;font-weight:800;}
+.pdf-doc-scanner .viewer-adjust-actions button.primary{background:#087be8;border-color:#087be8;color:#fff;}
 .pdf-doc-scanner .fullscreen-help{position:absolute;z-index:15;top:calc(58px + env(safe-area-inset-top));left:12px;right:12px;border:1px solid #ffffff28;border-radius:16px;background:#0b111bf5;padding:14px;box-shadow:0 12px 40px #000b;font-size:12px;line-height:2;}
 
 .pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:430px){.pdf-doc-scanner .bar.top{padding-left:5px;padding-right:5px}.pdf-doc-scanner .bar.top .tool{width:36px;height:36px;min-width:36px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top .tool{width:33px;height:33px;min-width:33px}}
@@ -1476,7 +1479,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
                         <span className="text-left tabular-nums">{viewerAdjustments[key]}</span>
                       </label>
                     ))}
-                    <div className="mt-2 flex justify-end gap-2">
+                    <div className="viewer-adjust-actions">
                       <button type="button" onClick={() => setViewerEditorOpen(false)}>انصراف</button>
                       <button type="button" className="primary" aria-label="اعمال تغییرات رنگ" disabled={processing}
                         onClick={() => void applyViewerAdjustments()}>{processing ? 'در حال پردازش…' : 'اعمال تغییرات رنگ'}</button>
