@@ -61,7 +61,7 @@ describe('PDF Studio recognition sample D1 integration', () => {
 
   it('uses the self-hosted same-origin Tesseract worker for every PDF Studio OCR flow', () => {
     expect(pageSource).toContain("import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker'");
-    expect(pageSource.match(/createPdfOcrWorker\\(/g)?.length).toBe(3);
+    expect(pageSource.split('createPdfOcrWorker(').length - 1).toBe(3);
     expect(pageSource).not.toContain("createWorker('fas+eng')");
     expect(pageSource).toContain('PDF_OCR_PROGRESS_LABELS');
   });
