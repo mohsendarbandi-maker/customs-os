@@ -4,6 +4,7 @@ import { PDFDocument } from 'pdf-lib';
 import {
   Camera, Check, ChevronLeft, ChevronRight, Crop, Image as ImageIcon, Loader2,
   RefreshCw, RotateCcw, Scan, Send, SlidersHorizontal, Sparkles, SwitchCamera, Trash2, Undo2, Wand2, X, Zap,
+  ZoomIn, ZoomOut, Info, Palette,
 } from 'lucide-react';
 import { DEFAULT_SCAN_CORNERS, type ScanCorners, type ScanFilter, type ScanPoint } from '../lib/documentScanner';
 import { getCoverCrop, INITIAL_AUTO_CAPTURE_STATE, mapCropQuadToSource, step as stepAutoCapture, type AutoCaptureState, type CoverCrop } from '../lib/scannerState';
@@ -38,6 +39,8 @@ type ScanPage = {
   sourceUrl: string;
   outputBlob: Blob;
   outputUrl: string;
+  baseOutputBlob: Blob;
+  adjustments: ImageAdjustments;
   sourceWidth: number;
   sourceHeight: number;
   outputWidth: number;
@@ -47,6 +50,8 @@ type ScanPage = {
 };
 type AiRegion = { x: number; y: number; width: number; height: number };
 type AiProvider = 'default' | 'cloudflare' | 'grok' | 'openai' | 'gemini';
+type ImageAdjustments = { brightness: number; contrast: number; saturation: number };
+const DEFAULT_IMAGE_ADJUSTMENTS: ImageAdjustments = { brightness: 100, contrast: 100, saturation: 100 };
 type TorchTrack = Omit<MediaStreamTrack, 'getCapabilities'> & {
   getCapabilities?: () => MediaTrackCapabilities & { torch?: boolean };
 };
@@ -208,6 +213,33 @@ async function blobToImageData(blob: Blob): Promise<{ image: ImageData; width: n
   return result;
 }
 
+async function adjustImageBlob(blob: Blob, settings: ImageAdjustments): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob);
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(2, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(2, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d', { willReadFrequently: true, alpha: false });
+  if (!context) { bitmap.close(); throw new Error('ویرایش رنگ تصویر در این مرورگر پشتیبانی نمی‌شود.'); }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const image = context.getImageData(0, 0, canvas.width, canvas.height);
+  const data = image.data;
+  const contrast = settings.contrast / 100;
+  const saturation = settings.saturation / 100;
+  const brightness = (settings.brightness - 100) * 1.55;
+  for (let index = 0; index < data.length; index += 4) {
+    const luminance = data[index] * 0.299 + data[index + 1] * 0.587 + data[index + 2] * 0.114;
+    for (let channel = 0; channel < 3; channel += 1) {
+      const saturated = luminance + (data[index + channel] - luminance) * saturation;
+      data[index + channel] = clamp(Math.round((saturated - 128) * contrast + 128 + brightness), 0, 255);
+    }
+  }
+  context.putImageData(image, 0, 0);
+  try { return await canvasBlob(canvas, 0.94); }
+  finally { canvas.width = 1; canvas.height = 1; }
+}
+
 async function rotateJpeg(blob: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
@@ -264,14 +296,14 @@ async function makePdf(pages: ScanPage[], maximumEdge = MAX_EDGE, quality = 0.85
 }
 
 const css = `
-.pdf-doc-scanner{position:fixed;inset:0;width:100vw;height:100dvh;min-height:100svh;z-index:2147483000;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;color:#fff;direction:rtl;font-family:inherit}
+.pdf-doc-scanner{position:fixed;inset:0;width:100vw;height:100dvh;min-height:100svh;z-index:2147483000;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:pan-x pan-y pinch-zoom;color:#fff;direction:rtl;font-family:inherit}
 .pdf-doc-scanner .bar{position:absolute;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:8px 6px;gap:1px;z-index:4;pointer-events:none}
 .pdf-doc-scanner .bar>*{pointer-events:auto}
 .pdf-doc-scanner .top{top:0;padding-top:calc(8px + env(safe-area-inset-top));background:linear-gradient(#0009,transparent)}
 .pdf-doc-scanner .bottom{bottom:0;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#000b)}
 .pdf-doc-scanner .tool{width:42px;height:42px;min-width:42px;border:0;border-radius:50%;background:#0009;color:#fff;display:grid;place-items:center;backdrop-filter:blur(8px)}
 .pdf-doc-scanner .tool:disabled{opacity:.35}
-.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;z-index:0}
+.pdf-doc-scanner .stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;z-index:0;touch-action:none}
 .pdf-doc-scanner .stage-frame{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;overflow:hidden;background:#050505}
 .pdf-doc-scanner video,.pdf-doc-scanner canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pdf-doc-scanner canvas.overlay{touch-action:none}
@@ -294,6 +326,20 @@ const css = `
 .pdf-doc-scanner .ai-edit-frame{position:relative;max-width:calc(100vw - 24px);max-height:calc(100dvh - 170px);overflow:hidden;touch-action:none;background:#111;border:1px solid #ffffff30;border-radius:4px}
 .pdf-doc-scanner .ai-edit-frame img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .pdf-doc-scanner .ai-region-box{position:absolute;border:2px solid #44e58f;background:#44e58f24;box-shadow:0 0 0 9999px #0006;pointer-events:none}
+
+.pdf-doc-scanner .image-viewer{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;background:#080b10;padding:calc(6px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));}
+.pdf-doc-scanner .viewer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;flex-shrink:0;}
+.pdf-doc-scanner .viewer-head button,.pdf-doc-scanner .viewer-zoom button,.pdf-doc-scanner .viewer-actions button{min-height:38px;min-width:40px;border:1px solid #ffffff20;border-radius:11px;background:#ffffff0d;color:#fff;padding:6px 10px;font:inherit;font-size:11px;font-weight:700;}
+.pdf-doc-scanner .viewer-image-stage{min-height:0;flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;margin:8px 0;touch-action:pan-x pan-y pinch-zoom;background:#111720;border:1px solid #ffffff18;border-radius:14px;}
+.pdf-doc-scanner .viewer-image-wrap{flex:0 0 auto;display:grid;place-items:center;transition:width .15s ease,height .15s ease;}
+.pdf-doc-scanner .viewer-image-wrap img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;}
+.pdf-doc-scanner .viewer-bottom{flex-shrink:0;display:flex;flex-direction:column;gap:8px;}
+.pdf-doc-scanner .viewer-zoom,.pdf-doc-scanner .viewer-actions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px;}
+.pdf-doc-scanner .viewer-actions button.primary{background:#087be8;border-color:#087be8;}
+.pdf-doc-scanner .viewer-adjustments{max-height:30dvh;overflow:auto;border:1px solid #ffffff20;border-radius:14px;background:#111923;padding:10px;}
+.pdf-doc-scanner .viewer-slider{display:grid;grid-template-columns:78px 1fr 34px;align-items:center;gap:8px;margin:6px 0;font-size:11px;}
+.pdf-doc-scanner .viewer-slider input{width:100%;accent-color:#34d399;}
+.pdf-doc-scanner .fullscreen-help{position:absolute;z-index:15;top:calc(58px + env(safe-area-inset-top));left:12px;right:12px;border:1px solid #ffffff28;border-radius:16px;background:#0b111bf5;padding:14px;box-shadow:0 12px 40px #000b;font-size:12px;line-height:2;}
 
 .pdf-doc-scanner button:focus-visible{outline:2px solid #80caff;outline-offset:3px}\n@media(max-width:430px){.pdf-doc-scanner .bar.top{padding-left:5px;padding-right:5px}.pdf-doc-scanner .bar.top .tool{width:36px;height:36px;min-width:36px}}\n@media(max-width:360px){.pdf-doc-scanner .bar.top .tool{width:33px;height:33px;min-width:33px}}
 `;
@@ -358,7 +404,12 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const [aiAnswer, setAiAnswer] = useState('');
   const [aiProvider, setAiProvider] = useState<AiProvider>('default');
   const [aiBusy, setAiBusy] = useState(false);
-  const [aiUndo, setAiUndo] = useState<{ pageId: string; blob: Blob } | null>(null);
+  const [aiUndo, setAiUndo] = useState<{ pageId: string; blob: Blob; baseOutputBlob: Blob; adjustments: ImageAdjustments } | null>(null);
+  const [viewerPageIndex, setViewerPageIndex] = useState<number | null>(null);
+  const [viewerZoom, setViewerZoom] = useState(1);
+  const [viewerEditorOpen, setViewerEditorOpen] = useState(false);
+  const [viewerAdjustments, setViewerAdjustments] = useState<ImageAdjustments>({ ...DEFAULT_IMAGE_ADJUSTMENTS });
+  const [fullscreenHelpOpen, setFullscreenHelpOpen] = useState(false);
 
   // The refs keep the camera/worker loop stable while the UI switches modes or filters.
   scanModeRef.current = scanMode;
@@ -456,7 +507,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('دریافت تصویر برای پردازش ناموفق بود.');
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const inputWidth = canvas.width;
+      const inputHeight = canvas.height;
+      const image = context.getImageData(0, 0, inputWidth, inputHeight);
       const previewCorners = scanModeRef.current === 'manual'
         ? copyQuad(manualCornersRef.current)
         : copyQuad(autoStateRef.current.smooth || detectionQuadRef.current || manualCornersRef.current);
@@ -467,8 +520,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       canvas.height = 1;
       const response = await requestWorkerRef.current({
         type: 'process',
-        width: sourceWidth,
-        height: sourceHeight,
+        width: inputWidth,
+        height: inputHeight,
         pixels: image.data.buffer,
         corners,
         filter: defaultFilterRef.current,
@@ -481,6 +534,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
         sourceUrl: URL.createObjectURL(sourceBlob),
         outputBlob,
         outputUrl: URL.createObjectURL(outputBlob),
+        baseOutputBlob: outputBlob,
+        adjustments: { ...DEFAULT_IMAGE_ADJUSTMENTS },
         sourceWidth,
         sourceHeight,
         outputWidth: response.width || 1,
@@ -540,12 +595,14 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     const openCamera = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('مرورگر از دوربین زنده پشتیبانی نمی‌کند؛ انتخاب فایل را استفاده کنید.');
+        const portraitViewport = window.innerHeight >= window.innerWidth;
         localStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             facingMode: { ideal: cameraFacing },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: portraitViewport ? 1440 : 1920 },
+            height: { ideal: portraitViewport ? 1920 : 1440 },
+            aspectRatio: { ideal: portraitViewport ? 3 / 4 : 4 / 3 },
           },
         });
         if (cancelled) {
@@ -592,7 +649,10 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       const video = videoRef.current;
       if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
         && video.videoWidth > 0 && video.videoHeight > 0) {
-        cameraCropRef.current = getCoverCrop(video.videoWidth, video.videoHeight, window.innerWidth || video.videoWidth, window.innerHeight || video.videoHeight);
+        const viewport = document.querySelector('.pdf-doc-scanner .stage-frame')?.getBoundingClientRect();
+        cameraCropRef.current = getCoverCrop(video.videoWidth, video.videoHeight,
+          viewport?.width || window.innerWidth || video.videoWidth,
+          viewport?.height || window.innerHeight || video.videoHeight);
       }
       if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
         && video.videoWidth > 0 && video.videoHeight > 0
@@ -627,7 +687,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
             }, performance.now(), autoStateRef.current);
             autoStateRef.current = result.next;
             setDetectionState(result.state);
-            setDetectionQuad(result.quad || null);
+            setDetectionQuad(result.state === 'partial' ? null : result.quad || null);
             setCaptureProgress(result.progress || 0);
             if (result.shoot) captureRequestedRef.current = true;
           } catch (reason) {
@@ -769,6 +829,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (latest) URL.revokeObjectURL(latest.outputUrl);
       replacePages((previous) => previous.map((item, current) => current === index
         ? { ...item, corners: copyQuad(corners), filter, outputBlob, outputUrl,
+          baseOutputBlob: outputBlob, adjustments: { ...DEFAULT_IMAGE_ADJUSTMENTS },
           outputWidth: response.width || 1, outputHeight: response.height || 1 }
         : item));
       setFeedback('تغییرات صفحه ذخیره شد.');
@@ -869,7 +930,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       const url = URL.createObjectURL(blob);
       URL.revokeObjectURL(page.outputUrl);
       replacePages((previous) => previous.map((item, current) => current === index
-        ? { ...item, outputBlob: blob, outputUrl: url, outputWidth: rotatedWidth, outputHeight: rotatedHeight }
+        ? { ...item, outputBlob: blob, outputUrl: url, baseOutputBlob: blob,
+          adjustments: { ...DEFAULT_IMAGE_ADJUSTMENTS }, outputWidth: rotatedWidth, outputHeight: rotatedHeight }
         : item));
     } catch (reason) {
       setFeedback(reason instanceof Error ? reason.message : 'چرخش صفحه ناموفق بود.');
@@ -924,6 +986,45 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   }, []);
 
   const activePage = pages[activePageIndex];
+  const viewerPage = viewerPageIndex === null ? undefined : pages[viewerPageIndex];
+  const openImageViewer = (index: number) => {
+    const page = pagesRef.current[index];
+    if (!page) return;
+    setActivePageIndex(index);
+    setViewerPageIndex(index);
+    setViewerZoom(1);
+    setViewerEditorOpen(false);
+    setViewerAdjustments({ ...(page.adjustments || DEFAULT_IMAGE_ADJUSTMENTS) });
+    setPagePanelOpen(false);
+    setFilterPanelOpen(false);
+    setAiPanelOpen(false);
+  };
+  const applyViewerAdjustments = async () => {
+    const index = viewerPageIndex;
+    const page = index === null ? undefined : pagesRef.current[index];
+    if (index === null || !page || processing) return;
+    setProcessing(true);
+    try {
+      const adjustedBlob = await adjustImageBlob(page.baseOutputBlob || page.outputBlob, viewerAdjustments);
+      const adjustedUrl = URL.createObjectURL(adjustedBlob);
+      URL.revokeObjectURL(page.outputUrl);
+      replacePages(previous => previous.map((item, current) => current === index
+        ? { ...item, outputBlob: adjustedBlob, outputUrl: adjustedUrl, adjustments: { ...viewerAdjustments } }
+        : item));
+      setViewerEditorOpen(false);
+      setFeedback('تنظیم رنگ روی نسخه اسکن اعمال شد؛ تصویر اصلی محفوظ است.');
+    } catch (reason) {
+      setFeedback(reason instanceof Error ? reason.message : 'تنظیم رنگ تصویر ناموفق بود.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+  const iosDevice = typeof navigator !== 'undefined'
+    && (/iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  const standaloneMode = typeof window !== 'undefined'
+    && (window.matchMedia('(display-mode: standalone)').matches
+      || (navigator as Navigator & { standalone?: boolean }).standalone === true);
   const aspect = videoSize.width > 0 && videoSize.height > 0 ? videoSize.width / videoSize.height : 16 / 9;
   const progressStyle = { '--scan-progress': Math.round(captureProgress * 100) + '%' } as React.CSSProperties;
   const editAspect = activePage?.sourceWidth && activePage?.sourceHeight
@@ -1074,10 +1175,12 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       lines.forEach((line, index) => context.fillText(line, left + width - pad, startY + index * lineHeight, availableWidth));
       const editedBlob = await canvasBlob(canvas, 0.94);
       const editedUrl = URL.createObjectURL(editedBlob);
-      setAiUndo({ pageId: activePage.id, blob: activePage.outputBlob });
+      setAiUndo({ pageId: activePage.id, blob: activePage.outputBlob,
+        baseOutputBlob: activePage.baseOutputBlob, adjustments: { ...activePage.adjustments } });
       URL.revokeObjectURL(activePage.outputUrl);
       replacePages(previous => previous.map(page => page.id === activePage.id
-        ? { ...page, outputBlob: editedBlob, outputUrl: editedUrl, outputWidth: canvas.width, outputHeight: canvas.height }
+        ? { ...page, outputBlob: editedBlob, outputUrl: editedUrl, baseOutputBlob: editedBlob,
+          adjustments: { ...DEFAULT_IMAGE_ADJUSTMENTS }, outputWidth: canvas.width, outputHeight: canvas.height }
         : page));
       // Keep the selected region visible so the user can see what changed
       // and can undo the replacement without drawing the box again.
@@ -1094,7 +1197,8 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     const restoredUrl = URL.createObjectURL(aiUndo.blob);
     URL.revokeObjectURL(activePage.outputUrl);
     replacePages(previous => previous.map(page => page.id === activePage.id
-      ? { ...page, outputBlob: aiUndo.blob, outputUrl: restoredUrl }
+      ? { ...page, outputBlob: aiUndo.blob, outputUrl: restoredUrl,
+        baseOutputBlob: aiUndo.baseOutputBlob, adjustments: aiUndo.adjustments }
       : page));
     setAiUndo(null);
     setFeedback('آخرین ویرایش AI بازگردانی شد.');
@@ -1290,7 +1394,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
                 <div className="flex flex-wrap gap-3">
                   {pages.map((page, index) => (
                     <div key={page.id} className="w-[84px] text-center">
-                      <button type="button" onClick={() => { setActivePageIndex(index); setPagePanelOpen(false); }} aria-label={'انتخاب صفحه ' + (index + 1)}>
+                      <button type="button" onClick={() => openImageViewer(index)} aria-label={'بازکردن بزرگ صفحه ' + (index + 1)}>
                         <img src={page.outputUrl} alt={'صفحه ' + (index + 1)} className={'thumb ' + (index === activePageIndex ? 'active' : '')}/>
                       </button>
                       <div className="mt-1 text-[10px] text-slate-300">صفحه {index + 1}</div>
@@ -1309,6 +1413,79 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
                 </div>
               )}
             </section>
+          )}
+
+
+          {viewerPage && viewerPageIndex !== null && (
+            <section className="image-viewer" role="dialog" aria-modal="true" aria-label="نمایش بزرگ صفحه اسکن‌شده" data-viewer-zoom={viewerZoom}>
+              <header className="viewer-head">
+                <button type="button" aria-label="بستن نمایش تصویر" onClick={() => { setViewerPageIndex(null); setViewerEditorOpen(false); }}><X size={18}/></button>
+                <div className="min-w-0 text-center">
+                  <div className="text-sm font-black">صفحه {viewerPageIndex + 1} از {pages.length}</div>
+                  <div className="text-[10px] text-slate-400">نمایش بزرگ · نسخه پردازش‌شده</div>
+                </div>
+                <button type="button" aria-label="بزرگ‌نمایی تصویر" onClick={() => setViewerZoom(value => Math.min(4, Number((value + 0.5).toFixed(1))))}><ZoomIn size={18}/></button>
+              </header>
+              <div className="viewer-image-stage" onDoubleClick={() => setViewerZoom(value => value > 1 ? 1 : 2)}>
+                <div className="viewer-image-wrap" style={{ width: (viewerZoom * 100) + '%', height: (viewerZoom * 100) + '%' }}>
+                  <img src={viewerPage.outputUrl} alt={'نمای بزرگ صفحه اسکن‌شده ' + (viewerPageIndex + 1)} draggable={false}/>
+                </div>
+              </div>
+              <div className="viewer-bottom">
+                <div className="viewer-zoom">
+                  <button type="button" aria-label="کوچک‌نمایی تصویر" onClick={() => setViewerZoom(value => Math.max(1, Number((value - 0.5).toFixed(1))))}><ZoomOut size={17}/></button>
+                  <span className="min-w-12 text-center text-xs tabular-nums">{Math.round(viewerZoom * 100)}٪</span>
+                  <button type="button" onClick={() => setViewerZoom(1)}>اندازه مناسب صفحه</button>
+                </div>
+                <div className="viewer-actions">
+                  <button type="button" aria-label="ویرایش رنگ تصویر" onClick={() => setViewerEditorOpen(value => !value)}><Palette size={15} className="ml-1 inline"/> تغییر رنگ</button>
+                  <button type="button" className="primary" aria-label="ویرایش با هوش مصنوعی" onClick={() => { setViewerPageIndex(null); setViewerEditorOpen(false); setAiPanelOpen(true); setAiRegion(null); }}><Sparkles size={15} className="ml-1 inline"/> هوش مصنوعی</button>
+                  <button type="button" onClick={() => { setActivePageIndex(viewerPageIndex); setViewerPageIndex(null); setEditingPageIndex(viewerPageIndex); }}>تنظیم چهار گوشه</button>
+                  <button type="button" onClick={() => void rotatePage(viewerPageIndex)} disabled={processing}>چرخش</button>
+                </div>
+                {viewerEditorOpen && (
+                  <section className="viewer-adjustments" aria-label="تنظیم رنگ و نور تصویر">
+                    <div className="mb-2 flex items-center justify-between text-xs font-black">
+                      <span>تنظیم رنگ و نور</span>
+                      <button type="button" onClick={() => setViewerAdjustments({ ...DEFAULT_IMAGE_ADJUSTMENTS })}>بازنشانی</button>
+                    </div>
+                    {([
+                      ['brightness', 'روشنایی تصویر', 65, 140],
+                      ['contrast', 'کنتراست تصویر', 65, 150],
+                      ['saturation', 'اشباع رنگ تصویر', 0, 180],
+                    ] as const).map(([key, label, min, max]) => (
+                      <label key={key} className="viewer-slider">
+                        <span>{label}</span>
+                        <input type="range" min={min} max={max} value={viewerAdjustments[key]}
+                          aria-label={label}
+                          onChange={event => setViewerAdjustments(previous => ({ ...previous, [key]: Number(event.currentTarget.value) }))}/>
+                        <span className="text-left tabular-nums">{viewerAdjustments[key]}</span>
+                      </label>
+                    ))}
+                    <div className="mt-2 flex justify-end gap-2">
+                      <button type="button" onClick={() => setViewerEditorOpen(false)}>انصراف</button>
+                      <button type="button" className="primary" aria-label="اعمال تغییرات رنگ" disabled={processing}
+                        onClick={() => void applyViewerAdjustments()}>{processing ? 'در حال پردازش…' : 'اعمال تغییرات رنگ'}</button>
+                    </div>
+                  </section>
+                )}
+              </div>
+            </section>
+          )}
+
+          {iosDevice && !standaloneMode && (
+            <>
+              <button type="button" className="tool absolute left-2 top-[calc(58px+env(safe-area-inset-top))] z-[4]" aria-label="راهنمای تمام‌صفحه"
+                onClick={() => setFullscreenHelpOpen(value => !value)}><Info size={17}/></button>
+              {fullscreenHelpOpen && (
+                <section className="fullscreen-help" role="dialog" aria-label="راهنمای تمام‌صفحه">
+                  <div className="mb-2 flex items-center justify-between font-black"><span>بازکردن اسکنر بدون نوار Safari</span>
+                    <button type="button" aria-label="بستن راهنما" onClick={() => setFullscreenHelpOpen(false)}><X size={17}/></button>
+                  </div>
+                  Safari معمولی اجازه پنهان‌کردن نوار آدرس و نوار پایین را به وب‌اپ نمی‌دهد. برای فضای بیشتر: از دکمه اشتراک‌گذاری Safari گزینه «Add to Home Screen / افزودن به صفحه اصلی» را بزنید و سپس برنامه را از آیکن روی صفحه اصلی باز کنید. نوار وضعیت iOS همچنان متعلق به سیستم‌عامل است.
+                </section>
+              )}
+            </>
           )}
 
           {aiPanelOpen && (
@@ -1385,9 +1562,9 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
             <div data-scan-feedback="true" className="absolute bottom-[calc(94px+env(safe-area-inset-bottom))] left-1/2 z-[3] max-w-[90vw] -translate-x-1/2 rounded-xl bg-black/80 px-3 py-2 text-center text-xs text-slate-100">{feedback}</div>
           )}
 
-          {activePage && editingPageIndex === null && (
+          {activePage && editingPageIndex === null && viewerPageIndex === null && (
             <button type="button" className="absolute bottom-[calc(100px+env(safe-area-inset-bottom))] right-3 z-[3] flex items-center gap-2 rounded-xl border border-white/15 bg-black/65 p-1.5"
-              onClick={() => setPagePanelOpen(true)} aria-label="مشاهده آخرین صفحه اسکن‌شده">
+              onClick={() => openImageViewer(activePageIndex)} aria-label="بازکردن بزرگ آخرین صفحه">
               <img src={activePage.outputUrl} alt="پیش‌نمایش آخرین صفحه" className="h-14 w-11 rounded object-cover"/>
               <span className="pl-1 text-[10px]">صفحه {activePageIndex + 1} از {pages.length}</span>
             </button>
