@@ -1,0 +1,51 @@
+name: PDF Studio smart scanner E2E
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/components/PdfDocumentScanner.tsx'
+      - 'src/lib/documentScanner.worker.ts'
+      - 'src/lib/scannerState.ts'
+      - 'scripts/test-smart-scanner-e2e.mjs'
+      - 'scripts/generate-scanner-camera-fixtures.mjs'
+      - '.github/workflows/smart-scanner-e2e.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches: [fix/ios-safari-camera-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smart-scanner-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fake-camera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chromium for fake camera
+        run: npx playwright install --with-deps chromium
+      - name: Run smart scanner fake-camera scenarios
+        run: npm run test:scanner-e2e
+      - name: Upload mobile screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-scanner-mobile-e2e
+          path: test-results/smart-scanner/
+          if-no-files-found: ignore
+          retention-days: 7
