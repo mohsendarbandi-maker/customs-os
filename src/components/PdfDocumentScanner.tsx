@@ -304,6 +304,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   const detectCanvasRef = useRef<HTMLCanvasElement>(null);
   const cameraCropRef = useRef<CoverCrop>({ x: 0, y: 0, width: 1, height: 1 });
   const aiDrawStartRef = useRef<ScanPoint | null>(null);
+  const aiEditModeRef = useRef(false);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const pendingWorkerRef = useRef<PendingRequest | null>(null);
@@ -365,6 +366,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
   editingPageIndexRef.current = editingPageIndex;
   detectionQuadRef.current = detectionQuad;
   manualCornersRef.current = manualCorners;
+  aiEditModeRef.current = aiEditMode;
 
   const replacePages = useCallback((next: ScanPage[] | ((previous: ScanPage[]) => ScanPage[])) => {
     const value = typeof next === 'function' ? next(pagesRef.current) : next;
@@ -591,7 +593,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
       if (cameraReadyRef.current && video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
         && video.videoWidth > 0 && video.videoHeight > 0
         && scanModeRef.current === 'auto' && editingPageIndexRef.current === null
-        && !pauseDetectionRef.current && !workerBusyRef.current && !captureRunningRef.current
+        && !aiEditModeRef.current && !pauseDetectionRef.current && !workerBusyRef.current && !captureRunningRef.current
         && !captureRequestedRef.current) {
         const canvas = detectCanvasRef.current || document.createElement('canvas');
         detectCanvasRef.current = canvas;
@@ -1098,6 +1100,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     if (!activePage) return;
     setAiRegion(null);
     setAiEditMode(true);
+    pauseDetectionRef.current = true;
     setAiPanelOpen(false);
   };
 
@@ -1119,6 +1122,7 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     if (event.type === 'pointerup' || event.type === 'pointercancel') {
       aiDrawStartRef.current = null;
       setAiEditMode(false);
+      pauseDetectionRef.current = false;
       setAiPanelOpen(true);
     }
   };
@@ -1127,7 +1131,32 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
     <div className="pdf-doc-scanner" role="dialog" aria-modal="true" aria-label="اسکن سند">
       <style>{css}</style>
 
-      {editingPageIndex !== null && activePage ? (
+      {aiEditMode && activePage ? (
+        <div className="ai-edit-stage">
+          <div
+            className="ai-edit-frame"
+            style={aiEditFrameStyle}
+            onPointerDown={updateAiRegionFromEvent}
+            onPointerMove={updateAiRegionFromEvent}
+            onPointerUp={updateAiRegionFromEvent}
+            onPointerCancel={updateAiRegionFromEvent}
+            aria-label="کادر انتخاب ناحیه برای دستیار هوش مصنوعی"
+          >
+            <img src={activePage.outputUrl} alt="صفحه اسکن‌شده برای انتخاب ناحیه AI" draggable={false}/>
+            {aiRegion && <div className="ai-region-box" style={{
+              left: (aiRegion.x * 100) + '%',
+              top: (aiRegion.y * 100) + '%',
+              width: (aiRegion.width * 100) + '%',
+              height: (aiRegion.height * 100) + '%',
+            }}/>}
+          </div>
+          <div className="absolute bottom-[calc(24px+env(safe-area-inset-bottom))] left-1/2 z-[5] flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/80 px-4 py-2 text-xs text-white">
+            <Crop size={15}/> دور متن یا بخش موردنظر کادر بکشید
+            <button type="button" onClick={() => { setAiEditMode(false); setAiRegion(null); pauseDetectionRef.current = false; }}
+              className="mr-2 rounded-full bg-white/15 px-3 py-1">انصراف</button>
+          </div>
+        </div>
+      ) : editingPageIndex !== null && activePage ? (
         <div className="edit-stage">
           <div className="edit-frame" style={editFrameStyle}>
             <img src={activePage.sourceUrl} alt="تصویر اصلی برای تنظیم برش"/>
@@ -1235,6 +1264,11 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
             }}><Crop size={19}/></button>
             <button type="button" className="tool" aria-label="فیلتر تصویر" onClick={() => { setPagePanelOpen(false); setFilterPanelOpen((value) => !value); }}><SlidersHorizontal size={19}/></button>
             <button type="button" className="tool" aria-label="صفحات اسکن‌شده" onClick={() => { setFilterPanelOpen(false); setPagePanelOpen((value) => !value); }}><ImageIcon size={19}/></button>
+            <button type="button" className="tool" aria-label="دستیار هوش مصنوعی" title="دستیار هوش مصنوعی" onClick={() => {
+              setPagePanelOpen(false);
+              setFilterPanelOpen(false);
+              setAiPanelOpen(value => !value);
+            }}><Sparkles size={19} className={aiPanelOpen ? 'text-emerald-300' : ''}/></button>
             <button type="button" className="tool" aria-label="پایان و ساخت PDF" disabled={!pages.length || saving} onClick={() => void finishScan()}><Check size={21}/></button>
           </div>
 
@@ -1264,6 +1298,59 @@ export const PdfDocumentScanner: React.FC<Props> = ({ onCancel, onComplete, onSe
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {aiPanelOpen && (
+            <section className="ai-panel" aria-label="دستیار هوش مصنوعی PDF Studio">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-black"><Sparkles size={17} className="text-emerald-300"/> دستیار هوشمند سند</div>
+                <button type="button" className="tool" aria-label="بستن دستیار هوش مصنوعی" onClick={() => setAiPanelOpen(false)}><X size={17}/></button>
+              </div>
+              <p className="mb-2 text-[10px] leading-5 text-slate-300">
+                تصویر فقط با زدن دکمهٔ تحلیل از طریق AI سایت پردازش می‌شود و در این مرحله در فایل‌منیجر یا پایگاه داده ذخیره نمی‌شود.
+              </p>
+              <label className="mb-1 block text-[10px] text-slate-300" htmlFor="scanner-ai-provider">موتور هوش مصنوعی</label>
+              <select id="scanner-ai-provider" value={aiProvider} onChange={event => setAiProvider(event.currentTarget.value as AiProvider)}>
+                <option value="default">پیش‌فرض تنظیم‌شده در سایت</option>
+                <option value="cloudflare">Cloudflare AI</option>
+                <option value="grok">Grok</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Gemini</option>
+              </select>
+              {activePage && (
+                <div className="my-2 flex flex-wrap gap-2">
+                  <button type="button" className="border border-emerald-400/60 bg-emerald-500/15 text-emerald-100"
+                    onClick={startAiRegionSelection}><Crop size={14} className="ml-1 inline"/> انتخاب ناحیه با کادر</button>
+                  {aiRegion && <button type="button" className="border border-white/15 bg-white/5" onClick={() => setAiRegion(null)}>حذف کادر</button>}
+                  {aiRegion && <span className="self-center text-[10px] text-emerald-200">ناحیه انتخاب شد</span>}
+                </div>
+              )}
+              <label className="mb-1 block text-[10px] text-slate-300" htmlFor="scanner-ai-prompt">درخواست از AI</label>
+              <textarea id="scanner-ai-prompt" value={aiPrompt} onChange={event => setAiPrompt(event.currentTarget.value)}
+                placeholder="مثلاً متن داخل کادر را بخوان؛ بگو این شماره چیست یا برای جایگزینی متن راهنمایی بده."/>
+              <div className="mt-2 flex gap-2">
+                <button type="button" onClick={() => void askScannerAi()} disabled={aiBusy}
+                  className="flex-1 bg-emerald-600 text-white disabled:opacity-50">
+                  {aiBusy ? <Loader2 size={14} className="ml-1 inline animate-spin"/> : <Send size={14} className="ml-1 inline"/>}
+                  {aiBusy ? 'در حال تحلیل…' : 'تحلیل تصویر با AI'}
+                </button>
+              </div>
+              {aiAnswer && <div className="mt-2 whitespace-pre-wrap rounded-xl border border-white/10 bg-white/5 p-2 text-xs leading-6 text-slate-100">{aiAnswer}</div>}
+              {activePage && aiRegion && (
+                <div className="mt-3 border-t border-white/10 pt-3">
+                  <label className="mb-1 block text-[10px] text-slate-300" htmlFor="scanner-ai-replacement">متن جدید برای قرارگرفتن در کادر</label>
+                  <input id="scanner-ai-replacement" value={aiReplacement} onChange={event => setAiReplacement(event.currentTarget.value)}
+                    placeholder="متن جایگزین را دقیق وارد کنید…"/>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => void applyAiReplacement()} disabled={!aiReplacement.trim()}
+                      className="bg-blue-600 text-white disabled:opacity-40"><Wand2 size={14} className="ml-1 inline"/> اعمال روی نسخه اسکن</button>
+                    {aiUndo?.pageId === activePage.id && <button type="button" onClick={undoAiReplacement}
+                      className="border border-white/15 bg-white/5"><Undo2 size={14} className="ml-1 inline"/> بازگردانی</button>}
+                  </div>
+                  <p className="mt-2 text-[10px] leading-5 text-amber-100/80">این کار یک لایه ویرایش‌شده روی نسخه اسکن‌شده می‌سازد؛ تصویر اصلی دوربین حفظ می‌شود. برای اسناد رسمی، متن جایگزین را حتماً با اصل سند تطبیق دهید.</p>
                 </div>
               )}
             </section>
