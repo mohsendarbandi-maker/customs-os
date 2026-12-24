@@ -64,6 +64,17 @@ describe('scanner auto-capture stability step', () => {
     expect(result.state).toBe('done');
   });
 
+  it('ignores small handheld frame jitter while keeping the stability timer', () => {
+    let result = step(frame, 100, INITIAL_AUTO_CAPTURE_STATE);
+    let state = result.next;
+    result = step({
+      ...frame,
+      quad: frame.quad.map((point) => ({ x: point.x + 0.013, y: point.y })) as ScanCorners,
+    }, 500, state);
+    expect(result.shoot).not.toBe(true);
+    expect(result.next.since).toBe(100);
+  });
+
   it('restarts its hold timer after movement or blur', () => {
     let result = step(frame, 100, INITIAL_AUTO_CAPTURE_STATE);
     let state = result.next;

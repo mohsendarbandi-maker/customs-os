@@ -4,13 +4,13 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'test-results', 'scanner-fixtures');
-const width = 640;
-const height = 480;
+const width = 480;
+const height = 1040;
 const scenarios = {
-  flat: { polygon: [[112, 52], [548, 52], [548, 438], [112, 438]], bg: 78, paper: 236, border: 16 },
-  tilted: { polygon: [[162, 34], [572, 104], [486, 448], [76, 378]], bg: 82, paper: 235, border: 14 },
-  partial: { polygon: [[-14, 78], [544, 78], [544, 442], [-14, 442]], bg: 74, paper: 232, border: 14 },
-  lowlight: { polygon: [[108, 48], [548, 48], [548, 438], [108, 438]], bg: 18, paper: 76, border: 3 },
+  flat: { polygon: [[42, 74], [438, 74], [438, 966], [42, 966]], bg: 78, paper: 236, border: 16 },
+  tilted: { polygon: [[72, 82], [430, 142], [392, 958], [28, 896]], bg: 82, paper: 235, border: 14 },
+  partial: { polygon: [[-14, 116], [438, 116], [438, 976], [-14, 976]], bg: 74, paper: 232, border: 14 },
+  lowlight: { polygon: [[44, 78], [436, 78], [436, 962], [44, 962]], bg: 18, paper: 76, border: 3 },
 };
 
 function pointInPolygon(x, y, points) {
@@ -44,9 +44,9 @@ async function makeScenario(name, config) {
       let value = edge ? config.border : config.paper;
       const stripe = ((px + py * 3) % 97) < 3 && py > 110 && py < height - 45;
       if (stripe) value = config.border + 18;
-      const line1 = py > 150 && py < 154 && px > 175 && px < 450;
-      const line2 = py > 205 && py < 209 && px > 175 && px < 482;
-      const line3 = py > 260 && py < 264 && px > 175 && px < 410;
+      const line1 = py > 280 && py < 284 && px > 90 && px < 390;
+      const line2 = py > 410 && py < 414 && px > 90 && px < 420;
+      const line3 = py > 540 && py < 544 && px > 90 && px < 350;
       if (line1 || line2 || line3) value = config.border + 12;
       y[py * width + px] = value;
     }
@@ -54,7 +54,7 @@ async function makeScenario(name, config) {
   const chromaSize = (width / 2) * (height / 2);
   const u = new Uint8Array(chromaSize); u.fill(128);
   const v = new Uint8Array(chromaSize); v.fill(128);
-  const header = Buffer.from('YUV4MPEG2 W640 H480 F30:1 Ip A1:1 C420jpeg\n');
+  const header = Buffer.from('YUV4MPEG2 W480 H1040 F30:1 Ip A1:1 C420jpeg\n');
   const frameHeader = Buffer.from('FRAME\n');
   const frame = Buffer.concat([frameHeader, Buffer.from(y), Buffer.from(u), Buffer.from(v)]);
   const chunks = [header];
