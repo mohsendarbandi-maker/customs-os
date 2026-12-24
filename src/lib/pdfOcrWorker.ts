@@ -14,16 +14,22 @@ export function getPdfOcrAssetPaths(origin: string) {
   };
 }
 
+export function getPdfOcrWorkerOptions(origin: string) {
+  return {
+    ...getPdfOcrAssetPaths(origin),
+    workerBlobURL: false,
+    gzip: true,
+  };
+}
+
 export async function createPdfOcrWorker(
   onProgress?: PdfOcrProgressListener,
 ): Promise<PdfOcrWorker> {
-  const assetPaths = getPdfOcrAssetPaths(window.location.origin);
+  const workerOptions = getPdfOcrWorkerOptions(window.location.origin);
   const workerPromise = createWorker('fas+eng', undefined, {
-    ...assetPaths,
+    ...workerOptions,
     // Use same-origin assets directly. Blob workers and CDN fallbacks are unreliable
     // in installed iOS PWAs and can be blocked by browser CORS/CSP policies.
-    workerBlobURL: false,
-    gzip: true,
     logger: (message) => {
       const status = typeof message.status === 'string' ? message.status : '';
       const progress = Number(message.progress);
