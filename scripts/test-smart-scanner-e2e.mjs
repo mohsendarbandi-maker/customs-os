@@ -193,9 +193,17 @@ try {
     const viewerZoom = await page.locator('.image-viewer').getAttribute('data-viewer-zoom');
     if (viewerZoom !== '1.5') throw new Error('Image viewer zoom did not increase: ' + viewerZoom);
     await page.getByRole('button', { name: 'ویرایش رنگ تصویر' }).click();
-    await page.getByRole('slider', { name: 'روشنایی تصویر' }).focus();
+    const adjustmentPanel = page.locator('.viewer-adjustments');
+    await adjustmentPanel.waitFor({ state: 'visible', timeout: 5_000 });
+    await page.screenshot({ path: path.join(resultDirectory, 'flat-viewer-color-editor-390x844.png'), fullPage: true });
+    const brightnessSlider = adjustmentPanel.getByRole('slider', { name: 'روشنایی تصویر' });
+    await brightnessSlider.scrollIntoViewIfNeeded();
+    await brightnessSlider.focus();
     await page.keyboard.press('ArrowRight');
-    await page.getByRole('button', { name: 'اعمال تغییرات رنگ' }).click();
+    const applyColorButton = adjustmentPanel.locator('button[aria-label="اعمال تغییرات رنگ"]');
+    await applyColorButton.waitFor({ state: 'visible', timeout: 5_000 });
+    await applyColorButton.scrollIntoViewIfNeeded();
+    await applyColorButton.click();
     await page.getByText('تنظیم رنگ روی نسخه اسکن اعمال شد؛ تصویر اصلی محفوظ است.').waitFor({ state: 'visible' });
 
     // Exercise AI-assisted region analysis and reversible text replacement from that viewer.
