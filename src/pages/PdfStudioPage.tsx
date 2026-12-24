@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// Production release trigger: PDF Studio app shell and owner toolkit activation.
 import {
   ArrowDown, ArrowUp, Camera, Check, ChevronLeft, FileDown, FileImage, FilePlus2, FileText, Files, Folder, MessageCircle, Loader2, Minus, RotateCw, Save, Scissors, ShieldCheck, Stamp, Trash2, Upload, Sparkles, X,
 } from 'lucide-react';
