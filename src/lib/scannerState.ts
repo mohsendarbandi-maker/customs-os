@@ -107,7 +107,7 @@ export function step(
 
   next.lostAt = 0;
   const moved = !next.smooth || frame.quad.some((point, index) =>
-    distance(point, next.smooth![index]) > 0.012,
+    distance(point, next.smooth![index]) > 0.016,
   );
   next.smooth = moved
     ? frame.quad.map((point) => ({ ...point })) as ScanCorners
