@@ -2001,7 +2001,7 @@ export const PdfStudioPage: React.FC = () => {
   };
 
   return (
-    <main className="mobile-app-page pdf-studio-page min-h-[calc(100dvh-64px)] bg-[var(--bg)] text-[var(--text)] p-3 md:p-6" dir="rtl">
+    <main data-pdf-studio-app="true" className="pdf-studio-page min-h-[100dvh] w-full overflow-x-hidden bg-[var(--bg)] text-[var(--text)] p-3 pb-8 md:p-6" dir="rtl">
       <div className="mx-auto max-w-7xl space-y-4">
         <header className="sticky top-0 z-30 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-3 shadow-sm backdrop-blur">
           <div className="flex items-center justify-between gap-3">
