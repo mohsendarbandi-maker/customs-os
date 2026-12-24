@@ -77,6 +77,7 @@ describe('PDF Studio smart multi-page document scanner', () => {
   it('keeps PDF.js assets same-origin and includes the larger worker chunk in PWA precache', () => {
     expect(page).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';");
     expect(copyAssets).toContain("require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')");
+    expect(vite).toContain("optimizeDeps:{include:['@techstark/opencv-js']}");
     expect(vite).toContain('maximumFileSizeToCacheInBytes:24*1024*1024');
     expect(vite).toContain("globPatterns:['**/*.{js,mjs,wasm,css,html,ico,png,svg,woff2}']");
     expect(scanner).toContain("sourceCanvas.width = video.videoWidth");
