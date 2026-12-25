@@ -6,6 +6,7 @@ const migration = fs.readFileSync(
   path.resolve(__dirname, '../migrations/cloudflare-d1/0031_d1_reminder_push_subscriptions.sql'),
   'utf8',
 );
+const upperMigration = migration.toUpperCase();
 
 describe('D1 reminder push-subscription migration', () => {
   it('creates the canonical table and endpoint uniqueness required by the Worker API', () => {
@@ -15,19 +16,20 @@ describe('D1 reminder push-subscription migration', () => {
       'id', 'organization_id', 'user_id', 'endpoint', 'p256dh', 'auth',
       'user_agent', 'platform', 'created_at', 'last_seen_at', 'last_success_at',
       'failure_count', 'is_active',
-    ]) expect(migration).toMatch(new RegExp('\\b' + column + '\\b'));
+    ]) expect(migration).toContain(column);
   });
 
-  it('copies every legacy row with its stable identity and delivery metadata without overwriting canonical rows', () => {
+  it('copies legacy rows with stable IDs and delivery metadata without overwriting canonical rows', () => {
     expect(migration).toContain('INSERT OR IGNORE INTO push_subscriptions');
     expect(migration).toContain('FROM legacy_push_subscriptions');
     expect(migration).toContain('last_success_at, failure_count, is_active');
-    expect(migration).not.toMatch(/\\b(?:DROP TABLE|DELETE FROM|UPDATE push_subscriptions)\\b/i);
+    expect(upperMigration).not.toContain('DROP TABLE');
+    expect(upperMigration).not.toContain('DELETE FROM');
+    expect(upperMigration).not.toContain('UPDATE PUSH_SUBSCRIPTIONS');
   });
 
   it('retains the legacy source and does not impose a profile foreign key on historical orphan records', () => {
-    expect(migration).not.toMatch(/\\bDROP\\s+TABLE\\b/i);
-    expect(migration).not.toMatch(/FOREIGN KEY\\s*\\(\\s*user_id\\s*\\)/i);
-    expect(migration).toContain('INSERT INTO d1_migrations');
+    expect(upperMigration).not.toContain('FOREIGN KEY');
+    expect(upperMigration).toContain('INSERT INTO D1_MIGRATIONS');
   });
 });
