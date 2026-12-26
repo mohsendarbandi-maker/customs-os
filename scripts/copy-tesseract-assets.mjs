@@ -50,7 +50,7 @@ async function main(){
 
   // Keep the PDF.js worker at a stable same-origin path. The file is copied
   // from the installed pdfjs-dist package, so API and worker versions match.
-  const pdfWorkerSource=require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
+  const pdfWorkerSource=require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.js');
   const pdfWorkerInfo=await stat(pdfWorkerSource).catch(()=>null);
   if(!pdfWorkerInfo?.isFile()||pdfWorkerInfo.size<1024){
     throw new Error('Required PDF.js module worker is missing or unexpectedly small: '+pdfWorkerSource);
@@ -64,7 +64,7 @@ async function main(){
     "import './pdf.worker.min.mjs';",
     '',
   ].join('\n');
-  await writeFile(path.join(pdfWorkerDestination,'pdf.worker.compat.mjs'),compatibilityWorker,'utf8');
+  await writeFile(path.join(pdfWorkerDestination,'pdf.worker.compat.js'),compatibilityWorker,'utf8');
   process.stdout.write('PDF.js legacy worker and WebKit compatibility entrypoint ready in public/pdfjs ('+pdfWorkerInfo.size+' bytes)\n');
 }
 
