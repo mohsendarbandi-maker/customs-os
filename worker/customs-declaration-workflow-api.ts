@@ -449,6 +449,10 @@ export const handleCustomsDeclarationWorkflowApi = async (
   if (action === 'read' && request.method === 'POST') {
     const body = await readBody(request);
     if (body instanceof Response) return body;
+    const evaluatorNumber = body.evaluatorNumber === undefined
+      ? ''
+      : typeof body.evaluatorNumber === 'string' ? body.evaluatorNumber.trim() : null;
+    if (evaluatorNumber === null || evaluatorNumber.length > 80) return fail('INVALID_EVALUATOR_NUMBER', 422);
     const declaration = await parseDeclaration(db, declarationId, profile.organization_id).catch(() => null);
     if (!declaration) return fail('DECLARATION_NOT_FOUND', 404);
     const isDefinitiveImport = declaration.customs_regime === 'import_definitive';
@@ -456,6 +460,7 @@ export const handleCustomsDeclarationWorkflowApi = async (
       return fail('WORKFLOW_NOT_APPLICABLE', 409, { customsRegime: declaration.customs_regime });
     }
     const initial = makeDefaults(declaration);
+    if (evaluatorNumber) initial.evaluation = { ...initial.evaluation, evaluator_number: evaluatorNumber };
     const procedureState = body.procedureState === undefined ? {} : parseJsonObject(body.procedureState);
     if (!procedureState) return fail('INVALID_PROCEDURE_STATE', 422);
     const currentStage = body.currentStage === undefined
@@ -478,8 +483,23 @@ export const handleCustomsDeclarationWorkflowApi = async (
         jsonText(initial.loadingPermit), jsonText(initial.exit), jsonText(initial.port),
         jsonText(procedureState), profile.id, profile.id, now, now,
       ).run();
-      const row = await getWorkflow(db, declarationId, profile.organization_id);
+      let row = await getWorkflow(db, declarationId, profile.organization_id);
       if (!row) return fail('CUSTOMS_WORKFLOW_CREATE_NOT_CONFIRMED', 500);
+      if (evaluatorNumber && String(parseDbObject(row.evaluation_state).evaluator_number || '') !== evaluatorNumber) {
+        const currentEvaluation = parseDbObject(row.evaluation_state);
+        const updatedEvaluation = { ...currentEvaluation, evaluator_number: evaluatorNumber };
+        const updatedAt = timestampAfter(row.updated_at);
+        const saved = await db.prepare(
+          'UPDATE customs_declaration_workflow SET evaluation_state=?,updated_by=?,updated_at=? ' +
+          'WHERE id=? AND organization_id=? AND updated_at=?',
+        ).bind(
+          jsonText(updatedEvaluation), profile.id, updatedAt,
+          row.id, profile.organization_id, row.updated_at,
+        ).run();
+        if (Number(saved.meta?.changes || 0) !== 1) return fail('CUSTOMS_WORKFLOW_EVALUATOR_SAVE_CONFLICT', 409);
+        row = await getWorkflow(db, declarationId, profile.organization_id);
+        if (!row) return fail('CUSTOMS_WORKFLOW_EVALUATOR_SAVE_NOT_CONFIRMED', 500);
+      }
       return json({ ok: true, workflow: parseRow(row) }, Number(inserted.meta?.changes || 0) === 1 ? 201 : 200);
     } catch { return fail('CUSTOMS_WORKFLOW_CREATE_FAILED', 500); }
   }
