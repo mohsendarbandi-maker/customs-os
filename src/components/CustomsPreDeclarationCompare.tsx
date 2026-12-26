@@ -79,7 +79,7 @@ const extractScannedPdfText = async (file: File, onProgress: (message:string)=>v
       pages.push(String(result.data.text||''));
       canvas.width=0;canvas.height=0;page.cleanup();
     }
-    return pages.join('\\n');
+    return pages.join('\n');
   }finally{
     await worker?.terminate().catch(()=>undefined);
     await pdf.destroy().catch(()=>undefined);
