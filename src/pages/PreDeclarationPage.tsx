@@ -138,6 +138,7 @@ const extractAll=async()=>{
  const templateFieldConflicts:Record<string,string[]>={};
  for(let index=0;index<processDocs.length;index++){
   const d=processDocs[index];
+  let documentOcrWorker:PdfOcrWorker|null=null;
   try{
    const statusResponse=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'processing'})});
    if(!statusResponse.ok)throw new Error('ثبت وضعیت استخراج سند در D1 ناموفق بود.');
@@ -162,7 +163,6 @@ const extractAll=async()=>{
    const conflicts=new Set<string>();
    const summaries:string[]=[];
    const evidenceByKey=new Map<string,Record<string,unknown>>();
-   let documentOcrWorker:PdfOcrWorker|null=null;
    const mergePage=(data:Record<string,string>|null|undefined,answer:string)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
@@ -240,6 +240,17 @@ const extractAll=async()=>{
        const templateContext=mappedEvidenceBatch.map(item=>(fields.find(([field])=>field===item.key)?.[1]||item.key)+': '+item.quotedText).join(' · ');
        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'+(templateContext?' نواحی مشخص‌شده توسط کاربر در الگوی آزمایشگاه تشخیص را با اولویت بخوان؛ متن OCR در محدوده فیلدها: '+templateContext:'')});
        const outputData:Record<string,string>={...(response.data||{})};
+       const mappedGroups=new Map<string,PdfFieldEvidenceMatch[]>();
+       for(const item of mappedEvidenceBatch)mappedGroups.set(item.key,[...(mappedGroups.get(item.key)||[]),item]);
+       for(const [key,items] of mappedGroups){
+        const distinct=[...new Map(items.map(item=>[item.quotedText.replace(/\\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
+        if(distinct.length>1){
+         const aiValue=usable(outputData[key])?String(outputData[key]).trim():'';
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),...(aiValue?[aiValue]:[]),...distinct.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
+         conflicts.add(key);delete outputData[key];
+         if(!evidenceByKey.has(key))evidenceByKey.set(key,{...distinct[0],value:distinct[0].value,verificationStatus:'pending'});
+        }
+       }
        const matchedEvidence=new Map(mapPdfFieldEvidence(outputData,pageTextBatch).map(item=>[item.key,item]));
        for(const [key,rawValue] of Object.entries(outputData)){
         if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
