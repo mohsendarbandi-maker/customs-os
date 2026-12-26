@@ -9,12 +9,13 @@ import {ShipmentStageCosts} from '../features/finance/ShipmentStageCosts';
 import {JalaliDateField} from '../components/JalaliDateField';
 import { registrationOrderDateToJalali as gregorianOrderDateToJalali, resolveRegistrationOrderDate } from '../lib/preDeclarationRegistrationDate';
 import { normalizePreDeclarationDate } from '../lib/preDeclarationDate';
-import { buildPdfPageEvidenceIndex, mapPdfFieldEvidence, extractMappedPdfFieldEvidence, isPdfFieldValueSupportedBySource, type PdfEvidenceTextItem, type PdfPageEvidenceIndex, type PdfFieldEvidenceMatch, type PositionedPdfText } from '../lib/preDeclarationPdfEvidence';
+import { buildPdfPageEvidenceIndex, buildPdfPageEvidenceIndexFromPositionedText, findPdfFieldEvidence, mapPdfFieldEvidence, extractMappedPdfFieldEvidence, isPdfFieldValueSupportedBySource, type PdfEvidenceTextItem, type PdfPageEvidenceIndex, type PdfFieldEvidenceMatch, type PositionedPdfText } from '../lib/preDeclarationPdfEvidence';
 import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker';
 import { buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, matchRecognitionSamplePage, type RecognitionSample } from '../lib/pdfRecognition';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
-import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
-pdfjsLib.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
+// Use the same-origin worker copied by the production build. Bundler-generated
+// worker URLs have caused fake-worker/CORS failures on installed Safari PWAs.
+pdfjsLib.GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.min.mjs';
 type V=Record<string,string>;
 type Shipment={id:string;client_id:string|null;shipping_line:string|null;bill_of_lading_no:string|null;cargo_count:number|null;cargo_count_unit:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;current_status:string;display_name:string|null;customs_office_id?:string|null;case_customs_regime?:string|null;case_id?:string|null;registration_order_id?:string|null;organization_id?:string};type RegistrationOrderShared={id:string|null;order_number:string;order_date:string|null;currency:string|null;bank_name:string|null;bank_branch:string|null;bank_branch_code:string|null;payment_instrument_code:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;value_amount:number|null;client_id?:string|null;is_closed?:boolean;tariff_code?:string|null;legacy_source_count?:number;legacy_conflicts?:string[]};
 type CustomsOffice={id:string;organization_id:string|null;code:string;name:string;city:string;is_active:boolean};
@@ -161,12 +162,14 @@ const extractAll=async()=>{
    const blobMime=String(blob.type||'').toLowerCase();
    const extensionMime=fileName.toLowerCase().endsWith('.pdf')?'application/pdf':/\.jpe?g$/i.test(fileName)?'image/jpeg':fileName.toLowerCase().endsWith('.png')?'image/png':fileName.toLowerCase().endsWith('.webp')?'image/webp':'';
    const mime=supportedMimes.includes(declaredMime)?declaredMime:supportedMimes.includes(blobMime)?blobMime:extensionMime;
-   const file=new File([blob],fileName,{type:mime});const normalizedDocumentType=String(d.document_type||'').toLocaleLowerCase('en').replace(/-/g,'_');const documentRecognitionSamples=normalizedDocumentType&&normalizedDocumentType!=='other'?recognitionSamples.filter(sample=>sample.document_type===normalizedDocumentType):recognitionSamples.length?recognitionSamples:[];
+   const file=new File([blob],fileName,{type:mime});const normalizedDocumentType=String(d.document_type||'').toLocaleLowerCase('en').replace(/-/g,'_');const documentRecognitionSamples=normalizedDocumentType&&normalizedDocumentType!=='other'?recognitionSamples.filter(sample=>sample.document_type===normalizedDocumentType):recognitionSamples.filter(sample=>sample.document_type==='warehouse_receipt');
    const parsed:V={...blank};
    const invalidDateSources:Record<string,string>={};
    const conflicts=new Set<string>();
    const summaries:string[]=[];
    const evidenceByKey=new Map<string,Record<string,unknown>>();
+   let localSourceFieldCount=0;
+   let localOcrPageCount=0;
    const mergePage=(data:Record<string,string>|null|undefined,answer:string)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
@@ -178,8 +181,10 @@ const extractAll=async()=>{
       value=normalized.value;
      }
      if(!usable(value)||conflicts.has(key))continue;
-     if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){delete parsed[key];conflicts.add(key);evidenceByKey.delete(key);}
-     else parsed[key]=value;
+     if(usable(parsed[key])&&String(parsed[key]).localeCompare(value,'fa',{sensitivity:'base'})!==0){
+      templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(parsed[key]),value])];
+      delete parsed[key];conflicts.add(key);evidenceByKey.delete(key);
+     }else parsed[key]=value;
     }
    };
    if(mime==='application/pdf'||(d.original_file_name||d.document_name).toLowerCase().endsWith('.pdf')){
@@ -188,7 +193,7 @@ const extractAll=async()=>{
      if(pdf.numPages>48)throw new Error('این PDF '+pdf.numPages+' صفحه دارد؛ حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود.');
      const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
      const pageTextBatch:PdfPageEvidenceIndex[]=[];
-      const mappedEvidenceBatch:PdfFieldEvidenceMatch[]=[];
+     const mappedEvidenceBatch:PdfFieldEvidenceMatch[]=[];
      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
       const page=await pdf.getPage(pageNumber);
       const baseViewport=page.getViewport({scale:1});
@@ -212,7 +217,9 @@ const extractAll=async()=>{
       let pageFeatures=buildDocumentPageFeatures(textItems,baseViewport.width,baseViewport.height);
       let positionedItems:PositionedPdfText[]=pageEvidenceIndex.segments.map(segment=>({text:segment.sourceText,box:segment.box}));
       let mappedSourceMethod:'pdf_text'|'ocr_word_box'='pdf_text';
-      if(documentRecognitionSamples.length&&!documentOcrUnavailable&&(pageFeatures.tokens.length<4||!pageEvidenceIndex.normalizedText)){
+      const nativeBoxes=pageEvidenceIndex.segments.filter(segment=>segment.box).length;
+      const needsLocalOcr=pageFeatures.tokens.length<4||!pageEvidenceIndex.normalizedText||nativeBoxes<Math.min(4,pageEvidenceIndex.segments.length);
+      if(needsLocalOcr&&!documentOcrUnavailable){
        try{
         if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
         const ocrResult=await documentOcrWorker.recognize(canvas);
@@ -220,14 +227,44 @@ const extractAll=async()=>{
         const ocrWords=(ocrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
         pageFeatures=buildDocumentPageFeaturesFromText(ocrData.text||'',ocrWords.map((word:any)=>({text:word.text,bbox:word.bbox,confidence:word.confidence})),canvas.width,canvas.height);
         positionedItems=ocrWords.map((word:any)=>({text:String(word.text||''),box:word.bbox?{x:Number(word.bbox.x0)/scale,y:Number(word.bbox.y0)/scale,width:(Number(word.bbox.x1)-Number(word.bbox.x0))/scale,height:(Number(word.bbox.y1)-Number(word.bbox.y0))/scale}:null}));
+        pageEvidenceIndex=buildPdfPageEvidenceIndexFromPositionedText(pageNumber,positionedItems);
+        pageTextBatch[pageTextBatch.length-1]=pageEvidenceIndex;
         mappedSourceMethod='ocr_word_box';
+        localOcrPageCount++;
        }catch(error){
          documentOcrUnavailable=true;
         const detail=error instanceof Error?error.message:'خطای OCR محلی';
         if(!templateOcrWarnings.some(item=>item.startsWith(d.document_name+':')))templateOcrWarnings.push(d.document_name+': '+detail);
        }
       }
-      const matchedTemplate=documentRecognitionSamples.length?matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.45):null;
+      // Deterministic field extraction runs on native PDF text and on local OCR text,
+      // even when no laboratory template exists or a template did not match.
+      const pageSourceText=mappedSourceMethod==='ocr_word_box'
+        ? String((pageEvidenceIndex.normalizedText||''))
+        : textItems.map((item:any)=>typeof item.str==='string'?item.str:'').filter(Boolean).join('\\n');
+      if(pageSourceText.trim()){
+       const localValues=parsePreDeclarationDocumentText(pageSourceText);
+       for(const [key,rawValue] of Object.entries(localValues)){
+        if(!fields.some(([field])=>field===key))continue;
+        let localValue=String(rawValue||'').trim();
+        if(key==='regDate'||key==='warehouseReceiptDate'){
+         const normalized=normalizePreDeclarationDate(localValue);
+         if(!normalized.valid){invalidDateSources[key]=normalized.raw;continue;}
+         localValue=normalized.value;
+        }
+        if(!usable(localValue)||conflicts.has(key))continue;
+        const source=findPdfFieldEvidence(key,localValue,[pageEvidenceIndex]);
+        if(!source)continue;
+        if(usable(parsed[key])&&String(parsed[key]).localeCompare(localValue,'fa',{sensitivity:'base'})!==0){
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(parsed[key]),localValue])];
+         delete parsed[key];conflicts.add(key);evidenceByKey.delete(key);continue;
+        }
+        parsed[key]=localValue;
+        evidenceByKey.set(key,{...source,verificationStatus:'pending'});
+        localSourceFieldCount++;
+       }
+      }
+      const matchedTemplate=documentRecognitionSamples.length?matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.38):null;
       if(matchedTemplate){
        templateMatchedPages++;
        const validKeys=new Set(fields.map(([key])=>key));
@@ -245,7 +282,8 @@ const extractAll=async()=>{
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
        const templateContext=mappedEvidenceBatch.map(item=>(fields.find(([field])=>field===item.key)?.[1]||item.key)+': '+item.quotedText).join(' · ');
-       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'+(templateContext?' نواحی مشخص‌شده توسط کاربر در الگوی آزمایشگاه تشخیص را با اولویت بخوان؛ متن OCR در محدوده فیلدها: '+templateContext:'')});
+       const sourceTextContext=pageTextBatch.map(page=>'صفحه '+page.pageNumber+': '+page.normalizedText).join('\\n').slice(0,12000);
+       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · سند گمرکی مرتبط با قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن. متن منبع استخراج‌شده از PDF/OCR را دقیق‌تر از حدس تصویری در نظر بگیر و اگر خوانا نیست مقدار را خالی بگذار.'+(sourceTextContext?'\\nمتن قابل جست‌وجوی همان صفحات (PDF متن‌دار یا OCR محلی):\\n'+sourceTextContext:'')+(templateContext?'\\nنواحی مشخص‌شده توسط کاربر در آزمایشگاه تشخیص: '+templateContext:'')});
        const outputData:Record<string,string>={...(response.data||{})};
        const mappedGroups=new Map<string,PdfFieldEvidenceMatch[]>();
        for(const item of mappedEvidenceBatch)mappedGroups.set(item.key,[...(mappedGroups.get(item.key)||[]),item]);
@@ -290,8 +328,11 @@ const extractAll=async()=>{
        for(const item of mappedEvidenceBatch){
         if(conflicts.has(item.key)||templateFieldConflicts[item.key])continue;
         if(usable(outputData[item.key]))continue;
-        outputData[item.key]=item.value;
-        evidenceByKey.set(item.key,{...item,value:item.value,verificationStatus:'pending'});
+        const mappedValues=parsePreDeclarationDocumentText(item.quotedText);
+        const mappedValue=usable(mappedValues[item.key])?String(mappedValues[item.key]).trim():String(item.quotedText||'').trim();
+        if(!usable(mappedValue))continue;
+        outputData[item.key]=mappedValue;
+        evidenceByKey.set(item.key,{...item,value:mappedValue,quotedText:item.quotedText,verificationStatus:'pending'});
        }
        mergePage(outputData,response.answer||'');
        pageBatch.length=0;
