@@ -177,7 +177,7 @@ const getDeclaration = (db: DeclarationExitD1Database, id: string, organizationI
     'd.declaration_file_manager_file_id,d.customs_office_id,d.workflow_stage,sc.tariff_code,sc.cargo_description,sc.sata_code,' +
     's.id AS linked_shipment_id,s.display_name AS shipment_name,s.bill_of_lading_no,s.ship_passed,' +
     's.transport_documents_status,s.transport_mode,s.finance_status,cl.name AS client_name,' +
-    'c.warehouse_receipt_no,c.case_number AS case_number,co.code AS customs_office_code, +
+    'c.warehouse_receipt_no,c.case_number AS case_number,co.code AS customs_office_code,' +
     'co.name AS customs_office_name,co.city AS customs_office_city ' +
     'FROM customs_declarations d ' +
     'LEFT JOIN shipments s ON s.id=d.shipment_id AND s.organization_id=d.organization_id ' +
