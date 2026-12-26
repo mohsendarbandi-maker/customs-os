@@ -171,19 +171,31 @@ export function scoreRecognitionSample(candidate: DocumentPageFeatures, sample: 
 export function matchRecognitionSamplePage(
   candidate: DocumentPageFeatures,
   samples: RecognitionSample[],
-  minimumConfidence = 0.2,
+  minimumConfidence = 0.45,
 ): { sample: RecognitionSample; samplePageNumber: number; confidence: number } | null {
   const ranked = samples.flatMap(sample =>
-    (sample.features?.pages || []).map((page, index) => ({
-      sample,
-      samplePageNumber: index + 1,
-      confidence: pageSimilarity(candidate, page),
-    })),
+    (sample.features?.pages || []).map((page, index) => {
+      const samplePageNumber = index + 1;
+      const fieldKeys = (sample.field_mappings || [])
+        .filter(mapping => mapping.page_number === samplePageNumber)
+        .map(mapping => mapping.field_key)
+        .sort();
+      return fieldKeys.length ? {
+        sample,
+        samplePageNumber,
+        fieldSignature: fieldKeys.join('|'),
+        confidence: pageSimilarity(candidate, page),
+      } : null;
+    }).filter((item): item is NonNullable<typeof item> => item !== null),
   ).sort((a, b) => b.confidence - a.confidence);
   const winner = ranked[0];
-  return winner && winner.confidence >= minimumConfidence
-    ? { sample: winner.sample, samplePageNumber: winner.samplePageNumber, confidence: winner.confidence }
-    : null;
+  if (!winner || winner.confidence < minimumConfidence) return null;
+  const ambiguous = ranked.slice(1).some(other =>
+    other.confidence >= winner.confidence - 0.05 &&
+    (other.sample.id !== winner.sample.id || other.fieldSignature !== winner.fieldSignature),
+  );
+  if (ambiguous) return null;
+  return { sample: winner.sample, samplePageNumber: winner.samplePageNumber, confidence: winner.confidence };
 }
 
 export function recognizeDocumentPage(
