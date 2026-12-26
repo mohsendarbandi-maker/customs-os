@@ -37,14 +37,21 @@ const normalizeDigits = (value: string) =>
   value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
 
-export const normalizeCustomsComparisonValue = (value: unknown) =>
-  normalizeDigits(String(value ?? '').normalize('NFKC'))
-    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+const NUMERIC_REVIEW_FIELDS = new Set(['packageCount','invoiceAmount','dutyRate','netWeight','grossWeight','insuranceIrr']);
+
+export const normalizeCustomsComparisonValue = (value: unknown, key?: string) => {
+  const raw=normalizeDigits(String(value ?? '').normalize('NFKC'));
+  if(key&&NUMERIC_REVIEW_FIELDS.has(key)){
+    const match=raw.replace(/[٬,،\s]/g,'').match(/-?\d+(?:\.\d+)?/);
+    if(match){const number=Number(match[0]);if(Number.isFinite(number))return String(number);}
+  }
+  return raw.replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
     .replace(/[\u064B-\u065F\u0670]/g, '')
     .replace(/[\u200c\u200e\u200f]/g, '')
     .toLocaleLowerCase('fa')
     .replace(/[\s,٬،:：؛;._/\\()\-–—]+/g, '')
     .trim();
+};
 
 export const compareCustomsPreDeclaration = (
   stage2Values: Record<string, unknown>,
