@@ -16,7 +16,7 @@ describe('PDF Studio prepared output workflow', () => {
   });
 
   it('sets PDF.js workerSrc to the stable same-origin worker copied from the installed package', () => {
-    expect(source).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';");
+    expect(source).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';");
     expect(source).not.toContain('pdfJsWorkerAssetUrl');
     expect(source).not.toContain('pdf.worker.min.mjs?url');
     expect(source).not.toContain('GlobalWorkerOptions.workerPort');
