@@ -10,6 +10,8 @@ import {
   AUTH_SESSION_COOKIE_NAME,
   AUTH_SESSION_LIFETIME_SECONDS,
   buildAuthSessionCookie,
+  buildLegacyAuthSessionCookie,
+  isProductionAuthCookieHost,
   readAuthSessionToken,
 } from './auth-session-cookie';
 
@@ -554,7 +556,7 @@ async function handleLogin(
     },
     profile: authenticatedProfile,
     session_id: sessionId,
-  }, 200, { 'set-cookie': buildAuthSessionCookie(token, AUTH_SESSION_LIFETIME_SECONDS) });
+  }, 200, { 'set-cookie': buildAuthSessionCookie(token, AUTH_SESSION_LIFETIME_SECONDS, url.hostname) });
 }
 
 async function handleSession(
@@ -615,7 +617,13 @@ async function handleLogout(
     return json({ error: 'AUTH_LOGOUT_FAILED' }, 503);
   }
 
-  return json({ ok: true }, 200, { 'set-cookie': buildAuthSessionCookie('', 0) });
+  const cookieHeaders = new Headers();
+  cookieHeaders.append('set-cookie', buildAuthSessionCookie('', 0, url.hostname));
+  if (isProductionAuthCookieHost(url.hostname)) {
+    // Clear the old host-only cookie too; its token is no longer valid after logout.
+    cookieHeaders.append('set-cookie', buildLegacyAuthSessionCookie('', 0));
+  }
+  return json({ ok: true }, 200, cookieHeaders);
 }
 
 export async function handleAuthApi(
