@@ -305,7 +305,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -R -n -E 'bjngfgiecvihofemptub\\.supabase\\.co|sb_publishable_' dist/assets; then
+          if grep -R -n -F -e 'bjngfgiecvihofemptub.supabase.co' -e 'sb_publishable_' dist/assets; then
             echo "Production assets must not contain Supabase origins or credentials."
             exit 1
           fi
