@@ -1,4 +1,4 @@
-type SupabaseClient = any;
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { makeClientId } from './clientId';
 
 export type QueuedRpcState = 'queued' | 'sending' | 'failed';
