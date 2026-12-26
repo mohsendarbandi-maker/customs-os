@@ -216,7 +216,7 @@ const extractAll=async()=>{
       if(!context)throw new Error('مرورگر نتوانست تصویر صفحه PDF را آماده کند.');
       await page.render({canvasContext:context,viewport}).promise;
       let pageFeatures=buildDocumentPageFeatures(textItems,baseViewport.width,baseViewport.height);
-      let pageSourceText=textItems.map((item:any)=>typeof item.str==='string'?item.str:'').filter(Boolean).join('\\n');
+      let pageSourceText=textItems.map((item:any)=>typeof item.str==='string'?item.str:'').filter(Boolean).join('\n');
       let positionedItems:PositionedPdfText[]=pageEvidenceIndex.segments.map(segment=>({text:segment.sourceText,box:segment.box}));
       let mappedSourceMethod:'pdf_text'|'ocr_word_box'='pdf_text';
       const nativeBoxes=pageEvidenceIndex.segments.filter(segment=>segment.box).length;
@@ -282,7 +282,7 @@ const extractAll=async()=>{
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
        const templateContext=mappedEvidenceBatch.map(item=>(fields.find(([field])=>field===item.key)?.[1]||item.key)+': '+item.quotedText).join(' · ');
-       const sourceTextContext=pageTextBatch.map(page=>'صفحه '+page.pageNumber+': '+page.normalizedText).join('\\n').slice(0,12000);
+       const sourceTextContext=pageTextBatch.map(page=>'صفحه '+page.pageNumber+': '+page.normalizedText).join('\n').slice(0,12000);
        let response:{data?:Record<string,string>|null;answer?:string}={data:{},answer:''};
        if(!aiUnavailableMessage){
         try{
@@ -404,7 +404,7 @@ const extractAll=async()=>{
  setValues(merged);setExtracted(incoming);
  const conflicts=fields.filter(([key])=>new Set(results.map(result=>String(result.data?.[key]||'').trim()).filter(usable)).size>1);
  const aiSummary=results.map(result=>result.answer).filter(Boolean).join(' · ').slice(0,450);
- setStatus(results.length+' سند از '+processDocs.length+' سند با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[aiProvider])+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:'')+(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):''));
+ setStatus(results.length+' سند از '+processDocs.length+' سند با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[aiProvider])+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:'')+(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):'')+(localSourceFieldCount?' · فیلدهای استخراج‌شده از متن/OCR محلی: '+localSourceFieldCount.toLocaleString('fa-IR'):'')+(localOcrPageCount?' · صفحات OCRشده: '+localOcrPageCount.toLocaleString('fa-IR'):'')+(aiUnavailableMessage?' · نتیجه محلی حفظ شد؛ AI: '+aiUnavailableMessage:''));
  setBusy(false);
 };
 const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
