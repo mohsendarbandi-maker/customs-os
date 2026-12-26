@@ -44,20 +44,19 @@ const isSameOrigin = (request: Request, url: URL): boolean => {
 };
 
 /**
- * Returns null when there is no usable D1 session so the Worker can continue
- * through its existing compatibility authentication path. This module owns
- * only the native D1 check and temporary ICE credential generation.
+ * Uses only the native D1 session cookie and temporary Cloudflare TURN credentials.
+ * There is no compatibility authentication path or external identity-provider fallback.
  */
 export async function handleWebRtcIceD1Api(
   request: Request,
   url: URL,
   env: WebRtcIceEnvironment,
   dependencies: WebRtcIceDependencies = {},
-): Promise<Response | null> {
+): Promise<Response> {
   if (!isSameOrigin(request, url)) {
     return json({ error: 'درخواست تماس از مبدأ نامعتبر پذیرفته نشد.' }, 403);
   }
-  if (!env.CUSTOMS_AUTH_DB) return null;
+  if (!env.CUSTOMS_AUTH_DB) return json({ error: 'D1_NOT_CONFIGURED' }, 503);
 
   let authenticated = false;
   try {
@@ -65,10 +64,9 @@ export async function handleWebRtcIceD1Api(
     const profile = await resolver(request, env.CUSTOMS_AUTH_DB);
     authenticated = Boolean(profile?.id && profile.organization_id && profile.is_active === true);
   } catch {
-    // Preserve the established compatibility path during temporary D1 outages.
-    return null;
+    return json({ error: 'D1_SESSION_UNAVAILABLE' }, 503);
   }
-  if (!authenticated) return null;
+  if (!authenticated) return json({ error: 'UNAUTHENTICATED' }, 401);
 
   const fetcher = dependencies.fetcher ?? fetch;
   const iceServers: IceServer[] = [

@@ -22,8 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0y6FQScQ-IAa_FkbjWA_qTSm83Sr
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,9 +32,11 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
-      - name: Verify Supabase client configuration was embedded
+      - name: Verify no Supabase origin or credential is bundled
         shell: bash
         run: |
           set -euo pipefail
-          grep -R -F -q "$VITE_SUPABASE_URL" dist/assets
-          grep -R -F -q "$VITE_SUPABASE_ANON_KEY" dist/assets
+          if grep -R -n -F -e 'bjngfgiecvihofemptub.supabase.co' -e 'sb_publishable_' dist/assets; then
+            echo "Production assets must not contain Supabase origins or credentials."
+            exit 1
+          fi

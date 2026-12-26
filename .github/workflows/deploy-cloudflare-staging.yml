@@ -40,8 +40,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
@@ -105,6 +103,9 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFileSync, appendFileSync } from 'node:fs';
           const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/customs-os-supabase-runtime-audit.json', 'utf8'));
+          if (report.counts.supabaseImports !== 0 || report.counts.supabaseHosts !== 0 || report.counts.supabaseEnvNames !== 0) {
+            throw new Error('Production browser/Worker source must not import the Supabase SDK or contain Supabase hosts or build environment names.');
+          }
           const lines = [
             '## Supabase runtime dependency inventory',
             '',

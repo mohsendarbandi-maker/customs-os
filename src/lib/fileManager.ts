@@ -1,4 +1,3 @@
-import { supabase } from './supabase';
 import { safeWindowsFileName } from './safeWindowsFileName';
 
 export type FileArchiveDestination = {
@@ -62,63 +61,38 @@ export async function createTelegramArchiveIdempotencyKey(
 }
 
 async function authorizedRequest(path: string, init: RequestInit = {}) {
-  const { data, error } = await supabase.auth.getSession();
-  if (error || !data.session?.access_token) {
-    throw new Error('نشست معتبر نیست؛ دوباره وارد وب‌سایت شوید.');
-  }
-
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${data.session.access_token}`);
-  const apiKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
-  if (apiKey) headers.set('apikey', apiKey);
-  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-
+  if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   let response: Response;
   try {
-    response = await fetch(path, {
-      ...init,
-      headers,
-      cache: 'no-store',
-    });
+    response = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });
   } catch {
-    throw new Error('درخواست آپلود به سرور نرسید. اتصال اینترنت را بررسی کنید؛ اگر دوباره تکرار شد، صفحهٔ فایل‌منیجر را تازه‌سازی کنید و ارسال را مجدداً انجام دهید.');
+    throw new Error('درخواست به سرور نرسید. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.');
   }
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     const body = await response.json().catch(() => ({}));
     if (!response.ok || body?.ok === false) {
       const code = String(body?.error || 'REQUEST_FAILED');
-      if (code === 'FILE_ARCHIVE_NOT_CONFIGURED') {
-        throw new Error('مقصد خصوصی «آرشیو فایل» تلگرام هنوز تنظیم نشده است. از تنظیمات پیام‌رسان‌ها، یک مقصد تلگرام با کاربرد «آرشیو فایل» ثبت کنید؛ از مقصد گزارش روزانه استفاده نکنید.');
-      }
-      if (code === 'FILE_UPLOAD_RECONCILIATION_REQUIRED' || code === 'FILE_UPLOAD_JOB_ALREADY_EXISTS_RETRY_WITH_STATUS_CHECK') {
-        throw new Error('وضعیت ارسال این فایل قطعی نیست و برای جلوگیری از ایجاد نسخه تکراری، دوباره ارسال نشد. ابتدا وضعیت آرشیو را بررسی کنید.');
-      }
-      if (code === 'FILE_TOO_LARGE_FOR_DESTINATION') {
-        throw new Error('حجم فایل از سقف قابل بازیابی در Bot API معمولی تلگرام بیشتر است (۲۰ مگابایت). برای فایل بزرگ‌تر باید زیرساخت Bot API مناسب پیکربندی شود.');
-      }
+      if (code === 'FILE_ARCHIVE_NOT_CONFIGURED') throw new Error('مقصد خصوصی «آرشیو فایل» تلگرام هنوز تنظیم نشده است. از تنظیمات پیام‌رسان‌ها، مقصد آرشیو فایل را ثبت کنید.');
+      if (code === 'FILE_UPLOAD_RECONCILIATION_REQUIRED' || code === 'FILE_UPLOAD_JOB_ALREADY_EXISTS_RETRY_WITH_STATUS_CHECK') throw new Error('وضعیت ارسال فایل قطعی نیست؛ برای جلوگیری از نسخه تکراری، ابتدا وضعیت آرشیو را بررسی کنید.');
+      if (code === 'FILE_TOO_LARGE_FOR_DESTINATION') throw new Error('حجم فایل از سقف قابل بازیابی در Bot API معمولی تلگرام بیشتر است (۲۰ مگابایت).');
       const uploadErrors: Record<string, string> = {
-        FILE_ARCHIVE_FOLDER_INVALID: 'پوشهٔ انتخاب‌شده به این محموله یا صاحب کالا تعلق ندارد. پوشهٔ درست محموله را دوباره انتخاب کنید.',
+        FILE_ARCHIVE_FOLDER_INVALID: 'پوشهٔ انتخاب‌شده به این محموله یا صاحب کالا تعلق ندارد.',
         FILE_ARCHIVE_ROLE_FORBIDDEN: 'مجوز لازم برای آرشیو این فایل را ندارید.',
-        FILE_ARCHIVE_DESTINATION_REQUIRED: 'مقصد انتخاب‌شده، آرشیو فایل تلگرام نیست؛ مقصد «mohsen» را در تنظیمات آرشیو بررسی کنید.',
-        CHAT_NOT_ALLOWED: 'مقصد تلگرام فعال یا مجاز نیست. اتصال و مقصد آرشیو را بررسی کنید.',
-        INVALID_FILE_ARCHIVE_INPUT: 'مشخصات آپلود کامل به سرور نرسید. صفحه را تازه‌سازی کنید و فایل را دوباره انتخاب کنید.',
-        FILE_UPLOAD_JOB_CREATE_FAILED: 'سرور نتوانست صف آپلود را ثبت کند؛ هیچ تأیید معتبری از ارسال فایل دریافت نشد.',
-        TELEGRAM_UPLOAD_FAILED: 'تلگرام فایل را نپذیرفت. اتصال ربات و دسترسی آن به چت «mohsen» را بررسی کنید.',
-        FILE_UPLOAD_TELEGRAM_RECEIPT_SAVE_FAILED: 'تلگرام ممکن است فایل را دریافت کرده باشد، اما ثبت رسید سرور ناموفق بود؛ برای جلوگیری از تکرار، وضعیت آرشیو باید بازیابی شود.',
-        FILE_ARCHIVE_METADATA_SAVE_FAILED: 'ارسال انجام شد، اما ثبت مشخصات فایل در وب‌سایت کامل نشد؛ وضعیت آرشیو باید بازیابی شود.',
+        FILE_ARCHIVE_DESTINATION_REQUIRED: 'مقصد انتخاب‌شده، آرشیو فایل تلگرام نیست.',
+        CHAT_NOT_ALLOWED: 'مقصد تلگرام فعال یا مجاز نیست.',
+        INVALID_FILE_ARCHIVE_INPUT: 'مشخصات آپلود کامل به سرور نرسید؛ صفحه را تازه‌سازی کنید.',
+        FILE_UPLOAD_JOB_CREATE_FAILED: 'سرور نتوانست صف آپلود را ثبت کند.',
+        TELEGRAM_UPLOAD_FAILED: 'تلگرام فایل را نپذیرفت؛ اتصال ربات و مقصد آرشیو را بررسی کنید.',
+        FILE_UPLOAD_TELEGRAM_RECEIPT_SAVE_FAILED: 'ثبت رسید آرشیو ناموفق بود؛ وضعیت آرشیو باید بازیابی شود.',
+        FILE_ARCHIVE_METADATA_SAVE_FAILED: 'ثبت مشخصات فایل در وب‌سایت کامل نشد؛ وضعیت آرشیو باید بازیابی شود.',
       };
-      throw new Error(uploadErrors[code] || `خطای آپلود: ${code}`);
+      throw new Error(uploadErrors[code] || `خطای درخواست: ${code}`);
     }
     return body;
   }
-
-  if (!response.ok) {
-    const message = await response.text().catch(() => '');
-    throw new Error(message || `درخواست ناموفق بود (${response.status}).`);
-  }
+  if (!response.ok) throw new Error((await response.text().catch(() => '')) || `درخواست ناموفق بود (${response.status}).`);
   return response;
 }
 
@@ -136,44 +110,19 @@ export async function getFileArchiveDestination(): Promise<FileArchiveDestinatio
  * by this File Manager upload path. Access controls remain server-enforced.
  */
 export async function getDefaultShipmentUploadFolder(shipmentId: string): Promise<{ id: string; shipment_id: string | null; client_id?: string | null; folder_type: string }> {
-  const { data: auth, error: authError } = await supabase.auth.getUser();
-  if (authError || !auth.user) throw new Error('کاربر وارد نشده است.');
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('organization_id')
-    .eq('id', auth.user.id)
-    .single();
-  if (profileError || !profile?.organization_id) throw new Error('سازمان کاربر مشخص نیست.');
-  const { data: folder, error } = await supabase
-    .from('file_manager_folders')
-    .select('id,shipment_id,client_id,folder_type')
-    .eq('organization_id', profile.organization_id)
-    .eq('shipment_id', shipmentId)
-    .eq('folder_type', 'other')
-    .maybeSingle();
-  if (error) throw error;
+  if (!shipmentId) throw new Error('شناسه محموله معتبر نیست.');
+  const result = await authorizedRequest('/api/file-manager/folders');
+  const folders = Array.isArray(result?.folders) ? result.folders : [];
+  const folder = folders.find((item: any) => item?.shipment_id === shipmentId && item?.folder_type === 'other');
   if (!folder) throw new Error('پوشه محموله آماده نیست؛ ابتدا محموله را ذخیره کنید یا ساختار پوشه‌ها را بررسی کنید.');
   return folder as { id: string; shipment_id: string | null; client_id?: string | null; folder_type: string };
 }
 
 export async function getDefaultClientUploadFolder(clientId: string): Promise<{ id: string; shipment_id: null; client_id: string; folder_type: string }> {
-  const { data: auth, error: authError } = await supabase.auth.getUser();
-  if (authError || !auth.user) throw new Error('کاربر وارد نشده است.');
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('organization_id')
-    .eq('id', auth.user.id)
-    .single();
-  if (profileError || !profile?.organization_id) throw new Error('سازمان کاربر مشخص نیست.');
-  const { data: folder, error } = await supabase
-    .from('file_manager_folders')
-    .select('id,shipment_id,client_id,folder_type')
-    .eq('organization_id', profile.organization_id)
-    .eq('client_id', clientId)
-    .eq('folder_type', 'client')
-    .is('shipment_id', null)
-    .maybeSingle();
-  if (error) throw error;
+  if (!clientId) throw new Error('شناسه صاحب کالا معتبر نیست.');
+  const result = await authorizedRequest('/api/file-manager/folders');
+  const folders = Array.isArray(result?.folders) ? result.folders : [];
+  const folder = folders.find((item: any) => item?.client_id === clientId && item?.folder_type === 'client' && !item?.shipment_id);
   if (!folder) throw new Error('پوشه صاحب کالا آماده نیست؛ ساختار پوشه‌ها را تازه‌سازی کنید.');
   return folder as { id: string; shipment_id: null; client_id: string; folder_type: string };
 }
@@ -241,7 +190,7 @@ export async function uploadTelegramArchivedFile(
 
 /**
  * Requests Telegram archival for an already-uploaded shipment document.
- * The browser keeps the Supabase Storage copy usable while this request runs;
+ * The browser keeps the existing private file cache usable while this request runs;
  * the caller may fire-and-forget and retry safely because the gateway uses a
  * content-bound, durable upload idempotency ledger.
  */
@@ -292,23 +241,16 @@ export async function getCachedPrivateFileBlob(cacheKey:string,loader:()=>Promis
 
 export async function downloadTelegramArchivedFile(fileAssetId: string): Promise<Blob> {
   if (!fileAssetId) throw new Error('شناسه فایل معتبر نیست.');
-  const { data, error } = await supabase.auth.getSession();
-  if (error || !data.session?.access_token) throw new Error('نشست معتبر نیست؛ دوباره وارد وب‌سایت شوید.');
-  const userId=data.session.user.id;
-  return getCachedPrivateFileBlob('telegram:'+userId+':'+fileAssetId,async()=>{
-    const headers = new Headers();
-    headers.set('Authorization', `Bearer ${data.session!.access_token}`);
-    const apiKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY;
-    if (apiKey) headers.set('apikey', apiKey);
-    const response = await fetch(`/api/messenger/files/${encodeURIComponent(fileAssetId)}/download`, {method:'GET',headers,cache:'no-store'});
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      const code = String(body?.error || 'FILE_DOWNLOAD_FAILED');
-      if (code === 'SOURCE_FILE_OVER_DOWNLOAD_LIMIT') throw new Error('بازیابی این فایل از Bot API معمولی تلگرام پشتیبانی نمی‌شود؛ برای فایل‌های بزرگ‌تر، Local Bot API Server لازم است.');
-      throw new Error(code);
-    }
-    return response.blob();
+  const response = await fetch(`/api/files/${encodeURIComponent(fileAssetId)}/download`, {
+    method: 'GET', credentials: 'same-origin', cache: 'no-store',
   });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const code = String(body?.error || 'FILE_DOWNLOAD_FAILED');
+    if (code === 'SOURCE_FILE_OVER_DOWNLOAD_LIMIT') throw new Error('بازیابی این فایل از Bot API معمولی تلگرام پشتیبانی نمی‌شود؛ برای فایل‌های بزرگ‌تر، Local Bot API Server لازم است.');
+    throw new Error(code);
+  }
+  return response.blob();
 }
 
 export const FILE_ARCHIVE_MAX_BYTES = FILE_ARCHIVE_MAX_DOWNLOADABLE_BYTES;

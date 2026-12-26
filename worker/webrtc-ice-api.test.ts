@@ -44,7 +44,7 @@ describe('WebRTC ICE D1 session authentication', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('returns null for an absent or invalid D1 session so the legacy Worker path can handle it', async () => {
+  it('rejects an absent or invalid D1 session without a legacy auth fallback', async () => {
     const resolver = vi.fn().mockResolvedValue(null);
     const fetcher = vi.fn();
     const response = await handleWebRtcIceD1Api(makeRequest(), new URL('https://customs.example/api/webrtc/ice'), baseEnv(), {
@@ -52,7 +52,7 @@ describe('WebRTC ICE D1 session authentication', () => {
       fetcher: fetcher as unknown as typeof fetch,
     });
 
-    expect(response).toBeNull();
+    expect(response?.status).toBe(401);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -70,13 +70,13 @@ describe('WebRTC ICE D1 session authentication', () => {
     expect(resolver).not.toHaveBeenCalled();
   });
 
-  it('falls through when the D1 session lookup is unavailable', async () => {
+  it('fails closed when the D1 session lookup is unavailable', async () => {
     const resolver = vi.fn().mockRejectedValue(new Error('D1 session lookup unavailable'));
     const response = await handleWebRtcIceD1Api(makeRequest(), new URL('https://customs.example/api/webrtc/ice'), baseEnv(), {
       resolveD1Profile: resolver,
     });
 
-    expect(response).toBeNull();
+    expect(response?.status).toBe(503);
   });
 
   it('returns STUN servers when TURN responds with a provider error', async () => {
@@ -153,7 +153,7 @@ describe('WebRTC ICE D1 session authentication', () => {
       resolveD1Profile: resolver,
     } as WebRtcIceDependencies);
 
-    expect(response).toBeNull();
+    expect(response?.status).toBe(503);
     expect(resolver).not.toHaveBeenCalled();
   });
 });

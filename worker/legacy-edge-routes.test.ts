@@ -103,3 +103,52 @@ describe('production Worker legacy vessel function cutover routes', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
+
+
+describe('retired Supabase-compatible routes', () => {
+  it('returns 410 for all legacy database/auth endpoints without outbound requests', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const env = await makeEnv();
+    const paths = [
+      '/auth/v1/health',
+      '/rest/v1/',
+      '/storage/v1/',
+      '/realtime/v1/',
+      '/functions/v1/unknown',
+      '/graphql/v1',
+    ];
+    for (const path of paths) {
+      const response = await worker.fetch(new Request(origin + path), env);
+      expect(response.status, path).toBe(410);
+      expect(await response.json()).toMatchObject({ error: 'SERVICE_MOVED' });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not forward deprecated edge-function or messenger paths to an external service', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const env = await makeEnv();
+    const edge = await worker.fetch(new Request(origin + '/api/edge/ai-assistant', {
+      method: 'POST',
+      headers: { origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: '{}',
+    }), env);
+    expect(edge.status).toBe(410);
+    const messenger = await worker.fetch(new Request(origin + '/api/messenger/connections', {
+      headers: { origin, 'sec-fetch-site': 'same-origin' },
+    }), env);
+    expect(messenger.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('uses only D1 for WebRTC session authentication', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const env = await makeEnv();
+    const response = await worker.fetch(new Request(origin + '/api/webrtc/ice'), env);
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

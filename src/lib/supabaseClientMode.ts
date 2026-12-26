@@ -5,12 +5,9 @@ export interface LegacySupabaseClientConfig {
 }
 
 /**
- * The Supabase SDK is a compatibility bridge only. D1-native hosts must never
- * construct it, and other hosts need both public configuration values.
+ * The browser must never construct a Supabase client in any environment.
+ * All application requests are routed to first-party Cloudflare Worker/D1 APIs.
  */
-export const shouldCreateLegacySupabaseClient = ({
-  usesCloudflareD1,
-  url,
-  anonKey,
-}: LegacySupabaseClientConfig): boolean =>
-  !usesCloudflareD1 && Boolean(url?.trim() && anonKey?.trim());
+export const shouldCreateLegacySupabaseClient = (
+  _config: LegacySupabaseClientConfig,
+): boolean => false;

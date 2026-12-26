@@ -1,22 +1,21 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+// Fail-closed compatibility stub. The browser bundle intentionally has no
+// Supabase SDK import; this function must never be reached because the
+// activation policy is permanently false.
+const createClient = (..._args: unknown[]): SupabaseClient => {
+  throw new Error('اتصال به سرویس قدیمی غیرفعال است؛ از Cloudflare Worker/D1 استفاده کنید.');
+};
 import { attachSupabaseClient, rpcWithOfflineQueue, startOfflineQueue, readOfflineQueryCache, saveOfflineQueryCache } from './offlineQueue';
 import { authSessionStorage } from './authStorage';
 import { createAuthRefreshResilientFetch } from './supabaseAuthFetch';
 import { isCloudflareD1AuthHost } from './recoveryHost';
 import { shouldCreateLegacySupabaseClient } from './supabaseClientMode';
 
-const env = (import.meta as any).env;
-const configuredSupabaseUrl = env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY as string;
-// Local development may talk to Supabase directly. Production apps (main,
-// chat, reminders, and workers.dev) must use their own origin so the Worker
-// can proxy Auth, PostgREST, Storage, Realtime, and Edge Functions together.
-const isLocalDevelopment =
-  typeof window !== 'undefined' &&
-  ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const supabaseUrl = isLocalDevelopment
-  ? configuredSupabaseUrl
-  : (typeof window !== 'undefined' ? window.location.origin : configuredSupabaseUrl);
+// No Supabase URL or key is read from the build environment. The compatibility
+// client is permanently disabled; all production data access must use Worker/D1.
+const supabaseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+const supabaseAnonKey = '';
 export const SUPABASE_AUTH_STORAGE_KEY = 'customs-os-auth-v3';
 
 type CachedRestResponse = {
@@ -193,7 +192,7 @@ const usesCloudflareD1 = isCloudflareD1AuthHost();
 const hasLegacySupabaseConfig = shouldCreateLegacySupabaseClient({
   usesCloudflareD1,
   url: supabaseUrl,
-  anonKey: supabaseAnonKey,
+  anonKey: null,
 });
 
 const baseClient = hasLegacySupabaseConfig
@@ -231,8 +230,8 @@ export const supabase = new Proxy({} as SupabaseClient, {
   get(target, property, receiver) {
     if (!baseClient) {
       const message = usesCloudflareD1
-        ? 'این بخش هنوز به سرویس قدیمی Supabase وابسته است و باید به Cloudflare Worker/D1 منتقل شود.'
-        : 'تنظیمات Supabase برای این محیط کامل نیست؛ VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY لازم‌اند.';
+        ? 'این بخش هنوز به سرویس قدیمی وابسته است و باید به Cloudflare Worker/D1 منتقل شود.'
+        : 'اتصال به سرویس قدیمی در این برنامه غیرفعال است.';
       throw new Error(message);
     }
     if (property === 'rpc') {
