@@ -184,7 +184,13 @@ export function matchRecognitionSamplePage(
       const samplePageNumber = index + 1;
       const fieldSignature = (sample.field_mappings || [])
         .filter(mapping => mapping.page_number === samplePageNumber)
-        .map(mapping => mapping.field_key)
+        .map(mapping => [
+          mapping.field_key,
+          Number(mapping.x).toFixed(3),
+          Number(mapping.y).toFixed(3),
+          Number(mapping.width).toFixed(3),
+          Number(mapping.height).toFixed(3),
+        ].join(':'))
         .sort()
         .join('|');
       return fieldSignature ? [{
