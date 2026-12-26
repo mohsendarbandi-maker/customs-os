@@ -245,7 +245,7 @@ const extractAll=async()=>{
        const mappedGroups=new Map<string,PdfFieldEvidenceMatch[]>();
        for(const item of mappedEvidenceBatch)mappedGroups.set(item.key,[...(mappedGroups.get(item.key)||[]),item]);
        for(const [key,items] of mappedGroups){
-        const distinct=[...new Map(items.map(item=>[item.quotedText.replace(/\\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
+        const distinct=[...new Map(items.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
         if(distinct.length>1){
          const aiValue=usable(outputData[key])?String(outputData[key]).trim():'';
          templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),...(aiValue?[aiValue]:[]),...distinct.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
@@ -257,7 +257,7 @@ const extractAll=async()=>{
        for(const [key,rawValue] of Object.entries(outputData)){
         if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
         const mappedMatches=mappedEvidenceBatch.filter(item=>item.key===key);
-        const distinctMapped=[...new Map(mappedMatches.map(item=>[item.quotedText.replace(/\\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
+        const distinctMapped=[...new Map(mappedMatches.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
         const compatibleMapped=distinctMapped.find(item=>isPdfFieldValueSupportedBySource(rawValue,item.quotedText));
         if(distinctMapped.length>1){
          templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),...distinctMapped.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
