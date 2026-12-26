@@ -15,7 +15,7 @@ import { buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, matchReco
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 // Use the same-origin worker copied by the production build. Bundler-generated
 // worker URLs have caused fake-worker/CORS failures on installed Safari PWAs.
-pdfjsLib.GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.compat.mjs';
 type V=Record<string,string>;
 type Shipment={id:string;client_id:string|null;shipping_line:string|null;bill_of_lading_no:string|null;cargo_count:number|null;cargo_count_unit:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;current_status:string;display_name:string|null;customs_office_id?:string|null;case_customs_regime?:string|null;case_id?:string|null;registration_order_id?:string|null;organization_id?:string};type RegistrationOrderShared={id:string|null;order_number:string;order_date:string|null;currency:string|null;bank_name:string|null;bank_branch:string|null;bank_branch_code:string|null;payment_instrument_code:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;value_amount:number|null;client_id?:string|null;is_closed?:boolean;tariff_code?:string|null;legacy_source_count?:number;legacy_conflicts?:string[]};
 type CustomsOffice={id:string;organization_id:string|null;code:string;name:string;city:string;is_active:boolean};
