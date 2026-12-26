@@ -1,4 +1,3 @@
-import { applySupabaseAuthForwardedFor } from './supabaseAuthProxy';
 import { handleChatV2Api, type ChatV2Database } from './chat-api-v2';
 import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
 import { handleWebRtcIceD1Api } from './webrtc-ice-api';
@@ -28,10 +27,6 @@ import { handleAiApi } from './ai-api';
 export interface Env {
   ASSETS: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
   CUSTOMS_AUTH_DB?: ChatV2Database;
-  SUPABASE_URL: string;
-  SUPABASE_ANON_KEY?: string;
-  /** Secret API key used only on /auth/v1/token so Supabase can rate-limit by the real client IP. */
-  SUPABASE_SECRET_KEY?: string;
   TURN_API_TOKEN_V2?: string;
   TURN_KEY_ID_V2?: string;
   OPEN_WATERS_API_TOKEN?: string;
@@ -53,12 +48,6 @@ export interface Env {
 }
 
 const BUILD_SIGNATURE = '20261205-d1-operational-modules-v1';
-
-const EDGE_FUNCTIONS = new Set([
-  'ai-assistant', 'ai-core', 'ai-operator', 'ai-voice', 'knowledge-ai',
-  'owner-console', 'scan-chat-file', 'send-chat-push', 'send-reminders',
-  'sync-vessel-ais', 'sync-vessel-ais-v2', 'vessel-multi-source',
-]);
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -334,8 +323,8 @@ export default {
       return brokerEnrollmentPage();
     }
 
-    // D1 challenge-based admin authentication. This route runs alongside the
-    // existing Supabase Auth proxy so legacy modules keep their current sessions.
+    // D1 challenge-based admin authentication. All production sessions are owned
+    // by this Worker and its HttpOnly cookie; no external auth proxy is used.
     if (['/api/auth/challenge', '/api/auth/login', '/api/auth/session', '/api/auth/logout'].includes(url.pathname)) {
       if (!env.CUSTOMS_AUTH_DB) return json({ error: 'AUTH_NOT_CONFIGURED' }, 503);
       try {
@@ -408,7 +397,7 @@ export default {
     }
 
     // Operational modules use the same HttpOnly D1 session as login.
-    // They never forward the synthetic browser token to Supabase Auth/PostgREST.
+    // The browser's synthetic compatibility token is never forwarded upstream.
     if (url.pathname === '/api/shipments' || url.pathname.startsWith('/api/shipments/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'SHIPMENTS_D1_NOT_CONFIGURED' }, 503);
@@ -542,8 +531,8 @@ export default {
       }
     }
 
-    // File Manager metadata and binary archive use D1 + Telegram; Supabase Storage is
-    // deliberately not part of the production read/write path for these records.
+    // File Manager metadata uses D1 and binary files stay in the Telegram archive.
+    // No external database or object-storage proxy is available from this Worker.
     if (url.pathname === '/api/file-manager' || url.pathname.startsWith('/api/file-manager/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'FILE_MANAGER_D1_NOT_CONFIGURED' }, 503);
@@ -641,7 +630,7 @@ export default {
     // Desktop operating systems arriving here are redirected to the primary origin below.
 
     // Chat and Reminders remain aliases of the unified app; all aliases resolve
-    // to the same authenticated app and same-origin Cloudflare/Supabase proxy.
+    // to the same authenticated app and same-origin Cloudflare Worker APIs.
     const legacyHost = url.hostname.toLowerCase();
     const isLegacyAppOrigin = [
       'chat.darbandicommercial.ir',
@@ -842,183 +831,50 @@ export default {
     // Route every browser-facing Supabase API through this Worker. Do not cache
     // authenticated API responses: each request may contain tenant-specific data.
     if (/^\/(?:auth|rest|storage|realtime|functions|graphql)\/v1(?:\/|$)/.test(url.pathname)) {
-      const target = new URL(url.pathname + url.search, env.SUPABASE_URL);
-      const headers = new Headers(request.headers);
-      headers.delete('host');
-      headers.delete('content-length');
-      // Supabase rate-limits /auth/v1/token by source IP. All browser traffic shares
-      // the Worker's egress IP, so forward Cloudflare's verified client IP when a
-      // server-only Supabase secret key is configured. The user's Authorization
-      // bearer token is preserved; the secret is never sent back to the browser.
-      applySupabaseAuthForwardedFor(
-        headers,
-        url.pathname,
-        request.headers.get('CF-Connecting-IP'),
-        env.SUPABASE_SECRET_KEY,
-      );
-      if (!headers.has('apikey') && env.SUPABASE_ANON_KEY) {
-        headers.set('apikey', env.SUPABASE_ANON_KEY);
-      }
-      headers.set('X-Customs-OS-Proxy', 'cloudflare');
-
-      const isWebSocket = (request.headers.get('Upgrade') || '').toLowerCase() === 'websocket';
-      try {
-        const upstreamRequest = new Request(target.toString(), {
-          method: request.method,
-          headers,
-          body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
-          redirect: 'manual',
-        });
-        const upstream = await fetch(upstreamRequest);
-
-        // WebSocket upgrades must be returned untouched; rebuilding a 101
-        // response breaks the Realtime handshake.
-        if (isWebSocket || upstream.status === 101) return upstream;
-
-        const responseHeaders = new Headers(upstream.headers);
-        responseHeaders.set('Cache-Control', 'no-store, private');
-        responseHeaders.delete('content-length');
-        return new Response(upstream.body, {
-          status: upstream.status,
-          statusText: upstream.statusText,
-          headers: responseHeaders,
-        });
-      } catch (error) {
-        console.error('[Supabase proxy] upstream request failed:', request.method, url.pathname,
-          error instanceof Error ? error.message : String(error));
-        return json({ error: 'ارتباط امن با سرویس داده برقرار نشد.' }, 502);
-      }
+      return json({
+        error: 'SERVICE_MOVED',
+        message: 'این سرویس منتقل شده است و از Cloudflare Worker و D1 استفاده می‌کند.',
+      }, 410);
     }
     if (url.pathname === '/api/webrtc/ice') {
       if (request.method !== 'GET') {
         return request.method === 'OPTIONS' ? new Response(null, { status: 204 }) : json({ error: 'Method not allowed' }, 405);
       }
-
-      if (env.CUSTOMS_AUTH_DB) {
-        const d1Response = await handleWebRtcIceD1Api(request, url, env);
-        if (d1Response) return d1Response;
-      }
-
-      const authorization = request.headers.get('Authorization') || request.headers.get('authorization') || '';
-      const apikey = request.headers.get('apikey') || '';
-      if (!authorization || !apikey) return json({ error: 'احراز هویت تماس انجام نشد.' }, 401);
-
+      if (!env.CUSTOMS_AUTH_DB) return json({ error: 'D1_NOT_CONFIGURED' }, 503);
       try {
-        const authCheck = await fetch(env.SUPABASE_URL.replace(/\/$/, '') + '/auth/v1/user', {
-          headers: { Authorization: authorization, apikey },
-        });
-        if (!authCheck.ok) return json({ error: 'نشست کاربر معتبر نیست.' }, 401);
-
-        const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
-          { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
-        ];
-
-        let turnAvailable = false;
-
-        if (env.TURN_API_TOKEN_V2 && env.TURN_KEY_ID_V2) {
-          const turnResponse = await fetch(
-            'https://rtc.live.cloudflare.com/v1/turn/keys/' + encodeURIComponent(env.TURN_KEY_ID_V2) + '/credentials/generate-ice-servers',
-            {
-              method: 'POST',
-              headers: {
-                Authorization: 'Bearer ' + env.TURN_API_TOKEN_V2,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({ ttl: 3600 }),
-            },
-          );
-          if (turnResponse.ok) {
-            const turnData = await turnResponse.json() as { iceServers?: Array<{ urls: string | string[]; username?: string; credential?: string }> };
-            if (Array.isArray(turnData.iceServers)) {
-              iceServers.push(...turnData.iceServers);
-              turnAvailable = turnData.iceServers.length > 0;
-            }
-          } else {
-            const detail = await turnResponse.text().catch(() => '');
-            console.error('[WebRTC] TURN credential generation failed:', turnResponse.status, detail.slice(0, 500));
-          }
-        }
-
-        return new Response(JSON.stringify({ iceServers, turn_available: turnAvailable, expires_in: 3600 }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-        });
+        return await handleWebRtcIceD1Api(request, url, env);
       } catch (error) {
-        console.error('[WebRTC] ICE endpoint failed:', error);
+        console.error('[WebRTC D1] ICE endpoint failed:', error);
         return json({ error: 'سرویس ارتباط صوتی در دسترس نیست.' }, 503);
       }
     }
 
     if (url.pathname.startsWith('/api/messenger/') || url.pathname.startsWith('/webhooks/messenger/')) {
-      // Never silently report the legacy Supabase gateway as the Cloudflare D1
-      // messenger status while the additive Worker schema is not yet activated.
-      if (url.pathname === '/api/messenger/health' && env.MESSENGER_PORT_ENABLED !== 'true') {
-        return json({
-          ok: false,
-          error: 'MESSENGER_D1_PORT_DISABLED',
-          message: 'درگاه پیام‌رسان Cloudflare هنوز فعال نشده است؛ ابتدا مهاجرت‌های D1 و Secretهای Worker باید آماده شوند.',
-        }, 503);
+      if (env.MESSENGER_PORT_ENABLED !== 'true') {
+        return json({ ok: false, error: 'MESSENGER_D1_PORT_DISABLED' }, 503);
       }
-      // D1 gateway remains opt-in until its additive schema and Worker secrets are ready.
-      if (env.MESSENGER_PORT_ENABLED === 'true') {
-        if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MESSENGER_D1_NOT_CONFIGURED' }, 503);
-        try {
-          if (url.pathname.startsWith('/webhooks/messenger/')) {
-            const response = await handleMessengerWorkerWebhook(request, env.CUSTOMS_AUTH_DB, url, env);
-            return response || json({ ok: false, error: 'WEBHOOK_NOT_FOUND' }, 404);
-          }
-          if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-          const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
-          if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
-          const response = await handleMessengerWorkerApi(request, env.CUSTOMS_AUTH_DB, url, profile, env);
-          return response || json({ ok: false, error: 'MESSENGER_ROUTE_NOT_FOUND' }, 404);
-        } catch (error) {
-          console.error('[Messenger D1 gateway] request failed:', error instanceof Error ? error.message : String(error));
-          return json({ ok: false, error: 'MESSENGER_D1_UNAVAILABLE' }, 503);
-        }
-      }
-      const target = env.SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/messenger-gateway' + url.search;
-      const headers = new Headers(request.headers);
-      const originalLength = headers.get('content-length');
-      if (originalLength && !headers.has('x-file-size')) headers.set('x-file-size', originalLength);
-      headers.delete('host');
-      headers.delete('content-length');
-      if (!headers.has('apikey') && env.SUPABASE_ANON_KEY) headers.set('apikey', env.SUPABASE_ANON_KEY);
-      headers.set('x-messenger-path', url.pathname);
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'MESSENGER_D1_NOT_CONFIGURED' }, 503);
       try {
-        const upstream = await fetch(target, { method: request.method, headers, body: ['GET','HEAD','OPTIONS'].includes(request.method) ? undefined : request.body });
-        const responseHeaders = new Headers(upstream.headers);
-        responseHeaders.set('Cache-Control', 'no-store, private');
-        responseHeaders.delete('content-length');
-        return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
-      } catch {
-        return json({ error: 'درگاه پیام‌رسان در دسترس نیست.' }, 502);
+        if (url.pathname.startsWith('/webhooks/messenger/')) {
+          const response = await handleMessengerWorkerWebhook(request, env.CUSTOMS_AUTH_DB, url, env);
+          return response || json({ ok: false, error: 'WEBHOOK_NOT_FOUND' }, 404);
+        }
+        if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        const response = await handleMessengerWorkerApi(request, env.CUSTOMS_AUTH_DB, url, profile, env);
+        return response || json({ ok: false, error: 'MESSENGER_ROUTE_NOT_FOUND' }, 404);
+      } catch (error) {
+        console.error('[Messenger D1 gateway] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'MESSENGER_D1_UNAVAILABLE' }, 503);
       }
     }
 
     if (url.pathname.startsWith('/api/edge/')) {
-      if (request.method !== 'POST') {
-        return request.method === 'OPTIONS' ? new Response(null, { status: 204 }) : json({ error: 'Method not allowed' }, 405);
-      }
-
-      const name = decodeURIComponent(url.pathname.slice('/api/edge/'.length)).replace(/\/$/, '');
-      if (!EDGE_FUNCTIONS.has(name)) return json({ error: 'Edge Function not allowed' }, 404);
-
-      const target = env.SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/' + name + url.search;
-      const headers = new Headers(request.headers);
-      headers.delete('host');
-      headers.delete('content-length');
-      headers.set('X-Customs-OS-Proxy', 'cloudflare');
-
-      try {
-        const upstream = await fetch(target, { method: 'POST', headers, body: request.body });
-        const responseHeaders = new Headers(upstream.headers);
-        responseHeaders.set('Cache-Control', 'no-store');
-        responseHeaders.delete('content-length');
-        return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
-      } catch (error) {
-        return json({ error: 'ارتباط Cloudflare با Supabase برقرار نشد: ' + (error instanceof Error ? error.message : String(error)) }, 502);
-      }
+      return json({
+        error: 'EDGE_FUNCTION_MOVED',
+        message: 'این عملیات هنوز به مسیر مستقل Cloudflare منتقل نشده است.',
+      }, 410);
     }
 
     const accept = request.headers.get('Accept') || '';
