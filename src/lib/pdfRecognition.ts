@@ -217,18 +217,33 @@ export function matchRecognitionSamplePage(
     other.sample.document_type === winner.sample.document_type &&
     other.samplePageNumber === winner.samplePageNumber,
   );
-  const ambiguous = ranked.slice(1).some(other =>
-    other.confidence >= winner.confidence - 0.05 &&
-    (other.sample.document_type !== winner.sample.document_type ||
-      other.samplePageNumber !== winner.samplePageNumber),
+  const competing = ranked.slice(1).filter(other => other.confidence >= winner.confidence - 0.05);
+  // A repeated page with the exact same field signature is safe to resolve to
+  // the first page: the rectangles are identical. Different mapped page layouts
+  // remain ambiguous and must never be copied onto the wrong live page.
+  const ambiguousPage = competing.some(other =>
+    other.sample.document_type !== winner.sample.document_type ||
+    (other.samplePageNumber !== winner.samplePageNumber &&
+      other.fieldSignature !== winner.fieldSignature),
   );
-  if (ambiguous) return null;
+  if (ambiguousPage) return null;
 
-  // Separate users may have trained the same receipt layout with complementary
-  // field rectangles. Merge only near-identical matches for the same document
-  // type and same sample page; keep the best-ranked rectangle when a field was
-  // mapped more than once. This avoids rejecting all maps because two samples
-  // describe the same printed form.
+  // Merge complementary rectangles from separate examples of the same form
+  // page, but never silently choose between two examples that map the same
+  // field. Duplicate/overlapping field maps remain ambiguous for manual review.
+  const nearSampleIds = new Set(nearMatches.map(match => match.sample.id));
+  const distinctSampleIds = nearSampleIds.size;
+  if (distinctSampleIds > 1) {
+    const seenKeys = new Set<string>();
+    for (const match of nearMatches) {
+      for (const mapping of match.sample.field_mappings || []) {
+        if (mapping.page_number !== match.samplePageNumber) continue;
+        if (seenKeys.has(mapping.field_key)) return null;
+        seenKeys.add(mapping.field_key);
+      }
+    }
+  }
+
   const mappingsByField = new Map<string, RecognitionFieldMapping>();
   for (const match of nearMatches) {
     for (const mapping of match.sample.field_mappings || []) {
