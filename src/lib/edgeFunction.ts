@@ -1,11 +1,8 @@
-import { supabase } from './supabase';
 
 type EdgeError = { message: string };
 type EdgeResponse<T = any> = { data: T | null; error: EdgeError | null };
 type EdgeInvokeOptions = { body?: Record<string, unknown> };
 
-const supabaseUrl = (import.meta as any).env.VITE_SUPABASE_URL as string;
-const supabaseAnonKey = (import.meta as any).env.VITE_SUPABASE_ANON_KEY as string;
 
 const jsonMessage = (value: unknown): string => {
   if (!value) return '';
@@ -25,13 +22,9 @@ const readResponse = async (response: Response): Promise<unknown> => {
   try { return JSON.parse(text); } catch { return text; }
 };
 
-const directEndpoint = (name: string) => `${supabaseUrl.replace(/\/$/, '')}/functions/v1/${encodeURIComponent(name)}`;
 const proxyEndpoint = (name: string) => `/api/edge/${encodeURIComponent(name)}`;
-const isLocalDevelopment = () =>
-  typeof window !== 'undefined' &&
-  ['localhost', '127.0.0.1'].includes(window.location.hostname);
 
-async function request<T>(endpoint: string, token: string, body: Record<string, unknown>): Promise<EdgeResponse<T>> {
+async function request<T>(endpoint: string, body: Record<string, unknown>): Promise<EdgeResponse<T>> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 60000);
   try {
@@ -39,11 +32,9 @@ async function request<T>(endpoint: string, token: string, body: Record<string, 
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
       },
       body: JSON.stringify(body),
-      credentials: endpoint.startsWith('/') ? 'same-origin' : 'omit',
+      credentials: 'same-origin',
       cache: 'no-store',
       signal: controller.signal,
     });
@@ -70,21 +61,11 @@ export async function invokeEdgeFunction<T = any>(
 ): Promise<EdgeResponse<T>> {
   if (!name || !/^[a-z0-9-]+$/i.test(name)) throw new Error('نام Edge Function نامعتبر است.');
 
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-
-  if (sessionError) throw new Error(`خطا در دریافت نشست کاربر: ${jsonMessage(sessionError)}`);
-
-  const token = session?.access_token?.trim();
-  if (!token) throw new Error('نشست کاربر معتبر نیست یا منقضی شده است. لطفاً دوباره وارد شوید.');
-
-  // Production must never bypass Cloudflare when the proxy is unavailable.
-  // Direct Supabase requests are permitted only for local developer builds.
-  const endpoint = isLocalDevelopment() ? directEndpoint(name) : proxyEndpoint(name);
+  // All legacy edge-function requests stay on the same-origin Worker.
+  // Retired routes return 410; this client never contacts a Supabase host.
+  const endpoint = proxyEndpoint(name);
   try {
-    return await request<T>(endpoint, token, body);
+    return await request<T>(endpoint, body);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`اتصال به سرویس «${name}» از مسیر امن Cloudflare ناموفق بود. ${detail}`);
