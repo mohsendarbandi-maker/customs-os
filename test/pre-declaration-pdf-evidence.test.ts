@@ -110,7 +110,7 @@ describe('pre-declaration PDF evidence integration', () => {
     expect(pageSource).toContain('mapPdfFieldEvidence(outputData,pageTextBatch)');
     expect(pageSource).toContain("verificationStatus:'pending'");
     expect(pageSource).toContain("fetch('/api/pdf-recognition/samples'");
-    expect(pageSource).toContain('matchRecognitionSamplePage(pageFeatures,recognitionSamples');
+    expect(pageSource).toContain('matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.45)');
     expect(pageSource).toContain('extractMappedPdfFieldEvidence(mapping,pageNumber');
     expect(pageSource).toContain('createPdfOcrWorker()');
     expect(pageSource).toContain('isPdfFieldValueSupportedBySource(rawValue,item.quotedText)');
