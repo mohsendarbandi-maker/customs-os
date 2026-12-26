@@ -135,6 +135,7 @@ const extractAll=async()=>{
  };
  const results:Array<{name:string;data:V;answer:string}>=[];
  const failures:string[]=[];
+ const templateFieldConflicts:Record<string,string[]>={};
  for(let index=0;index<processDocs.length;index++){
   const d=processDocs[index];
   try{
@@ -161,6 +162,7 @@ const extractAll=async()=>{
    const conflicts=new Set<string>();
    const summaries:string[]=[];
    const evidenceByKey=new Map<string,Record<string,unknown>>();
+   let documentOcrWorker:PdfOcrWorker|null=null;
    const mergePage=(data:Record<string,string>|null|undefined,answer:string)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
@@ -242,24 +244,36 @@ const extractAll=async()=>{
        for(const [key,rawValue] of Object.entries(outputData)){
         if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
         const mappedMatches=mappedEvidenceBatch.filter(item=>item.key===key);
-        const compatibleMapped=mappedMatches.find(item=>isPdfFieldValueSupportedBySource(rawValue,item.quotedText));
-        const distinctMapped=[...new Map(mappedMatches.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
-        const mapped=compatibleMapped||(distinctMapped.length===1?distinctMapped[0]:null);
-        const native=matchedEvidence.get(key);
-        const match=mapped||native;
+        const distinctMapped=[...new Map(mappedMatches.map(item=>[item.quotedText.replace(/\\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
+        const compatibleMapped=distinctMapped.find(item=>isPdfFieldValueSupportedBySource(rawValue,item.quotedText));
+        if(distinctMapped.length>1){
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),...distinctMapped.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
+         conflicts.add(key);delete outputData[key];
+         if(!evidenceByKey.has(key))evidenceByKey.set(key,{...distinctMapped[0],value:distinctMapped[0].value,verificationStatus:'pending'});
+         continue;
+        }
+        const mapped=distinctMapped[0]||null;
         if(mapped&&!compatibleMapped){
          templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),'مقدار در کادر آزمایشگاه: '+mapped.quotedText])];
+         conflicts.add(key);delete outputData[key];
+         evidenceByKey.set(key,{...mapped,value:mapped.value,verificationStatus:'pending'});
+         continue;
         }
-        if(distinctMapped.length>1&&!compatibleMapped){
-         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),...distinctMapped.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
+        const native=matchedEvidence.get(key);
+        if(compatibleMapped){
+         outputData[key]=compatibleMapped.value;
+         evidenceByKey.set(key,{...compatibleMapped,value:compatibleMapped.value,verificationStatus:'pending'});
+        }else if(native){
+         evidenceByKey.set(key,{...native,value:String(rawValue).trim(),verificationStatus:'pending'});
+        }else if(!evidenceByKey.has(key)){
+         evidenceByKey.set(key,{key,value:String(rawValue).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
         }
-        if(match)evidenceByKey.set(key,{...match,value:String(rawValue).trim(),verificationStatus:'pending'});
-        else if(!evidenceByKey.has(key))evidenceByKey.set(key,{key,value:String(rawValue).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
        }
        for(const item of mappedEvidenceBatch){
+        if(conflicts.has(item.key)||templateFieldConflicts[item.key])continue;
         if(usable(outputData[item.key]))continue;
-        outputData[item.key]=item.quotedText;
-        evidenceByKey.set(item.key,{...item,value:item.quotedText,verificationStatus:'pending'});
+        outputData[item.key]=item.value;
+        evidenceByKey.set(item.key,{...item,value:item.value,verificationStatus:'pending'});
        }
        mergePage(outputData,response.answer||'');
        pageBatch.length=0;
@@ -310,7 +324,7 @@ const extractAll=async()=>{
   if(candidates.length>1)conflictsForUi[key]=candidates;
   else if(candidates.length===1)incoming[key]=candidates[0];
  });
- for(const [key,items] of Object.entries(templateFieldConflicts))conflictsForUi[key]=[...new Set([...(conflictsForUi[key]||[]),...items])];
+  for(const [key,items] of Object.entries(templateFieldConflicts)){conflictsForUi[key]=[...new Set([...(conflictsForUi[key]||[]),...items])];incoming[key]='';}
   setFieldConflicts(conflictsForUi);
  if(Object.keys(dateConflicts).length){setDateWarnings(previous=>({...previous,...dateConflicts}));Object.keys(dateConflicts).forEach(key=>{incoming[key as keyof V]='';});}
  incoming.netWeight=weightKg(incoming.netWeight);incoming.grossWeight=weightKg(incoming.grossWeight);incoming.vesselType=normalizeVesselType(incoming.vesselType);
