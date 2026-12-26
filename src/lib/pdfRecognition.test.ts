@@ -57,12 +57,43 @@ describe('PDF document recognition features', () => {
       { str: 'قبض انبار گمرکی شماره', transform: [1, 0, 0, 1, 100, 700] },
       { str: 'تاریخ صدور سند', transform: [1, 0, 0, 1, 240, 280] },
     ], 600, 800);
-    const sample = { id: 'receipt-sample', document_type: 'warehouse_receipt', sample_name: 'نمونه', source_filename: 'sample.pdf', page_count: 2, features: { pages: [expected, expected] }, field_mappings: [] };
+    const sample = {
+      id: 'receipt-sample', document_type: 'warehouse_receipt', sample_name: 'نمونه',
+      source_filename: 'sample.pdf', page_count: 2,
+      features: { pages: [expected, expected] },
+      field_mappings: [
+        { field_key: 'warehouseReceiptNo', page_number: 1, x: 0.1, y: 0.2, width: 0.2, height: 0.05 },
+        { field_key: 'warehouseReceiptNo', page_number: 2, x: 0.1, y: 0.2, width: 0.2, height: 0.05 },
+      ],
+    };
     const match = matchRecognitionSamplePage(candidate, [sample]);
     expect(match?.sample.id).toBe('receipt-sample');
     expect(match?.samplePageNumber).toBe(1);
     expect(match?.confidence).toBeGreaterThan(0.9);
     expect(matchRecognitionSamplePage(candidate, [sample], 1.01)).toBeNull();
+  });
+
+  it('rejects weak or ambiguous matches rather than applying the wrong mapped field boxes', () => {
+    const featuresA = buildDocumentPageFeatures([
+      { str: 'قبض انبار رسمی شماره', transform: [1, 0, 0, 1, 100, 700] },
+      { str: 'اطلاعات سند گمرکی', transform: [1, 0, 0, 1, 240, 280] },
+    ], 600, 800);
+    const featuresB = buildDocumentPageFeatures([
+      { str: 'قبض انبار رسمی شماره', transform: [1, 0, 0, 1, 100, 700] },
+      { str: 'اطلاعات سند گمرکی', transform: [1, 0, 0, 1, 240, 280] },
+    ], 600, 800);
+    const mappedSample = (id: string, page: typeof featuresA) => ({
+      id, document_type: 'warehouse_receipt', sample_name: 'نمونه', source_filename: 'sample.pdf',
+      page_count: 1, features: { pages: [page] },
+      field_mappings: [{ field_key: 'warehouseReceiptNo', page_number: 1, x: 0.1, y: 0.2, width: 0.2, height: 0.05 }],
+    });
+    const exactCandidate = buildDocumentPageFeatures([
+      { str: 'قبض انبار رسمی شماره', transform: [1, 0, 0, 1, 100, 700] },
+      { str: 'اطلاعات سند گمرکی', transform: [1, 0, 0, 1, 240, 280] },
+    ], 600, 800);
+    expect(matchRecognitionSamplePage(exactCandidate, [mappedSample('a', featuresA), mappedSample('b', featuresB)])).toBeNull();
+    const unrelated = buildDocumentPageFeatures([{ str: 'بارنامه کشتی خارجی', transform: [1, 0, 0, 1, 20, 20] }], 600, 800);
+    expect(matchRecognitionSamplePage(unrelated, [mappedSample('a', featuresA)])).toBeNull();
   });
 
   it('provides a conservative three-point preflight size estimate', () => {
