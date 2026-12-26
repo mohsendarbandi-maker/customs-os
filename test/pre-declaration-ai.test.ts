@@ -28,7 +28,7 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain('extractMappedPdfFieldEvidence(mapping,pageNumber,baseViewport.width,baseViewport.height,positionedItems,mappedSourceMethod)');
     expect(page).toContain("documentOcrWorker=await createPdfOcrWorker()");
     expect(page).toContain("mappedSourceMethod='ocr_word_box'");
-    expect(page).toContain("evidenceByKey.set(key,{...compatibleMapped,value:compatibleMapped.value,verificationStatus:'pending'})");
+    expect(page).toContain("evidenceByKey.set(key,{...compatibleMapped,value:String(rawValue).trim(),verificationStatus:'pending'})");
   });
 
   it('does not auto-fill fields when AI values disagree with lab rectangles or multiple mapped pages', () => {
