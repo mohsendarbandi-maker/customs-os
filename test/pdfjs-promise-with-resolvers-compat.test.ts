@@ -26,12 +26,12 @@ describe('PDF.js compatibility bootstrap', () => {
     const pdfStudio = fs.readFileSync(path.join(root, 'src/pages/PdfStudioPage.tsx'), 'utf8');
     const assetBuilder = fs.readFileSync(path.join(root, 'scripts/copy-tesseract-assets.mjs'), 'utf8');
 
-    expect(page).toContain("GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.compat.mjs'");
-    expect(pdfStudio).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';");
+    expect(page).toContain("GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.compat.js'");
+    expect(pdfStudio).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.js';");
     expect(page).not.toContain("pdf.worker.min.mjs?url");
-    expect(assetBuilder).toContain("pdf.worker.compat.mjs");
+    expect(assetBuilder).toContain("pdf.worker.compat.js");
     expect(assetBuilder).toContain("import '../compat/promise-with-resolvers.js';");
-    expect(assetBuilder).toContain("import './pdf.worker.min.mjs';");
-    expect(assetBuilder).toContain("writeFile(path.join(pdfWorkerDestination,'pdf.worker.compat.mjs'),compatibilityWorker,'utf8')");
+    expect(assetBuilder).toContain("import './pdf.worker.min.js';");
+    expect(assetBuilder).toContain("writeFile(path.join(pdfWorkerDestination,'pdf.worker.compat.js'),compatibilityWorker,'utf8')");
   });
 });

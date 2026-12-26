@@ -1034,6 +1034,28 @@ export default {
       ? await env.ASSETS.fetch(htmlAssetUrl)
       : await env.ASSETS.fetch(assetRequest);
 
+    // PDF.js runtime assets must never receive the SPA HTML fallback. The PDF.js
+    // worker is a module script; force a JavaScript MIME type and fail closed if
+    // the asset is absent instead of returning index.html with status 200.
+    const isPdfRuntimeAsset = /^\/(?:pdfjs|compat)\/.+\.js$/i.test(url.pathname);
+    if (isPdfRuntimeAsset && ['GET', 'HEAD'].includes(request.method)) {
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || /text\/html/i.test(contentType)) {
+        return new Response('PDF runtime asset missing from the active build: ' + url.pathname, {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Customs-PDF-Asset': 'missing' },
+        });
+      }
+      const pdfAssetHeaders = new Headers(response.headers);
+      pdfAssetHeaders.set('Content-Type', 'text/javascript; charset=utf-8');
+      pdfAssetHeaders.set('Cache-Control', 'no-store');
+      pdfAssetHeaders.set('X-Content-Type-Options', 'nosniff');
+      pdfAssetHeaders.set('X-Customs-PDF-Asset', 'verified');
+      response = new Response(request.method === 'HEAD' ? null : response.body, {
+        status: response.status, statusText: response.statusText, headers: pdfAssetHeaders,
+      });
+    }
+
     // All app areas share one HTML shell. Route labels are owned by React; manifest,
     // Apple touch icon, and theme-color stay canonical and never vary by host/Referer.
 

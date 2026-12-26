@@ -26,6 +26,8 @@
     "run_worker_first": [
       "/",
       "/assets/*",
+      "/pdfjs/*",
+      "/compat/*",
       "/__auth-bridge.html",
       "/auth/*",
       "/rest/*",

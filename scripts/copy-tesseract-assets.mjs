@@ -58,13 +58,13 @@ async function main(){
   const pdfWorkerDestination=path.join(projectRoot,'public','pdfjs');
   await rm(pdfWorkerDestination,{recursive:true,force:true});
   await mkdir(pdfWorkerDestination,{recursive:true});
-  await copyFile(pdfWorkerSource,path.join(pdfWorkerDestination,'pdf.worker.min.mjs'));
+  await copyFile(pdfWorkerSource,path.join(pdfWorkerDestination,'pdf.worker.min.js'));
   const compatibilityWorker = [
     "import '../compat/promise-with-resolvers.js';",
-    "import './pdf.worker.min.mjs';",
+    "import './pdf.worker.min.js';",
     '',
   ].join('\n');
-  await writeFile(path.join(pdfWorkerDestination,'pdf.worker.compat.mjs'),compatibilityWorker,'utf8');
+  await writeFile(path.join(pdfWorkerDestination,'pdf.worker.compat.js'),compatibilityWorker,'utf8');
   process.stdout.write('PDF.js legacy worker and WebKit compatibility entrypoint ready in public/pdfjs ('+pdfWorkerInfo.size+' bytes)\n');
 }
 
