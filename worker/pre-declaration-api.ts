@@ -229,15 +229,24 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
  if(statements.length)await db.batch(statements);
  return json({ok:true,saved:true,evidenceSaved:preparedEvidence.length});
 };
+const normalizeEvidenceMatch=(value:string)=>Array.from(value.normalize('NFKC'),ch=>{
+ const code=ch.codePointAt(0)||0;
+ return code>=0x06f0&&code<=0x06f9?String(code-0x06f0):code>=0x0660&&code<=0x0669?String(code-0x0660):ch;
+}).join('').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\\u064B-\\u065F\\u0670]/g,'').replace(/[^\\p{L}\\p{N}]/gu,'').toLocaleLowerCase('fa');
 const verifyFieldEvidence=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,evidenceId:string,body:Record<string,unknown>)=>{
  if(!['owner','admin','broker','accountant','warehouse'].includes(profile.role))return fail('FIELD_EVIDENCE_WRITE_FORBIDDEN',403);
  const action=normalize(body.action,20);
  if(action!=='confirm'&&action!=='edit')return fail('INVALID_FIELD_EVIDENCE_ACTION',422);
- const evidence=await db.prepare('SELECT id,document_id,field_key,extracted_value,verification_status FROM declaration_field_evidence WHERE id=? AND organization_id=? AND shipment_id=? LIMIT 1')
+ const evidence=await db.prepare('SELECT id,document_id,field_key,extracted_value,quoted_text,verification_status FROM declaration_field_evidence WHERE id=? AND organization_id=? AND shipment_id=? LIMIT 1')
   .bind(evidenceId,profile.organization_id,shipmentId).first<Record<string,unknown>>();
  if(!evidence)return fail('FIELD_EVIDENCE_NOT_FOUND',404);
  if(evidence.verification_status!=='pending'||!evidence.document_id)return fail('FIELD_EVIDENCE_NOT_PENDING',409);
  const confirmedValue=action==='confirm'?normalize(evidence.extracted_value,4000):normalize(body.confirmedValue,4000);
+ if(action==='confirm'){
+  const candidate=normalizeEvidenceMatch(String(evidence.extracted_value||''));
+  const source=normalizeEvidenceMatch(String(evidence.quoted_text||''));
+  if(!candidate||!source||!source.includes(candidate))return fail('FIELD_EVIDENCE_SOURCE_MISMATCH',409);
+ }
  if(!confirmedValue)return fail('CONFIRMED_VALUE_REQUIRED',422);
  const now=new Date().toISOString();
  const verificationStatus=action==='confirm'?'confirmed':'edited';
