@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState}from'react';
++(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):'')import React,{useEffect,useMemo,useRef,useState}from'react';
 import{Calculator,Check,Copy,FileSearch,Loader2,Printer,RotateCcw,Save,Sparkles,ClipboardPaste}from'lucide-react';
 import{Link,useSearchParams}from'react-router-dom';
 import {parsePreDeclarationDocumentText,toPreDeclarationExtractionRows} from '../lib/preDeclarationLocalExtraction';
@@ -217,17 +217,19 @@ const extractAll=async()=>{
         pageFeatures=buildDocumentPageFeaturesFromText(ocrData.text||'',ocrWords.map((word:any)=>({text:word.text,bbox:word.bbox,confidence:word.confidence})),canvas.width,canvas.height);
         positionedItems=ocrWords.map((word:any)=>({text:String(word.text||''),box:word.bbox?{x:Number(word.bbox.x0)/scale,y:Number(word.bbox.y0)/scale,width:(Number(word.bbox.x1)-Number(word.bbox.x0))/scale,height:(Number(word.bbox.y1)-Number(word.bbox.y0))/scale}:null}));
         mappedSourceMethod='ocr_word_box';
-       }catch{
-        // Keep AI image extraction available if local OCR assets are unavailable.
+       }catch(error){
+        const detail=error instanceof Error?error.message:'خطای OCR محلی';
+        if(!templateOcrWarnings.some(item=>item.startsWith(d.document_name+':')))templateOcrWarnings.push(d.document_name+': '+detail);
        }
       }
-      const matchedTemplate=recognitionSamples.length?matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.2):null;
+      const matchedTemplate=recognitionSamples.length?matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.35):null;
       if(matchedTemplate){
+       templateMatchedPages++;
        const validKeys=new Set(fields.map(([key])=>key));
-       const mappings=(matchedTemplate.sample.field_mappings||[]).filter(mapping=>mapping.page_number===matchedTemplate.samplePageNumber&&validKeys.has(mapping.field_key));
+       const mappings=(matchedTemplate.sample.field_mappings||[]).filter(mapping=>Number(mapping.page_number)===matchedTemplate.samplePageNumber&&validKeys.has(mapping.field_key));
        for(const mapping of mappings){
         const evidence=extractMappedPdfFieldEvidence(mapping,pageNumber,baseViewport.width,baseViewport.height,positionedItems,mappedSourceMethod);
-        if(evidence)mappedEvidenceBatch.push(evidence);
+        if(evidence){mappedEvidenceBatch.push(evidence);templateMappedFields++;}
        }
       }
       let encoded=canvas.toDataURL('image/jpeg',0.68).split(',')[1]||'';
@@ -272,7 +274,7 @@ const extractAll=async()=>{
         }
         const native=matchedEvidence.get(key);
         if(compatibleMapped){
-         outputData[key]=compatibleMapped.value;
+         outputData[key]=String(rawValue).trim();
          evidenceByKey.set(key,{...compatibleMapped,value:compatibleMapped.value,verificationStatus:'pending'});
         }else if(native){
          evidenceByKey.set(key,{...native,value:String(rawValue).trim(),verificationStatus:'pending'});
