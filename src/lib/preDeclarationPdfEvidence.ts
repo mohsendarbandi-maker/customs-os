@@ -224,7 +224,7 @@ export const extractMappedPdfFieldEvidence = (
   const rightEdge = Math.min(pageWidth, Math.max(...boxes.map(box => box.x + box.width)));
   const bottomEdge = Math.min(pageHeight, Math.max(...boxes.map(box => box.y + box.height)));
   if (rightEdge <= x || bottomEdge <= y) return null;
-  const quotedText = selected.map(item => item.text.trim()).join(' ').replace(/\\s+/gu, ' ').trim().slice(0, 4000);
+  const quotedText = selected.map(item => item.text.trim()).join(' ').replace(/\s+/gu, ' ').trim().slice(0, 4000);
   if (!quotedText) return null;
   return {
     key: mapping.field_key,
@@ -242,7 +242,7 @@ export const extractMappedPdfFieldEvidence = (
 };
 
 export const isPdfFieldValueSupportedBySource = (value: unknown, quotedText: unknown): boolean => {
-  const compact = (input: unknown) => normalizePdfEvidenceText(input).replace(/[^\\p{L}\\p{N}]/gu, '');
+  const compact = (input: unknown) => normalizePdfEvidenceText(input).replace(/[^\p{L}\p{N}]/gu, '');
   const candidate = compact(value);
   const source = compact(quotedText);
   return candidate.length >= 2 && source.length >= 2 && source.includes(candidate);
