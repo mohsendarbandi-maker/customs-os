@@ -212,7 +212,7 @@ const extractAll=async()=>{
       let pageFeatures=buildDocumentPageFeatures(textItems,baseViewport.width,baseViewport.height);
       let positionedItems:PositionedPdfText[]=pageEvidenceIndex.segments.map(segment=>({text:segment.sourceText,box:segment.box}));
       let mappedSourceMethod:'pdf_text'|'ocr_word_box'='pdf_text';
-      if(documentRecognitionSamples.length&&(pageFeatures.tokens.length<4||!pageEvidenceIndex.normalizedText)){
+      if(documentRecognitionSamples.length&&!documentOcrUnavailable&&(pageFeatures.tokens.length<4||!pageEvidenceIndex.normalizedText)){
        try{
         if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
         const ocrResult=await documentOcrWorker.recognize(canvas);
