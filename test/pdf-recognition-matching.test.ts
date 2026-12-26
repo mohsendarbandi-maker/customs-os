@@ -76,9 +76,14 @@ describe('anonymized PDF recognition matching', () => {
 
   it('refuses equally similar pages from different page numbers or document types', () => {
     const pageOne = sample('multi', 'warehouse_receipt', [mapping('warehouseReceiptNo', 0.1)]);
-    const pageTwo = { ...pageOne, features: { ...pageOne.features, pages: [features(pageOne.features.pages![0].tokens), features(pageOne.features.pages![0].tokens)] }, field_mappings: [mapping('warehouseReceiptDate', 0.6)] };
+    const multiPage: RecognitionSample = {
+      ...pageOne,
+      page_count: 2,
+      features: { ...pageOne.features, pages: [features(pageOne.features.pages![0].tokens), features(pageOne.features.pages![0].tokens)] },
+      field_mappings: [mapping('warehouseReceiptNo', 0.1), { ...mapping('warehouseReceiptDate', 0.6), page_number: 2 }],
+    };
     const identicalCandidate = features(pageOne.features.pages![0].tokens);
-    expect(matchRecognitionSamplePage(identicalCandidate, [pageTwo], 0.38)).not.toBeNull();
+    expect(matchRecognitionSamplePage(identicalCandidate, [multiPage], 0.38)).toBeNull();
 
     const otherType = sample('invoice', 'commercial_invoice', [mapping('invoiceAmount', 0.2)]);
     expect(matchRecognitionSamplePage(identicalCandidate, [pageOne, otherType], 0.38)).toBeNull();
