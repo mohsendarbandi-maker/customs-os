@@ -107,8 +107,13 @@ describe('pre-declaration PDF evidence integration', () => {
   it('reads PDF text locally and maps extracted field values to real page locations', () => {
     expect(pageSource).toContain('const textContent=await page.getTextContent()');
     expect(pageSource).toContain('buildPdfPageEvidenceIndex(pageNumber,textContent.items as PdfEvidenceTextItem[],baseViewport.transform)');
-    expect(pageSource).toContain('mapPdfFieldEvidence(response.data,pageTextBatch)');
+    expect(pageSource).toContain('mapPdfFieldEvidence(outputData,pageTextBatch)');
     expect(pageSource).toContain("verificationStatus:'pending'");
+    expect(pageSource).toContain("fetch('/api/pdf-recognition/samples'");
+    expect(pageSource).toContain('matchRecognitionSamplePage(pageFeatures,recognitionSamples');
+    expect(pageSource).toContain('extractMappedPdfFieldEvidence(mapping,pageNumber');
+    expect(pageSource).toContain('createPdfOcrWorker()');
+    expect(pageSource).toContain('isPdfFieldValueSupportedBySource(rawValue,item.quotedText)');
   });
 
   it('stores no-source status without inventing a page or bounding box', () => {
