@@ -606,7 +606,8 @@ const renderFieldSourceIcon=(fieldKey:string,fieldLabel:string)=>{
  });
  const source=candidates[0];
  const canOpen=!!source;
- const previewOpen=evidenceSourcePreview?.fieldKey===fieldKey;
+ const activePreview=evidenceSourcePreview?.fieldKey===fieldKey?evidenceSourcePreview:null;
+ const previewOpen=!!activePreview;
  return <span className="relative inline-flex">
   <button type="button" aria-label={'پیش‌نمایش منبع '+fieldLabel} aria-expanded={previewOpen} title={canOpen?'نمایش ناحیه منبع '+fieldLabel:'برای این فیلد هنوز ناحیه دقیق و قابل‌تأیید پیدا نشده است'} disabled={!canOpen||!!evidenceReviewBusy} onClick={()=>{
    if(!source)return;
@@ -618,13 +619,13 @@ const renderFieldSourceIcon=(fieldKey:string,fieldLabel:string)=>{
   {previewOpen&&<div role="dialog" aria-label={'ذره‌بین منبع '+fieldLabel} className="absolute right-0 top-full z-[130] mt-2 w-[min(23rem,calc(100vw-2rem))] max-h-[62vh] overflow-auto rounded-xl border app-border bg-[var(--surface)] p-3 text-[11px] shadow-2xl">
    <div className="flex items-start justify-between gap-2">
     <div className="min-w-0">
-     <b className="block text-xs">{evidenceSourcePreview.fieldLabel}</b>
-     <span className="mt-1 block truncate app-muted">{evidenceSourcePreview.documentName} · صفحه {faDigits(evidenceSourcePreview.pageNumber)}</span>
+     <b className="block text-xs">{activePreview.fieldLabel}</b>
+     <span className="mt-1 block truncate app-muted">{activePreview.documentName} · صفحه {faDigits(activePreview.pageNumber)}</span>
     </div>
     <button type="button" aria-label="بستن ذره‌بین" onClick={()=>setEvidenceSourcePreview(null)} className="shrink-0 rounded-lg border app-border px-2 py-1">بستن</button>
    </div>
-   <img src={evidenceSourcePreview.image} alt={'ناحیه مشخص‌شده سند برای فیلد '+fieldLabel} className="mt-2 max-h-[42vh] w-full rounded-lg border app-border bg-white object-contain"/>
-   {evidenceSourcePreview.quote&&<blockquote className="mt-2 rounded-lg bg-[var(--surface-2)] p-2 leading-6" dir="auto">«{evidenceSourcePreview.quote}»</blockquote>}
+   <img src={activePreview.image} alt={'ناحیه مشخص‌شده سند برای فیلد '+fieldLabel} className="mt-2 max-h-[42vh] w-full rounded-lg border app-border bg-white object-contain"/>
+   {activePreview.quote&&<blockquote className="mt-2 rounded-lg bg-[var(--surface-2)] p-2 leading-6" dir="auto">«{activePreview.quote}»</blockquote>}
   </div>}
  </span>;
 };
