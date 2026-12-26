@@ -123,6 +123,7 @@ async function callCloudflare(env: AiApiEnvironment, model: string, prompt: stri
   if (!env.AI) throw new Error('AI_NOT_CONFIGURED');
   if (data && mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
+  if (data && allowedImageMimeTypes.has(mime)) content.push({ type: 'text', text: 'Original source document page number: 1. The following image is the full source image.' });
   if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
   for (const image of images) {
     if (image.page_number) content.push({ type: 'text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
@@ -138,6 +139,7 @@ async function callCloudflare(env: AiApiEnvironment, model: string, prompt: stri
 async function callGemini(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string, images: DocumentImage[]): Promise<string> {
   if (!env.GEMINI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
   const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  if (data && allowedImageMimeTypes.has(mime)) parts.push({ text: 'Original source document page number: 1. The following image is the full source image.' });
   if (data) parts.push({ inline_data: { mime_type: mime, data } });
   for (const image of images) {
     if (image.page_number) parts.push({ text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
@@ -154,7 +156,10 @@ async function callOpenAi(env: AiApiEnvironment, model: string, prompt: string, 
   if (!env.OPENAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
   const content: Array<Record<string, unknown>> = [{ type: 'input_text', text: prompt }];
   if (data && mime === 'application/pdf') content.push({ type: 'input_file', filename: fileName || 'document.pdf', file_data: 'data:application/pdf;base64,' + data });
-  else if (data) content.push({ type: 'input_image', image_url: 'data:' + mime + ';base64,' + data });
+  else if (data) {
+    content.push({ type: 'input_text', text: 'Original source document page number: 1. The following image is the full source image.' });
+    content.push({ type: 'input_image', image_url: 'data:' + mime + ';base64,' + data });
+  }
   for (const image of images) {
     if (image.page_number) content.push({ type: 'input_text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
     content.push({ type: 'input_image', image_url: 'data:' + image.mime_type + ';base64,' + image.data });
