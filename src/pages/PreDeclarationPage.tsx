@@ -193,7 +193,7 @@ const extractAll=async()=>{
     const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
     try{
      if(pdf.numPages>48)throw new Error('این PDF '+pdf.numPages+' صفحه دارد؛ حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود.');
-     const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
+     const pageBatch:Array<{data:string;mime_type:string;page_number:number;source_scale_x:number;source_scale_y:number}>=[];
      const pageTextBatch:PdfPageEvidenceIndex[]=[];
      const mappedEvidenceBatch:PdfFieldEvidenceMatch[]=[];
      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
@@ -278,7 +278,7 @@ const extractAll=async()=>{
       let encoded=canvas.toDataURL('image/jpeg',0.68).split(',')[1]||'';
       if(encoded.length>2_200_000)encoded=canvas.toDataURL('image/jpeg',0.48).split(',')[1]||'';
       if(!encoded||encoded.length>2_500_000)throw new Error('حجم تصویر صفحه '+pageNumber+' برای ارسال به AI بیش از حد مجاز است.');
-      pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:pageNumber});
+      pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:pageNumber,source_scale_x:canvas.width/baseViewport.width,source_scale_y:canvas.height/baseViewport.height});
       canvas.width=0;canvas.height=0;page.cleanup();
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus((aiUnavailableMessage?'در حال تکمیل متن/OCR محلی صفحات ':'AI در حال خواندن صفحات ')+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
@@ -291,6 +291,54 @@ const extractAll=async()=>{
         }catch(error){
          aiUnavailableMessage=error instanceof Error?error.message:'سرویس هوش مصنوعی در دسترس نیست.';
          if(Object.values(parsed).some(usable))summaries.push('هوش مصنوعی در دسترس نبود؛ مقادیر قابل استناد PDF/OCR محلی حفظ شدند.');
+        }
+       }
+       // If the AI can cite a visible page region but the PDF's own text layer
+       // cannot locate it, OCR only those cited page images and resolve the quote
+       // against real local word boxes before enabling the magnifier.
+       const needsCitationOcr=new Set<number>();
+       for(const citation of Object.values(response.evidence||{})){
+        if(!findPdfFieldEvidenceFromQuote('source', '', citation.quote, pageTextBatch, citation.page_number)){
+         needsCitationOcr.add(citation.page_number);
+        }
+       }
+       for(const citedPageNumber of needsCitationOcr){
+        const sourcePageImage=pageBatch.find(item=>item.page_number===citedPageNumber);
+        if(!sourcePageImage||documentOcrUnavailable)continue;
+        try{
+         if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
+         const sourceImage=await new Promise<HTMLImageElement>((resolve,reject)=>{
+          const element=new Image();
+          element.onload=()=>resolve(element);
+          element.onerror=()=>reject(new Error('بازکردن تصویر صفحه برای OCR منبع ناموفق بود.'));
+          element.src='data:image/jpeg;base64,'+sourcePageImage.data;
+         });
+         const sourceCanvas=window.document.createElement('canvas');
+         sourceCanvas.width=sourceImage.naturalWidth;
+         sourceCanvas.height=sourceImage.naturalHeight;
+         const sourceContext=sourceCanvas.getContext('2d');
+         if(!sourceContext)throw new Error('ساخت تصویر OCR منبع ناموفق بود.');
+         sourceContext.drawImage(sourceImage,0,0);
+         const sourceOcr=await documentOcrWorker.recognize(sourceCanvas);
+         const sourceOcrData=sourceOcr.data as any;
+         const sourceOcrWords=(sourceOcrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
+         const sourcePositionedItems:PositionedPdfText[]=sourceOcrWords.map((word:any)=>({
+          text:String(word.text||''),
+          box:word.bbox?{
+           x:Number(word.bbox.x0)/sourcePageImage.source_scale_x,
+           y:Number(word.bbox.y0)/sourcePageImage.source_scale_y,
+           width:(Number(word.bbox.x1)-Number(word.bbox.x0))/sourcePageImage.source_scale_x,
+           height:(Number(word.bbox.y1)-Number(word.bbox.y0))/sourcePageImage.source_scale_y,
+          }:null,
+         }));
+         if(sourcePositionedItems.some(item=>item.box)){
+          pageTextBatch.push(buildPdfPageEvidenceIndexFromPositionedText(citedPageNumber,sourcePositionedItems));
+          localOcrPageCount++;
+         }
+         sourceCanvas.width=0;sourceCanvas.height=0;
+        }catch(error){
+         const detail=error instanceof Error?error.message:'خطای OCR برای یافتن محل منبع AI';
+         templateOcrWarnings.push(d.document_name+' · صفحه '+faDigits(citedPageNumber)+': '+detail);
         }
        }
        const outputData:Record<string,string>={...(response.data||{})};
