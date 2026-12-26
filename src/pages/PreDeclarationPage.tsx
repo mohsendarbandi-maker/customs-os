@@ -425,8 +425,8 @@ const extractAll=async()=>{
  setStatus(results.length+' سند از '+processDocs.length+' سند '+(aiUnavailableMessages.length?'با متن/OCR محلی':'با Cloudflare AI')+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:'')+(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):'')+(localSourceFieldCount?' · فیلدهای استخراج‌شده از متن/OCR محلی: '+localSourceFieldCount.toLocaleString('fa-IR'):'')+(localOcrPageCount?' · صفحات OCRشده: '+localOcrPageCount.toLocaleString('fa-IR'):'')+(aiUnavailableMessages.length?' · خطای AI؛ نتایج محلی حفظ شد: '+aiUnavailableMessages.slice(0,2).join('؛ '):''));
  setBusy(false);
 };
-const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
- const activeElement=window.document.activeElement;
+const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence,anchor?:HTMLElement)=>{
+ const activeElement=anchor||window.document.activeElement;
  const anchorRect=activeElement instanceof HTMLElement?activeElement.getBoundingClientRect():null;
  if(!evidence.document_id||!evidence.page_number||!evidence.bounding_box_json)return;
  const sourceDocument=docs.find(item=>item.id===evidence.document_id&&item.source===evidence.document_source);
@@ -464,7 +464,7 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
   cropContext.strokeStyle='#e11d48';cropContext.lineWidth=4;
   cropContext.strokeRect(boxLeft-cropLeft,boxTop-cropTop,width,height);
   const fieldLabel=fields.find(([key])=>key===evidence.field_key)?.[1]||evidence.field_key;
-  const rect=anchorRect||{top:Math.max(12,(window.innerHeight-panelHeight)/2),right:12};const mobile=window.innerWidth<640;const panelWidth=mobile?window.innerWidth-24:420;const panelHeight=mobile?Math.min(460,window.innerHeight-24):460;const left=mobile?12:Math.max(12,Math.min(rect.right+12,window.innerWidth-panelWidth-12));const top=mobile?Math.max(12,window.innerHeight-panelHeight-12):Math.max(12,Math.min(rect.top,window.innerHeight-panelHeight-12));setEvidenceZoom(1);setEvidenceSourcePreview({image:crop.toDataURL('image/png'),quote:evidence.quoted_text,documentName:sourceDocument.document_name,pageNumber:evidence.page_number,fieldLabel,top,left});
+  const mobile=window.innerWidth<640;const panelWidth=mobile?window.innerWidth-24:420;const panelHeight=mobile?Math.min(460,window.innerHeight-24):460;const rect=anchorRect||{top:Math.max(12,(window.innerHeight-panelHeight)/2),right:12};const left=mobile?12:Math.max(12,Math.min(rect.right+12,window.innerWidth-panelWidth-12));const top=mobile?Math.max(12,window.innerHeight-panelHeight-12):Math.max(12,Math.min(rect.top,window.innerHeight-panelHeight-12));setEvidenceZoom(1);setEvidenceSourcePreview({image:crop.toDataURL('image/png'),quote:evidence.quoted_text,documentName:sourceDocument.document_name,pageNumber:evidence.page_number,fieldLabel,top,left});
   canvas.width=0;canvas.height=0;crop.width=0;crop.height=0;page.cleanup();
   setStatus('');
  }catch(error){
