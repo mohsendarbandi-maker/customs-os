@@ -131,6 +131,108 @@ const linkRegistrationOrder=async(db:PreDeclarationD1Database,request:Request,pr
  const linked=orderId?await selectOrder(db,profile.organization_id,{registration_order_id:orderId},null):null;
  return json({ok:true,saved:true,shipmentId,registrationOrder:linked});
 };
+
+const PRE_DECLARATION_REVIEW_FIELDS=[
+ ['vesselType','vessel_type',false,'نوع کشتی'],
+ ['regNumber','registration_order_no',false,'شماره ثبت سفارش'],
+ ['regDate','registration_order_date_shamsi',false,'تاریخ ثبت سفارش'],
+ ['packageCount','package_count',false,'تعداد'],
+ ['warehouseReceiptNo','warehouse_receipt_no',false,'شماره قبض انبار'],
+ ['warehouseReceiptDate','warehouse_receipt_date_shamsi',false,'تاریخ قبض انبار'],
+ ['cargoDescription','cargo_description',false,'شرح کالا'],
+ ['originCountry','origin_country',false,'کشور مبدأ'],
+ ['transactionCountry','transaction_country',false,'کشور طرف معامله'],
+ ['deliveryTerm','delivery_term',false,'شرایط تحویل'],
+ ['invoiceAmount','invoice_amount',false,'مبلغ کل فاکتور'],
+ ['invoiceCurrency','invoice_currency',false,'ارز'],
+ ['bankBranchCode','bank_branch_code',false,'کد شعبه بانک'],
+ ['bankName','bank_name',false,'نام بانک'],
+ ['bankBranch','bank_branch',false,'شعبه بانک'],
+ ['lcNumber','lc_number',true,'شماره ابزار پرداخت / اعتبار اسنادی'],
+ ['dutyRate','duty_rate',false,'ماخذ حقوق ورودی'],
+ ['tariffCode','tariff_code',false,'کد تعرفه کالا'],
+ ['netWeight','net_weight_kg',false,'وزن خالص'],
+ ['grossWeight','gross_weight_kg',false,'وزن ناخالص'],
+ ['billOfLading','bill_of_lading',false,'شماره بارنامه'],
+ ['sataCode','sata_code',true,'کد ساتا'],
+ ['insuranceIrr','insurance_irr',true,'مبلغ بیمه'],
+] as const;
+const normalizeReviewValue=(value:unknown)=>normalizeDigits(String(value??'').normalize('NFKC')).replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\\u064B-\\u065F\\u0670]/g,'').replace(/[\\u200c\\u200e\\u200f]/g,'').toLocaleLowerCase('fa').replace(/[\\s,٬،:：؛;._/\\\\()\\-–—]+/g,'').trim();
+const buildPreDeclarationReviewComparison=(saved:Record<string,unknown>|null,customs:Record<string,unknown>)=>PRE_DECLARATION_REVIEW_FIELDS.map(([key,column,optional,label])=>{
+ const stage2Value=String(saved?.[column]??'').trim();
+ const customsValue=String(customs[key]??'').trim();
+ let status:string;
+ if(!stage2Value&&!customsValue&&optional)status='optional_empty';
+ else if(!stage2Value)status='missing_stage2';
+ else if(!customsValue)status='missing_customs';
+ else status=normalizeReviewValue(stage2Value)===normalizeReviewValue(customsValue)?'match':'mismatch';
+ return {key,label,stage2Value,customsValue,status};
+});
+const reviewCanApprove=(rows:Array<{status:string}>)=>rows.length===PRE_DECLARATION_REVIEW_FIELDS.length&&rows.every(row=>row.status==='match'||row.status==='optional_empty');
+const parseReviewValues=(value:unknown)=>{
+ if(!value||typeof value!=='object'||Array.isArray(value))return null;
+ const source=value as Record<string,unknown>,result:Record<string,string>={};
+ for(const [key] of PRE_DECLARATION_REVIEW_FIELDS){
+  const raw=source[key];
+  if(raw==null||raw==='')continue;
+  if(typeof raw!=='string'||raw.length>4000)return null;
+  result[key]=raw.trim();
+ }
+ return result;
+};
+const handleCustomsPreDeclarationReview=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string)=>{
+ const path=BASE+'/'+shipmentId+'/customs-pre-declaration-review';
+ if(request.method==='GET'){
+  const row=await db.prepare('SELECT id,file_asset_id,document_name,extracted_values_json,status,created_by,approved_by,approved_at,created_at,updated_at FROM customs_pre_declaration_reviews WHERE organization_id=? AND shipment_id=? ORDER BY created_at DESC LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>();
+  if(!row)return json({ok:true,review:null});
+  const saved=await db.prepare('SELECT * FROM shipment_customs_data WHERE organization_id=? AND shipment_id=? LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>();
+  let extracted:Record<string,string>={};try{extracted=JSON.parse(String(row.extracted_values_json||'{}'))}catch{}
+  return json({ok:true,review:{...row,extractedValues:extracted,comparison:buildPreDeclarationReviewComparison(saved,extracted)}});
+ }
+ if(request.method!=='POST')return fail('METHOD_NOT_ALLOWED',405);
+ const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
+ const action=normalize(body.action,20);
+ if(action==='save'){
+  if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('PRE_DECLARATION_REVIEW_WRITE_FORBIDDEN',403);
+  const asset=normalize(body.fileAssetId,256),name=normalize(body.documentName,240),values=parseReviewValues(body.extractedValues);
+  if(!asset||!name||!values)return fail('INVALID_PRE_DECLARATION_REVIEW',422);
+  const [shipment,file,saved]=await Promise.all([
+   db.prepare('SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<{id:string}>(),
+   db.prepare("SELECT file_asset_id,original_name FROM file_manager_files WHERE file_asset_id=? AND shipment_id=? AND organization_id=? AND document_type='CUSTOMS_DECLARATION_PRINT' AND COALESCE(is_archived,0)=0 LIMIT 1").bind(asset,shipmentId,profile.organization_id).first<Record<string,unknown>>(),
+   db.prepare('SELECT * FROM shipment_customs_data WHERE organization_id=? AND shipment_id=? LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>(),
+  ]);
+  if(!shipment)return fail('SHIPMENT_NOT_FOUND',404);
+  if(!file)return fail('PRE_DECLARATION_FILE_NOT_FOUND',404);
+  const comparison=buildPreDeclarationReviewComparison(saved,values);
+  const id=crypto.randomUUID(),now=new Date().toISOString();
+  await db.batch([
+   db.prepare("UPDATE customs_pre_declaration_reviews SET status='superseded',updated_at=? WHERE organization_id=? AND shipment_id=? AND status='approved'").bind(now,profile.organization_id,shipmentId),
+   db.prepare('INSERT INTO customs_pre_declaration_reviews (id,organization_id,shipment_id,file_asset_id,document_name,extracted_values_json,comparison_json,status,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(id,profile.organization_id,shipmentId,asset,name,JSON.stringify(values),JSON.stringify(comparison),'pending',profile.id,now,now),
+   db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'create','customs_pre_declaration_review',id,JSON.stringify({shipment_id:shipmentId,file_asset_id:asset,document_name:name,comparison_status:comparison.map(row=>({key:row.key,status:row.status}))}),request.headers.get('cf-ray')||crypto.randomUUID()),
+  ]);
+  return json({ok:true,saved:true,review:{id,file_asset_id:asset,document_name:name,extractedValues:values,comparison,status:'pending',created_at:now}});
+ }
+ if(action==='approve'){
+  if(!['owner','admin'].includes(profile.role))return fail('PRE_DECLARATION_REVIEW_APPROVAL_FORBIDDEN',403);
+  const reviewId=normalize(body.reviewId,128);if(!reviewId)return fail('INVALID_PRE_DECLARATION_REVIEW_ID',422);
+  const [row,saved]=await Promise.all([
+   db.prepare('SELECT id,file_asset_id,document_name,extracted_values_json,status FROM customs_pre_declaration_reviews WHERE id=? AND organization_id=? AND shipment_id=? LIMIT 1').bind(reviewId,profile.organization_id,shipmentId).first<Record<string,unknown>>(),
+   db.prepare('SELECT * FROM shipment_customs_data WHERE organization_id=? AND shipment_id=? LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>(),
+  ]);
+  if(!row)return fail('PRE_DECLARATION_REVIEW_NOT_FOUND',404);
+  if(row.status!=='pending')return fail('PRE_DECLARATION_REVIEW_NOT_PENDING',409);
+  let values:Record<string,string>={};try{values=JSON.parse(String(row.extracted_values_json||'{}'))}catch{return fail('INVALID_PRE_DECLARATION_REVIEW_DATA',409)}
+  const comparison=buildPreDeclarationReviewComparison(saved,values);
+  if(!reviewCanApprove(comparison))return json({ok:false,error:'PRE_DECLARATION_REVIEW_HAS_UNRESOLVED_FIELDS',comparison},409);
+  const now=new Date().toISOString();
+  const updated=await db.prepare("UPDATE customs_pre_declaration_reviews SET status='approved',approved_by=?,approved_at=?,comparison_json=?,updated_at=? WHERE id=? AND organization_id=? AND shipment_id=? AND status='pending'").bind(profile.id,now,JSON.stringify(comparison),now,reviewId,profile.organization_id,shipmentId).run();
+  if((updated.meta?.changes??0)!==1)return fail('PRE_DECLARATION_REVIEW_NOT_PENDING',409);
+  await db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'approve','customs_pre_declaration_review',reviewId,JSON.stringify({shipment_id:shipmentId,file_asset_id:row.file_asset_id,approved_at:now}),request.headers.get('cf-ray')||crypto.randomUUID()).run();
+  return json({ok:true,approved:true,review:{id:reviewId,status:'approved',approved_by:profile.id,approved_at:now,comparison}});
+ }
+ return fail('INVALID_PRE_DECLARATION_REVIEW_ACTION',422);
+};
+
 const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{
  if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('PRE_DECLARATION_WRITE_FORBIDDEN',403);
  const shipment=await db.prepare('SELECT id,case_id FROM shipments WHERE id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<{id:string;case_id:string|null}>();
@@ -166,6 +268,7 @@ const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDec
  if(shipment.case_id)statements.push(db.prepare('UPDATE cases SET customs_office_id=?,customs_regime=?,updated_at=? WHERE id=? AND organization_id=?').bind(officeId,regime,now,shipment.case_id,profile.organization_id));
  statements.push(db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'update','shipment_customs_data',shipmentId,JSON.stringify({...values,shipment_id:shipmentId}),request.headers.get('cf-ray')||crypto.randomUUID()));
  await db.batch(statements);
+ await db.prepare("UPDATE customs_pre_declaration_reviews SET status='superseded',updated_at=? WHERE organization_id=? AND shipment_id=? AND status='approved'").bind(now,profile.organization_id,shipmentId).run();
  return json({ok:true,saved:true});
 };
 const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{
@@ -306,6 +409,7 @@ export const handlePreDeclarationApi=async(request:Request,db:PreDeclarationD1Da
  const shipmentId=parseId(url.pathname);
  if(!shipmentId)return fail('INVALID_SHIPMENT_ID',400);
  try{
+  if(request.method==='GET'&&url.pathname===BASE+'/'+shipmentId+'/customs-pre-declaration-review')return await handleCustomsPreDeclarationReview(db,request,profile,shipmentId);
   if(request.method==='GET'){
    const result=await loadStage(db,profile,shipmentId,url.searchParams.get('registrationOrderNo'));
    return result?json({ok:true,...result}):fail('SHIPMENT_NOT_FOUND',404);
@@ -316,6 +420,7 @@ export const handlePreDeclarationApi=async(request:Request,db:PreDeclarationD1Da
    return await saveDocumentMetadata(db,request,profile,shipmentId,documentId,body);
   }
   if(request.method==='POST'){
+   if(url.pathname===BASE+'/'+shipmentId+'/customs-pre-declaration-review')return await handleCustomsPreDeclarationReview(db,request,profile,shipmentId);
    if(url.pathname===BASE+'/'+shipmentId+'/registration-order'){
     const body=await parseBody(request);if(!body)return fail('INVALID_JSON_BODY',400);
     return await linkRegistrationOrder(db,request,profile,shipmentId,body);
