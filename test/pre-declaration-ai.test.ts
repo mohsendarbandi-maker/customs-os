@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const page = readFileSync(new URL('../src/pages/PreDeclarationPage.tsx', import.meta.url), 'utf8');
+const api = readFileSync(new URL('../worker/ai-api.ts', import.meta.url), 'utf8');
 
 describe('Stage 2 warehouse receipt AI extraction', () => {
   it('uses the authenticated Cloudflare AI endpoint and exposes the same providers as Stage 1', () => {
@@ -65,7 +66,7 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain('response.evidence?.[key]');
     expect(page).toContain('findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,pageTextBatch,modelSource.page_number)');
     expect(page).toContain('isPdfFieldValueSupportedBySource(rawValue,modelSource.quote)');
-    expect(page).toContain('Original source PDF page number: ');
+    expect(api).toContain('Original source PDF page number: ');
   });
 
   it('shows the source in a field-anchored magnifier rather than a full-screen overlay', () => {
