@@ -8,6 +8,7 @@ import { shouldCreateLegacySupabaseClient } from './supabaseClientMode';
 // No Supabase URL or key is read from the build environment. The compatibility
 // client is permanently disabled; all production data access must use Worker/D1.
 const supabaseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+const supabaseAnonKey = '';
 export const SUPABASE_AUTH_STORAGE_KEY = 'customs-os-auth-v3';
 
 type CachedRestResponse = {
