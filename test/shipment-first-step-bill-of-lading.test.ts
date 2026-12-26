@@ -44,7 +44,8 @@ describe('stage 1 bill-of-lading PDF selection and AI', () => {
     expect(source).toContain("disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId||!aiProviderChosen}");
     expect(source).toContain('تا آن زمان هیچ صفحه‌ای برای هیچ سرویس هوش مصنوعی ارسال نمی‌شود.');
     expect(source).toContain('value="groq">Groq · Qwen 3.8 27B');
-    expect(source).toContain("saved==='grok'?'groq':saved");
+    expect(source).toContain("saved==='grok'?'':saved");
+    expect(source).toContain("if(saved==='grok')window.localStorage.removeItem(aiProviderPreferenceKey)");
   });
 
   it('does not auto-save shipment fields after AI extraction', () => {
