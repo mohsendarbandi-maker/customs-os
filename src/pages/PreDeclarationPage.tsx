@@ -526,10 +526,10 @@ const openStepDocumentPreview=React.useCallback(async(doc:Doc,pageNumber=1)=>{
   }else throw new Error('پیش‌نمایش این نوع فایل هنوز پشتیبانی نمی‌شود.');
   setStatus('');
  }catch(error){setStepDocumentPreview(null);setStatus(error instanceof Error?error.message:'پیش‌نمایش سند ناموفق بود.');}
- finally{canvas&&(canvas.width=0,canvas.height=0);await pdf?.destroy().catch(()=>undefined);setStepDocumentPreviewBusy(false);}
+ finally{if(canvas){canvas.width=0;canvas.height=0;}await pdf?.destroy().catch(()=>undefined);setStepDocumentPreviewBusy(false);}
 },[]);
 const suggestedStepDocument=docs.find(doc=>documentMatchesStep(doc,activeWorkflowStep));
-const selectedStepDocumentId=stepDocumentSelections[activeWorkflowStep]||suggestedStepDocument?.id||'';
+const selectedStepDocumentId=Object.prototype.hasOwnProperty.call(stepDocumentSelections,activeWorkflowStep)?stepDocumentSelections[activeWorkflowStep]:suggestedStepDocument?.id||'';
 const selectedStepDocument=docs.find(doc=>doc.id===selectedStepDocumentId)||null;
 useEffect(()=>{
  if(!selectedStepDocumentId){setStepDocumentPreview(null);return;}
