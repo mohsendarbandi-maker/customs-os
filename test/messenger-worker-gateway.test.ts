@@ -234,13 +234,11 @@ describe('Messenger migration safety and default cutover gate', () => {
     expect(wrangler).toContain('"CRON_MESSENGER_ARCHIVE_ENABLED": "false"');
   });
 
-  it('retains the unchanged Supabase gateway fallback when the D1 flag is off', () => {
+  it('never falls back to a Supabase messenger gateway when the D1 port is disabled', () => {
     const worker = fs.readFileSync(path.join(root, 'worker/index.ts'), 'utf8');
-    const gate = worker.indexOf("if (env.MESSENGER_PORT_ENABLED === 'true')");
-    const fallback = worker.indexOf("'/functions/v1/messenger-gateway'", gate);
-    expect(gate).toBeGreaterThan(-1);
-    expect(fallback).toBeGreaterThan(gate);
-    expect(worker).toContain("url.pathname.startsWith('/webhooks/messenger/')");
+    expect(worker).not.toContain("'/functions/v1/messenger-gateway'");
+    expect(worker).toContain("url.pathname.startsWith('/api/messenger/') || url.pathname.startsWith('/webhooks/messenger/')");
+    expect(worker).toContain("env.MESSENGER_PORT_ENABLED !== 'true'");
   });
 
   it('copies connection/chat metadata only and never copies secret values or drops legacy tables', () => {
