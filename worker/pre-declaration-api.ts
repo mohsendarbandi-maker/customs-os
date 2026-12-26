@@ -157,7 +157,7 @@ const PRE_DECLARATION_REVIEW_FIELDS=[
  ['sataCode','sata_code',true,'کد ساتا'],
  ['insuranceIrr','insurance_irr',true,'مبلغ بیمه'],
 ] as const;
-const normalizeReviewValue=(value:unknown)=>normalizeDigits(String(value??'').normalize('NFKC')).replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\\u064B-\\u065F\\u0670]/g,'').replace(/[\\u200c\\u200e\\u200f]/g,'').toLocaleLowerCase('fa').replace(/[\\s,٬،:：؛;._/\\\\()\\-–—]+/g,'').trim();
+const normalizeReviewValue=(value:unknown,key?:string)=>{const raw=normalizeDigits(String(value??'').normalize('NFKC'));if(key&&['packageCount','invoiceAmount','dutyRate','netWeight','grossWeight','insuranceIrr'].includes(key)){const match=raw.replace(/[٬,،\\s]/g,'').match(/-?\\d+(?:\\.\\d+)?/);if(match){const number=Number(match[0]);if(Number.isFinite(number))return String(number)}}return raw.replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\\u064B-\\u065F\\u0670]/g,'').replace(/[\\u200c\\u200e\\u200f]/g,'').toLocaleLowerCase('fa').replace(/[\\s,٬،:：؛;._/\\\\()\\-–—]+/g,'').trim()};
 const buildPreDeclarationReviewComparison=(saved:Record<string,unknown>|null,customs:Record<string,unknown>)=>PRE_DECLARATION_REVIEW_FIELDS.map(([key,column,optional,label])=>{
  const stage2Value=String(saved?.[column]??'').trim();
  const customsValue=String(customs[key]??'').trim();
@@ -165,7 +165,7 @@ const buildPreDeclarationReviewComparison=(saved:Record<string,unknown>|null,cus
  if(!stage2Value&&!customsValue&&optional)status='optional_empty';
  else if(!stage2Value)status='missing_stage2';
  else if(!customsValue)status='missing_customs';
- else status=normalizeReviewValue(stage2Value)===normalizeReviewValue(customsValue)?'match':'mismatch';
+ else status=normalizeReviewValue(stage2Value,key)===normalizeReviewValue(customsValue,key)?'match':'mismatch';
  return {key,label,stage2Value,customsValue,status};
 });
 const reviewCanApprove=(rows:Array<{status:string}>)=>rows.length===PRE_DECLARATION_REVIEW_FIELDS.length&&rows.every(row=>row.status==='match'||row.status==='optional_empty');
