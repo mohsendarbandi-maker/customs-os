@@ -1037,10 +1037,10 @@ export default {
     // PDF.js runtime assets must never receive the SPA HTML fallback. The PDF.js
     // worker is a module script; force a JavaScript MIME type and fail closed if
     // the asset is absent instead of returning index.html with status 200.
-    const isPdfRuntimeAsset = /^\/(?:pdfjs|compat)\/.+\\.js$/i.test(url.pathname);
+    const isPdfRuntimeAsset = /^\/(?:pdfjs|compat)\/.+\.js$/i.test(url.pathname);
     if (isPdfRuntimeAsset && ['GET', 'HEAD'].includes(request.method)) {
       const contentType = response.headers.get('content-type') || '';
-      if (!response.ok || /text\\/html/i.test(contentType)) {
+      if (!response.ok || /text\/html/i.test(contentType)) {
         return new Response('PDF runtime asset missing from the active build: ' + url.pathname, {
           status: 404,
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Customs-PDF-Asset': 'missing' },
