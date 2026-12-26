@@ -69,6 +69,15 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(api).toContain('Original source PDF page number: ');
   });
 
+  it('runs OCR only for AI-cited PDF pages when the native PDF text layer cannot locate the exact quote', () => {
+    expect(page).toContain('const needsCitationOcr=new Set<number>()');
+    expect(page).toContain('if(!sourcePageImage||documentOcrUnavailable)continue');
+    expect(page).toContain('documentOcrWorker.recognize(sourceCanvas)');
+    expect(page).toContain('pageTextBatch.push(buildPdfPageEvidenceIndexFromPositionedText(citedPageNumber,sourcePositionedItems))');
+    expect(page).toContain('source_scale_x:canvas.width/baseViewport.width');
+    expect(page).toContain('source_scale_y:canvas.height/baseViewport.height');
+  });
+
   it('shows the source in a field-anchored magnifier rather than a full-screen overlay', () => {
     expect(page).toContain('type EvidenceSourcePreview={fieldKey:string;');
     expect(page).toContain('absolute right-0 top-full');
