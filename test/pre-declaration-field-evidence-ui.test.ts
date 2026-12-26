@@ -10,7 +10,7 @@ describe('pre-declaration field evidence review UI', () => {
     expect(pageSource).toContain('onChange={event=>void linkRegistrationOrder(event.target.value)}');
     expect(pageSource).toContain("'/registration-order'");
     expect(pageSource).toContain('JSON.stringify({registrationOrderId:orderId||null})');
-    expect(pageSource).toContain("setStatus(linked?'ثبت سفارش '+linked.order_number+' با موفقیت به محموله متصل و در D1 ذخیره شد.");
+    expect(pageSource).toContain("setStatus(linked?'ثبت سفارش با موفقیت به محموله متصل و در D1 ذخیره شد. شماره ثبت سفارش: '+linked.order_number");
   });
 
   it('does not confirm fields when a mapped lab source disagrees with the extracted value', () => {
