@@ -415,11 +415,12 @@ jobs:
           if (
             authRuntime.checked !== true ||
             authRuntime.status !== 200 ||
-            authRuntime.containsSupabasePasswordGrant !== true ||
-            authRuntime.usesCloudflareLoginEndpoint === true ||
-            authRuntime.usesCloudflareSessionEndpoint === true
+            authRuntime.usesCloudflareLoginEndpoint !== true ||
+            authRuntime.usesCloudflareSessionEndpoint !== true ||
+            authRuntime.containsSupabasePasswordGrant === true ||
+            authRuntime.containsSupabaseAuthApiPath === true
           ) {
-            throw new Error('Production Auth safety gate failed: the live bundle is not verified to use the current Supabase proxy login flow. Do not route Staging Auth to production.');
+            throw new Error('Production Auth safety gate failed: the live bundle must use Cloudflare D1 login/session endpoints only and must not contain Supabase Auth calls.');
           }
           NODE
 
