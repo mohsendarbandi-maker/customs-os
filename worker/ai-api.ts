@@ -89,6 +89,7 @@ function promptFor(input: Record<string, unknown>, schema: FormField[], extracti
     'You extract facts from customs and shipping documents for a customs operations system.',
     'Never guess or fabricate identifiers, dates, weights, vessel status, owner identity, or port names. Omit unknown/unreadable values.',
     'Return only valid JSON with exactly three top-level keys: answer (short Persian review summary), data (object mapping only supplied form field keys to string values), and evidence (object mapping each supported field key to {page_number, quote}).',
+    'Each attached image is preceded by a text label containing its ORIGINAL page_number from the source PDF. Use that exact page_number in the evidence object; never infer or count pages from the order of the current batch.',
     'Preserve source values faithfully. Distinguish cargo owner from consignee, shipper, notify party, carrier and agent.',
     input.shipmentExtraction === true
       ? 'This is initial shipment registration: extract cargo/shipment data, cargo owner, vessel identity and voyage, vessel/cargo status, and document details. Do not assign a party as owner unless the document clearly establishes it.'
@@ -123,7 +124,10 @@ async function callCloudflare(env: AiApiEnvironment, model: string, prompt: stri
   if (data && mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
   if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
-  for (const image of images) content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  for (const image of images) {
+    if (image.page_number) content.push({ type: 'text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  }
   const result = await env.AI.run(model, {
     messages: [{ role: 'user', content }],
     max_tokens: 4096,
@@ -135,7 +139,10 @@ async function callGemini(env: AiApiEnvironment, model: string, prompt: string, 
   if (!env.GEMINI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
   const parts: Array<Record<string, unknown>> = [{ text: prompt }];
   if (data) parts.push({ inline_data: { mime_type: mime, data } });
-  for (const image of images) parts.push({ inline_data: { mime_type: image.mime_type, data: image.data } });
+  for (const image of images) {
+    if (image.page_number) parts.push({ text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    parts.push({ inline_data: { mime_type: image.mime_type, data: image.data } });
+  }
   const result = await providerFetch(
     'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY),
     '',
@@ -148,7 +155,10 @@ async function callOpenAi(env: AiApiEnvironment, model: string, prompt: string, 
   const content: Array<Record<string, unknown>> = [{ type: 'input_text', text: prompt }];
   if (data && mime === 'application/pdf') content.push({ type: 'input_file', filename: fileName || 'document.pdf', file_data: 'data:application/pdf;base64,' + data });
   else if (data) content.push({ type: 'input_image', image_url: 'data:' + mime + ';base64,' + data });
-  for (const image of images) content.push({ type: 'input_image', image_url: 'data:' + image.mime_type + ';base64,' + image.data });
+  for (const image of images) {
+    if (image.page_number) content.push({ type: 'input_text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    content.push({ type: 'input_image', image_url: 'data:' + image.mime_type + ';base64,' + image.data });
+  }
   const result = await providerFetch('https://api.openai.com/v1/responses', env.OPENAI_API_KEY, {
     model, input: [{ role: 'user', content }], temperature: 0, max_output_tokens: 4096,
   });
@@ -159,7 +169,10 @@ async function callGrok(env: AiApiEnvironment, model: string, prompt: string, mi
   if (data && mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
   if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
-  for (const image of images) content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  for (const image of images) {
+    if (image.page_number) content.push({ type: 'text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  }
   const result = await providerFetch('https://api.x.ai/v1/chat/completions', env.XAI_API_KEY, {
     model, messages: [{ role: 'user', content }], temperature: 0, max_tokens: 4096,
   });
