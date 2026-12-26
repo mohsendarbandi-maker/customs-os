@@ -189,6 +189,25 @@ export interface PositionedPdfText {
   box: PdfEvidenceBox | null;
 }
 
+/** Builds a searchable page index from native OCR words and their pixel-derived PDF boxes. */
+export const buildPdfPageEvidenceIndexFromPositionedText = (
+  pageNumber: number,
+  items: readonly PositionedPdfText[],
+): PdfPageEvidenceIndex => {
+  const segments: PdfEvidenceSegment[] = [];
+  let normalizedText = '';
+  for (const item of items) {
+    const sourceText = typeof item.text === 'string' ? item.text : '';
+    const normalized = normalizePdfEvidenceText(sourceText);
+    if (!normalized) continue;
+    if (normalizedText) normalizedText += ' ';
+    const start = normalizedText.length;
+    normalizedText += normalized;
+    segments.push({ start, end: normalizedText.length, sourceText, box: item.box });
+  }
+  return { pageNumber, normalizedText, segments };
+};
+
 /** Reads text only from the user-mapped template rectangle, never from nearby fields. */
 export const extractMappedPdfFieldEvidence = (
   mapping: PdfTemplateFieldMapping,
