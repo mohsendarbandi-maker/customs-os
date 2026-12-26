@@ -204,11 +204,11 @@ const saveDeclaration = async (
       await db.prepare(
         'INSERT INTO customs_declarations ' +
         '(id,organization_id,case_id,shipment_id,customs_office_id,customs_regime,kottaj_number,' +
-        'declaration_date,customs_path,payment_reference,total_duties_irr,created_at,updated_at) ' +
-        'VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?)',
+        'declaration_date,customs_path,payment_reference,total_duties_irr,workflow_stage,created_at,updated_at) ' +
+        'VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?,?)',
       ).bind(
         declarationId, profile.organization_id, shipmentId, customs.customs_office_id, regime,
-        kottajNumber, declarationDate.toISOString(), customsPath, paymentReference, totalDuties, now, now,
+        kottajNumber, declarationDate.toISOString(), customsPath, paymentReference, totalDuties, 4, now, now,
       ).run();
     }
   } catch (error) {

@@ -86,12 +86,12 @@ class FakeD1 implements DeclarationRegistrationD1Database {
   run(sql: string, values: unknown[]): { meta?: { changes?: number } } {
     this.queries.push(sql);
     if (sql.startsWith('INSERT INTO customs_declarations')) {
-      const [id, organizationId, shipmentId, officeId, regime, kottaj, date, path, payment, amount, createdAt, updatedAt] = values;
+      const [id, organizationId, shipmentId, officeId, regime, kottaj, date, path, payment, amount, workflowStage, createdAt, updatedAt] = values;
       this.declaration = {
         id, organization_id: organizationId, case_id: null, shipment_id: shipmentId,
         customs_office_id: officeId, customs_regime: regime, kottaj_number: kottaj,
         declaration_date: date, customs_path: path, payment_reference: payment,
-        total_duties_irr: amount, declaration_file_name: null, created_at: createdAt, updated_at: updatedAt,
+        total_duties_irr: amount, workflow_stage: workflowStage, declaration_file_name: null, created_at: createdAt, updated_at: updatedAt,
       };
       return { meta: { changes: 1 } };
     }
@@ -136,7 +136,7 @@ describe('Cloudflare D1 declaration registration API', () => {
     expect(body.customsRegime).toBe('import_definitive');
     expect(body.officeSummary).toContain('گمرک آزمایشی');
     expect(body.declaration).toBeNull();
-    expect(db.queries.every(sql => !sql.includes('organization_id=?') || sql.includes('organization_id=?'))).toBe(true);
+    expect(db.queries.some(sql => sql.includes('WHERE id=? AND organization_id=?'))).toBe(true);
   });
 
   it('creates a declaration in D1 and persists the evaluator in the workflow state', async () => {

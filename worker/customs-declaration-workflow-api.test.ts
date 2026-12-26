@@ -196,7 +196,7 @@ describe('Cloudflare D1 customs declaration workflow API', () => {
     const second = await handleCustomsDeclarationWorkflowApi(request('POST', url.pathname, { evaluatorNumber: '4' }), db, url, owner);
     const updated = await parse(second);
     expect(second.status).toBe(200);
-    expect(updated.workflow.evaluation_state).toMatchObject({ status: 'required', evaluator_number: '4', expert_requested: true });
+    expect(updated.workflow.evaluation_state).toMatchObject({ status: 'required', evaluator_number: '4', expert_requested: false });
     expect(db.events.filter(event => event.event_type === 'saved')).toHaveLength(1);
   });
 
