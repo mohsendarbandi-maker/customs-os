@@ -5,6 +5,14 @@ import path from 'node:path';
 const pageSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/PreDeclarationPage.tsx'), 'utf8');
 
 describe('pre-declaration field evidence review UI', () => {
+  it('loads registration orders and immediately persists the selected link to the current shipment', () => {
+    expect(pageSource).toContain('setRegistrationOrders((payload.registrationOrders||[])');
+    expect(pageSource).toContain('onChange={event=>void linkRegistrationOrder(event.target.value)}');
+    expect(pageSource).toContain("'/registration-order'");
+    expect(pageSource).toContain('JSON.stringify({registrationOrderId:orderId||null})');
+    expect(pageSource).toContain('ثبت سفارش با موفقیت به محموله متصل و در D1 ذخیره شد.');
+  });
+
   it('loads persisted field evidence and restores only uniquely confirmed values', () => {
     expect(pageSource).toContain('setFieldEvidence(loadedEvidence)');
     expect(pageSource).toContain("item.verification_status==='confirmed'||item.verification_status==='edited'");
