@@ -94,12 +94,12 @@ const loadStage=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,
   db.prepare('SELECT id,code,name,city,is_active,organization_id FROM customs_offices WHERE (organization_id IS NULL OR organization_id=?) AND (is_active=1 OR id=?) ORDER BY name').bind(profile.organization_id,shipment.customs_office_id||'').all<Record<string,unknown>>(),
   selectOrder(db,profile.organization_id,shipment,orderNumber),
   db.prepare('SELECT id,shipment_id,document_id,document_source,field_key,extracted_value,quoted_text,page_number,bounding_box_json,source_method,provider,verification_status,confirmed_value,confirmed_by,confirmed_at,created_at,updated_at FROM declaration_field_evidence WHERE organization_id=? AND shipment_id=? ORDER BY created_at ASC LIMIT 500').bind(profile.organization_id,shipmentId).all<Record<string,unknown>>(),
-  db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,tariff_code,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE organization_id=? AND (client_id=? OR client_id IS NULL OR id=?) AND (is_closed=0 OR id=?) ORDER BY created_at DESC,id DESC LIMIT 200').bind(profile.organization_id,String(shipment.client_id||''),String(shipment.registration_order_id||''),String(shipment.registration_order_id||'')).all<Record<string,unknown>>(),
+  db.prepare('SELECT id,client_id,order_number,order_date,currency,value_amount,tariff_code,net_weight_kg,gross_weight_kg,bank_name,bank_branch,bank_branch_code,payment_instrument_code,is_closed FROM registration_orders WHERE organization_id=? AND (client_id=? OR client_id IS NULL OR id=?) AND (COALESCE(is_closed,0)=0 OR id=?) ORDER BY created_at DESC,id DESC LIMIT 200').bind(profile.organization_id,String(shipment.client_id||''),String(shipment.registration_order_id||''),String(shipment.registration_order_id||'')).all<Record<string,unknown>>(),
  ]);
  const canonicalDocs=canonical.results.map(d=>({...d,document_name:d.document_name||d.original_file_name||'سند',original_file_name:d.original_file_name||d.document_name||'سند',source:'shipment_documents'}));
  const ids=new Set(canonicalDocs.map(d=>String(d.id)));
  const legacyDocs=legacy.results.filter(d=>!ids.has(String(d.id))).map(d=>({...d,document_name:d.display_name||d.original_name||'سند',original_file_name:d.original_name||d.display_name||'سند',extraction:d.extraction_json,source:'customs_documents'}));
- return {shipment,clientName:shipment.client_name||'',registrationOrder:order,registrationOrders:registrationOrders.results.map(item=>({...item,is_closed:Boolean(item.is_closed)})),offices:offices.results.map(o=>({...o,is_active:Boolean(o.is_active)})),saved,documents:[...canonicalDocs,...legacyDocs],fieldEvidence:evidence.results};
+ return {shipment,clientName:shipment.client_name||'',registrationOrder:order,registrationOrders:registrationOrders.results.map(item=>({...item,is_closed:Number(item.is_closed)===1})),offices:offices.results.map(o=>({...o,is_active:Boolean(o.is_active)})),saved,documents:[...canonicalDocs,...legacyDocs],fieldEvidence:evidence.results};
 };
 const linkRegistrationOrder=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,body:Record<string,unknown>)=>{
  if(!['owner','admin','broker','warehouse'].includes(profile.role))return fail('REGISTRATION_ORDER_LINK_FORBIDDEN',403);
@@ -116,7 +116,7 @@ const linkRegistrationOrder=async(db:PreDeclarationD1Database,request:Request,pr
   order=await db.prepare('SELECT id,client_id,order_number,is_closed FROM registration_orders WHERE id=? AND organization_id=? LIMIT 1')
    .bind(orderId,profile.organization_id).first<Record<string,unknown>>();
   if(!order)return fail('REGISTRATION_ORDER_NOT_FOUND',404);
-  if(Boolean(order.is_closed))return fail('REGISTRATION_ORDER_CLOSED',409);
+  if(Number(order.is_closed)===1)return fail('REGISTRATION_ORDER_CLOSED',409);
   if(order.client_id&&order.client_id!==shipment.client_id)return fail('REGISTRATION_ORDER_CLIENT_MISMATCH',409);
  }
  const now=new Date().toISOString();
