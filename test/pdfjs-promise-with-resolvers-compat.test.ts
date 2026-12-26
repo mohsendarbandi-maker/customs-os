@@ -24,12 +24,14 @@ describe('PDF.js compatibility bootstrap', () => {
   it('loads the Promise compatibility layer inside both PDF.js page and worker runtimes', () => {
     const page = fs.readFileSync(path.join(root, 'src/pages/PreDeclarationPage.tsx'), 'utf8');
     const pdfStudio = fs.readFileSync(path.join(root, 'src/pages/PdfStudioPage.tsx'), 'utf8');
-    const worker = fs.readFileSync(path.join(root, 'public/pdfjs/pdf.worker.compat.mjs'), 'utf8');
+    const assetBuilder = fs.readFileSync(path.join(root, 'scripts/copy-tesseract-assets.mjs'), 'utf8');
 
     expect(page).toContain("GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.compat.mjs'");
     expect(pdfStudio).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';");
     expect(page).not.toContain("pdf.worker.min.mjs?url");
-    expect(worker.indexOf("import '../compat/promise-with-resolvers.js'")).toBeGreaterThan(-1);
-    expect(worker.indexOf("import './pdf.worker.min.mjs'")).toBeGreaterThan(worker.indexOf("import '../compat/promise-with-resolvers.js'"));
+    expect(assetBuilder).toContain("pdf.worker.compat.mjs");
+    expect(assetBuilder).toContain("import '../compat/promise-with-resolvers.js';");
+    expect(assetBuilder).toContain("import './pdf.worker.min.mjs';");
+    expect(assetBuilder).toContain("writeFile(path.join(pdfWorkerDestination,'pdf.worker.compat.mjs'),compatibilityWorker,'utf8')");
   });
 });
