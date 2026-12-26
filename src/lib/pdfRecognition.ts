@@ -173,20 +173,27 @@ export function matchRecognitionSamplePage(
   samples: RecognitionSample[],
   minimumConfidence = 0.45,
 ): { sample: RecognitionSample; samplePageNumber: number; confidence: number } | null {
-  const ranked = samples.flatMap(sample =>
-    (sample.features?.pages || []).map((page, index) => {
+  type RankedMatch = {
+    sample: RecognitionSample;
+    samplePageNumber: number;
+    fieldSignature: string;
+    confidence: number;
+  };
+  const ranked: RankedMatch[] = samples.flatMap(sample =>
+    (sample.features?.pages || []).flatMap((page, index) => {
       const samplePageNumber = index + 1;
-      const fieldKeys = (sample.field_mappings || [])
+      const fieldSignature = (sample.field_mappings || [])
         .filter(mapping => mapping.page_number === samplePageNumber)
         .map(mapping => mapping.field_key)
-        .sort();
-      return fieldKeys.length ? {
+        .sort()
+        .join('|');
+      return fieldSignature ? [{
         sample,
         samplePageNumber,
-        fieldSignature: fieldKeys.join('|'),
+        fieldSignature,
         confidence: pageSimilarity(candidate, page),
-      } : null;
-    }).filter((item): item is NonNullable<typeof item> => item !== null),
+      }] : [];
+    }),
   ).sort((a, b) => b.confidence - a.confidence);
   const winner = ranked[0];
   if (!winner || winner.confidence < minimumConfidence) return null;
