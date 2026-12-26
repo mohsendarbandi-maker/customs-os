@@ -144,6 +144,7 @@ const extractAll=async()=>{
   const d=processDocs[index];
   let documentOcrWorker:PdfOcrWorker|null=null;
    let documentOcrUnavailable=false;
+   let aiUnavailableMessage='';
   try{
    const statusResponse=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'processing'})});
    if(!statusResponse.ok)throw new Error('ثبت وضعیت استخراج سند در D1 ناموفق بود.');
@@ -215,6 +216,7 @@ const extractAll=async()=>{
       if(!context)throw new Error('مرورگر نتوانست تصویر صفحه PDF را آماده کند.');
       await page.render({canvasContext:context,viewport}).promise;
       let pageFeatures=buildDocumentPageFeatures(textItems,baseViewport.width,baseViewport.height);
+      let pageSourceText=textItems.map((item:any)=>typeof item.str==='string'?item.str:'').filter(Boolean).join('\\n');
       let positionedItems:PositionedPdfText[]=pageEvidenceIndex.segments.map(segment=>({text:segment.sourceText,box:segment.box}));
       let mappedSourceMethod:'pdf_text'|'ocr_word_box'='pdf_text';
       const nativeBoxes=pageEvidenceIndex.segments.filter(segment=>segment.box).length;
@@ -224,6 +226,7 @@ const extractAll=async()=>{
         if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
         const ocrResult=await documentOcrWorker.recognize(canvas);
         const ocrData=ocrResult.data as any;
+        pageSourceText=String(ocrData.text||'');
         const ocrWords=(ocrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
         pageFeatures=buildDocumentPageFeaturesFromText(ocrData.text||'',ocrWords.map((word:any)=>({text:word.text,bbox:word.bbox,confidence:word.confidence})),canvas.width,canvas.height);
         positionedItems=ocrWords.map((word:any)=>({text:String(word.text||''),box:word.bbox?{x:Number(word.bbox.x0)/scale,y:Number(word.bbox.y0)/scale,width:(Number(word.bbox.x1)-Number(word.bbox.x0))/scale,height:(Number(word.bbox.y1)-Number(word.bbox.y0))/scale}:null}));
@@ -239,9 +242,6 @@ const extractAll=async()=>{
       }
       // Deterministic field extraction runs on native PDF text and on local OCR text,
       // even when no laboratory template exists or a template did not match.
-      const pageSourceText=mappedSourceMethod==='ocr_word_box'
-        ? String((pageEvidenceIndex.normalizedText||''))
-        : textItems.map((item:any)=>typeof item.str==='string'?item.str:'').filter(Boolean).join('\\n');
       if(pageSourceText.trim()){
        const localValues=parsePreDeclarationDocumentText(pageSourceText);
        for(const [key,rawValue] of Object.entries(localValues)){
@@ -283,7 +283,15 @@ const extractAll=async()=>{
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
        const templateContext=mappedEvidenceBatch.map(item=>(fields.find(([field])=>field===item.key)?.[1]||item.key)+': '+item.quotedText).join(' · ');
        const sourceTextContext=pageTextBatch.map(page=>'صفحه '+page.pageNumber+': '+page.normalizedText).join('\\n').slice(0,12000);
-       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · سند گمرکی مرتبط با قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن. متن منبع استخراج‌شده از PDF/OCR را دقیق‌تر از حدس تصویری در نظر بگیر و اگر خوانا نیست مقدار را خالی بگذار.'+(sourceTextContext?'\\nمتن قابل جست‌وجوی همان صفحات (PDF متن‌دار یا OCR محلی):\\n'+sourceTextContext:'')+(templateContext?'\\nنواحی مشخص‌شده توسط کاربر در آزمایشگاه تشخیص: '+templateContext:'')});
+       let response:{data?:Record<string,string>|null;answer?:string}={data:{},answer:''};
+       if(!aiUnavailableMessage){
+        try{
+         response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · سند گمرکی مرتبط با قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن. متن منبع استخراج‌شده از PDF/OCR را دقیق‌تر از حدس تصویری در نظر بگیر و اگر خوانا نیست مقدار را خالی بگذار.'+(sourceTextContext?'\\nمتن قابل جست‌وجوی همان صفحات (PDF متن‌دار یا OCR محلی):\\n'+sourceTextContext:'')+(templateContext?'\\nنواحی مشخص‌شده توسط کاربر در آزمایشگاه تشخیص: '+templateContext:'')});
+        }catch(error){
+         aiUnavailableMessage=error instanceof Error?error.message:'سرویس هوش مصنوعی در دسترس نیست.';
+         if(Object.values(parsed).some(usable))summaries.push('هوش مصنوعی در دسترس نبود؛ مقادیر قابل استناد PDF/OCR محلی حفظ شدند.');
+        }
+       }
        const outputData:Record<string,string>={...(response.data||{})};
        const mappedGroups=new Map<string,PdfFieldEvidenceMatch[]>();
        for(const item of mappedEvidenceBatch)mappedGroups.set(item.key,[...(mappedGroups.get(item.key)||[]),item]);
@@ -351,7 +359,7 @@ const extractAll=async()=>{
     mergePage(response.data,response.answer||'');
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(Object.keys(invalidDateSources).length)setDateWarnings(previous=>({...previous,...invalidDateSources}));
-   if(!Object.values(parsed).some(usable)){if(Object.keys(invalidDateSources).length)throw new Error('تاریخ خوانده‌شده معتبر نبود؛ فیلد تاریخ خالی ماند و مقدار خام برای بررسی نمایش داده شد.');throw new Error('AI از این سند فیلد قابل‌استفاده‌ای استخراج نکرد. کیفیت تصویر یا نوع سند را بررسی کن.');}
+   if(!Object.values(parsed).some(usable)){if(Object.keys(invalidDateSources).length)throw new Error('تاریخ خوانده‌شده معتبر نبود؛ فیلد تاریخ خالی ماند و مقدار خام برای بررسی نمایش داده شد.');throw new Error(aiUnavailableMessage||'از متن، OCR یا هوش مصنوعی هیچ فیلد قابل‌استفاده‌ای استخراج نشد. کیفیت تصویر یا نوع سند را بررسی کن.');}
    parsed.vesselType=normalizeVesselType(parsed.vesselType);
    parsed.netWeight=weightKg(parsed.netWeight);parsed.grossWeight=weightKg(parsed.grossWeight);
    const rows=toPreDeclarationExtractionRows(parsed).map(row=>({...row,label:fields.find(([key])=>key===row.key)?.[1]||row.key}));
