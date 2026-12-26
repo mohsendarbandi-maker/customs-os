@@ -828,8 +828,8 @@ export default {
       }
     }
 
-    // Route every browser-facing Supabase API through this Worker. Do not cache
-    // authenticated API responses: each request may contain tenant-specific data.
+    // Retired Supabase-compatible paths are closed permanently. Browser traffic
+    // must use the authenticated first-party Cloudflare Worker/D1 APIs above.
     if (/^\/(?:auth|rest|storage|realtime|functions|graphql)\/v1(?:\/|$)/.test(url.pathname)) {
       return json({
         error: 'SERVICE_MOVED',
