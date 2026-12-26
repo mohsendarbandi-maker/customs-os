@@ -13,6 +13,12 @@ describe('pre-declaration field evidence review UI', () => {
     expect(pageSource).toContain('ثبت سفارش با موفقیت به محموله متصل و در D1 ذخیره شد.');
   });
 
+  it('does not confirm fields when a mapped lab source disagrees with the extracted value', () => {
+    expect(pageSource).toContain('const sourceMatchesExtracted=!!item.quoted_text&&isPdfFieldValueSupportedBySource(item.extracted_value,item.quoted_text)');
+    expect(pageSource).toContain('disabled={!!evidenceReviewBusy||!sourceMatchesExtracted}');
+    expect(pageSource).toContain('مقدار AI با متن کادر مشخص‌شده در آزمایشگاه/سند تطبیق ندارد');
+  });
+
   it('loads persisted field evidence and restores only uniquely confirmed values', () => {
     expect(pageSource).toContain('setFieldEvidence(loadedEvidence)');
     expect(pageSource).toContain("item.verification_status==='confirmed'||item.verification_status==='edited'");
