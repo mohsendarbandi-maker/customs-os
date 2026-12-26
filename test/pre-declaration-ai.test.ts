@@ -23,8 +23,8 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
 
   it('loads the warehouse receipt training maps and applies them to matching PDF pages with local OCR fallback', () => {
     expect(page).toContain("fetch('/api/pdf-recognition/samples'");
-    expect(page).toContain("sample.document_type==='warehouse_receipt'");
-    expect(page).toContain('matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.45)');
+    expect(page).toContain('const documentRecognitionSamples=normalizedDocumentType');
+    expect(page).toContain('matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.45)');
     expect(page).toContain('extractMappedPdfFieldEvidence(mapping,pageNumber,baseViewport.width,baseViewport.height,positionedItems,mappedSourceMethod)');
     expect(page).toContain("documentOcrWorker=await createPdfOcrWorker()");
     expect(page).toContain("mappedSourceMethod='ocr_word_box'");
