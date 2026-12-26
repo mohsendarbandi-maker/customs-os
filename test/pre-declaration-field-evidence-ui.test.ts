@@ -33,10 +33,11 @@ describe('pre-declaration field evidence review UI', () => {
   });
 
   it('opens the actual PDF source crop and outlines the stored source box', () => {
-    expect(pageSource).toContain('const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)');
+    expect(pageSource).toContain('const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence,anchor?:HTMLElement)');
+    expect(pageSource).toContain('const activeElement=anchor||window.document.activeElement');
     expect(pageSource).toContain("'/api/files/'+encodeURIComponent(sourceDocument.file_asset_id)+'/download'");
     expect(pageSource).toContain('page.getViewport({scale:1.75})');
-    expect(pageSource).toContain('cropContext.strokeRect(left-cropLeft,top-cropTop,width,height)');
+    expect(pageSource).toContain('cropContext.strokeRect(boxLeft-cropLeft,boxTop-cropTop,width,height)');
     expect(pageSource).toContain('evidenceSourcePreview.quote');
   });
 
