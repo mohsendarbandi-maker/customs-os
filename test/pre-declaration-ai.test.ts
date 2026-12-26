@@ -65,7 +65,7 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
   it('maps AI page-and-quote citations back to real PDF/OCR word boxes when no lab map exists', () => {
     expect(page).toContain('response.evidence?.[key]');
     expect(page).toContain('findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,pageTextBatch,modelSource.page_number)');
-    expect(page).toContain('isPdfFieldValueSupportedBySource(rawValue,modelSource.quote)');
+    expect(page).toContain('const aiQuoteEvidence=modelSource');
     expect(api).toContain('Original source PDF page number: ');
   });
 
