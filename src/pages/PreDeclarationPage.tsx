@@ -182,15 +182,20 @@ const extractAll=async()=>{
      if(pdf.numPages>48)throw new Error('این PDF '+pdf.numPages+' صفحه دارد؛ حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود.');
      const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
      const pageTextBatch:PdfPageEvidenceIndex[]=[];
+      const mappedEvidenceBatch:PdfFieldEvidenceMatch[]=[];
      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
       const page=await pdf.getPage(pageNumber);
       const baseViewport=page.getViewport({scale:1});
+      let textItems:any[]=[];
+      let pageEvidenceIndex:PdfPageEvidenceIndex;
       try{
        const textContent=await page.getTextContent();
-       pageTextBatch.push(buildPdfPageEvidenceIndex(pageNumber,textContent.items as PdfEvidenceTextItem[],baseViewport.transform));
+       textItems=textContent.items as any[];
+       pageEvidenceIndex=buildPdfPageEvidenceIndex(pageNumber,textContent.items as PdfEvidenceTextItem[],baseViewport.transform);
       }catch{
-       pageTextBatch.push(buildPdfPageEvidenceIndex(pageNumber,[],baseViewport.transform));
+       pageEvidenceIndex=buildPdfPageEvidenceIndex(pageNumber,[],baseViewport.transform);
       }
+      pageTextBatch.push(pageEvidenceIndex);
       const scale=Math.min(1.25,1700/baseViewport.width,2200/baseViewport.height);
       const viewport=page.getViewport({scale});
       const canvas=window.document.createElement('canvas');
@@ -198,6 +203,31 @@ const extractAll=async()=>{
       const context=canvas.getContext('2d');
       if(!context)throw new Error('مرورگر نتوانست تصویر صفحه PDF را آماده کند.');
       await page.render({canvasContext:context,viewport}).promise;
+      let pageFeatures=buildDocumentPageFeatures(textItems,baseViewport.width,baseViewport.height);
+      let positionedItems:PositionedPdfText[]=pageEvidenceIndex.segments.map(segment=>({text:segment.sourceText,box:segment.box}));
+      let mappedSourceMethod:'pdf_text'|'ocr_word_box'='pdf_text';
+      if(recognitionSamples.length&&(pageFeatures.tokens.length<4||!pageEvidenceIndex.normalizedText)){
+       try{
+        if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
+        const ocrResult=await documentOcrWorker.recognize(canvas);
+        const ocrData=ocrResult.data as any;
+        const ocrWords=(ocrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
+        pageFeatures=buildDocumentPageFeaturesFromText(ocrData.text||'',ocrWords.map((word:any)=>({text:word.text,bbox:word.bbox,confidence:word.confidence})),canvas.width,canvas.height);
+        positionedItems=ocrWords.map((word:any)=>({text:String(word.text||''),box:word.bbox?{x:Number(word.bbox.x0)/scale,y:Number(word.bbox.y0)/scale,width:(Number(word.bbox.x1)-Number(word.bbox.x0))/scale,height:(Number(word.bbox.y1)-Number(word.bbox.y0))/scale}:null}));
+        mappedSourceMethod='ocr_word_box';
+       }catch{
+        // Keep AI image extraction available if local OCR assets are unavailable.
+       }
+      }
+      const matchedTemplate=recognitionSamples.length?matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.2):null;
+      if(matchedTemplate){
+       const validKeys=new Set(fields.map(([key])=>key));
+       const mappings=(matchedTemplate.sample.field_mappings||[]).filter(mapping=>mapping.page_number===matchedTemplate.samplePageNumber&&validKeys.has(mapping.field_key));
+       for(const mapping of mappings){
+        const evidence=extractMappedPdfFieldEvidence(mapping,pageNumber,baseViewport.width,baseViewport.height,positionedItems,mappedSourceMethod);
+        if(evidence)mappedEvidenceBatch.push(evidence);
+       }
+      }
       let encoded=canvas.toDataURL('image/jpeg',0.68).split(',')[1]||'';
       if(encoded.length>2_200_000)encoded=canvas.toDataURL('image/jpeg',0.48).split(',')[1]||'';
       if(!encoded||encoded.length>2_500_000)throw new Error('حجم تصویر صفحه '+pageNumber+' برای ارسال به AI بیش از حد مجاز است.');
@@ -205,17 +235,36 @@ const extractAll=async()=>{
       canvas.width=0;canvas.height=0;page.cleanup();
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
-       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'});
-       const matchedEvidence=new Map(mapPdfFieldEvidence(response.data,pageTextBatch).map(item=>[item.key,item]));
-       for(const [key,raw] of Object.entries(response.data||{})){
-        if(!fields.some(([field])=>field===key)||!usable(raw)||conflicts.has(key))continue;
-        const match=matchedEvidence.get(key);
-        if(match)evidenceByKey.set(key,{...match,verificationStatus:'pending'});
-        else if(!evidenceByKey.has(key))evidenceByKey.set(key,{key,value:String(raw).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+       const templateContext=mappedEvidenceBatch.map(item=>(fields.find(([field])=>field===item.key)?.[1]||item.key)+': '+item.quotedText).join(' · ');
+       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'+(templateContext?' نواحی مشخص‌شده توسط کاربر در الگوی آزمایشگاه تشخیص را با اولویت بخوان؛ متن OCR در محدوده فیلدها: '+templateContext:'')});
+       const outputData:Record<string,string>={...(response.data||{})};
+       const matchedEvidence=new Map(mapPdfFieldEvidence(outputData,pageTextBatch).map(item=>[item.key,item]));
+       for(const [key,rawValue] of Object.entries(outputData)){
+        if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
+        const mappedMatches=mappedEvidenceBatch.filter(item=>item.key===key);
+        const compatibleMapped=mappedMatches.find(item=>isPdfFieldValueSupportedBySource(rawValue,item.quotedText));
+        const distinctMapped=[...new Map(mappedMatches.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
+        const mapped=compatibleMapped||(distinctMapped.length===1?distinctMapped[0]:null);
+        const native=matchedEvidence.get(key);
+        const match=mapped||native;
+        if(mapped&&!compatibleMapped){
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),'مقدار در کادر آزمایشگاه: '+mapped.quotedText])];
+        }
+        if(distinctMapped.length>1&&!compatibleMapped){
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),...distinctMapped.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
+        }
+        if(match)evidenceByKey.set(key,{...match,value:String(rawValue).trim(),verificationStatus:'pending'});
+        else if(!evidenceByKey.has(key))evidenceByKey.set(key,{key,value:String(rawValue).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
        }
-       mergePage(response.data,response.answer||'');
+       for(const item of mappedEvidenceBatch){
+        if(usable(outputData[item.key]))continue;
+        outputData[item.key]=item.quotedText;
+        evidenceByKey.set(item.key,{...item,value:item.quotedText,verificationStatus:'pending'});
+       }
+       mergePage(outputData,response.answer||'');
        pageBatch.length=0;
        pageTextBatch.length=0;
+       mappedEvidenceBatch.length=0;
       }
      }
     }finally{await pdf.destroy();}
@@ -241,6 +290,8 @@ const extractAll=async()=>{
    const message=error instanceof Error?error.message:String(error);
    failures.push(d.document_name+': '+message);
    await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'failed',error:message.slice(0,1000)})}).catch(()=>undefined);
+  }finally{
+   await documentOcrWorker?.terminate().catch(()=>undefined);
   }
  }
  if(!results.length){setStatus('هیچ‌کدام از '+processDocs.length+' سند با AI استخراج نشدند. '+failures.slice(0,3).join(' | '));setBusy(false);return;}
@@ -259,7 +310,8 @@ const extractAll=async()=>{
   if(candidates.length>1)conflictsForUi[key]=candidates;
   else if(candidates.length===1)incoming[key]=candidates[0];
  });
- setFieldConflicts(conflictsForUi);
+ for(const [key,items] of Object.entries(templateFieldConflicts))conflictsForUi[key]=[...new Set([...(conflictsForUi[key]||[]),...items])];
+  setFieldConflicts(conflictsForUi);
  if(Object.keys(dateConflicts).length){setDateWarnings(previous=>({...previous,...dateConflicts}));Object.keys(dateConflicts).forEach(key=>{incoming[key as keyof V]='';});}
  incoming.netWeight=weightKg(incoming.netWeight);incoming.grossWeight=weightKg(incoming.grossWeight);incoming.vesselType=normalizeVesselType(incoming.vesselType);
  if(!incoming.packageCount&&shipment?.cargo_count!=null)incoming.packageCount=String(Math.round(shipment.cargo_count));
