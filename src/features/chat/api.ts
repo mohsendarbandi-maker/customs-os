@@ -633,16 +633,6 @@ export async function createConversation(input: {
 }
 
 const TUS_THRESHOLD_BYTES = 6 * 1024 * 1024;
-const TUS_CHUNK_BYTES = 6 * 1024 * 1024;
-
-function base64Utf8(value: string): string {
-  const bytes = new TextEncoder().encode(value);
-  let binary = '';
-  for (let start = 0; start < bytes.length; start += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(start, Math.min(start + 0x8000, bytes.length)));
-  }
-  return btoa(binary);
-}
 
 async function uploadChatAttachmentResumable(
   _storagePath: string,
