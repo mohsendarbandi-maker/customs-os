@@ -57,7 +57,7 @@ export const compareCustomsPreDeclaration = (
     if (!stage2Value && !customsValue && field.optional) status = 'optional_empty';
     else if (!stage2Value) status = 'missing_stage2';
     else if (!customsValue) status = 'missing_customs';
-    else status = normalizeCustomsComparisonValue(stage2Value) === normalizeCustomsComparisonValue(customsValue)
+    else status = normalizeCustomsComparisonValue(stage2Value,field.key) === normalizeCustomsComparisonValue(customsValue,field.key)
       ? 'match' : 'mismatch';
     return { key: field.key, label: field.label, stage2Value, customsValue, status };
   });
