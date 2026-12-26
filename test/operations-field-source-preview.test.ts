@@ -28,12 +28,16 @@ describe('source preview icons in customs operation stages 1 and 2', () => {
   it('uses the existing evidence-backed PDF crop for the stage 2 icon beside each field', () => {
     expect(stage2).toContain('const renderFieldSourceIcon=(fieldKey:string,fieldLabel:string)=>');
     expect(stage2).toContain('{renderFieldSourceIcon(k,l)}');
-    expect(stage2).toContain('onClick={()=>source&&void openFieldEvidenceSource(source)}');
+    expect(stage2).toContain('if(!source)return;');
+    expect(stage2).toContain('void openFieldEvidenceSource(source)');
+    expect(stage2).toContain('if(previewOpen){setEvidenceSourcePreview(null);return;}');
     expect(stage2).toContain("aria-label={'پیش‌نمایش منبع '+fieldLabel}");
   });
 
   it('keeps source icons disabled when no page, bounds or downloadable source exists', () => {
-    expect(stage2).toContain('!!source?.document_id&&docs.some');
+    expect(stage2).toContain('item.field_key===fieldKey&&item.document_id&&item.page_number&&item.bounding_box_json');
+    expect(stage2).toContain('docs.some(document=>document.id===item.document_id&&document.source===item.document_source&&!!document.file_asset_id)');
+    expect(stage2).toContain('const canOpen=!!source');
     expect(stage2).toContain('disabled={!canOpen||!!evidenceReviewBusy}');
     expect(stage1).toContain('disabled={!hasValue||shipmentFieldSourceLoading}');
   });
