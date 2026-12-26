@@ -73,7 +73,8 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain('type EvidenceSourcePreview={fieldKey:string;');
     expect(page).toContain('absolute right-0 top-full');
     expect(page).toContain("role=\"dialog\" aria-label={'ذره‌بین منبع '+fieldLabel}");
-    expect(page).toContain("setEvidenceSourcePreview({fieldKey:evidence.field_key");
+    expect(page).toContain('setEvidenceSourcePreview({');
+    expect(page).toContain('fieldKey:evidence.field_key');
     expect(page).not.toContain('aria-modal="true" aria-label="منبع فیلد اظهارنامه"');
   });
 
