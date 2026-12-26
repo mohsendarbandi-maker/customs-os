@@ -24,11 +24,11 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
   it('loads the warehouse receipt training maps and applies them to matching PDF pages with local OCR fallback', () => {
     expect(page).toContain("fetch('/api/pdf-recognition/samples'");
     expect(page).toContain("sample.document_type==='warehouse_receipt'");
-    expect(page).toContain('matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.2)');
+    expect(page).toContain('matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.45)');
     expect(page).toContain('extractMappedPdfFieldEvidence(mapping,pageNumber,baseViewport.width,baseViewport.height,positionedItems,mappedSourceMethod)');
     expect(page).toContain("documentOcrWorker=await createPdfOcrWorker()");
     expect(page).toContain("mappedSourceMethod='ocr_word_box'");
-    expect(page).toContain("evidenceByKey.set(mapped.key,{...mapped,value,verificationStatus:'pending'})");
+    expect(page).toContain("evidenceByKey.set(key,{...compatibleMapped,value:compatibleMapped.value,verificationStatus:'pending'})");
   });
 
   it('does not auto-fill fields when AI values disagree with lab rectangles or multiple mapped pages', () => {
