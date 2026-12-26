@@ -61,8 +61,9 @@ const extractPdfText = async (file: File) => {
 const extractScannedPdfText = async (file: File, onProgress: (message:string)=>void) => {
   const bytes=new Uint8Array(await file.arrayBuffer());
   const pdf=await pdfjsLib.getDocument({data:bytes}).promise;
-  const worker=await createPdfOcrWorker((message,progress)=>onProgress(message+' '+Math.round(progress*100)+'٪'));
+  let worker: Awaited<ReturnType<typeof createPdfOcrWorker>> | null = null;
   try{
+    worker=await createPdfOcrWorker((message,progress)=>onProgress(message+' '+Math.round(progress*100)+'٪'));
     const pages:string[]=[];
     for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber+=1){
       onProgress('OCR صفحه '+pageNumber+' از '+pdf.numPages);
@@ -80,7 +81,7 @@ const extractScannedPdfText = async (file: File, onProgress: (message:string)=>v
     }
     return pages.join('\\n');
   }finally{
-    await worker.terminate().catch(()=>undefined);
+    await worker?.terminate().catch(()=>undefined);
     await pdf.destroy().catch(()=>undefined);
   }
 };
@@ -115,10 +116,16 @@ export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, docu
       if(file.type!=='application/pdf'&&!/\.pdf$/i.test(file.name))throw new Error('فعلاً فقط فایل PDF پیش‌اظهارنامه پشتیبانی می‌شود.');
       let text=await extractPdfText(file);
       let extracted=parsePreDeclarationDocumentText(text);
-      if(!Object.keys(extracted).length){
-        setStatus('متن PDF پیدا نشد؛ در حال OCR محلی صفحات اسکن‌شده…');
-        text=await extractScannedPdfText(file,message=>setStatus(message));
-        extracted=parsePreDeclarationDocumentText(text);
+      if(Object.keys(extracted).length<CUSTOMS_PRE_DECLARATION_FIELDS.length-3){
+        setStatus('در حال تکمیل استخراج با OCR محلی فارسی/انگلیسی…');
+        try{
+          const ocrText=await extractScannedPdfText(file,message=>setStatus(message));
+          const ocrValues=parsePreDeclarationDocumentText(ocrText);
+          extracted={...ocrValues,...extracted};
+        }catch(error){
+          if(!Object.keys(extracted).length)throw error;
+          setStatus('OCR محلی کامل نشد؛ فیلدهای قابل‌خواندن از متن PDF حفظ شدند و بقیه را می‌توانی دستی تکمیل کنی.');
+        }
       }
       if(!Object.keys(extracted).length)throw new Error('حتی پس از OCR محلی نیز فیلدی از پیش‌اظهارنامه شناسایی نشد؛ فایل آپلود نشد.');
       setStatus('در حال ذخیره نسخه اصلی در آرشیو تلگرام…');
