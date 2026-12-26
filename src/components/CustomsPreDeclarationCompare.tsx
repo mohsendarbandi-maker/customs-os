@@ -19,7 +19,7 @@ type Review = {
   approved_at?: string | null;
   created_at?: string;
 };
-type Props = { shipmentId: string; documents: ShipmentDocument[]; values: Record<string,string> };
+type Props = { shipmentId: string; documents: ShipmentDocument[]; values: Record<string,string>; registrationOrder?: { order_number?: string | null; bank_name?: string | null; bank_branch?: string | null; bank_branch_code?: string | null; payment_instrument_code?: string | null } | null };
 
 const statusText: Record<string,string> = {
   match: 'مطابق',
@@ -86,7 +86,7 @@ const extractScannedPdfText = async (file: File, onProgress: (message:string)=>v
   }
 };
 
-export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, documents, values }) => {
+export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, documents, values, registrationOrder }) => {
   const inputRef = useRef<HTMLInputElement|null>(null);
   const [review,setReview] = useState<Review|null>(null);
   const [busy,setBusy] = useState(false);
@@ -94,7 +94,8 @@ export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, docu
   const [dirty,setDirty] = useState(false);
   const [expanded,setExpanded] = useState(true);
   const [loading,setLoading] = useState(true);
-  const comparison = useMemo(() => review ? compareCustomsPreDeclaration(values,review.extractedValues) : [], [values,review]);
+  const stage2Values = useMemo(() => ({ ...values, regNumber: values.regNumber || registrationOrder?.order_number || '', bankName: values.bankName || registrationOrder?.bank_name || '', bankBranch: values.bankBranch || registrationOrder?.bank_branch || '', bankBranchCode: values.bankBranchCode || registrationOrder?.bank_branch_code || '', lcNumber: values.lcNumber || registrationOrder?.payment_instrument_code || '' }), [values,registrationOrder]);
+  const comparison = useMemo(() => review ? compareCustomsPreDeclaration(stage2Values,review.extractedValues) : [], [stage2Values,review]);
   const canApprove = !!review && review.status === 'pending' && !dirty && customsPreDeclarationCanApprove(comparison);
 
   useEffect(() => {
