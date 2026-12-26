@@ -325,7 +325,7 @@ const extractAll=async()=>{
          continue;
         }
         const modelSource=response.evidence?.[key];
-        const aiQuoteEvidence=modelSource&&isPdfFieldValueSupportedBySource(rawValue,modelSource.quote)
+        const aiQuoteEvidence=modelSource
          ?findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,pageTextBatch,modelSource.page_number)
          :null;
         const native=aiQuoteEvidence||matchedEvidence.get(key);
@@ -428,7 +428,7 @@ const extractAll=async()=>{
     for(const [key,rawValue] of Object.entries(outputData)){
      if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
      const modelSource=response.evidence?.[key];
-     const aiQuoteEvidence=modelSource&&isPdfFieldValueSupportedBySource(rawValue,modelSource.quote)
+     const aiQuoteEvidence=modelSource
       ?findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,imagePages,modelSource.page_number)
       :null;
      const source=aiQuoteEvidence||matchedImageEvidence.get(key);
