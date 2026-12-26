@@ -21,7 +21,7 @@ describe('bill-of-lading PDF page selection', () => {
     const derived = await createBillOfLadingPagesPdf(sourceFile, [3, 1]);
     const derivedPdf = await PDFDocument.load(await derived.arrayBuffer());
     const originalAfter = await PDFDocument.load(await sourceFile.arrayBuffer());
-    expect(derived.name).toContain('صفحات 1-3');
+    expect(derived.name).toContain('صفحات 1_3');
     expect(derivedPdf.getPageCount()).toBe(2);
     expect(derivedPdf.getPages().map(page => page.getWidth())).toEqual([300, 700]);
     expect(originalAfter.getPageCount()).toBe(3);

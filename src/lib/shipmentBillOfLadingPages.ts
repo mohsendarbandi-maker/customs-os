@@ -22,7 +22,7 @@ export async function createBillOfLadingPagesPdf(sourceFile: File, pageNumbers: 
   copiedPages.forEach((page) => output.addPage(page));
   const bytes = await output.save({ useObjectStreams: true });
   const baseName = sourceFile.name.replace(/\.pdf$/i, '').trim() || 'سند';
-  return new File([new Uint8Array(bytes)], baseName + ' — صفحات ' + selectedPages.join('-') + ' — بارنامه.pdf', {
+  return new File([new Uint8Array(bytes)], baseName + ' — صفحات ' + selectedPages.join('_') + ' — بارنامه.pdf', {
     type: 'application/pdf',
     lastModified: Date.now(),
   });
