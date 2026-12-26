@@ -163,7 +163,7 @@ describe('Cloudflare shipment document extraction', () => {
     }
   });
 
-  it.each(['groq', 'openai', 'gemini'])('requires a server-side credential for %s', async provider => {
+  it.each(['grok', 'groq', 'openai', 'gemini'])('requires a server-side credential for %s', async provider => {
     const response = await handleAiApi(new Request('https://customs.test/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
