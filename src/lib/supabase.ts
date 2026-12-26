@@ -1,4 +1,4 @@
-type SupabaseClient = any;
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 // Fail-closed compatibility stub. The browser bundle intentionally has no
 // Supabase SDK import; this function must never be reached because the
