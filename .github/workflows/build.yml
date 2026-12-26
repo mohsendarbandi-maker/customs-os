@@ -16,9 +16,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -329,12 +326,15 @@ jobs:
             exit 1
           fi
           echo "No direct browser weather or map tile provider requests found."
-      - name: Verify production Supabase client uses the same-origin proxy
+      - name: Verify no Supabase origin or credential is bundled
         shell: bash
         run: |
           set -euo pipefail
-          grep -R -F -q "$VITE_SUPABASE_ANON_KEY" dist/assets
-          grep -R -F -q "location.origin" dist/assets
+          if grep -R -n -E 'bjngfgiecvihofemptub\\.supabase\\.co|sb_publishable_' dist/assets; then
+            echo "Production assets must not contain Supabase origins or credentials."
+            exit 1
+          fi
+          echo "No Supabase origin or publishable credential found in built assets."
       - name: Android tablet and PWA touch-scroll smoke test
         if: github.ref == 'refs/heads/fix/android-pwa-scroll-theme-main-2026' || github.ref == 'refs/heads/main'
         shell: bash
