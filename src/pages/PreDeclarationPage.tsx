@@ -136,9 +136,13 @@ const extractAll=async()=>{
  const results:Array<{name:string;data:V;answer:string}>=[];
  const failures:string[]=[];
  const templateFieldConflicts:Record<string,string[]>={};
+  const templateOcrWarnings:string[]=[];
+  let templateMatchedPages=0;
+  let templateMappedFields=0;
  for(let index=0;index<processDocs.length;index++){
   const d=processDocs[index];
   let documentOcrWorker:PdfOcrWorker|null=null;
+   let documentOcrUnavailable=false;
   try{
    const statusResponse=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'processing'})});
    if(!statusResponse.ok)throw new Error('ثبت وضعیت استخراج سند در D1 ناموفق بود.');
@@ -218,6 +222,7 @@ const extractAll=async()=>{
         positionedItems=ocrWords.map((word:any)=>({text:String(word.text||''),box:word.bbox?{x:Number(word.bbox.x0)/scale,y:Number(word.bbox.y0)/scale,width:(Number(word.bbox.x1)-Number(word.bbox.x0))/scale,height:(Number(word.bbox.y1)-Number(word.bbox.y0))/scale}:null}));
         mappedSourceMethod='ocr_word_box';
        }catch(error){
+         documentOcrUnavailable=true;
         const detail=error instanceof Error?error.message:'خطای OCR محلی';
         if(!templateOcrWarnings.some(item=>item.startsWith(d.document_name+':')))templateOcrWarnings.push(d.document_name+': '+detail);
        }
@@ -275,7 +280,7 @@ const extractAll=async()=>{
         const native=matchedEvidence.get(key);
         if(compatibleMapped){
          outputData[key]=String(rawValue).trim();
-         evidenceByKey.set(key,{...compatibleMapped,value:compatibleMapped.value,verificationStatus:'pending'});
+         evidenceByKey.set(key,{...compatibleMapped,value:String(rawValue).trim(),verificationStatus:'pending'});
         }else if(native){
          evidenceByKey.set(key,{...native,value:String(rawValue).trim(),verificationStatus:'pending'});
         }else if(!evidenceByKey.has(key)){
