@@ -246,11 +246,11 @@ const extractAll=async()=>{
        for(const item of mappedEvidenceBatch)mappedGroups.set(item.key,[...(mappedGroups.get(item.key)||[]),item]);
        for(const [key,items] of mappedGroups){
         const distinct=[...new Map(items.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
-        if(distinct.length>1){
-         const aiValue=usable(outputData[key])?String(outputData[key]).trim():'';
+        const aiValue=usable(outputData[key])?String(outputData[key]).trim():'';
+        const supported=aiValue?distinct.filter(item=>isPdfFieldValueSupportedBySource(aiValue,item.quotedText)):[];
+        if(distinct.length>1&&supported.length!==1){
          templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),...(aiValue?[aiValue]:[]),...distinct.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
-         conflicts.add(key);delete outputData[key];
-         if(!evidenceByKey.has(key))evidenceByKey.set(key,{...distinct[0],value:distinct[0].value,verificationStatus:'pending'});
+         conflicts.add(key);delete outputData[key];evidenceByKey.delete(key);
         }
        }
        const matchedEvidence=new Map(mapPdfFieldEvidence(outputData,pageTextBatch).map(item=>[item.key,item]));
@@ -258,18 +258,18 @@ const extractAll=async()=>{
         if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
         const mappedMatches=mappedEvidenceBatch.filter(item=>item.key===key);
         const distinctMapped=[...new Map(mappedMatches.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
-        const compatibleMapped=distinctMapped.find(item=>isPdfFieldValueSupportedBySource(rawValue,item.quotedText));
-        if(distinctMapped.length>1){
+        const supportedMapped=distinctMapped.filter(item=>isPdfFieldValueSupportedBySource(rawValue,item.quotedText));
+        if(distinctMapped.length>1&&supportedMapped.length!==1){
          templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),...distinctMapped.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
-         conflicts.add(key);delete outputData[key];
-         if(!evidenceByKey.has(key))evidenceByKey.set(key,{...distinctMapped[0],value:distinctMapped[0].value,verificationStatus:'pending'});
+         conflicts.add(key);delete outputData[key];evidenceByKey.delete(key);
          continue;
         }
-        const mapped=distinctMapped[0]||null;
+        const compatibleMapped=supportedMapped.length===1?supportedMapped[0]:null;
+        const mapped=compatibleMapped||(distinctMapped.length===1?distinctMapped[0]:null);
         if(mapped&&!compatibleMapped){
          templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),'مقدار در کادر آزمایشگاه: '+mapped.quotedText])];
          conflicts.add(key);delete outputData[key];
-         evidenceByKey.set(key,{...mapped,value:mapped.value,verificationStatus:'pending'});
+         evidenceByKey.set(key,{...mapped,value:String(rawValue).trim(),verificationStatus:'pending'});
          continue;
         }
         const native=matchedEvidence.get(key);
