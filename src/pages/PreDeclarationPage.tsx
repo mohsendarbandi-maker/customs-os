@@ -357,11 +357,85 @@ const extractAll=async()=>{
    }else if(['image/jpeg','image/png','image/webp'].includes(mime)){
     if(file.size>12*1024*1024)throw new Error('حجم تصویر برای استخراج مستقیم باید حداکثر ۱۲ مگابایت باشد.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||'');const comma=value.indexOf(',');resolve(comma>=0?value.slice(comma+1):value)};reader.onerror=()=>reject(new Error('خواندن تصویر سند ناموفق بود.'));reader.readAsDataURL(file)});
-    const response=await requestAi({document_data:encoded,document_mime_type:mime,document_file_name:file.name});
-    for(const [key,raw] of Object.entries(response.data||{})){
-     if(fields.some(([field])=>field===key)&&usable(raw))evidenceByKey.set(key,{key,value:String(raw).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+    let imageEvidencePage:PdfPageEvidenceIndex|null=null;
+    let imageOcrText='';
+    try{
+     if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
+     const imageElement=await new Promise<HTMLImageElement>((resolve,reject)=>{
+      const element=new Image();
+      element.onload=()=>resolve(element);
+      element.onerror=()=>reject(new Error('بازکردن تصویر برای OCR ناموفق بود.'));
+      element.src='data:'+mime+';base64,'+encoded;
+     });
+     const maxDimension=1800;
+     const imageScale=Math.min(1,maxDimension/Math.max(imageElement.naturalWidth,imageElement.naturalHeight));
+     const imageCanvas=window.document.createElement('canvas');
+     imageCanvas.width=Math.max(1,Math.ceil(imageElement.naturalWidth*imageScale));
+     imageCanvas.height=Math.max(1,Math.ceil(imageElement.naturalHeight*imageScale));
+     const imageContext=imageCanvas.getContext('2d');
+     if(!imageContext)throw new Error('ساخت تصویر OCR ناموفق بود.');
+     imageContext.drawImage(imageElement,0,0,imageCanvas.width,imageCanvas.height);
+     const ocrResult=await documentOcrWorker.recognize(imageCanvas);
+     const ocrData=ocrResult.data as any;
+     imageOcrText=String(ocrData.text||'');
+     const ocrWords=(ocrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
+     const positionedItems:PositionedPdfText[]=ocrWords.map((word:any)=>({
+      text:String(word.text||''),
+      box:word.bbox?{
+       x:Number(word.bbox.x0)/imageScale,
+       y:Number(word.bbox.y0)/imageScale,
+       width:(Number(word.bbox.x1)-Number(word.bbox.x0))/imageScale,
+       height:(Number(word.bbox.y1)-Number(word.bbox.y0))/imageScale,
+      }:null,
+     }));
+     imageEvidencePage=buildPdfPageEvidenceIndexFromPositionedText(1,positionedItems);
+     localOcrPageCount++;
+     const localValues=parsePreDeclarationDocumentText(imageOcrText);
+     for(const [key,rawValue] of Object.entries(localValues)){
+      if(!fields.some(([field])=>field===key))continue;
+      let localValue=String(rawValue||'').trim();
+      if(key==='regDate'||key==='warehouseReceiptDate'){
+       const normalized=normalizePreDeclarationDate(localValue);
+       if(!normalized.valid){invalidDateSources[key]=normalized.raw;continue;}
+       localValue=normalized.value;
+      }
+      if(!usable(localValue)||conflicts.has(key))continue;
+      const source=findPdfFieldEvidence(key,localValue,[imageEvidencePage]);
+      if(!source)continue;
+      if(usable(parsed[key])&&String(parsed[key]).localeCompare(localValue,'fa',{sensitivity:'base'})!==0){
+       templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(parsed[key]),localValue])];
+       delete parsed[key];conflicts.add(key);evidenceByKey.delete(key);continue;
+      }
+      parsed[key]=localValue;
+      evidenceByKey.set(key,{...source,verificationStatus:'pending'});
+      localSourceFieldCount++;
+     }
+     imageCanvas.width=0;imageCanvas.height=0;
+    }catch(error){
+     documentOcrUnavailable=true;
+     const detail=error instanceof Error?error.message:'خطای OCR تصویر';
+     templateOcrWarnings.push(d.document_name+': '+detail);
     }
-    mergePage(response.data,response.answer||'');
+    const response=await requestAi({
+     document_data:encoded,
+     document_mime_type:mime,
+     document_file_name:file.name,
+     page_context:'مرحله ۲ · تصویر سند اصلی؛ این تصویر صفحه ۱ سند است.'+(imageOcrText?'\nمتن قابل جست‌وجو از OCR محلی:\n'+imageOcrText.slice(0,10000):'')+'. برای هر مقدار استخراجی، شماره صفحه و نقل‌قول دقیق و قابل‌تطبیق با تصویر را در evidence برگردان.',
+    });
+    const outputData:Record<string,string>={...(response.data||{})};
+    const imagePages=imageEvidencePage?[imageEvidencePage]:[];
+    const matchedImageEvidence=new Map(mapPdfFieldEvidence(outputData,imagePages).map(item=>[item.key,item]));
+    for(const [key,rawValue] of Object.entries(outputData)){
+     if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
+     const modelSource=response.evidence?.[key];
+     const aiQuoteEvidence=modelSource&&isPdfFieldValueSupportedBySource(rawValue,modelSource.quote)
+      ?findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,imagePages,modelSource.page_number)
+      :null;
+     const source=aiQuoteEvidence||matchedImageEvidence.get(key);
+     if(source)evidenceByKey.set(key,{...source,value:String(rawValue).trim(),verificationStatus:'pending'});
+     else if(!evidenceByKey.has(key))evidenceByKey.set(key,{key,value:String(rawValue).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+    }
+    mergePage(outputData,response.answer||'');
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(Object.keys(invalidDateSources).length)setDateWarnings(previous=>({...previous,...invalidDateSources}));
    if(!Object.values(parsed).some(usable)){if(Object.keys(invalidDateSources).length)throw new Error('تاریخ خوانده‌شده معتبر نبود؛ فیلد تاریخ خالی ماند و مقدار خام برای بررسی نمایش داده شد.');throw new Error(aiUnavailableMessage||'از متن، OCR یا هوش مصنوعی هیچ فیلد قابل‌استفاده‌ای استخراج نشد. کیفیت تصویر یا نوع سند را بررسی کن.');}
