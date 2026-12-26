@@ -7,7 +7,11 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
   it('uses the authenticated Cloudflare AI endpoint and exposes the same providers as Stage 1', () => {
     expect(page).toContain("fetch('/api/ai'");
     expect(page).toContain("credentials:'same-origin'");
-    expect(page).toContain("useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare')");
+    expect(page).toContain("const aiProvider='cloudflare' as const");
+    expect(page).toContain('Cloudflare AI · پردازش رایگان');
+    expect(page).not.toContain('Grok · xAI');
+    expect(page).not.toContain('Google Gemini');
+    expect(page).not.toContain('<option value="openai">');
     expect(page).toContain('provider:aiProvider');
     expect(page).toContain('formSchema:schema');
     expect(page).toContain('استخراج هوشمند قبض انبار');
