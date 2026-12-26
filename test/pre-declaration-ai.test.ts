@@ -83,7 +83,7 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain('imageOcrText=String(ocrData.text||\'\')');
     expect(page).toContain('findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,imagePages,modelSource.page_number)');
     expect(page).toContain('const imageMime=');
-    expect(page).toContain('showCrop(canvas,scale)');
+    expect(page).toContain('showCrop(canvas,canvas.width/imageElement.naturalWidth,canvas.height/imageElement.naturalHeight)');
   });
 
   it('saves extraction evidence to D1 but only fills blank form fields without auto-saving the pre-declaration', () => {
