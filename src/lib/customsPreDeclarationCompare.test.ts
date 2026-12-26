@@ -10,6 +10,16 @@ describe('customs pre-declaration comparison', () => {
     expect(rows.find(row => row.key === 'regNumber')?.status).toBe('match');
   });
 
+  it('compares numeric values even when the customs PDF includes package or weight units', () => {
+    const rows = compareCustomsPreDeclaration(
+      { packageCount: '81', grossWeight: '12500', netWeight: '12000' },
+      { packageCount: '۸۱ رول', grossWeight: '۱۲٬۵۰۰ کیلوگرم', netWeight: '12,000 KG' },
+    );
+    expect(rows.find(row => row.key === 'packageCount')?.status).toBe('match');
+    expect(rows.find(row => row.key === 'grossWeight')?.status).toBe('match');
+    expect(rows.find(row => row.key === 'netWeight')?.status).toBe('match');
+  });
+
   it('does not silently approve missing mandatory values', () => {
     const rows = compareCustomsPreDeclaration({}, {});
     expect(customsPreDeclarationCanApprove(rows)).toBe(false);
