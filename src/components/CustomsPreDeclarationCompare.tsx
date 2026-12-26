@@ -49,7 +49,7 @@ const extractPdfText = async (file: File) => {
         if (!line) { line = { y: item.y, items: [] }; lines.push(line); }
         line.items.push({ x: item.x, text: item.text });
       }
-      pages.push(lines.map(line => line.items.sort((a,b)=>a.x-b.x).map(item=>item.text).join('  ')).join('\n'));
+      pages.push(lines.map(line => {const rtl=line.items.some(item=>/[\\u0600-\\u06ff]/i.test(item.text));return line.items.sort((a,b)=>rtl?b.x-a.x:a.x-b.x).map(item=>item.text).join('  ')}).join('\n'));
       page.cleanup();
     }
     return pages.join('\n');
