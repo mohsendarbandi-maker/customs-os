@@ -184,7 +184,7 @@ const usesCloudflareD1 = isCloudflareD1AuthHost();
 const hasLegacySupabaseConfig = shouldCreateLegacySupabaseClient({
   usesCloudflareD1,
   url: supabaseUrl,
-  anonKey: supabaseAnonKey,
+  anonKey: null,
 });
 
 const baseClient = hasLegacySupabaseConfig
