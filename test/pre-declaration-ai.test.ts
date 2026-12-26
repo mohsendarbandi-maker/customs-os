@@ -21,14 +21,33 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain('document_images:pageBatch');
   });
 
-  it('loads the warehouse receipt training maps and applies them to matching PDF pages with local OCR fallback', () => {
+  it('loads warehouse receipt lab maps and applies them without making OCR depend on a successful template match', () => {
     expect(page).toContain("fetch('/api/pdf-recognition/samples'");
     expect(page).toContain('const documentRecognitionSamples=normalizedDocumentType');
-    expect(page).toContain('matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.45)');
+    expect(page).toContain('matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.38)');
     expect(page).toContain('extractMappedPdfFieldEvidence(mapping,pageNumber,baseViewport.width,baseViewport.height,positionedItems,mappedSourceMethod)');
     expect(page).toContain("documentOcrWorker=await createPdfOcrWorker()");
     expect(page).toContain("mappedSourceMethod='ocr_word_box'");
+    expect(page).toContain('const needsLocalOcr=pageFeatures.tokens.length<4||!pageEvidenceIndex.normalizedText');
+    expect(page).not.toContain('if(documentRecognitionSamples.length&&!documentOcrUnavailable&&');
+    expect(page).toContain('buildPdfPageEvidenceIndexFromPositionedText(pageNumber,positionedItems)');
     expect(page).toContain("evidenceByKey.set(key,{...compatibleMapped,value:String(rawValue).trim(),verificationStatus:'pending'})");
+  });
+
+  it('uses labeled local PDF/OCR text for source-backed fields before asking AI to fill remaining fields', () => {
+    expect(page).toContain('const localValues=parsePreDeclarationDocumentText(pageSourceText)');
+    expect(page).toContain('findPdfFieldEvidence(key,localValue,[pageEvidenceIndex])');
+    expect(page).toContain("verificationStatus:'pending'");
+    expect(page).toContain('متن قابل جست‌وجوی همان صفحات (PDF متن‌دار یا OCR محلی)');
+    expect(page).toContain('localSourceFieldCount');
+    expect(page).toContain('localOcrPageCount');
+  });
+
+  it('preserves local evidence when the AI provider is unavailable', () => {
+    expect(page).toContain("let aiUnavailableMessage=''");
+    expect(page).toContain('if(!aiUnavailableMessage)');
+    expect(page).toContain('هوش مصنوعی در دسترس نبود؛ مقادیر قابل استناد PDF/OCR محلی حفظ شدند.');
+    expect(page).toContain('aiUnavailableMessage||');
   });
 
   it('does not auto-fill fields when AI values disagree with lab rectangles or multiple mapped pages', () => {
