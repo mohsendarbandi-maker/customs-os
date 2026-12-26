@@ -13,7 +13,7 @@ class FakeD1 implements PreDeclarationD1Database {
  statements:string[]=[];
  executed:Array<{sql:string;values:unknown[]}> = [];
  fieldEvidence:Array<Record<string,unknown>>=[];
- evidenceRecord:Record<string,unknown>|null={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-81',verification_status:'pending'};
+ evidenceRecord:Record<string,unknown>|null={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-81',quoted_text:'شماره قبض انبار WH-81',verification_status:'pending'};
  shipment={id:'shipment-1',organization_id:'org-1',client_id:'client-1',registration_order_id:'order-1',customs_office_id:'office-1',case_id:'case-1',shipping_line:'Carrier',bill_of_lading_no:'BL-1',cargo_count:20,cargo_count_unit:'رول',net_weight_kg:1000,gross_weight_kg:1050,current_status:'in_transit',display_name:'محموله تست',case_registration_order_no:'RO-1',client_name:'صاحب کالا'};
  order={id:'order-1',client_id:'client-1',order_number:'RO-1',order_date:'1405/01/01',currency:'USD',value_amount:10000,net_weight_kg:1000,gross_weight_kg:1050,bank_name:'Bank',bank_branch:'Branch',bank_branch_code:'001',payment_instrument_code:'LC-1',is_closed:0};
  office={id:'office-1',code:'20100',name:'گمرک انزلی',city:'بندر انزلی',is_active:1,organization_id:null};
@@ -22,7 +22,7 @@ class FakeD1 implements PreDeclarationD1Database {
  legacyDocumentExists=false;
  prepared:string[]=[];
  prepare(sql:string){this.prepared.push(sql);return new Statement(sql,this)}
- async batch(statements:PreDeclarationD1Statement[]){for(const s of statements as Statement[]){this.statements.push(s.sql);this.executed.push({sql:s.sql,values:s.values})}return []}
+ async batch(statements:PreDeclarationD1Statement[]){for(const s of statements as Statement[]){this.statements.push(s.sql);this.executed.push({sql:s.sql,values:s.values});if(s.sql.startsWith('UPDATE shipments SET registration_order_id=?'))this.shipment.registration_order_id=s.values[0] as string|null;}return []}
  first<T>(sql:string,values:unknown[]):T|null{
   if(sql.includes('FROM declaration_field_evidence WHERE id=?'))return (this.evidenceRecord&&this.evidenceRecord.id===values[0]?this.evidenceRecord:null) as T|null;
   if(sql.includes('FROM shipments s LEFT JOIN cases'))return this.shipment as T;
@@ -37,6 +37,7 @@ class FakeD1 implements PreDeclarationD1Database {
   return null;
  }
  all<T>(sql:string,values:unknown[]){
+  if(sql.includes('FROM registration_orders WHERE organization_id=? AND (client_id=? OR client_id IS NULL OR id=?)'))return {results:[this.order] as T[]};
   if(sql.includes('FROM shipment_documents'))return {results:[{id:'doc-1',shipment_id:'shipment-1',document_name:'قبض انبار',original_file_name:'receipt.pdf',storage_path:'',mime_type:'application/pdf',size_bytes:100,file_asset_id:'asset-1',source:'shipment_documents'}] as T[]};
   if(sql.includes('FROM customs_documents'))return {results:[] as T[]};
   if(sql.includes('FROM declaration_field_evidence'))return {results:this.fieldEvidence as T[]};
@@ -62,6 +63,54 @@ describe('pre-declaration D1 API',()=>{
   expect(body.fieldEvidence).toHaveLength(1);
   expect(body.fieldEvidence[0].field_key).toBe('warehouseReceiptNo');
  });
+ it('lists registration orders compatible with the shipment owner in Stage 2',async()=>{
+  const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
+  const response=await handlePreDeclarationApi(request('GET',url.pathname),db,url,profile);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.registrationOrders).toEqual([expect.objectContaining({id:'order-1',order_number:'RO-1',is_closed:false})]);
+  expect(db.prepared.some(sql=>sql.includes('FROM registration_orders WHERE organization_id=? AND (client_id=? OR client_id IS NULL OR id=?)'))).toBe(true);
+ });
+
+ it('persists a selected registration order on the shipment and audits the relationship',async()=>{
+  const db=new FakeD1();db.shipment.registration_order_id=null;
+  const path='/api/pre-declaration/shipment-1/registration-order',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{registrationOrderId:'order-1'}),db,url,profile);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.saved).toBe(true);
+  expect(body.registrationOrder.order_number).toBe('RO-1');
+  expect(db.shipment.registration_order_id).toBe('order-1');
+  expect(db.statements.some(sql=>sql.startsWith('UPDATE shipments SET registration_order_id=?'))).toBe(true);
+  const audit=db.executed.find(item=>item.sql.includes('INSERT INTO customs_os_audit_events'));
+  expect(audit?.values[4]).toBe('shipment_registration_order');
+ });
+
+ it('rejects closed, foreign-client, cross-organization and unauthorized order links',async()=>{
+  const path='/api/pre-declaration/shipment-1/registration-order',url=new URL('https://app.example'+path);
+  const closed=new FakeD1();closed.shipment.registration_order_id=null;closed.order.is_closed=1;
+  expect((await handlePreDeclarationApi(request('POST',path,{registrationOrderId:'order-1'}),closed,url,profile)).status).toBe(409);
+  const mismatch=new FakeD1();mismatch.shipment.registration_order_id=null;mismatch.order.client_id='client-other';
+  expect((await handlePreDeclarationApi(request('POST',path,{registrationOrderId:'order-1'}),mismatch,url,profile)).status).toBe(409);
+  const missing=new FakeD1();missing.shipment.registration_order_id=null;missing.order=null as any;
+  expect((await handlePreDeclarationApi(request('POST',path,{registrationOrderId:'foreign'}),missing,url,profile)).status).toBe(404);
+  const clientRole=new FakeD1();clientRole.shipment.registration_order_id=null;
+  expect((await handlePreDeclarationApi(request('POST',path,{registrationOrderId:'order-1'}),clientRole,url,{...profile,role:'client'})).status).toBe(403);
+  const cross=new FakeD1();cross.shipment.registration_order_id=null;
+  expect((await handlePreDeclarationApi(request('POST',path,{registrationOrderId:'order-1'},'https://evil.example'),cross,url,profile)).status).toBe(403);
+ });
+
+ it('allows clearing a shipment registration order without deleting the master registration record',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/registration-order',url=new URL('https://app.example'+path);
+  const response=await handlePreDeclarationApi(request('POST',path,{registrationOrderId:null}),db,url,profile);
+  const body=await response.json() as any;
+  expect(response.status).toBe(200);
+  expect(body.registrationOrder).toBeNull();
+  expect(db.shipment.registration_order_id).toBeNull();
+  expect(db.statements.some(sql=>sql.startsWith('UPDATE shipments SET registration_order_id=?'))).toBe(true);
+  expect(db.statements.some(sql=>sql.includes('DELETE FROM registration_orders'))).toBe(false);
+ });
+
  it('saves customs data and synchronizes the shipment and case office in one D1 batch',async()=>{
   const db=new FakeD1(),url=new URL('https://app.example/api/pre-declaration/shipment-1');
   const response=await handlePreDeclarationApi(request('POST',url.pathname,{
@@ -198,6 +247,15 @@ describe('pre-declaration D1 API',()=>{
   expect(body.evidence.confirmed_value).toBe('WH-82');
   expect(body.evidence.verification_status).toBe('edited');
  });
+ it('rejects field confirmation when the extracted value is not present in the source quote',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
+  db.evidenceRecord={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-82',quoted_text:'شماره قبض انبار WH-81',verification_status:'pending'};
+  const response=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),db,url,profile);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ok:false,error:'FIELD_EVIDENCE_SOURCE_MISMATCH'});
+  expect(db.statements.some(sql=>sql.includes('UPDATE declaration_field_evidence SET verification_status=?'))).toBe(false);
+ });
+
  it('rejects no-source, cross-shipment and non-pending evidence verification',async()=>{
   const path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
   const noSource=new FakeD1();noSource.evidenceRecord={id:'evidence-1',document_id:null,field_key:'warehouseReceiptNo',extracted_value:'WH-81',verification_status:'no_source'};

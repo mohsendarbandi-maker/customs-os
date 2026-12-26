@@ -12,7 +12,9 @@ const documentsPage=fs.readFileSync(path.resolve(__dirname,'../src/pages/Customs
 describe('stage 2 document extraction on Cloudflare D1',()=>{
  it('uses the D1 session API for shipment, office, document and registration-order bootstrap',()=>{
   expect(source).toContain('/api/pre-declaration/');
-  expect(source).toContain('?registrationOrderNo=');
+  expect(source).toContain('setRegistrationOrders((payload.registrationOrders||[])');
+  expect(api).toContain('FROM registration_orders WHERE organization_id=? AND (client_id=? OR client_id IS NULL OR id=?)');
+  expect(source).toContain("'/registration-order'");
   expect(api).not.toContain('registration_order_id=COALESCE');
   expect(source).toContain('Cloudflare D1');
   expect(source).not.toContain("from '../lib/supabase'");

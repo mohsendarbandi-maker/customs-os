@@ -5,6 +5,20 @@ import path from 'node:path';
 const pageSource = fs.readFileSync(path.resolve(__dirname, '../src/pages/PreDeclarationPage.tsx'), 'utf8');
 
 describe('pre-declaration field evidence review UI', () => {
+  it('loads registration orders and immediately persists the selected link to the current shipment', () => {
+    expect(pageSource).toContain('setRegistrationOrders((payload.registrationOrders||[])');
+    expect(pageSource).toContain('onChange={event=>void linkRegistrationOrder(event.target.value)}');
+    expect(pageSource).toContain("'/registration-order'");
+    expect(pageSource).toContain('JSON.stringify({registrationOrderId:orderId||null})');
+    expect(pageSource).toContain("setStatus(linked?'ثبت سفارش با موفقیت به محموله متصل و در D1 ذخیره شد. شماره ثبت سفارش: '+linked.order_number");
+  });
+
+  it('does not confirm fields when a mapped lab source disagrees with the extracted value', () => {
+    expect(pageSource).toContain('const sourceMatchesExtracted=!!item.quoted_text&&isPdfFieldValueSupportedBySource(item.extracted_value,item.quoted_text)');
+    expect(pageSource).toContain('disabled={!!evidenceReviewBusy||!sourceMatchesExtracted}');
+    expect(pageSource).toContain('مقدار AI با متن کادر مشخص‌شده در آزمایشگاه/سند تطبیق ندارد');
+  });
+
   it('loads persisted field evidence and restores only uniquely confirmed values', () => {
     expect(pageSource).toContain('setFieldEvidence(loadedEvidence)');
     expect(pageSource).toContain("item.verification_status==='confirmed'||item.verification_status==='edited'");

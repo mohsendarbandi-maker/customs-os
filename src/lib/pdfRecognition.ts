@@ -167,6 +167,50 @@ export function scoreRecognitionSample(candidate: DocumentPageFeatures, sample: 
   return Math.max(0, Math.min(1, best * 0.75 + second * 0.25));
 }
 
+/** Returns the closest sample page so its field rectangles can be applied to a live page. */
+export function matchRecognitionSamplePage(
+  candidate: DocumentPageFeatures,
+  samples: RecognitionSample[],
+  minimumConfidence = 0.45,
+): { sample: RecognitionSample; samplePageNumber: number; confidence: number } | null {
+  type RankedMatch = {
+    sample: RecognitionSample;
+    samplePageNumber: number;
+    fieldSignature: string;
+    confidence: number;
+  };
+  const ranked: RankedMatch[] = samples.flatMap(sample =>
+    (sample.features?.pages || []).flatMap((page, index) => {
+      const samplePageNumber = index + 1;
+      const fieldSignature = (sample.field_mappings || [])
+        .filter(mapping => mapping.page_number === samplePageNumber)
+        .map(mapping => [
+          mapping.field_key,
+          Number(mapping.x).toFixed(3),
+          Number(mapping.y).toFixed(3),
+          Number(mapping.width).toFixed(3),
+          Number(mapping.height).toFixed(3),
+        ].join(':'))
+        .sort()
+        .join('|');
+      return fieldSignature ? [{
+        sample,
+        samplePageNumber,
+        fieldSignature,
+        confidence: pageSimilarity(candidate, page),
+      }] : [];
+    }),
+  ).sort((a, b) => b.confidence - a.confidence);
+  const winner = ranked[0];
+  if (!winner || winner.confidence < minimumConfidence) return null;
+  const ambiguous = ranked.slice(1).some(other =>
+    other.confidence >= winner.confidence - 0.05 &&
+    (other.sample.id !== winner.sample.id || other.fieldSignature !== winner.fieldSignature),
+  );
+  if (ambiguous) return null;
+  return { sample: winner.sample, samplePageNumber: winner.samplePageNumber, confidence: winner.confidence };
+}
+
 export function recognizeDocumentPage(
   candidate: DocumentPageFeatures,
   samples: RecognitionSample[],

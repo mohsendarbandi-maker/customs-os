@@ -2,7 +2,6 @@ import React,{useEffect,useMemo,useRef,useState}from'react';
 import{Calculator,Check,Copy,FileSearch,Loader2,Printer,RotateCcw,Save,Sparkles,ClipboardPaste}from'lucide-react';
 import{Link,useSearchParams}from'react-router-dom';
 import {parsePreDeclarationDocumentText,toPreDeclarationExtractionRows} from '../lib/preDeclarationLocalExtraction';
-import{normalizeRegistrationOrderNumber}from'../lib/registrationOrderLookup';
 import{useAuth}from'../context/AuthContext';
 import{useAutosavedDraft,formDraftKey}from'../hooks/useAutosavedDraft';
 import{FormDraftIndicator}from'../components/FormDraftIndicator';
@@ -10,7 +9,9 @@ import {ShipmentStageCosts} from '../features/finance/ShipmentStageCosts';
 import {JalaliDateField} from '../components/JalaliDateField';
 import { registrationOrderDateToJalali as gregorianOrderDateToJalali, resolveRegistrationOrderDate } from '../lib/preDeclarationRegistrationDate';
 import { normalizePreDeclarationDate } from '../lib/preDeclarationDate';
-import { buildPdfPageEvidenceIndex, mapPdfFieldEvidence, type PdfEvidenceTextItem, type PdfPageEvidenceIndex } from '../lib/preDeclarationPdfEvidence';
+import { buildPdfPageEvidenceIndex, mapPdfFieldEvidence, extractMappedPdfFieldEvidence, isPdfFieldValueSupportedBySource, type PdfEvidenceTextItem, type PdfPageEvidenceIndex, type PdfFieldEvidenceMatch, type PositionedPdfText } from '../lib/preDeclarationPdfEvidence';
+import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker';
+import { buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, matchRecognitionSamplePage, type RecognitionSample } from '../lib/pdfRecognition';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
@@ -18,7 +19,7 @@ type V=Record<string,string>;
 type Shipment={id:string;client_id:string|null;shipping_line:string|null;bill_of_lading_no:string|null;cargo_count:number|null;cargo_count_unit:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;current_status:string;display_name:string|null;customs_office_id?:string|null;case_customs_regime?:string|null;case_id?:string|null;registration_order_id?:string|null;organization_id?:string};type RegistrationOrderShared={id:string|null;order_number:string;order_date:string|null;currency:string|null;bank_name:string|null;bank_branch:string|null;bank_branch_code:string|null;payment_instrument_code:string|null;net_weight_kg:number|null;gross_weight_kg:number|null;value_amount:number|null;client_id?:string|null;is_closed?:boolean;tariff_code?:string|null;legacy_source_count?:number;legacy_conflicts?:string[]};
 type CustomsOffice={id:string;organization_id:string|null;code:string;name:string;city:string;is_active:boolean};
 const customsRegimes=[['import_definitive','واردات قطعی'],['export_definitive','صادرات قطعی'],['temporary_export','صادرات موقت'],['import_temporary','ورود موقت'],['temporary_processing','ورود موقت برای پردازش'],['re_export','مرجوعی / اعاده به خارج'],['external_transit','ترانزیت خارجی'],['internal_transit','ترانزیت داخلی'],['re_import','ورود مجدد'],['cabotage','کابوتاژ'],['customs_warehouse','ورود به انبار گمرکی'],['free_zone','رویه منطقه آزاد'],['other','سایر رویه‌ها']] as const;
-type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;size_bytes?:number;storage_backend?:string;file_asset_id?:string|null;folder_id?:string|null;source:'shipment_documents'|'customs_documents'};
+type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;size_bytes?:number;storage_backend?:string;file_asset_id?:string|null;folder_id?:string|null;document_type?:string|null;source:'shipment_documents'|'customs_documents'};
 type DeclarationFieldEvidence={id:string;organization_id:string;shipment_id:string;document_id:string|null;document_source:'shipment_documents'|'customs_documents';field_key:string;extracted_value:string;quoted_text:string;page_number:number|null;bounding_box_json:string|null;source_method:'pdf_text'|'ocr_word_box'|'manual';provider:string|null;verification_status:'pending'|'confirmed'|'edited'|'no_source';confirmed_value:string|null;confirmed_by:string|null;confirmed_at:string|null;created_at:string;updated_at:string};
 type EvidenceSourcePreview={image:string;quote:string;documentName:string;pageNumber:number;fieldLabel:string};
 const fields:[string,string][]=[['vesselType','نوع کشتی'],['regNumber','شماره ثبت سفارش'],['regDate','تاریخ ثبت سفارش'],['packageCount','تعداد'],['warehouseReceiptNo','شماره قبض انبار'],['warehouseReceiptDate','تاریخ قبض انبار'],['cargoDescription','شرح کالا'],['originCountry','کشور مبدا'],['transactionCountry','کشور طرف معامله'],['deliveryTerm','شرایط تحویل'],['invoiceAmount','مبلغ کل فاکتور'],['invoiceCurrency','ارز'],['bankBranchCode','کد شعبه بانک'],['bankName','نام بانک'],['bankBranch','شعبه بانک'],['lcNumber','شماره اعتبار اسنادی'],['dutyRate','ماخذ حقوق ورودی'],['tariffCode','کد تعرفه کالا'],['netWeight','وزن خالص'],['grossWeight','وزن ناخالص'],['billOfLading','شماره بارنامه'],['sataCode','کد ساتا این محموله'],['insuranceIrr','بیمه (ریال)']];
@@ -52,7 +53,7 @@ const InsuranceCalculator:React.FC<{initialValue:string;onApply:(value:string)=>
 const line=(text:string,label:string)=>{for(const raw of text.replace(/\r/g,'').split('\n')){const x=raw.trim();if(x.toLowerCase().startsWith(label.toLowerCase()+':')||x.startsWith(label+'：'))return x.slice(x.indexOf(':')>=0?x.indexOf(':')+1:x.indexOf('：')+1).trim()}return ''};
 const parseSmartPaste=(text:string):V=>{const out:{[k:string]:string}={...blank};const first=text.replace(/\r/g,'').split('\n').find(x=>x.trim())||'';const m=first.match(/^(\d+)\s*(?:رول|roll|عدد|کیسه|تن)?/i);if(m)out.packageCount=digits(m[1]);const map:[keyof V,string][]=[['vesselType','نوع کشتی'],['regNumber','شماره ثبت سفارش'],['regDate','تاریخ ثبت سفارش'],['warehouseReceiptNo','شماره قبض انبار'],['warehouseReceiptDate','تاریخ قبض انبار'],['cargoDescription','شرح کالا'],['originCountry','کشور مبدا'],['transactionCountry','کشور طرف معامله'],['deliveryTerm','شرایط تحویل'],['invoiceAmount','مبلغ کل فاکتور'],['invoiceCurrency','ارز'],['dutyRate','ماخذ حقوق ورودی'],['tariffCode','کد تعرفه کالا'],['netWeight','وزن خالص'],['grossWeight','وزن ناخالص'],['billOfLading','شماره بارنامه'],['sataCode','کد ساتا این محموله'],['insuranceIrr','بیمه (ریال)']];map.forEach(([k,l])=>{const v=line(text,l);if(v)out[k]=v});out.vesselType=normalizeVesselType(out.vesselType);out.netWeight=weightKg(out.netWeight);out.grossWeight=weightKg(out.grossWeight);return out};
 export const PreDeclarationPage:React.FC=()=>{
-const{user,profile}=useAuth();const[params]=useSearchParams();const shipmentId=params.get('shipmentId')||'';const[shipment,setShipment]=useState<Shipment|null>(null);const[registrationOrder,setRegistrationOrder]=useState<RegistrationOrderShared|null>(null);const[clientName,setClientName]=useState('');const[offices,setOffices]=useState<CustomsOffice[]>([]);const[customsOfficeId,setCustomsOfficeId]=useState('');const[customsRegime,setCustomsRegime]=useState('');const[docs,setDocs]=useState<Doc[]>([]);const[values,setValues]=useState<V>(blank);const[extracted,setExtracted]=useState<V>(blank);const[bankResolving,setBankResolving]=useState(false);const[bankResolutionStatus,setBankResolutionStatus]=useState('');const resolutionRequestRef=useRef(0);const registrationOrderDateRef=useRef('');const[needed,setNeeded]=useState('');const[paste,setPaste]=useState('');const[busy,setBusy]=useState(false);const[status,setStatus]=useState('');const[copied,setCopied]=useState(false);const[registered,setRegistered]=useState(false);const[insuranceCalcOpen,setInsuranceCalcOpen]=useState(false);const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare');const[dateWarnings,setDateWarnings]=useState<Record<string,string>>({});const[fieldEvidence,setFieldEvidence]=useState<DeclarationFieldEvidence[]>([]);const[fieldConflicts,setFieldConflicts]=useState<Record<string,string[]>>({});const[evidenceReviewBusy,setEvidenceReviewBusy]=useState('');const[editingEvidenceId,setEditingEvidenceId]=useState('');const[editingEvidenceValue,setEditingEvidenceValue]=useState('');const[evidenceSourcePreview,setEvidenceSourcePreview]=useState<EvidenceSourcePreview|null>(null);
+const{user,profile}=useAuth();const[params]=useSearchParams();const shipmentId=params.get('shipmentId')||'';const[shipment,setShipment]=useState<Shipment|null>(null);const[registrationOrder,setRegistrationOrder]=useState<RegistrationOrderShared|null>(null);const[registrationOrders,setRegistrationOrders]=useState<RegistrationOrderShared[]>([]);const[linkingRegistrationOrder,setLinkingRegistrationOrder]=useState(false);const[recognitionSamples,setRecognitionSamples]=useState<RecognitionSample[]>([]);const[recognitionSamplesStatus,setRecognitionSamplesStatus]=useState('');const[clientName,setClientName]=useState('');const[offices,setOffices]=useState<CustomsOffice[]>([]);const[customsOfficeId,setCustomsOfficeId]=useState('');const[customsRegime,setCustomsRegime]=useState('');const[docs,setDocs]=useState<Doc[]>([]);const[values,setValues]=useState<V>(blank);const[extracted,setExtracted]=useState<V>(blank);const registrationOrderDateRef=useRef('');const[needed,setNeeded]=useState('');const[paste,setPaste]=useState('');const[busy,setBusy]=useState(false);const[status,setStatus]=useState('');const[copied,setCopied]=useState(false);const[registered,setRegistered]=useState(false);const[insuranceCalcOpen,setInsuranceCalcOpen]=useState(false);const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare');const[dateWarnings,setDateWarnings]=useState<Record<string,string>>({});const[fieldEvidence,setFieldEvidence]=useState<DeclarationFieldEvidence[]>([]);const[fieldConflicts,setFieldConflicts]=useState<Record<string,string[]>>({});const[evidenceReviewBusy,setEvidenceReviewBusy]=useState('');const[editingEvidenceId,setEditingEvidenceId]=useState('');const[editingEvidenceValue,setEditingEvidenceValue]=useState('');const[evidenceSourcePreview,setEvidenceSourcePreview]=useState<EvidenceSourcePreview|null>(null);
 const formDraft=useAutosavedDraft(
  formDraftKey(user?.id,`pre-declaration:${shipmentId}`,profile?.organization_id),
  {values,paste,needed,customsOfficeId,customsRegime},
@@ -65,7 +66,7 @@ const formDraft=useAutosavedDraft(
   setRegistered(false);
  },
 );
-const load=async()=>{if(!shipmentId){setStatus('شناسه محموله وجود ندارد. این مرحله فقط از مرحله ۱ فراخوانی می‌شود.');return}setBusy(true);setStatus('در حال دریافت اطلاعات از Cloudflare D1…');try{const response=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId),{credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok||!payload.ok)throw new Error(payload.error||'دریافت اطلاعات مرحله ۲ از Cloudflare D1 ناموفق بود.');const s=payload.shipment as Shipment;const saved=payload.saved as any;const linkedOrder=payload.registrationOrder as RegistrationOrderShared|null;const serverOrderDate=resolveRegistrationOrderDate(linkedOrder?.order_date,saved?.registration_order_date_shamsi);const warehouseDateResult=normalizePreDeclarationDate(saved?.warehouse_receipt_date_shamsi||'');setDateWarnings(warehouseDateResult.valid?{}:{warehouseReceiptDate:warehouseDateResult.raw});registrationOrderDateRef.current=serverOrderDate;setShipment(s);setRegistrationOrder(linkedOrder);setClientName(payload.clientName||'');setOffices((payload.offices||[]) as CustomsOffice[]);const documents=(payload.documents||[]) as Doc[];setDocs(documents);const loadedEvidence=(payload.fieldEvidence||[]) as DeclarationFieldEvidence[];setFieldEvidence(loadedEvidence);
+const load=async()=>{if(!shipmentId){setStatus('شناسه محموله وجود ندارد. این مرحله فقط از مرحله ۱ فراخوانی می‌شود.');return}setBusy(true);setStatus('در حال دریافت اطلاعات از Cloudflare D1…');try{const response=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId),{credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok||!payload.ok)throw new Error(payload.error||'دریافت اطلاعات مرحله ۲ از Cloudflare D1 ناموفق بود.');const s=payload.shipment as Shipment;const saved=payload.saved as any;const linkedOrder=payload.registrationOrder as RegistrationOrderShared|null;const serverOrderDate=resolveRegistrationOrderDate(linkedOrder?.order_date,saved?.registration_order_date_shamsi);const warehouseDateResult=normalizePreDeclarationDate(saved?.warehouse_receipt_date_shamsi||'');setDateWarnings(warehouseDateResult.valid?{}:{warehouseReceiptDate:warehouseDateResult.raw});registrationOrderDateRef.current=serverOrderDate;setShipment(s);setRegistrationOrder(linkedOrder);setRegistrationOrders((payload.registrationOrders||[]) as RegistrationOrderShared[]);setClientName(payload.clientName||'');setOffices((payload.offices||[]) as CustomsOffice[]);const documents=(payload.documents||[]) as Doc[];setDocs(documents);const loadedEvidence=(payload.fieldEvidence||[]) as DeclarationFieldEvidence[];setFieldEvidence(loadedEvidence);try{const sampleResponse=await fetch('/api/pdf-recognition/samples',{credentials:'same-origin',cache:'no-store'});const samplePayload=await sampleResponse.json().catch(()=>({}));if(sampleResponse.ok&&samplePayload.ok){const samples=(samplePayload.samples||[]) as RecognitionSample[];const stageTwoKeys=new Set(fields.map(([key])=>key));const usableSamples=samples.filter(sample=>Array.isArray(sample.field_mappings)&&sample.field_mappings.some(mapping=>stageTwoKeys.has(mapping.field_key))&&Array.isArray(sample.features?.pages)&&sample.features.pages.length>0);setRecognitionSamples(usableSamples);setRecognitionSamplesStatus(usableSamples.length?usableSamples.length.toLocaleString('fa-IR')+' الگوی دارای فیلدهای مرحله دوم از آزمایشگاه تشخیص بارگذاری شد.':'برای فیلدهای مرحله دوم هنوز نمونه دارای نقشه فیلد ثبت نشده است؛ نوع سند و فیلدهای آن را در آزمایشگاه تشخیص تکمیل کن.')}else{setRecognitionSamples([]);setRecognitionSamplesStatus('دریافت الگوهای آزمایشگاه تشخیص ممکن نشد؛ استخراج بدون نقشه نمونه انجام می‌شود.')}}catch{setRecognitionSamples([]);setRecognitionSamplesStatus('دریافت الگوهای آزمایشگاه تشخیص ممکن نشد؛ استخراج بدون نقشه نمونه انجام می‌شود.')}
  const loadedConflicts:Record<string,string[]>={};const verifiedValues:V={...blank};
  fields.forEach(([key])=>{
   const rows=loadedEvidence.filter(item=>item.field_key===key&&item.verification_status!=='no_source');
@@ -80,29 +81,22 @@ const load=async()=>{if(!shipmentId){setStatus('شناسه محموله وجود
 useEffect(()=>{void load()},[shipmentId]);
 const set=(k:string,v:string)=>{setRegistered(false);if(k==='regDate'||k==='warehouseReceiptDate'){const result=normalizePreDeclarationDate(v);setDateWarnings(previous=>{const next={...previous};if(result.valid)delete next[k];else next[k]=result.raw;return next});setValues(p=>({...p,[k]:result.value}));return;}setValues(p=>({...p,[k]:k==='netWeight'||k==='grossWeight'?weightKg(v):k==='vesselType'?normalizeVesselType(v):v}))};
 
-const resolveRegistrationOrderByNumber=async(rawValue:string,requestId:number)=>{const number=normalizeRegistrationOrderNumber(rawValue);if(!number||!profile?.organization_id)return;setBankResolving(true);setBankResolutionStatus('در حال جست‌وجوی ثبت سفارش در Cloudflare D1…');try{const response=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'?registrationOrderNo='+encodeURIComponent(number),{credentials:'same-origin',cache:'no-store'});const payload=await response.json().catch(()=>({}));if(!response.ok||!payload.ok)throw new Error(payload.error||'بازیابی ثبت سفارش از D1 ناموفق بود.');if(requestId!==resolutionRequestRef.current)return;const order=payload.registrationOrder as RegistrationOrderShared|null;if(order){if(order.client_id&&shipment?.client_id&&order.client_id!==shipment.client_id){setRegistrationOrder(null);registrationOrderDateRef.current='';setValues(previous=>({...previous,regDate:''}));setBankResolutionStatus('این ثبت سفارش متعلق به صاحب کالای دیگری است؛ به این محموله متصل نشد.')}else{setRegistrationOrder(order);registrationOrderDateRef.current=gregorianOrderDateToJalali(order.order_date);setValues(previous=>({...previous,regDate:resolveRegistrationOrderDate(registrationOrderDateRef.current,previous.regDate)}));const historyCount=Number(order.legacy_source_count||0);const conflicts=order.legacy_conflicts||[];setBankResolutionStatus(!order.id&&historyCount?'رکورد مادر ثبت سفارش پیدا نشد؛ اطلاعات بانکی از '+historyCount.toLocaleString('fa-IR')+' سند قبلی بازیابی شد.'+(conflicts.length?' اختلاف در '+conflicts.join('، ')+' وجود داشت؛ مقدار پرتکرارتر انتخاب شد.':''):historyCount?'ثبت سفارش بازیابی شد؛ اطلاعات بانکی با بررسی '+historyCount.toLocaleString('fa-IR')+' سند قبلی تکمیل شد.'+(conflicts.length?' اختلاف در '+conflicts.join('، ')+' وجود داشت؛ مقدار پرتکرارتر انتخاب شد.':''):'ثبت سفارش و اطلاعات بانکی از Cloudflare D1 بازیابی شد.')}}else{setRegistrationOrder(null);registrationOrderDateRef.current='';setValues(previous=>({...previous,regDate:''}));setBankResolutionStatus('ثبت سفارش با این شماره در D1 پیدا نشد؛ ابتدا آن را در مدیریت ثبت سفارش‌ها ثبت کنید.')}}catch(error:any){if(requestId===resolutionRequestRef.current)setBankResolutionStatus(error?.message||'بازیابی ثبت سفارش ناموفق بود.')}finally{if(requestId===resolutionRequestRef.current)setBankResolving(false)}};
-useEffect(()=>{
- const requestId=++resolutionRequestRef.current;
- const number=normalizeRegistrationOrderNumber(values.regNumber||'');
- if(!number){
-  setBankResolving(false);
-  setBankResolutionStatus('');
-  if(!values.regNumber){setRegistrationOrder(null);registrationOrderDateRef.current='';}
-  return;
- }
- if(number.length<4){
-  setBankResolving(false);
-  setRegistrationOrder(null);
-  setBankResolutionStatus('برای بازیابی خودکار، شماره ثبت سفارش را کامل وارد کنید.');
-  return;
- }
- const currentNumber=registrationOrder?.order_number?normalizeRegistrationOrderNumber(registrationOrder.order_number):'';
- if(currentNumber!==number){setRegistrationOrder(null);registrationOrderDateRef.current='';}
- let active=true;
- const timer=window.setTimeout(()=>{if(active)void resolveRegistrationOrderByNumber(values.regNumber,requestId)},300);
- return()=>{active=false;window.clearTimeout(timer);if(resolutionRequestRef.current===requestId)resolutionRequestRef.current++};
-},[values.regNumber,shipmentId,profile?.organization_id,shipment?.client_id,shipment?.registration_order_id]);
-
+const linkRegistrationOrder=async(orderId:string)=>{
+ if(!shipmentId||linkingRegistrationOrder)return;
+ setLinkingRegistrationOrder(true);setStatus(orderId?'در حال اتصال ثبت سفارش به محموله در Cloudflare D1…':'در حال برداشتن اتصال ثبت سفارش…');
+ try{
+  const response=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/registration-order',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({registrationOrderId:orderId||null})});
+  const payload=await response.json().catch(()=>({}));
+  const errors:Record<string,string>={REGISTRATION_ORDER_NOT_FOUND:'ثبت سفارش در سازمان جاری پیدا نشد.',REGISTRATION_ORDER_CLOSED:'ثبت سفارش انتخاب‌شده بسته شده و قابل اتصال نیست.',REGISTRATION_ORDER_CLIENT_MISMATCH:'ثبت سفارش متعلق به صاحب کالای دیگری است و به این محموله متصل نشد.',REGISTRATION_ORDER_LINK_FORBIDDEN:'مجوز اتصال ثبت سفارش برای این نقش وجود ندارد.'};
+  if(!response.ok||!payload.ok)throw new Error(errors[payload.error]||payload.error||'ذخیره اتصال ثبت سفارش ناموفق بود.');
+  const linked=payload.registrationOrder as RegistrationOrderShared|null;
+  setRegistrationOrder(linked);setShipment(previous=>previous?({...previous,registration_order_id:linked?.id||null}):previous);
+  registrationOrderDateRef.current=linked?gregorianOrderDateToJalali(linked.order_date):'';
+  setValues(previous=>({...previous,regNumber:linked?.order_number||(registrationOrder?.order_number===previous.regNumber?'':previous.regNumber),regDate:linked?resolveRegistrationOrderDate(registrationOrderDateRef.current,previous.regDate):previous.regDate,invoiceCurrency:linked?.currency||previous.invoiceCurrency,tariffCode:linked?.tariff_code||previous.tariffCode,bankBranchCode:linked?.bank_branch_code||previous.bankBranchCode||'',bankName:linked?.bank_name||previous.bankName||'',bankBranch:linked?.bank_branch||previous.bankBranch||'',lcNumber:linked?.payment_instrument_code||previous.lcNumber||''}));
+  setRegistered(false);setStatus(linked?'ثبت سفارش با موفقیت به محموله متصل و در D1 ذخیره شد. شماره ثبت سفارش: '+linked.order_number:'اتصال ثبت سفارش از این محموله برداشته شد؛ اطلاعات اصلی ثبت سفارش حذف نشد.');
+ }catch(error){setStatus(error instanceof Error?error.message:'اتصال ثبت سفارش ناموفق بود.');}
+ finally{setLinkingRegistrationOrder(false);}
+};
 const extractAll=async()=>{
  if(!shipmentId)return setStatus('از مرحله ۱ یک محموله را انتخاب کنید.');
  if(!docs.length)return setStatus('برای این محموله سندی ثبت نشده است.');
@@ -141,8 +135,14 @@ const extractAll=async()=>{
  };
  const results:Array<{name:string;data:V;answer:string}>=[];
  const failures:string[]=[];
+ const templateFieldConflicts:Record<string,string[]>={};
+  const templateOcrWarnings:string[]=[];
+  let templateMatchedPages=0;
+  let templateMappedFields=0;
  for(let index=0;index<processDocs.length;index++){
   const d=processDocs[index];
+  let documentOcrWorker:PdfOcrWorker|null=null;
+   let documentOcrUnavailable=false;
   try{
    const statusResponse=await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'processing'})});
    if(!statusResponse.ok)throw new Error('ثبت وضعیت استخراج سند در D1 ناموفق بود.');
@@ -161,7 +161,7 @@ const extractAll=async()=>{
    const blobMime=String(blob.type||'').toLowerCase();
    const extensionMime=fileName.toLowerCase().endsWith('.pdf')?'application/pdf':/\.jpe?g$/i.test(fileName)?'image/jpeg':fileName.toLowerCase().endsWith('.png')?'image/png':fileName.toLowerCase().endsWith('.webp')?'image/webp':'';
    const mime=supportedMimes.includes(declaredMime)?declaredMime:supportedMimes.includes(blobMime)?blobMime:extensionMime;
-   const file=new File([blob],fileName,{type:mime});
+   const file=new File([blob],fileName,{type:mime});const normalizedDocumentType=String(d.document_type||'').toLocaleLowerCase('en').replace(/-/g,'_');const documentRecognitionSamples=normalizedDocumentType&&normalizedDocumentType!=='other'?recognitionSamples.filter(sample=>sample.document_type===normalizedDocumentType):recognitionSamples.length?recognitionSamples:[];
    const parsed:V={...blank};
    const invalidDateSources:Record<string,string>={};
    const conflicts=new Set<string>();
@@ -188,15 +188,20 @@ const extractAll=async()=>{
      if(pdf.numPages>48)throw new Error('این PDF '+pdf.numPages+' صفحه دارد؛ حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود.');
      const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
      const pageTextBatch:PdfPageEvidenceIndex[]=[];
+      const mappedEvidenceBatch:PdfFieldEvidenceMatch[]=[];
      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
       const page=await pdf.getPage(pageNumber);
       const baseViewport=page.getViewport({scale:1});
+      let textItems:any[]=[];
+      let pageEvidenceIndex:PdfPageEvidenceIndex;
       try{
        const textContent=await page.getTextContent();
-       pageTextBatch.push(buildPdfPageEvidenceIndex(pageNumber,textContent.items as PdfEvidenceTextItem[],baseViewport.transform));
+       textItems=textContent.items as any[];
+       pageEvidenceIndex=buildPdfPageEvidenceIndex(pageNumber,textContent.items as PdfEvidenceTextItem[],baseViewport.transform);
       }catch{
-       pageTextBatch.push(buildPdfPageEvidenceIndex(pageNumber,[],baseViewport.transform));
+       pageEvidenceIndex=buildPdfPageEvidenceIndex(pageNumber,[],baseViewport.transform);
       }
+      pageTextBatch.push(pageEvidenceIndex);
       const scale=Math.min(1.25,1700/baseViewport.width,2200/baseViewport.height);
       const viewport=page.getViewport({scale});
       const canvas=window.document.createElement('canvas');
@@ -204,6 +209,34 @@ const extractAll=async()=>{
       const context=canvas.getContext('2d');
       if(!context)throw new Error('مرورگر نتوانست تصویر صفحه PDF را آماده کند.');
       await page.render({canvasContext:context,viewport}).promise;
+      let pageFeatures=buildDocumentPageFeatures(textItems,baseViewport.width,baseViewport.height);
+      let positionedItems:PositionedPdfText[]=pageEvidenceIndex.segments.map(segment=>({text:segment.sourceText,box:segment.box}));
+      let mappedSourceMethod:'pdf_text'|'ocr_word_box'='pdf_text';
+      if(documentRecognitionSamples.length&&!documentOcrUnavailable&&(pageFeatures.tokens.length<4||!pageEvidenceIndex.normalizedText)){
+       try{
+        if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
+        const ocrResult=await documentOcrWorker.recognize(canvas);
+        const ocrData=ocrResult.data as any;
+        const ocrWords=(ocrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
+        pageFeatures=buildDocumentPageFeaturesFromText(ocrData.text||'',ocrWords.map((word:any)=>({text:word.text,bbox:word.bbox,confidence:word.confidence})),canvas.width,canvas.height);
+        positionedItems=ocrWords.map((word:any)=>({text:String(word.text||''),box:word.bbox?{x:Number(word.bbox.x0)/scale,y:Number(word.bbox.y0)/scale,width:(Number(word.bbox.x1)-Number(word.bbox.x0))/scale,height:(Number(word.bbox.y1)-Number(word.bbox.y0))/scale}:null}));
+        mappedSourceMethod='ocr_word_box';
+       }catch(error){
+         documentOcrUnavailable=true;
+        const detail=error instanceof Error?error.message:'خطای OCR محلی';
+        if(!templateOcrWarnings.some(item=>item.startsWith(d.document_name+':')))templateOcrWarnings.push(d.document_name+': '+detail);
+       }
+      }
+      const matchedTemplate=documentRecognitionSamples.length?matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.45):null;
+      if(matchedTemplate){
+       templateMatchedPages++;
+       const validKeys=new Set(fields.map(([key])=>key));
+       const mappings=(matchedTemplate.sample.field_mappings||[]).filter(mapping=>Number(mapping.page_number)===matchedTemplate.samplePageNumber&&validKeys.has(mapping.field_key));
+       for(const mapping of mappings){
+        const evidence=extractMappedPdfFieldEvidence(mapping,pageNumber,baseViewport.width,baseViewport.height,positionedItems,mappedSourceMethod);
+        if(evidence){mappedEvidenceBatch.push(evidence);templateMappedFields++;}
+       }
+      }
       let encoded=canvas.toDataURL('image/jpeg',0.68).split(',')[1]||'';
       if(encoded.length>2_200_000)encoded=canvas.toDataURL('image/jpeg',0.48).split(',')[1]||'';
       if(!encoded||encoded.length>2_500_000)throw new Error('حجم تصویر صفحه '+pageNumber+' برای ارسال به AI بیش از حد مجاز است.');
@@ -211,17 +244,59 @@ const extractAll=async()=>{
       canvas.width=0;canvas.height=0;page.cleanup();
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus('AI در حال خواندن صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
-       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'});
-       const matchedEvidence=new Map(mapPdfFieldEvidence(response.data,pageTextBatch).map(item=>[item.key,item]));
-       for(const [key,raw] of Object.entries(response.data||{})){
-        if(!fields.some(([field])=>field===key)||!usable(raw)||conflicts.has(key))continue;
-        const match=matchedEvidence.get(key);
-        if(match)evidenceByKey.set(key,{...match,verificationStatus:'pending'});
-        else if(!evidenceByKey.has(key))evidenceByKey.set(key,{key,value:String(raw).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+       const templateContext=mappedEvidenceBatch.map(item=>(fields.find(([field])=>field===item.key)?.[1]||item.key)+': '+item.quotedText).join(' · ');
+       const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن.'+(templateContext?' نواحی مشخص‌شده توسط کاربر در الگوی آزمایشگاه تشخیص را با اولویت بخوان؛ متن OCR در محدوده فیلدها: '+templateContext:'')});
+       const outputData:Record<string,string>={...(response.data||{})};
+       const mappedGroups=new Map<string,PdfFieldEvidenceMatch[]>();
+       for(const item of mappedEvidenceBatch)mappedGroups.set(item.key,[...(mappedGroups.get(item.key)||[]),item]);
+       for(const [key,items] of mappedGroups){
+        const distinct=[...new Map(items.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
+        const aiValue=usable(outputData[key])?String(outputData[key]).trim():'';
+        const supported=aiValue?distinct.filter(item=>isPdfFieldValueSupportedBySource(aiValue,item.quotedText)):[];
+        if(distinct.length>1&&supported.length!==1){
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),...(aiValue?[aiValue]:[]),...distinct.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
+         conflicts.add(key);delete outputData[key];evidenceByKey.delete(key);
+        }
        }
-       mergePage(response.data,response.answer||'');
+       const matchedEvidence=new Map(mapPdfFieldEvidence(outputData,pageTextBatch).map(item=>[item.key,item]));
+       for(const [key,rawValue] of Object.entries(outputData)){
+        if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
+        const mappedMatches=mappedEvidenceBatch.filter(item=>item.key===key);
+        const distinctMapped=[...new Map(mappedMatches.map(item=>[item.quotedText.replace(/\s+/gu,' ').trim().toLocaleLowerCase('fa'),item])).values()];
+        const supportedMapped=distinctMapped.filter(item=>isPdfFieldValueSupportedBySource(rawValue,item.quotedText));
+        if(distinctMapped.length>1&&supportedMapped.length!==1){
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),...distinctMapped.map(item=>'مقدار در کادر آزمایشگاه: '+item.quotedText)])];
+         conflicts.add(key);delete outputData[key];evidenceByKey.delete(key);
+         continue;
+        }
+        const compatibleMapped=supportedMapped.length===1?supportedMapped[0]:null;
+        const mapped=compatibleMapped||(distinctMapped.length===1?distinctMapped[0]:null);
+        if(mapped&&!compatibleMapped){
+         templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(rawValue).trim(),'مقدار در کادر آزمایشگاه: '+mapped.quotedText])];
+         conflicts.add(key);delete outputData[key];
+         evidenceByKey.set(key,{...mapped,value:String(rawValue).trim(),verificationStatus:'pending'});
+         continue;
+        }
+        const native=matchedEvidence.get(key);
+        if(compatibleMapped){
+         outputData[key]=String(rawValue).trim();
+         evidenceByKey.set(key,{...compatibleMapped,value:String(rawValue).trim(),verificationStatus:'pending'});
+        }else if(native){
+         evidenceByKey.set(key,{...native,value:String(rawValue).trim(),verificationStatus:'pending'});
+        }else if(!evidenceByKey.has(key)){
+         evidenceByKey.set(key,{key,value:String(rawValue).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+        }
+       }
+       for(const item of mappedEvidenceBatch){
+        if(conflicts.has(item.key)||templateFieldConflicts[item.key])continue;
+        if(usable(outputData[item.key]))continue;
+        outputData[item.key]=item.value;
+        evidenceByKey.set(item.key,{...item,value:item.value,verificationStatus:'pending'});
+       }
+       mergePage(outputData,response.answer||'');
        pageBatch.length=0;
        pageTextBatch.length=0;
+       mappedEvidenceBatch.length=0;
       }
      }
     }finally{await pdf.destroy();}
@@ -247,6 +322,8 @@ const extractAll=async()=>{
    const message=error instanceof Error?error.message:String(error);
    failures.push(d.document_name+': '+message);
    await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'failed',error:message.slice(0,1000)})}).catch(()=>undefined);
+  }finally{
+   await documentOcrWorker?.terminate().catch(()=>undefined);
   }
  }
  if(!results.length){setStatus('هیچ‌کدام از '+processDocs.length+' سند با AI استخراج نشدند. '+failures.slice(0,3).join(' | '));setBusy(false);return;}
@@ -265,7 +342,8 @@ const extractAll=async()=>{
   if(candidates.length>1)conflictsForUi[key]=candidates;
   else if(candidates.length===1)incoming[key]=candidates[0];
  });
- setFieldConflicts(conflictsForUi);
+  for(const [key,items] of Object.entries(templateFieldConflicts)){conflictsForUi[key]=[...new Set([...(conflictsForUi[key]||[]),...items])];incoming[key]='';}
+  setFieldConflicts(conflictsForUi);
  if(Object.keys(dateConflicts).length){setDateWarnings(previous=>({...previous,...dateConflicts}));Object.keys(dateConflicts).forEach(key=>{incoming[key as keyof V]='';});}
  incoming.netWeight=weightKg(incoming.netWeight);incoming.grossWeight=weightKg(incoming.grossWeight);incoming.vesselType=normalizeVesselType(incoming.vesselType);
  if(!incoming.packageCount&&shipment?.cargo_count!=null)incoming.packageCount=String(Math.round(shipment.cargo_count));
@@ -277,7 +355,7 @@ const extractAll=async()=>{
  setValues(merged);setExtracted(incoming);
  const conflicts=fields.filter(([key])=>new Set(results.map(result=>String(result.data?.[key]||'').trim()).filter(usable)).size>1);
  const aiSummary=results.map(result=>result.answer).filter(Boolean).join(' · ').slice(0,450);
- setStatus(results.length+' سند از '+processDocs.length+' سند با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[aiProvider])+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:''));
+ setStatus(results.length+' سند از '+processDocs.length+' سند با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[aiProvider])+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:'')+(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):''));
  setBusy(false);
 };
 const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
@@ -358,15 +436,15 @@ const renderFieldEvidence=(fieldKey:string)=>{
   {conflicts.length>1&&<div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] text-amber-700"><b>اختلاف بین اسناد؛ مقدار خودکار انتخاب نشد:</b><div className="mt-1 flex flex-wrap gap-2">{conflicts.map(value=><span key={value} className="rounded-md border border-amber-500/30 px-2 py-1" dir="auto">{value}</span>)}</div></div>}
   {rows.length>0&&<div className="grid gap-2 sm:grid-cols-2">{rows.map(item=>{
    const sourceDocument=docs.find(document=>document.id===item.document_id&&document.source===item.document_source);
-   const statusLabel=item.verification_status==='confirmed'?'تأییدشده':item.verification_status==='edited'?'اصلاح‌شده':item.verification_status==='no_source'?'بدون منبع':'در انتظار بررسی';
+   const statusLabel=item.verification_status==='confirmed'?'تأییدشده':item.verification_status==='edited'?'اصلاح‌شده':item.verification_status==='no_source'?'بدون منبع':'در انتظار بررسی';const sourceMatchesExtracted=!!item.quoted_text&&isPdfFieldValueSupportedBySource(item.extracted_value,item.quoted_text);
    return <div key={item.id} className="rounded-lg border app-border bg-[var(--surface-2)] p-2 text-[10px]">
     <div className="flex flex-wrap items-center justify-between gap-1"><b>{sourceDocument?.document_name|| (item.document_id?'سند '+item.document_id.slice(0,8):'سند بدون منبع')}</b><span>{statusLabel}</span></div>
     <div className="mt-1">مقدار خوانده‌شده: <b dir="auto">{item.extracted_value||'—'}</b></div>
-    {item.quoted_text&&<blockquote className="mt-1 border-r-2 border-blue-500/60 pr-2 text-[10px] leading-5" dir="auto">«{item.quoted_text}»</blockquote>}
+    {item.quoted_text&&<blockquote className="mt-1 border-r-2 border-blue-500/60 pr-2 text-[10px] leading-5" dir="auto">«{item.quoted_text}»</blockquote>}{item.verification_status==='pending'&&item.quoted_text&&!sourceMatchesExtracted&&<div className="mt-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-amber-700">مقدار AI با متن کادر مشخص‌شده در آزمایشگاه/سند تطبیق ندارد؛ تأیید مستقیم غیرفعال است. ابتدا مقدار را بررسی و اصلاح کن.</div>}
     <div className="mt-1 text-[9px] app-muted">صفحه: {item.page_number?faDigits(item.page_number):'—'} · مدل: {item.provider||'نامشخص'} · روش: {item.source_method==='pdf_text'?'متن PDF':item.source_method==='ocr_word_box'?'کادر OCR':'دستی/بدون تطبیق'}</div>
     {item.verification_status==='no_source'?<div className="mt-1 text-amber-700">منبع دقیق در متن سند پیدا نشد؛ این مقدار هنوز قابل تأیید مستند نیست.</div>:item.verification_status==='pending'&&['owner','admin','broker','accountant','warehouse'].includes(String(profile?.role||''))?<div className="mt-2 flex flex-wrap gap-1">
      {item.page_number&&item.bounding_box_json&&<button type="button" disabled={evidenceReviewBusy==='source:'+item.id||!!evidenceReviewBusy} onClick={()=>void openFieldEvidenceSource(item)} className="rounded-md border app-border px-2 py-1">منبع</button>}
-     <button type="button" disabled={!!evidenceReviewBusy} onClick={()=>void reviewFieldEvidence(item,'confirm')} className="rounded-md bg-emerald-600 px-2 py-1 text-white">تأیید</button>
+     <button type="button" disabled={!!evidenceReviewBusy||!sourceMatchesExtracted} onClick={()=>void reviewFieldEvidence(item,'confirm')} className="rounded-md bg-emerald-600 px-2 py-1 text-white disabled:opacity-40">تأیید</button>
      <button type="button" disabled={!!evidenceReviewBusy} onClick={()=>{setEditingEvidenceId(item.id);setEditingEvidenceValue(item.extracted_value)}} className="rounded-md border app-border px-2 py-1">ویرایش</button>
     </div>:<div className="mt-1 text-emerald-700">مقدار نهایی: <b dir="auto">{item.confirmed_value||item.extracted_value}</b> · تأییدکننده: {item.confirmed_by||'—'} · {item.confirmed_at?new Date(item.confirmed_at).toLocaleString('fa-IR'):''}</div>}
     {editingEvidenceId===item.id&&item.verification_status==='pending'&&<div className="mt-2 space-y-1"><input value={editingEvidenceValue} onChange={event=>setEditingEvidenceValue(event.target.value)} className="w-full rounded-md border app-border bg-[var(--surface)] p-2 text-xs"/><div className="flex gap-1"><button type="button" disabled={!!evidenceReviewBusy} onClick={()=>void reviewFieldEvidence(item,'edit')} className="rounded-md bg-blue-600 px-2 py-1 text-white">ثبت اصلاح</button><button type="button" onClick={()=>{setEditingEvidenceId('');setEditingEvidenceValue('')}} className="rounded-md border app-border px-2 py-1">لغو</button></div></div>}
@@ -383,7 +461,7 @@ return <main dir="rtl" className="native-workflow-screen min-h-screen p-4 sm:p-6
 <header className="flex flex-wrap items-center justify-between gap-3"><div><div className="text-xs app-muted">مرحله ۲</div><h1 className="text-2xl font-black">ورود اطلاعات قبض انبار</h1><p className="text-xs app-muted mt-1">{shipment?.display_name||'محموله'} · صاحب کالا: {clientName||'—'} · گمرک: {offices.find(o=>o.id===customsOfficeId)?.name||'تعیین نشده'} · رویه: {customsRegimes.find(x=>x[0]===customsRegime)?.[1]||'تعیین نشده'} · اطلاعات از اسناد همین محموله استخراج می‌شود.</p><div className="mt-2"><FormDraftIndicator status={formDraft.status} onSave={formDraft.saveDraftNow}/></div></div><div className="flex gap-2"><Link to={'/documents?shipmentId='+encodeURIComponent(shipmentId)} className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold"><FileSearch className="inline ml-1" size={16}/>اسناد محموله</Link><Link to="/operations" className="px-4 py-2 rounded-xl border app-border">شروع عملیات</Link></div></header>
 <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><div className="flex flex-wrap gap-3 items-end"><div className="flex-1 min-w-[220px]"><div className="text-xs app-muted mb-1">محموله انتخاب‌شده از مرحله ۱</div><div className="rounded-xl bg-[var(--surface-2)] p-3 font-bold">{shipment?.display_name||shipmentId||'—'}</div></div><label className="text-xs app-muted min-w-[180px]"><span className="block mb-1">مدل هوش مصنوعی</span><select value={aiProvider} onChange={event=>setAiProvider(event.target.value as 'cloudflare'|'grok'|'openai'|'gemini')} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"><option value="cloudflare">Cloudflare AI · پیش‌فرض</option><option value="grok">Grok · xAI</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option></select></label><button disabled={busy||!docs.some(d=>Boolean(d.file_asset_id))} onClick={()=>void extractAll()} className="rounded-xl bg-[var(--primary)] text-white px-5 py-3 font-bold disabled:opacity-50"><Sparkles className="inline ml-1" size={17}/>{busy?'در حال تحلیل AI…':'استخراج هوشمند قبض انبار'}</button></div><div className="text-xs app-muted mt-2">تعداد اسناد: {docs.length} · Canonical: {docs.filter(d=>d.source==='shipment_documents').length} · Legacy fallback: {docs.filter(d=>d.source==='customs_documents').length} · فایل‌ها از آرشیو تلگرام خوانده می‌شوند و نتیجه فقط به‌صورت پیش‌نویس وارد فرم می‌شود.</div></section>
 <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><div className="flex items-center gap-2 mb-2"><ClipboardPaste size={18}/><b>Smart Paste</b></div><textarea value={paste} onChange={e=>setPaste(e.target.value)} placeholder="متن اطلاعات گمرکی را اینجا Paste کنید..." className="w-full min-h-48 rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"/><div className="flex justify-end mt-2"><button disabled={!paste.trim()} onClick={applyPaste} className="rounded-xl border app-border px-5 py-2.5 font-bold">اعمال Smart Paste</button></div></section>
-<section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><h2 className="font-black text-lg mb-4">محل اظهار و رویه گمرکی</h2><div className="grid sm:grid-cols-2 gap-3 mb-5"><label className="text-xs app-muted"><span className="block mb-1.5">گمرک محل اظهار *</span><select value={customsOfficeId} onChange={e=>setCustomsOfficeId(e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب گمرک</option>{offices.filter(o=>o.is_active||o.id===customsOfficeId).map(o=><option key={o.id} value={o.id}>{o.code} · {o.name} — {o.city}{!o.is_active?' (غیرفعال؛ فقط برای سابقه)':''}</option>)}</select><span className="block mt-1">گمرکی که اظهارنامه در آن ثبت می‌شود.</span></label><label className="text-xs app-muted"><span className="block mb-1.5">رویه گمرکی *</span><select value={customsRegime} onChange={e=>setCustomsRegime(e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب رویه</option>{customsRegimes.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select><span className="block mt-1">رویه برای محموله ذخیره می‌شود و به اظهارنامه منتقل خواهد شد.</span></label></div><section className="mb-5 rounded-xl border app-border bg-[var(--surface-2)] p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-black">اطلاعات بانکی مشترک ثبت سفارش</h3><p className="mt-1 text-xs app-muted">با وارد کردن شماره ثبت سفارش، اطلاعات بانک، شعبه، کد شعبه و اعتبار اسنادی از ثبت سفارش مادر یا اسناد قبلی همین شماره به‌صورت خودکار بازیابی می‌شوند.</p></div><Link to="/registration-orders" className="rounded-xl border app-border px-3 py-2 text-xs font-bold">مدیریت ثبت سفارش‌ها</Link></div>{bankResolving&&<div className="mt-3 text-xs app-muted">در حال بازیابی مشخصات بانک و اعتبار اسنادی…</div>}{bankResolutionStatus&&<div className={`mt-3 text-xs ${bankResolutionStatus.includes('اختلاف')?'text-amber-600':'app-muted'}`}>{bankResolutionStatus}</div>}{registrationOrder?<div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm"><div>ثبت سفارش: <b dir="ltr">{registrationOrder.order_number}</b></div><div>بانک: <b>{registrationOrder.bank_name||'ثبت نشده'}</b></div><div>شعبه / کد: <b>{registrationOrder.bank_branch||'—'} · {registrationOrder.bank_branch_code||'—'}</b></div><div>کد ابزار پرداخت / LC: <b dir="ltr">{registrationOrder.payment_instrument_code||'ثبت نشده'}</b></div></div>:<div className="mt-3 text-xs text-amber-600">این محموله هنوز به ثبت سفارش مادر متصل نشده یا ثبت سفارش آن تعریف نشده است؛ از بخش مدیریت ثبت سفارش‌ها اطلاعات را ثبت و در مرحله شروع عملیات به محموله متصل کنید.</div>}</section><h2 className="font-black text-lg mb-4">اطلاعات قبض انبار و پیش‌اظهار</h2><div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">{fields.map(([k,l])=><div key={k} className="text-xs app-muted"><span className="mb-1 flex items-center justify-between gap-2"><span>{l}</span>{renderFieldSourceIcon(k,l)}</span>{k==='vesselType'?<select value={normalizeVesselType(values[k])} onChange={e=>set(k,e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"><option value="">انتخاب کنید</option><option value="ایرانی">ایرانی</option><option value="خارجی">خارجی</option></select>:k==='regDate'||k==='warehouseReceiptDate'?<><JalaliDateField value={values[k]||''} onChange={v=>{set(k,v);setDateWarnings(previous=>{const next={...previous};delete next[k];return next;});}} label={l}/>{dateWarnings[k]&&<span className='mt-1 block rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] text-amber-700'>تبدیل تاریخ ناموفق بود؛ فیلد خالی ماند. مقدار خام سند: <b dir='ltr'>{dateWarnings[k]}</b></span>}</>:k==='sataCode'?<><input value={values[k]||''} onChange={e=>set(k,e.target.value)} placeholder="در صورت دریافت، کد ساتای همین محموله را وارد کنید" className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/><span className="mt-1 block text-[10px]">تا مراحل پیش از خروج قابل خالی ماندن است؛ کد ساتا برای هر محموله جداگانه ثبت می‌شود.</span></>:k==='insuranceIrr'?<div className="flex gap-2"><input inputMode="numeric" value={faDigits(values[k]||'')} onChange={e=>set(k,digits(e.target.value))} className="w-full min-w-0 rounded-xl border app-border bg-[var(--surface-2)] p-3"/><button type="button" aria-label="ماشین‌حساب مبلغ بیمه" title="ماشین‌حساب مبلغ بیمه" onClick={()=>setInsuranceCalcOpen(true)} className="shrink-0 rounded-xl border app-border bg-[var(--surface-2)] px-3"><Calculator size={18}/></button></div>:<input value={values[k]||''} onChange={e=>set(k,e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/>}{extracted[k]&&extracted[k]!==values[k]&&<span className="block mt-1 text-[10px] text-blue-500">خوانش: {extracted[k]}</span>}{renderFieldEvidence(k)}</div>)}<label className="md:col-span-2 lg:col-span-3 text-xs app-muted"><span className="block mb-1">اطلاعات مورد نیاز</span><input value={needed} onChange={e=>{setRegistered(false);setNeeded(e.target.value)}} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/></label></div><div className="flex flex-wrap gap-2 mt-5 pt-4 border-t app-border"><button onClick={reset} className="px-4 py-2.5 rounded-xl border app-border"><RotateCcw className="inline ml-1" size={16}/>پاک کردن فرم</button><button disabled={busy||!shipmentId} onClick={()=>void save()} className="px-6 py-3 rounded-xl bg-emerald-600 text-white font-bold"><Save className="inline ml-1" size={17}/>{busy?'در حال ذخیره...':'ذخیره اطلاعات گمرکی'}</button></div></section>
+<section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><h2 className="font-black text-lg mb-4">محل اظهار و رویه گمرکی</h2><div className="grid sm:grid-cols-2 gap-3 mb-5"><label className="text-xs app-muted"><span className="block mb-1.5">گمرک محل اظهار *</span><select value={customsOfficeId} onChange={e=>setCustomsOfficeId(e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب گمرک</option>{offices.filter(o=>o.is_active||o.id===customsOfficeId).map(o=><option key={o.id} value={o.id}>{o.code} · {o.name} — {o.city}{!o.is_active?' (غیرفعال؛ فقط برای سابقه)':''}</option>)}</select><span className="block mt-1">گمرکی که اظهارنامه در آن ثبت می‌شود.</span></label><label className="text-xs app-muted"><span className="block mb-1.5">رویه گمرکی *</span><select value={customsRegime} onChange={e=>setCustomsRegime(e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب رویه</option>{customsRegimes.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select><span className="block mt-1">رویه برای محموله ذخیره می‌شود و به اظهارنامه منتقل خواهد شد.</span></label></div><section className="mb-5 rounded-xl border app-border bg-[var(--surface-2)] p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-black">اتصال ثبت سفارش به این محموله</h3><p className="mt-1 text-xs app-muted">ثبت سفارش را همین‌جا انتخاب کن؛ اتصال بلافاصله در رکورد محموله ذخیره می‌شود و در ورودهای بعدی نیز باقی می‌ماند.</p></div><Link to="/registration-orders" className="rounded-xl border app-border px-3 py-2 text-xs font-bold">مدیریت ثبت سفارش‌ها</Link></div><label className="mt-3 block text-xs app-muted"><span className="mb-1.5 block">ثبت سفارش مادر</span><select value={registrationOrder?.id||''} disabled={linkingRegistrationOrder||busy} onChange={event=>void linkRegistrationOrder(event.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface)] p-3 text-sm disabled:opacity-60"><option value="">بدون ثبت سفارش متصل</option>{registrationOrders.map(order=><option key={order.id||order.order_number} value={order.id||''} disabled={!order.id||!!order.is_closed}>{order.order_number}{order.currency?' · '+order.currency:''}{order.is_closed?' (بسته شده)':''}</option>)}</select></label>{linkingRegistrationOrder&&<div className="mt-2 text-xs app-muted"><Loader2 className="ml-1 inline animate-spin" size={14}/> در حال ذخیره اتصال…</div>}{registrationOrder?<div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm"><div>ثبت سفارش: <b dir="ltr">{registrationOrder.order_number}</b></div><div>بانک: <b>{registrationOrder.bank_name||'ثبت نشده'}</b></div><div>شعبه / کد: <b>{registrationOrder.bank_branch||'—'} · {registrationOrder.bank_branch_code||'—'}</b></div><div>کد ابزار پرداخت / LC: <b dir="ltr">{registrationOrder.payment_instrument_code||'ثبت نشده'}</b></div></div>:<div className="mt-3 text-xs text-amber-600">هنوز ثبت سفارش مادر به این محموله متصل نیست. از فهرست بالا یک ثبت سفارش متعلق به همین صاحب کالا را انتخاب کن.</div>}{recognitionSamplesStatus&&<div className="mt-3 border-t app-border pt-2 text-[10px] app-muted">{recognitionSamplesStatus}</div>}</section><h2 className="font-black text-lg mb-4">اطلاعات قبض انبار و پیش‌اظهار</h2><div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">{fields.map(([k,l])=><div key={k} className="text-xs app-muted"><span className="mb-1 flex items-center justify-between gap-2"><span>{l}</span>{renderFieldSourceIcon(k,l)}</span>{k==='vesselType'?<select value={normalizeVesselType(values[k])} onChange={e=>set(k,e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"><option value="">انتخاب کنید</option><option value="ایرانی">ایرانی</option><option value="خارجی">خارجی</option></select>:k==='regDate'||k==='warehouseReceiptDate'?<><JalaliDateField value={values[k]||''} onChange={v=>{set(k,v);setDateWarnings(previous=>{const next={...previous};delete next[k];return next;});}} label={l}/>{dateWarnings[k]&&<span className='mt-1 block rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] text-amber-700'>تبدیل تاریخ ناموفق بود؛ فیلد خالی ماند. مقدار خام سند: <b dir='ltr'>{dateWarnings[k]}</b></span>}</>:k==='sataCode'?<><input value={values[k]||''} onChange={e=>set(k,e.target.value)} placeholder="در صورت دریافت، کد ساتای همین محموله را وارد کنید" className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/><span className="mt-1 block text-[10px]">تا مراحل پیش از خروج قابل خالی ماندن است؛ کد ساتا برای هر محموله جداگانه ثبت می‌شود.</span></>:k==='insuranceIrr'?<div className="flex gap-2"><input inputMode="numeric" value={faDigits(values[k]||'')} onChange={e=>set(k,digits(e.target.value))} className="w-full min-w-0 rounded-xl border app-border bg-[var(--surface-2)] p-3"/><button type="button" aria-label="ماشین‌حساب مبلغ بیمه" title="ماشین‌حساب مبلغ بیمه" onClick={()=>setInsuranceCalcOpen(true)} className="shrink-0 rounded-xl border app-border bg-[var(--surface-2)] px-3"><Calculator size={18}/></button></div>:<input value={values[k]||''} onChange={e=>set(k,e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/>}{extracted[k]&&extracted[k]!==values[k]&&<span className="block mt-1 text-[10px] text-blue-500">خوانش: {extracted[k]}</span>}{renderFieldEvidence(k)}</div>)}<label className="md:col-span-2 lg:col-span-3 text-xs app-muted"><span className="block mb-1">اطلاعات مورد نیاز</span><input value={needed} onChange={e=>{setRegistered(false);setNeeded(e.target.value)}} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/></label></div><div className="flex flex-wrap gap-2 mt-5 pt-4 border-t app-border"><button onClick={reset} className="px-4 py-2.5 rounded-xl border app-border"><RotateCcw className="inline ml-1" size={16}/>پاک کردن فرم</button><button disabled={busy||!shipmentId} onClick={()=>void save()} className="px-6 py-3 rounded-xl bg-emerald-600 text-white font-bold"><Save className="inline ml-1" size={17}/>{busy?'در حال ذخیره...':'ذخیره اطلاعات گمرکی'}</button></div></section>
 {evidenceSourcePreview&&<div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true" aria-label="منبع فیلد اظهارنامه"><section className="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-2xl bg-[var(--surface)] p-4"><div className="flex items-center justify-between gap-2"><div><b>منبع فیلد: {evidenceSourcePreview.fieldLabel}</b><p className="mt-1 text-xs app-muted">{evidenceSourcePreview.documentName} · صفحه {faDigits(evidenceSourcePreview.pageNumber)}</p></div><button type="button" onClick={()=>setEvidenceSourcePreview(null)} className="rounded-lg border app-border p-2">بستن</button></div><img src={evidenceSourcePreview.image} alt="برش صفحه PDF با کادر مشخص‌شده" className="mx-auto mt-3 max-h-[65vh] max-w-full rounded-lg border app-border object-contain"/><blockquote className="mt-3 rounded-lg bg-[var(--surface-2)] p-3 text-sm leading-7" dir="auto">«{evidenceSourcePreview.quote}»</blockquote></section></div>}{insuranceCalcOpen&&<InsuranceCalculator initialValue={values.insuranceIrr||''} onApply={v=>set('insuranceIrr',v)} onClose={()=>setInsuranceCalcOpen(false)}/>}{status&&<div className="rounded-xl border app-border bg-[var(--surface)] p-3 text-sm">{busy&&<Loader2 className="inline ml-2 animate-spin" size={16}/>} {status}</div>}
 {registered&&<section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2 text-emerald-600"><Check size={19}/>نسخه ذخیره‌شده اطلاعات گمرکی</div><div className="flex gap-2"><button onClick={copy} className="px-4 py-2.5 rounded-xl bg-[var(--primary)] text-white font-bold"><Copy className="inline ml-1" size={16}/>{copied?'کپی شد':'کپی متن'}</button><button onClick={()=>window.print()} className="px-4 py-2.5 rounded-xl border app-border"><Printer className="inline ml-1" size={16}/>پرینت</button></div></div><pre id="customs-copy-view" className="mt-4 whitespace-pre-wrap rounded-xl bg-[var(--surface-2)] p-4 text-sm leading-8 font-sans">{output}</pre></section>}
 {shipment&&<ShipmentStageCosts stage="STAGE_2_PRE_DECLARATION" shipmentId={shipment.id} shipment={shipment}/>} 

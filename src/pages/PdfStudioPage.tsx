@@ -1662,7 +1662,7 @@ export const PdfStudioPage: React.FC = () => {
     }
     setSampleFieldMappings(previous => [...previous, {
       id: crypto.randomUUID(), field_key: sampleMapField, page_number: pageNumber,
-      x: x / 100, y: y / 100, width: width / 100, height: height / 100,
+      x, y, width, height,
     }]);
     setError('');
   };
