@@ -17,8 +17,10 @@ export async function createSelectedPdfPages(sourceFile: File, selectedPages: re
   const copied = await result.copyPages(source, pageNumberMap.map((pageNumber) => pageNumber - 1));
   copied.forEach((page) => result.addPage(page));
   const bytes = await result.save();
+  const pdfBuffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(pdfBuffer).set(bytes);
   const baseName = sourceFile.name.replace(/\.pdf$/i, '') || 'bill-of-lading';
-  const file = new File([new Blob([bytes], { type: 'application/pdf' })], baseName + '-pages-' + pageNumberMap.join('-') + '.pdf', {
+  const file = new File([pdfBuffer], baseName + '-pages-' + pageNumberMap.join('-') + '.pdf', {
     type: 'application/pdf',
     lastModified: Date.now(),
   });
