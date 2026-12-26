@@ -13,7 +13,7 @@ class FakeD1 implements PreDeclarationD1Database {
  statements:string[]=[];
  executed:Array<{sql:string;values:unknown[]}> = [];
  fieldEvidence:Array<Record<string,unknown>>=[];
- evidenceRecord:Record<string,unknown>|null={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-81',verification_status:'pending'};
+ evidenceRecord:Record<string,unknown>|null={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-81',quoted_text:'شماره قبض انبار WH-81',verification_status:'pending'};
  shipment={id:'shipment-1',organization_id:'org-1',client_id:'client-1',registration_order_id:'order-1',customs_office_id:'office-1',case_id:'case-1',shipping_line:'Carrier',bill_of_lading_no:'BL-1',cargo_count:20,cargo_count_unit:'رول',net_weight_kg:1000,gross_weight_kg:1050,current_status:'in_transit',display_name:'محموله تست',case_registration_order_no:'RO-1',client_name:'صاحب کالا'};
  order={id:'order-1',client_id:'client-1',order_number:'RO-1',order_date:'1405/01/01',currency:'USD',value_amount:10000,net_weight_kg:1000,gross_weight_kg:1050,bank_name:'Bank',bank_branch:'Branch',bank_branch_code:'001',payment_instrument_code:'LC-1',is_closed:0};
  office={id:'office-1',code:'20100',name:'گمرک انزلی',city:'بندر انزلی',is_active:1,organization_id:null};
@@ -247,6 +247,15 @@ describe('pre-declaration D1 API',()=>{
   expect(body.evidence.confirmed_value).toBe('WH-82');
   expect(body.evidence.verification_status).toBe('edited');
  });
+ it('rejects field confirmation when the extracted value is not present in the source quote',async()=>{
+  const db=new FakeD1(),path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
+  db.evidenceRecord={id:'evidence-1',document_id:'doc-1',field_key:'warehouseReceiptNo',extracted_value:'WH-82',quoted_text:'شماره قبض انبار WH-81',verification_status:'pending'};
+  const response=await handlePreDeclarationApi(request('POST',path,{action:'confirm'}),db,url,profile);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ok:false,error:'FIELD_EVIDENCE_SOURCE_MISMATCH'});
+  expect(db.statements.some(sql=>sql.includes('UPDATE declaration_field_evidence SET verification_status=?'))).toBe(false);
+ });
+
  it('rejects no-source, cross-shipment and non-pending evidence verification',async()=>{
   const path='/api/pre-declaration/shipment-1/evidence/evidence-1/verify',url=new URL('https://app.example'+path);
   const noSource=new FakeD1();noSource.evidenceRecord={id:'evidence-1',document_id:null,field_key:'warehouseReceiptNo',extracted_value:'WH-81',verification_status:'no_source'};
