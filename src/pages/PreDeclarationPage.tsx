@@ -140,6 +140,9 @@ const extractAll=async()=>{
   const templateOcrWarnings:string[]=[];
   let templateMatchedPages=0;
   let templateMappedFields=0;
+  let localSourceFieldCount=0;
+  let localOcrPageCount=0;
+  const aiUnavailableMessages:string[]=[];
  for(let index=0;index<processDocs.length;index++){
   const d=processDocs[index];
   let documentOcrWorker:PdfOcrWorker|null=null;
@@ -169,8 +172,6 @@ const extractAll=async()=>{
    const conflicts=new Set<string>();
    const summaries:string[]=[];
    const evidenceByKey=new Map<string,Record<string,unknown>>();
-   let localSourceFieldCount=0;
-   let localOcrPageCount=0;
    const mergePage=(data:Record<string,string>|null|undefined,answer:string)=>{
     if(answer.trim())summaries.push(answer.trim());
     for(const [key,raw] of Object.entries(data||{})){
@@ -372,6 +373,7 @@ const extractAll=async()=>{
    failures.push(d.document_name+': '+message);
    await fetch('/api/pre-declaration/'+encodeURIComponent(shipmentId)+'/extractions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({documentId:d.id,status:'failed',error:message.slice(0,1000)})}).catch(()=>undefined);
   }finally{
+   if(aiUnavailableMessage)aiUnavailableMessages.push(d.document_name+': '+aiUnavailableMessage);
    await documentOcrWorker?.terminate().catch(()=>undefined);
   }
  }
@@ -404,7 +406,7 @@ const extractAll=async()=>{
  setValues(merged);setExtracted(incoming);
  const conflicts=fields.filter(([key])=>new Set(results.map(result=>String(result.data?.[key]||'').trim()).filter(usable)).size>1);
  const aiSummary=results.map(result=>result.answer).filter(Boolean).join(' · ').slice(0,450);
- setStatus(results.length+' سند از '+processDocs.length+' سند با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[aiProvider])+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:'')+(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):'')+(localSourceFieldCount?' · فیلدهای استخراج‌شده از متن/OCR محلی: '+localSourceFieldCount.toLocaleString('fa-IR'):'')+(localOcrPageCount?' · صفحات OCRشده: '+localOcrPageCount.toLocaleString('fa-IR'):'')+(aiUnavailableMessage?' · نتیجه محلی حفظ شد؛ AI: '+aiUnavailableMessage:''));
+ setStatus(results.length+' سند از '+processDocs.length+' سند با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[aiProvider])+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:'')+(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):'')+(localSourceFieldCount?' · فیلدهای استخراج‌شده از متن/OCR محلی: '+localSourceFieldCount.toLocaleString('fa-IR'):'')+(localOcrPageCount?' · صفحات OCRشده: '+localOcrPageCount.toLocaleString('fa-IR'):'')+(aiUnavailableMessages.length?' · خطای AI؛ نتایج محلی حفظ شد: '+aiUnavailableMessages.slice(0,2).join('؛ '):''));
  setBusy(false);
 };
 const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
