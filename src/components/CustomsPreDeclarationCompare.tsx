@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, FileCheck2, FileUp, Loader2, Save } from '
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 import { parsePreDeclarationDocumentText } from '../lib/preDeclarationLocalExtraction';
+import { createPdfOcrWorker } from '../lib/pdfOcrWorker';
 import { compareCustomsPreDeclaration, customsPreDeclarationCanApprove, CUSTOMS_PRE_DECLARATION_FIELDS, type CustomsPreDeclarationComparison } from '../lib/customsPreDeclarationCompare';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.compat.js';
@@ -57,6 +58,33 @@ const extractPdfText = async (file: File) => {
   }
 };
 
+const extractScannedPdfText = async (file: File, onProgress: (message:string)=>void) => {
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  const pdf=await pdfjsLib.getDocument({data:bytes}).promise;
+  const worker=await createPdfOcrWorker((message,progress)=>onProgress(message+' '+Math.round(progress*100)+'٪'));
+  try{
+    const pages:string[]=[];
+    for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber+=1){
+      onProgress('OCR صفحه '+pageNumber+' از '+pdf.numPages);
+      const page=await pdf.getPage(pageNumber);
+      const viewport=page.getViewport({scale:1.35});
+      const canvas=window.document.createElement('canvas');
+      canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+      const context=canvas.getContext('2d',{alpha:false});
+      if(!context)throw new Error('ساخت تصویر صفحه برای OCR ممکن نشد.');
+      context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+      await page.render({canvasContext:context,viewport}).promise;
+      const result=await worker.recognize(canvas);
+      pages.push(String(result.data.text||''));
+      canvas.width=0;canvas.height=0;page.cleanup();
+    }
+    return pages.join('\\n');
+  }finally{
+    await worker.terminate().catch(()=>undefined);
+    await pdf.destroy().catch(()=>undefined);
+  }
+};
+
 export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, documents, values }) => {
   const inputRef = useRef<HTMLInputElement|null>(null);
   const [review,setReview] = useState<Review|null>(null);
@@ -85,9 +113,14 @@ export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, docu
     setBusy(true);setStatus('در حال خواندن فایل پیش‌اظهارنامه…');
     try {
       if(file.type!=='application/pdf'&&!/\.pdf$/i.test(file.name))throw new Error('فعلاً فقط فایل PDF پیش‌اظهارنامه پشتیبانی می‌شود.');
-      const text=await extractPdfText(file);
-      const extracted=parsePreDeclarationDocumentText(text);
-      if(!Object.keys(extracted).length)throw new Error('متن قابل استخراجی در PDF پیدا نشد. اگر فایل اسکن‌شده است، فعلاً باید مقادیر را دستی وارد کنیم؛ فایل هنوز آپلود نشده است.');
+      let text=await extractPdfText(file);
+      let extracted=parsePreDeclarationDocumentText(text);
+      if(!Object.keys(extracted).length){
+        setStatus('متن PDF پیدا نشد؛ در حال OCR محلی صفحات اسکن‌شده…');
+        text=await extractScannedPdfText(file,message=>setStatus(message));
+        extracted=parsePreDeclarationDocumentText(text);
+      }
+      if(!Object.keys(extracted).length)throw new Error('حتی پس از OCR محلی نیز فیلدی از پیش‌اظهارنامه شناسایی نشد؛ فایل آپلود نشد.');
       setStatus('در حال ذخیره نسخه اصلی در آرشیو تلگرام…');
       let folderId=documents.find(document=>document.folder_id)?.folder_id||'';
       if(!folderId){
