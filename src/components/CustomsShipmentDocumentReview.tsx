@@ -14,12 +14,13 @@ type Props = {
   paymentInstrumentCode?: string | null;
 };
 
-const statusLabel = (status: string) => ({
+const EXTRACTION_STATUS_LABELS: Record<string, string> = {
   completed: 'استخراج انجام شده',
   processing: 'در حال استخراج',
   failed: 'استخراج ناموفق',
   not_started: 'هنوز استخراج نشده',
-}[status] || status);
+};
+const statusLabel = (status: string) => EXTRACTION_STATUS_LABELS[status] || status;
 
 export const CustomsShipmentDocumentReview: React.FC<Props> = ({
   documents, evidence, fieldConflicts, values, paymentInstrumentCode,
