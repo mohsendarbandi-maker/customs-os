@@ -93,7 +93,7 @@ const linkRegistrationOrder=async(orderId:string)=>{
   setRegistrationOrder(linked);setShipment(previous=>previous?({...previous,registration_order_id:linked?.id||null}):previous);
   registrationOrderDateRef.current=linked?gregorianOrderDateToJalali(linked.order_date):'';
   setValues(previous=>({...previous,regNumber:linked?.order_number||(registrationOrder?.order_number===previous.regNumber?'':previous.regNumber),regDate:linked?resolveRegistrationOrderDate(registrationOrderDateRef.current,previous.regDate):previous.regDate,invoiceCurrency:linked?.currency||previous.invoiceCurrency,tariffCode:linked?.tariff_code||previous.tariffCode,bankBranchCode:linked?.bank_branch_code||previous.bankBranchCode||'',bankName:linked?.bank_name||previous.bankName||'',bankBranch:linked?.bank_branch||previous.bankBranch||'',lcNumber:linked?.payment_instrument_code||previous.lcNumber||''}));
-  setRegistered(false);setStatus(linked?'ثبت سفارش '+linked.order_number+' با موفقیت به محموله متصل و در D1 ذخیره شد.':'اتصال ثبت سفارش از این محموله برداشته شد؛ اطلاعات اصلی ثبت سفارش حذف نشد.');
+  setRegistered(false);setStatus(linked?'ثبت سفارش با موفقیت به محموله متصل و در D1 ذخیره شد. شماره ثبت سفارش: '+linked.order_number:'اتصال ثبت سفارش از این محموله برداشته شد؛ اطلاعات اصلی ثبت سفارش حذف نشد.');
  }catch(error){setStatus(error instanceof Error?error.message:'اتصال ثبت سفارش ناموفق بود.');}
  finally{setLinkingRegistrationOrder(false);}
 };
