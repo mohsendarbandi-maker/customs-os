@@ -232,7 +232,7 @@ const saveExtractions=async(db:PreDeclarationD1Database,profile:PreDeclarationPr
 const normalizeEvidenceMatch=(value:string)=>Array.from(value.normalize('NFKC'),ch=>{
  const code=ch.codePointAt(0)||0;
  return code>=0x06f0&&code<=0x06f9?String(code-0x06f0):code>=0x0660&&code<=0x0669?String(code-0x0660):ch;
-}).join('').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\\u064B-\\u065F\\u0670]/g,'').replace(/[^\\p{L}\\p{N}]/gu,'').toLocaleLowerCase('fa');
+}).join('').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[^\p{L}\p{N}]/gu,'').toLocaleLowerCase('fa');
 const verifyFieldEvidence=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string,evidenceId:string,body:Record<string,unknown>)=>{
  if(!['owner','admin','broker','accountant','warehouse'].includes(profile.role))return fail('FIELD_EVIDENCE_WRITE_FORBIDDEN',403);
  const action=normalize(body.action,20);
