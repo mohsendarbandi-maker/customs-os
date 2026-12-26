@@ -116,7 +116,7 @@ describe('PDF text-layer field evidence', () => {
 });
 
 describe('laboratory template field mapping', () => {
-  it('extracts OCR words only from a field rectangle and returns real page coordinates', () => {
+  it('extracts OCR words only from a field rectangle and preserves the exact Lab selection for the magnifier', () => {
     const result = extractMappedPdfFieldEvidence(
       { field_key: 'warehouseReceiptNo', x: 0.5, y: 0.25, width: 0.3, height: 0.2 },
       2, 1000, 800,
@@ -129,7 +129,7 @@ describe('laboratory template field mapping', () => {
     );
     expect(result?.quotedText).toBe('WH-81');
     expect(result?.pageNumber).toBe(2);
-    expect(result?.boundingBox).toEqual({ x: 520, y: 230, width: 90, height: 24 });
+    expect(result?.boundingBox).toEqual({ x: 500, y: 200, width: 300, height: 160 });
     expect(result?.sourceMethod).toBe('ocr_word_box');
   });
 
