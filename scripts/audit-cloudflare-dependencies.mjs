@@ -33,7 +33,7 @@ for (const root of SCAN_ROOTS) walk(path.join(ROOT, root));
 sourceFiles.sort();
 
 const patterns = {
-  supabaseImports: /from\s*['"]@supabase\/supabase-js['"]/g,
+  supabaseImports: /\bimport\s+(?!type\b)[^\n;]*\bfrom\s*['"]@supabase\/supabase-js['"]/g,
   tables: /\b(?:supabase|baseClient)\s*\.\s*from\s*\(\s*['"`]([^'"`]+)['"`]/g,
   rpc: /\b(?:supabase|baseClient)\s*\.\s*rpc\s*\(\s*['"`]([^'"`]+)['"`]/g,
   edgeFunctions: /\b(?:supabase|baseClient)\s*\.\s*functions\s*\.\s*invoke\s*\(\s*['"`]([^'"`]+)['"`]/g,
