@@ -20,6 +20,7 @@ export interface PdfPageEvidenceIndex {
   pageNumber: number;
   normalizedText: string;
   segments: PdfEvidenceSegment[];
+  sourceMethod?: 'pdf_text' | 'ocr_word_box';
 }
 export interface PdfFieldEvidenceMatch {
   key: string;
@@ -128,7 +129,7 @@ export const buildPdfPageEvidenceIndex = (
       box: boxForTextItem(item, viewportTransform),
     });
   }
-  return { pageNumber, normalizedText, segments };
+  return { pageNumber, normalizedText, segments, sourceMethod: 'pdf_text' };
 };
 
 export const findPdfFieldEvidence = (
@@ -160,7 +161,7 @@ export const findPdfFieldEvidence = (
             width: Math.round((right - x) * 100) / 100,
             height: Math.round((bottom - y) * 100) / 100,
           },
-          sourceMethod: 'pdf_text',
+          sourceMethod: page.sourceMethod || 'pdf_text',
         };
       }
       offset = page.normalizedText.indexOf(needle, offset + 1);
@@ -205,7 +206,7 @@ export const buildPdfPageEvidenceIndexFromPositionedText = (
     normalizedText += normalized;
     segments.push({ start, end: normalizedText.length, sourceText, box: item.box });
   }
-  return { pageNumber, normalizedText, segments };
+  return { pageNumber, normalizedText, segments, sourceMethod: 'ocr_word_box' };
 };
 
 /** Reads text only from the user-mapped template rectangle, never from nearby fields. */
