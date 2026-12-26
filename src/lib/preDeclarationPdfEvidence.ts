@@ -175,3 +175,75 @@ export const mapPdfFieldEvidence = (
 ): PdfFieldEvidenceMatch[] => Object.entries(values || {})
   .map(([key, value]) => findPdfFieldEvidence(key, value, pages))
   .filter((item): item is PdfFieldEvidenceMatch => item !== null);
+
+
+export interface PdfTemplateFieldMapping {
+  field_key: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface PositionedPdfText {
+  text: string;
+  box: PdfEvidenceBox | null;
+}
+
+/** Reads text only from the user-mapped template rectangle, never from nearby fields. */
+export const extractMappedPdfFieldEvidence = (
+  mapping: PdfTemplateFieldMapping,
+  pageNumber: number,
+  pageWidth: number,
+  pageHeight: number,
+  items: readonly PositionedPdfText[],
+  sourceMethod: 'pdf_text' | 'ocr_word_box',
+): PdfFieldEvidenceMatch | null => {
+  if (![mapping.x, mapping.y, mapping.width, mapping.height, pageWidth, pageHeight].every(Number.isFinite) ||
+      mapping.x < 0 || mapping.y < 0 || mapping.width <= 0 || mapping.height <= 0 ||
+      pageWidth <= 0 || pageHeight <= 0) return null;
+  const left = mapping.x * pageWidth;
+  const top = mapping.y * pageHeight;
+  const right = (mapping.x + mapping.width) * pageWidth;
+  const bottom = (mapping.y + mapping.height) * pageHeight;
+  const selected = items.map((item, index) => ({ ...item, index })).filter(item => {
+    const box = item.box;
+    if (!box || !item.text.trim() || ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
+        box.width <= 0 || box.height <= 0) return false;
+    const overlapWidth = Math.max(0, Math.min(right, box.x + box.width) - Math.max(left, box.x));
+    const overlapHeight = Math.max(0, Math.min(bottom, box.y + box.height) - Math.max(top, box.y));
+    const overlapArea = overlapWidth * overlapHeight;
+    const wordArea = box.width * box.height;
+    const centerInside = box.x + box.width / 2 >= left && box.x + box.width / 2 <= right &&
+      box.y + box.height / 2 >= top && box.y + box.height / 2 <= bottom;
+    return centerInside || overlapArea / wordArea >= 0.35;
+  }).sort((a, b) => a.index - b.index);
+  if (!selected.length) return null;
+  const boxes = selected.map(item => item.box!).filter(Boolean);
+  const x = Math.max(0, Math.min(...boxes.map(box => box.x)));
+  const y = Math.max(0, Math.min(...boxes.map(box => box.y)));
+  const rightEdge = Math.min(pageWidth, Math.max(...boxes.map(box => box.x + box.width)));
+  const bottomEdge = Math.min(pageHeight, Math.max(...boxes.map(box => box.y + box.height)));
+  if (rightEdge <= x || bottomEdge <= y) return null;
+  const quotedText = selected.map(item => item.text.trim()).join(' ').replace(/\\s+/gu, ' ').trim().slice(0, 4000);
+  if (!quotedText) return null;
+  return {
+    key: mapping.field_key,
+    value: quotedText,
+    quotedText,
+    pageNumber,
+    boundingBox: {
+      x: Math.round(x * 100) / 100,
+      y: Math.round(y * 100) / 100,
+      width: Math.round((rightEdge - x) * 100) / 100,
+      height: Math.round((bottomEdge - y) * 100) / 100,
+    },
+    sourceMethod,
+  };
+};
+
+export const isPdfFieldValueSupportedBySource = (value: unknown, quotedText: unknown): boolean => {
+  const compact = (input: unknown) => normalizePdfEvidenceText(input).replace(/[^\\p{L}\\p{N}]/gu, '');
+  const candidate = compact(value);
+  const source = compact(quotedText);
+  return candidate.length >= 2 && source.length >= 2 && source.includes(candidate);
+};
