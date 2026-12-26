@@ -7,7 +7,8 @@ import React, {
   useCallback,
   useMemo,
 } from 'react';
-import type { User, Session } from '@supabase/supabase-js';
+type User = { id: string; email?: string | null; [key: string]: any };
+type Session = { access_token: string; user: User; [key: string]: any };
 import { isCloudflareD1AuthHost } from '../lib/recoveryHost';
 import { supabase, SUPABASE_AUTH_STORAGE_KEY } from '../lib/supabase';
 import { authSessionStorage } from '../lib/authStorage';
