@@ -266,7 +266,6 @@ const saveStage=async(db:PreDeclarationD1Database,request:Request,profile:PreDec
   .bind(shipmentId,profile.organization_id,...columns.map(k=>(values as Record<string,unknown>)[k]),profile.id,now,now);
  const statements=[insert,db.prepare('UPDATE shipments SET customs_office_id=?,updated_at=? WHERE id=? AND organization_id=?').bind(officeId,now,shipmentId,profile.organization_id)];
  if(shipment.case_id)statements.push(db.prepare('UPDATE cases SET customs_office_id=?,customs_regime=?,updated_at=? WHERE id=? AND organization_id=?').bind(officeId,regime,now,shipment.case_id,profile.organization_id));
- statements.push(db.prepare("UPDATE customs_pre_declaration_reviews SET status='superseded',updated_at=? WHERE organization_id=? AND shipment_id=? AND status='approved'").bind(now,profile.organization_id,shipmentId));
  statements.push(db.prepare('INSERT INTO customs_os_audit_events (id,organization_id,actor_user_id,action,entity_type,entity_id,after_json,request_id) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),profile.organization_id,profile.id,'update','shipment_customs_data',shipmentId,JSON.stringify({...values,shipment_id:shipmentId}),request.headers.get('cf-ray')||crypto.randomUUID()));
  await db.batch(statements);
  return json({ok:true,saved:true});
