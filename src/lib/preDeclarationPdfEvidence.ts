@@ -27,7 +27,7 @@ export interface PdfFieldEvidenceMatch {
   quotedText: string;
   pageNumber: number;
   boundingBox: PdfEvidenceBox;
-  sourceMethod: 'pdf_text';
+  sourceMethod: 'pdf_text' | 'ocr_word_box';
 }
 
 const normalizeCharacter = (value: string): string => {
