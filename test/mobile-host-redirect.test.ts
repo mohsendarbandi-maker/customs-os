@@ -5,7 +5,7 @@ import path from 'node:path';
 const root = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8');
 
-describe('mobile hostname routing without cross-origin session sharing', () => {
+describe('mobile hostname routing with shared HttpOnly production sessions', () => {
   it('routes genuine phones to mobile while refusing the old viewport-size heuristic', () => {
     const html = read('index.html');
 

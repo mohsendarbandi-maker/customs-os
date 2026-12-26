@@ -116,7 +116,7 @@ describe('owner login after migration 0024', () => {
     // Verify the migrated verifier is readable through the same query used by
     // the production challenge/login handlers.
     const challengeResponse = await handleAuthApi(
-      new Request('https://customs.example.test/api/auth/challenge', {
+      new Request('https://mobile.darbandicommercial.ir/api/auth/challenge', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.10' },
         body: JSON.stringify({ email: 'owner@example.test' }),
@@ -141,7 +141,7 @@ describe('owner login after migration 0024', () => {
     )), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
     const loginResponse = await handleAuthApi(
-      new Request('https://customs.example.test/api/auth/login', {
+      new Request('https://mobile.darbandicommercial.ir/api/auth/login', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -161,11 +161,14 @@ describe('owner login after migration 0024', () => {
     expect(login.authenticated).toBe(true);
     expect(login.user?.id).toBe('owner-user-id');
     const setCookie = loginResponse!.headers.get('set-cookie') || '';
-    expect(setCookie).toContain('__Host-customs_os_session=');
+    expect(setCookie).toContain('__Secure-customs_os_session=');
+    expect(setCookie).toContain('Domain=darbandicommercial.ir');
+    expect(setCookie).toContain('HttpOnly');
+    expect(setCookie).toContain('Secure');
     const cookiePair = setCookie.split(';')[0];
 
     const sessionResponse = await handleAuthApi(
-      new Request('https://customs.example.test/api/auth/session', {
+      new Request('https://darbandicommercial.ir/api/auth/session', {
         method: 'GET',
         headers: { cookie: cookiePair },
       }),
