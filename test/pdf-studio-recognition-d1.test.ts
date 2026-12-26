@@ -43,6 +43,11 @@ describe('PDF Studio recognition sample D1 integration', () => {
     expect(pageSource).not.toContain('عرض (%)');
     expect(pageSource).not.toContain('ارتفاع (%)');
     expect(pageSource).toContain('x, y, width, height,');
+    expect(pageSource).not.toContain('x: x / 100');
+    expect(pageSource).not.toContain('y: y / 100');
+    expect(pageSource).not.toContain('width: width / 100');
+    expect(pageSource).not.toContain('height: height / 100');
+    expect(pageSource).toContain('onPointerCancel={() => { sampleSelectionStart.current = null; }}');
   });
 
   it('allows organization users to add a custom field for the selected document type', () => {
