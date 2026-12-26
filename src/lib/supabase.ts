@@ -1,4 +1,11 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+type SupabaseClient = any;
+
+// Fail-closed compatibility stub. The browser bundle intentionally has no
+// Supabase SDK import; this function must never be reached because the
+// activation policy is permanently false.
+const createClient = (..._args: unknown[]): SupabaseClient => {
+  throw new Error('اتصال به سرویس قدیمی غیرفعال است؛ از Cloudflare Worker/D1 استفاده کنید.');
+};
 import { attachSupabaseClient, rpcWithOfflineQueue, startOfflineQueue, readOfflineQueryCache, saveOfflineQueryCache } from './offlineQueue';
 import { authSessionStorage } from './authStorage';
 import { createAuthRefreshResilientFetch } from './supabaseAuthFetch';
