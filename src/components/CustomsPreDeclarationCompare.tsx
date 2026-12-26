@@ -214,7 +214,7 @@ export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, docu
             <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-[10px] app-muted">فیلدهای بررسی‌شده</div><div className="mt-1 text-xl font-black">{comparison.length} / {CUSTOMS_PRE_DECLARATION_FIELDS.length}</div></div>
             <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-[10px] app-muted">مغایرت‌ها</div><div className="mt-1 text-xl font-black">{mismatchCount}</div></div>
             <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-[10px] app-muted">فیلدهای ناقص</div><div className="mt-1 text-xl font-black">{unresolvedCount}</div></div>
-            <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-[10px] app-muted">وضعیت نهایی</div><div className="mt-1 text-sm font-black">{review.status==='approved'?'تأیید شده':review.status==='superseded'?'اطلاعات مرحله ۲ تغییر کرده':'در انتظار بررسی'}</div></div>
+            <div className="rounded-xl bg-[var(--surface-2)] p-3"><div className="text-[10px] app-muted">وضعیت نهایی</div><div className="mt-1 text-sm font-black">{review.status==='approved'?(customsPreDeclarationCanApprove(comparison)?'تأیید شده':'فرم فعلی با نسخه تأییدشده متفاوت است'):review.status==='superseded'?'اطلاعات مرحله ۲ تغییر کرده':'در انتظار بررسی'}</div></div>
           </div>
           <div className="space-y-2">
             {comparison.map(row=><div key={row.key} className="rounded-xl border app-border p-3">
@@ -226,7 +226,8 @@ export const CustomsPreDeclarationCompare: React.FC<Props> = ({ shipmentId, docu
             </div>)}
           </div>
           {dirty&&<button type="button" disabled={busy} onClick={()=>void saveCorrections()} className="inline-flex items-center gap-2 rounded-xl border app-border px-4 py-2 text-sm font-bold disabled:opacity-50"><Save size={16}/>ذخیره اصلاحات و محاسبه مجدد</button>}
-          {review.status==='approved'&&<div className="rounded-xl border app-border p-3 text-sm text-emerald-700"><CheckCircle2 className="ml-1 inline" size={16}/>این نسخه از پیش‌اظهارنامه تأیید شده است. اگر اطلاعات مرحله ۲ تغییر کند، تأیید قبلی خودکار از اعتبار می‌افتد.</div>}
+          {review.status==='approved'&&customsPreDeclarationCanApprove(comparison)&&<div className="rounded-xl border app-border p-3 text-sm text-emerald-700"><CheckCircle2 className="ml-1 inline" size={16}/>این نسخه از پیش‌اظهارنامه تأیید شده است. اگر اطلاعات مرحله ۲ ذخیره شود و تغییر کرده باشد، تأیید قبلی خودکار از اعتبار می‌افتد.</div>}
+          {review.status==='approved'&&!customsPreDeclarationCanApprove(comparison)&&<div className="rounded-xl border app-border p-3 text-sm text-amber-700"><AlertTriangle className="ml-1 inline" size={16}/>مقادیر فعلی فرم مرحله ۲ با نسخه تأییدشده یکسان نیستند. پس از ذخیره تغییرات، تأیید قبلی باطل می‌شود و باید دوباره بررسی انجام شود.</div>}
           {review.status==='superseded'&&<div className="rounded-xl border app-border p-3 text-sm text-amber-700"><AlertTriangle className="ml-1 inline" size={16}/>اطلاعات مرحله ۲ پس از این بررسی تغییر کرده است؛ باید فایل دوباره بررسی و تأیید شود.</div>}
           {review.status==='pending'&&<button type="button" disabled={busy||dirty||!canApprove} onClick={()=>void approve()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black text-white disabled:opacity-40"><CheckCircle2 size={17}/>تأیید نهایی پیش‌اظهارنامه</button>}
           {review.status==='pending'&&!canApprove&&!dirty&&<p className="text-xs text-amber-700">تا زمانی که همه فیلدهای الزامی در دو طرف موجود و برابر نباشند، دکمه تأیید فعال نمی‌شود. مقادیر ناقص را از روی فایل بررسی و تکمیل کن.</p>}
