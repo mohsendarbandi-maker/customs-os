@@ -5,10 +5,11 @@ import path from 'node:path';
 const source = fs.readFileSync(path.resolve(__dirname, '../src/pages/ShipmentFirstPage.tsx'), 'utf8');
 
 describe('bill-of-lading AI provider preference', () => {
-  it('loads per-user preferences and migrates the former xAI/Grok label to Groq', () => {
+  it('loads per-user preferences and clears the old xAI/Grok choice because it is not Groq', () => {
     expect(source).toContain("'customs-os:shipment-ai-provider:'+profile.id");
     expect(source).toContain('window.localStorage.getItem(aiProviderPreferenceKey)');
-    expect(source).toContain("saved==='grok'?'groq':saved");
+    expect(source).toContain("saved==='grok'?'':saved");
+    expect(source).toContain("if(saved==='grok')window.localStorage.removeItem(aiProviderPreferenceKey)");
     expect(source).toContain('window.localStorage.setItem(aiProviderPreferenceKey,normalized)');
   });
 
