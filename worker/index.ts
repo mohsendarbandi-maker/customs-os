@@ -38,10 +38,10 @@ export interface Env {
   AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   AI_DEFAULT_PROVIDER?: string;
   AI_DEFAULT_MODEL?: string;
-  AI_GROK_MODEL?: string;
+  AI_GROQ_MODEL?: string;
   AI_OPENAI_MODEL?: string;
   AI_GEMINI_MODEL?: string;
-  XAI_API_KEY?: string;
+  GROQ_API_KEY?: string;
   OPENAI_API_KEY?: string;
   GEMINI_API_KEY?: string;
   [key: string]: unknown;
