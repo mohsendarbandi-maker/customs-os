@@ -50,7 +50,7 @@ describe('PDF text-layer field evidence', () => {
     expect(match?.pageNumber).toBe(5);
     expect(match?.quotedText).toBe('WH81');
     expect(match?.boundingBox).toEqual({ x: 510, y: 220, width: 66, height: 22 });
-    expect(match?.sourceMethod).toBe('pdf_text');
+    expect(match?.sourceMethod).toBe('ocr_word_box');
   });
 
   it('unions bounding boxes when a field value spans multiple PDF text items', () => {
