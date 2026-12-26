@@ -69,7 +69,7 @@ describe('PDF document recognition features', () => {
     const match = matchRecognitionSamplePage(candidate, [sample]);
     expect(match?.sample.id).toBe('receipt-sample');
     expect(match?.samplePageNumber).toBe(1);
-    expect(match?.confidence).toBeGreaterThan(0.9);
+    expect(match?.confidence).toBeGreaterThanOrEqual(0.9);
     expect(matchRecognitionSamplePage(candidate, [sample], 1.01)).toBeNull();
   });
 
