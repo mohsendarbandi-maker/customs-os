@@ -170,6 +170,49 @@ export const findPdfFieldEvidence = (
   return null;
 };
 
+/**
+ * Locates an AI-reported verbatim quote on its cited page and returns the
+ * source boxes for that quote. The model never supplies pixel coordinates:
+ * coordinates are resolved against local PDF text/OCR geometry.
+ */
+export const findPdfFieldEvidenceFromQuote = (
+  key: string,
+  value: unknown,
+  quotedText: unknown,
+  pages: readonly PdfPageEvidenceIndex[],
+  pageNumber?: number,
+): PdfFieldEvidenceMatch | null => {
+  const needle = normalizePdfEvidenceText(quotedText);
+  if (needle.length < 3) return null;
+  for (const page of pages) {
+    if (Number.isInteger(pageNumber) && page.pageNumber !== pageNumber) continue;
+    const offset = page.normalizedText.indexOf(needle);
+    if (offset < 0) continue;
+    const end = offset + needle.length;
+    const selected = page.segments.filter(segment => segment.start < end && segment.end > offset);
+    const boxes = selected.map(segment => segment.box).filter((box): box is PdfEvidenceBox => box !== null);
+    if (!selected.length || boxes.length !== selected.length) continue;
+    const x = Math.min(...boxes.map(box => box.x));
+    const y = Math.min(...boxes.map(box => box.y));
+    const right = Math.max(...boxes.map(box => box.x + box.width));
+    const bottom = Math.max(...boxes.map(box => box.y + box.height));
+    return {
+      key,
+      value: String(value ?? '').trim(),
+      quotedText: selected.map(segment => segment.sourceText).join(' ').trim().slice(0, 4000),
+      pageNumber: page.pageNumber,
+      boundingBox: {
+        x: Math.round(x * 100) / 100,
+        y: Math.round(y * 100) / 100,
+        width: Math.round((right - x) * 100) / 100,
+        height: Math.round((bottom - y) * 100) / 100,
+      },
+      sourceMethod: page.sourceMethod || 'pdf_text',
+    };
+  }
+  return null;
+};
+
 export const mapPdfFieldEvidence = (
   values: Record<string, unknown> | null | undefined,
   pages: readonly PdfPageEvidenceIndex[],
