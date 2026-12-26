@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {BookOpen,Check,Clock3,FileSearch,Loader2,MessageCircle,ShieldCheck,Upload,X} from 'lucide-react';
 import {supabase} from '../lib/supabase';
+import {isCloudflareD1AuthHost} from '../lib/recoveryHost';
 
 type Extraction={title:string;source_type:string;source_number:string|null;issued_at:string|null;effective_at:string|null;issuer:string|null;subject:string|null;keywords:string[];summary:string;extracted_text:string;chunks:{page_number:number|null;content:string}[]};
 type Source={id:string;title:string;source_type:string;source_number:string|null;issued_at:string|null;effective_at:string|null;issuer:string|null;subject:string|null;status:string;metadata:any;ai_extraction:Extraction;storage_path:string|null;mime_type:string|null;created_at:string};
@@ -22,7 +23,7 @@ const knowledgeMime=(filename:string,mime:string)=>{
 
 export const KnowledgeCenterV2Page:React.FC=()=>{
  const[sources,setSources]=useState<Source[]>([]),[pending,setPending]=useState<Source[]>([]),[q,setQ]=useState(''),[answer,setAnswer]=useState(''),[busy,setBusy]=useState(false),[err,setErr]=useState(''),[files,setFiles]=useState<File[]>([]),[review,setReview]=useState<Extraction|null>(null),[reviewSourceId,setReviewSourceId]=useState(''),[selected,setSelected]=useState<Source|null>(null),[uploadProgress,setUploadProgress]=useState(0),[uploadStage,setUploadStage]=useState(''),[draftSourceId,setDraftSourceId]=useState(''),[queueProgress,setQueueProgress]=useState<{done:number;total:number;current:string}|null>(null);
- const load=async()=>{const{data,error}=await supabase.from('knowledge_sources').select('id,title,source_type,source_number,issued_at,effective_at,issuer,subject,status,metadata,ai_extraction,storage_path,mime_type,created_at').order('updated_at',{ascending:false}).limit(100);if(error){setErr(error.message);return}const rows=(data||[]) as Source[];setSources(rows.filter(x=>x.status==='active'));setPending(rows.filter(x=>x.status==='pending_review'||x.status==='draft'))};
+ const load=async()=>{if(isCloudflareD1AuthHost()){setErr('مرکز دانش هنوز به API بومی Cloudflare D1 و آرشیو تلگرام منتقل نشده است؛ اتصال به سرویس قدیمی غیرفعال است.');setLoading(false);return;}const{data,error}=await supabase.from('knowledge_sources').select('id,title,source_type,source_number,issued_at,effective_at,issuer,subject,status,metadata,ai_extraction,storage_path,mime_type,created_at').order('updated_at',{ascending:false}).limit(100);if(error){setErr(error.message);return}const rows=(data||[]) as Source[];setSources(rows.filter(x=>x.status==='active'));setPending(rows.filter(x=>x.status==='pending_review'||x.status==='draft'))};
  useEffect(()=>{void load();const timer=window.setInterval(()=>{void load()},20000);return()=>window.clearInterval(timer)},[]);
  const extractOne=async(currentFile:File|null,resumeSourceId:string,userId:string,organizationId:string):Promise<{id:string;extraction:Extraction;pageMemory:any}>=>{
   let savedSourceId=resumeSourceId;
@@ -228,7 +229,7 @@ export const KnowledgeCenterV2Page:React.FC=()=>{
   }
   if(source.ai_extraction){setReview(source.ai_extraction);setReviewSourceId(source.id);}
  };
- const ask=async()=>{if(!q.trim())return;setBusy(true);setErr('');setAnswer('');try{const{data,error}=await supabase.functions.invoke('ai-core',{body:{query:q,mode:'chat'}});if(error)throw error;setAnswer(data?.answer||'پاسخی دریافت نشد.')}catch(e:any){setErr(e?.message||'پاسخ‌گویی ناموفق بود.')}finally{setBusy(false)}};
+ const ask=async()=>{if(isCloudflareD1AuthHost()){setErr('پرسش‌وپاسخ مرکز دانش هنوز به API بومی Cloudflare منتقل نشده است.');return;}if(!q.trim())return;setBusy(true);setErr('');setAnswer('');try{const{data,error}=await supabase.functions.invoke('ai-core',{body:{query:q,mode:'chat'}});if(error)throw error;setAnswer(data?.answer||'پاسخی دریافت نشد.')}catch(e:any){setErr(e?.message||'پاسخ‌گویی ناموفق بود.')}finally{setBusy(false)}};
  return <main dir="rtl" className="min-h-screen p-4 md:p-8" style={{background:'var(--bg)',color:'var(--text)'}}><div className="max-w-6xl mx-auto space-y-5">
   <header><div className="flex items-center gap-2"><BookOpen/><h1 className="text-2xl font-black">دانشنامه گمرکی</h1></div><p className="text-xs app-muted mt-1">آپلود یک‌باره → استخراج و کنترل کیفیت → ایندکس برداری مرحله‌ای → بازیابی از حافظه AI</p></header>
   {err&&<div className="p-3 rounded-xl bg-red-500/10 border border-red-400/30 text-sm">{err}</div>}
