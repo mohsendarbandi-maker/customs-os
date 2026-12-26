@@ -78,7 +78,7 @@ describe('PDF Studio recognition sample D1 integration', () => {
   });
 
   it('loads the matching PDF.js module worker from a stable same-origin path', () => {
-    expect(pageSource).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';");
+    expect(pageSource).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';");
     expect(pageSource).not.toContain('pdfJsWorkerAssetUrl');
     expect(copyAssets).toContain("require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')");
     expect(copyAssets).toContain("path.join(projectRoot,'public','pdfjs')");
