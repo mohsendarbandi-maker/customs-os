@@ -203,7 +203,8 @@ export const buildCustomsShipmentDocumentReview = (input: {
       if (existing) existing.documents.push(documentName);
       else byValue.set(normalized, { value, documents: [documentName] });
     }
-    if (byValue.size > 1 && new Set(items.map(item => String(item.document_id))).size > 1) {
+    const sourceDocuments = new Set(items.map(item => String(item.document_source || '') + '::' + String(item.document_id || '')));
+    if (byValue.size > 1 && sourceDocuments.size > 1) {
       crossDocumentConflicts.push({
         fieldKey,
         label: FIELD_LABELS[fieldKey] || fieldKey,
