@@ -1,4 +1,4 @@
-import { normalizeDigits, normalizeFaText, toGregorian } from './jalali';
+import { normalizeDigits, toGregorian } from './jalali';
 
 export type DeclarationSmartPaste = {
   shipmentLabel: string;
@@ -31,8 +31,11 @@ const digitsOnly = (value: string): string => normalizeDigits(value).replace(/[^
 
 export const parseDeclarationSmartPaste = (source: string): DeclarationSmartPaste => {
   const result = empty();
-  const normalized = normalizeFaText(String(source || ''));
-  const lines = normalized.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  // Preserve line breaks: normalizeFaText intentionally collapses all whitespace,
+  // which would merge every pasted field into one line.
+  const normalized = normalizeDigits(String(source || '')).normalize('NFKC')
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200d]+/g, '‌');
+  const lines = normalized.split(/\r?\n/).map(line => line.replace(/[^\S\r\n]+/g, ' ').trim()).filter(Boolean);
   if (!lines.length) return result;
 
   const first = lines[0];
