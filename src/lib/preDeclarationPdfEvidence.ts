@@ -264,10 +264,11 @@ export const extractMappedPdfFieldEvidence = (
   if (![mapping.x, mapping.y, mapping.width, mapping.height, pageWidth, pageHeight].every(Number.isFinite) ||
       mapping.x < 0 || mapping.y < 0 || mapping.width <= 0 || mapping.height <= 0 ||
       pageWidth <= 0 || pageHeight <= 0) return null;
-  const left = mapping.x * pageWidth;
-  const top = mapping.y * pageHeight;
-  const right = (mapping.x + mapping.width) * pageWidth;
-  const bottom = (mapping.y + mapping.height) * pageHeight;
+  const left = Math.max(0, mapping.x * pageWidth);
+  const top = Math.max(0, mapping.y * pageHeight);
+  const right = Math.min(pageWidth, (mapping.x + mapping.width) * pageWidth);
+  const bottom = Math.min(pageHeight, (mapping.y + mapping.height) * pageHeight);
+  if (right <= left || bottom <= top) return null;
   const selected = items.map((item, index) => ({ ...item, index })).filter(item => {
     const box = item.box;
     if (!box || !item.text.trim() || ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
@@ -294,11 +295,13 @@ export const extractMappedPdfFieldEvidence = (
     value: quotedText,
     quotedText,
     pageNumber,
+    // Persist the user's exact normalized Lab rectangle, not only the OCR
+    // word union, so the magnifier displays the precise training selection.
     boundingBox: {
-      x: Math.round(x * 100) / 100,
-      y: Math.round(y * 100) / 100,
-      width: Math.round((rightEdge - x) * 100) / 100,
-      height: Math.round((bottomEdge - y) * 100) / 100,
+      x: Math.round(left * 100) / 100,
+      y: Math.round(top * 100) / 100,
+      width: Math.round((right - left) * 100) / 100,
+      height: Math.round((bottom - top) * 100) / 100,
     },
     sourceMethod,
   };
