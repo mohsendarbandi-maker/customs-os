@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState}from'react';
 import{AlertTriangle,Clock3,RefreshCw,Save,ShieldCheck}from'lucide-react';
 import{supabase}from'../lib/supabase';
-import{isCloudflareStagingHost}from'../lib/recoveryHost';
+import{isCloudflareD1AuthHost}from'../lib/recoveryHost';
 import{CustomsStageDocumentAI}from'./CustomsStageDocumentAI';
 import{CUSTOMS_OPERATION_SECTION_KEYS,type CustomsOperationSection}from'../lib/customsDocumentAI';
 import{compareJalaliDates,getAbandonedGoodsWarnings,getWorkflowStageIssues,getInitialCustomsWorkflowStage,shouldShowAssessmentStage,parseJalaliDate,type CustomsWorkflowValidationState}from'../lib/customsDeclarationWorkflow';
@@ -37,7 +37,7 @@ const d1WorkflowRequest=async(declarationId:string,action:string='',method='GET'
  return payload as Record<string,any>;
 };
 const saveWorkflowActivity=async(declarationId:string,workflowId:string,activity:string,patch:Record<string,unknown>,baseState:Record<string,unknown>,expectedCurrentStage:string):Promise<WorkflowRow>=>{
- if(isCloudflareStagingHost()){
+ if(isCloudflareD1AuthHost()){
   const result=await d1WorkflowRequest(declarationId,'activity','PATCH',{activity,patch,baseState,expectedCurrentStage});
   return result.workflow as WorkflowRow;
  }
@@ -86,7 +86,7 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
  const refreshHistory=useCallback(async()=>{
   if(!declarationId||!organizationId){setHistory([]);return}
   setHistoryUnavailable(false);
-  if(isCloudflareStagingHost()){
+  if(isCloudflareD1AuthHost()){
    try{const result=await d1WorkflowRequest(declarationId,'events');setHistory((result.events||[]) as WorkflowEvent[]);setHistoryUnavailable(false)}
    catch{setHistory([]);setHistoryUnavailable(true)}
    return;
@@ -114,7 +114,7 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
   setLoading(true);setError('');setMessage('');
   try{
    let declarationRef:any=null,customData:any=null,existing:any=null;
-   if(isCloudflareStagingHost()){
+   if(isCloudflareD1AuthHost()){
     const result=await d1WorkflowRequest(declarationId);
     declarationRef={shipment_id:result.declaration?.shipment_id};customData=result.declaration||null;existing=result.workflow||null;
    }else{
@@ -153,7 +153,7 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
    }else if(editable){
     const initial=defaults(info);
     let created:any;
-    if(isCloudflareStagingHost()){
+    if(isCloudflareD1AuthHost()){
      const result=await d1WorkflowRequest(declarationId,'','POST',{});
      created=result.workflow;
     }else{
@@ -197,7 +197,7 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
   if(!window.confirm('آخرین ذخیرهٔ ثبت‌شدهٔ این گردش‌کار به وضعیت قبل برگردد؟ تغییرات ذخیره‌نشدهٔ فرم نیز با وضعیت قبلی جایگزین می‌شوند. سابقهٔ این بازگردانی نگه داشته خواهد شد.'))return;
   setSaving(true);setError('');setMessage('');
   try{
-   if(isCloudflareStagingHost())await d1WorkflowRequest(declarationId,'rollback','POST',{});
+   if(isCloudflareD1AuthHost())await d1WorkflowRequest(declarationId,'rollback','POST',{});
    else{const{error:e}=await supabase.rpc('rollback_customs_declaration_workflow',{p_workflow_id:row.id});if(e)throw e;}
    await load();
    setMessage('آخرین تغییر با موفقیت به وضعیت قبلی بازگردانده شد؛ سابقهٔ بازگردانی نیز ثبت شد.');
@@ -221,7 +221,7 @@ export const CustomsDeclarationWorkflow:React.FC<Props>=({declarationId,organiza
    let savedRow:WorkflowRow;
    if(stage==='completed'){
     let complete:any;
-    if(isCloudflareStagingHost())complete=await d1WorkflowRequest(declarationId,'complete','POST',{notes:notes.trim()||null});
+    if(isCloudflareD1AuthHost())complete=await d1WorkflowRequest(declarationId,'complete','POST',{notes:notes.trim()||null});
     else{
      const{data:completeData,error:completeError}=await supabase.rpc('complete_customs_declaration_workflow',{
       p_workflow_id:row.id,p_notes:notes.trim()||null

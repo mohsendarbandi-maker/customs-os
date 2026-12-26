@@ -46,6 +46,9 @@ const makeShipment = (overrides: Row = {}) => ({
   display_name: '۱۰ رول',
   transport_documents_status: 'not_ready',
   release_invoice_payment_status: 'unpaid',
+  ship_passed: 0,
+  ship_passed_at: null,
+  ship_passed_by: null,
   created_at: '2026-11-24T00:00:00.000Z',
   updated_at: '2026-11-24T00:00:00.000Z',
   registration_order_no: null,
@@ -239,6 +242,13 @@ class FakeD1 implements ShipmentsD1Database {
         cargo_description, net_weight_kg, gross_weight_kg, sata_code, customs_regime, created_by, created_at, updated_at });
       return 1;
     }
+    if (sql.startsWith('UPDATE shipments SET ship_passed=?')) {
+      const [passed, passedAt, passedBy, updatedAt, id, organizationId] = values;
+      const row = this.shipments.find(item => item.id === id && item.organization_id === organizationId);
+      if (!row || (passed === 1 && row.transport_documents_status !== 'ready')) return 0;
+      Object.assign(row, { ship_passed: passed, ship_passed_at: passedAt, ship_passed_by: passedBy, updated_at: updatedAt });
+      return 1;
+    }
     if (sql.startsWith('UPDATE shipments SET')) {
       const [registration_order_id, client_id, vessel_id, shipping_line, bill_of_lading_no,
         bill_of_lading_year, voyage_no, origin_port, destination_port, cargo_count, cargo_count_unit,
@@ -361,6 +371,40 @@ describe('Cloudflare D1 shipments API', () => {
     const response = await handleShipmentsApi(request('PATCH', url.pathname, input()), db, url, profile);
     expect(response.status).toBe(404);
     expect(db.shipments[0].bill_of_lading_no).toBe('BL-1');
+  });
+  it('confirms ship pass only after transport documents are ready and records the actor', async () => {
+    const db = new FakeD1();
+    db.shipments.push(makeShipment({ id: 'shipment-pass', transport_documents_status: 'ready', ship_passed: 0 }));
+    const url = urlFor('/api/shipments/shipment-pass/ship-pass');
+    const response = await handleShipmentsApi(request('POST', url.pathname, { passed: true }), db, url, profile);
+    const body = await response.json() as { ok: boolean; shipment: Row };
+    expect(response.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.shipment.ship_passed).toBe(true);
+    expect(db.shipments[0].ship_passed).toBe(1);
+    expect(db.shipments[0].ship_passed_by).toBe(profile.id);
+  });
+  it('does not confirm ship pass before transport documents are ready', async () => {
+    const db = new FakeD1();
+    db.shipments.push(makeShipment({ id: 'shipment-pass', transport_documents_status: 'not_ready', ship_passed: 0 }));
+    const url = urlFor('/api/shipments/shipment-pass/ship-pass');
+    const response = await handleShipmentsApi(request('POST', url.pathname, { passed: true }), db, url, profile);
+    const body = await response.json() as { error: string };
+    expect(response.status).toBe(409);
+    expect(body.error).toBe('TRANSPORT_DOCUMENTS_NOT_READY');
+    expect(db.shipments[0].ship_passed).toBe(0);
+  });
+  it('allows revoking a previous ship pass and never crosses organization scope', async () => {
+    const db = new FakeD1();
+    db.shipments.push(makeShipment({ id: 'shipment-pass', transport_documents_status: 'not_ready', ship_passed: 1 }));
+    const url = urlFor('/api/shipments/shipment-pass/ship-pass');
+    const revoke = await handleShipmentsApi(request('POST', url.pathname, { passed: false }), db, url, profile);
+    expect(revoke.status).toBe(200);
+    expect(db.shipments[0].ship_passed).toBe(0);
+    const foreign = urlFor('/api/shipments/foreign/ship-pass');
+    db.shipments.push(makeShipment({ id: 'foreign', organization_id: 'another-org', ship_passed: 0 }));
+    const denied = await handleShipmentsApi(request('POST', foreign.pathname, { passed: true }), db, foreign, profile);
+    expect(denied.status).toBe(404);
   });
   it('does not expose a delete operation', async () => {
     const db = new FakeD1();

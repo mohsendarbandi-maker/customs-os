@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useMemo,useState}from'react';
 import{AlertTriangle,ArrowLeft,Check,Loader2,Plus,Save,Trash2}from'lucide-react';
 import{Link,useSearchParams}from'react-router-dom';
 import{CustomsDeclarationWorkflow}from'../components/CustomsDeclarationWorkflow';
+import{ShipmentShipPassControl}from'../components/ShipmentShipPassControl';
 import{CustomsStageDocumentAI}from'../components/CustomsStageDocumentAI';
 import{CUSTOMS_OPERATION_SECTIONS,type CustomsOperationSection}from'../lib/customsDocumentAI';
 import{CustomsExportWorkflow}from'../components/CustomsExportWorkflow';
@@ -61,12 +62,15 @@ export const DeclarationOperationsChecklistPage:React.FC=()=>{
      const workflowState=(result.workflow||null) as Record<string,unknown>|null;
      const declarationData:Decl={
       id:d.id,shipment_id:d.shipment_id||null,case_id:typeof d.case_id==='string'?d.case_id:null,
-      kottaj_number:String(d.kottaj_number||''),declaration_date:'',
-      customs_path:d.customs_path||null,payment_reference:null,total_duties_irr:null,
-      declaration_file_name:null,customs_office_id:null,customs_regime:d.customs_regime||undefined,
+      kottaj_number:String(d.kottaj_number||''),declaration_date:String(d.declaration_date||''),
+      customs_path:d.customs_path||null,payment_reference:typeof d.payment_reference==='string'?d.payment_reference:null,
+      total_duties_irr:d.total_duties_irr==null?null:Number(d.total_duties_irr),
+      declaration_file_name:typeof d.declaration_file_name==='string'?d.declaration_file_name:null,
+      customs_office_id:typeof d.customs_office_id==='string'?d.customs_office_id:null,customs_regime:d.customs_regime||undefined,
      };
-     setDecl(declarationData);setOfficeSummary('');
-     setDeclarationContext({shipmentName:'',billOfLading:'',caseNumber:'',clientName:''});
+     setDecl(declarationData);
+     setOfficeSummary([d.customs_office_code,d.customs_office_name].filter(Boolean).join(' · ')+(d.customs_office_city?' — '+d.customs_office_city:''));
+     setDeclarationContext({shipmentName:String(d.shipment_name||''),billOfLading:String(d.bill_of_lading_no||''),caseNumber:String(d.case_number||d.case_id||''),clientName:String(d.client_name||'')});
      setHs(normalizeHs(String(d.tariff_code||'')));
      setItems(materializeChecklistItems(result.checklistItems||[],workflowState,d.customs_path||null));
      for(const item of result.checklistItems||[]){if(item.note)setDraftNote(p=>({...p,[item.id]:item.note||''}))}
@@ -262,6 +266,7 @@ export const DeclarationOperationsChecklistPage:React.FC=()=>{
    <div className="rounded-xl border app-border p-3"><span className="block text-xs app-muted">صاحب کالا</span><b className="block mt-1 break-words">{declarationContext.clientName||'قابل نمایش نیست'}</b></div>
   </div></section>}
 
+  {useCloudflare&&decl?.shipment_id&&<ShipmentShipPassControl shipmentId={decl.shipment_id}/>}
   {decl?.customs_regime==='import_definitive'&&<CustomsDeclarationWorkflow declarationId={decl.id} organizationId={profile?.organization_id||''} userId={profile?.id} customsRegime={decl.customs_regime||''} customsPath={decl.customs_path||''} editable={canEdit}/>}
   {decl&&['export_definitive','temporary_export'].includes(decl.customs_regime||'')&&<CustomsExportWorkflow declarationId={decl.id} organizationId={profile?.organization_id||''} userId={profile?.id} customsRegime={decl.customs_regime||''} editable={canEdit}/>}
   {decl&&['import_temporary','temporary_processing'].includes(decl.customs_regime||'')&&<CustomsTemporaryImportWorkflow declarationId={decl.id} organizationId={profile?.organization_id||''} userId={profile?.id} customsRegime={decl.customs_regime||''} editable={canEdit}/>}
@@ -276,7 +281,7 @@ export const DeclarationOperationsChecklistPage:React.FC=()=>{
 
   <section className="rounded-2xl border app-border bg-[var(--surface)] overflow-hidden">
    <div className="p-5 border-b app-border flex flex-wrap items-center justify-between gap-3">
-    <div><h2 className="font-black">چک‌لیست عملیات گمرکی</h2><div className="text-xs app-muted mt-1">سه مورد «در انتظار مبلغ ترخیصیه»، «پاس کشتی» و «اظهار» از این مرحله حذف شده‌اند.</div></div>
+    <div><h2 className="font-black">چک‌لیست عملیات گمرکی</h2><div className="text-xs app-muted mt-1">پاس کشتی در کارت بالای صفحه تأیید می‌شود و وضعیت آن با مرحله ۱ یکسان است؛ وضعیت موارد وابسته به گردش‌کار از همان اطلاعات ذخیره‌شده خوانده می‌شود.</div></div>
     <div className="flex items-center gap-2"><span className="text-xs app-muted">{completed} از {items.length} تکمیل</span>{canEdit&&<button type="button" onClick={()=>setAddOpen(v=>!v)} className="inline-flex items-center gap-1 rounded-xl bg-[var(--primary)] text-white px-3 py-2 text-xs font-bold"><Plus size={15}/> افزودن مورد</button>}</div>
    </div>
 

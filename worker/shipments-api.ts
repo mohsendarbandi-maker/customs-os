@@ -387,6 +387,42 @@ export const handleShipmentsApi = async (
       return fail('SHIPMENT_BOOTSTRAP_NOT_READY', 503);
     }
   }
+  const shipPassSuffix = '/ship-pass';
+  if (url.pathname.startsWith(COLLECTION + '/') && url.pathname.endsWith(shipPassSuffix)) {
+    if (request.method !== 'POST') return fail('METHOD_NOT_ALLOWED', 405, { allowed: ['POST'] });
+    const rawId = url.pathname.slice(COLLECTION.length + 1, -shipPassSuffix.length);
+    let shipmentId = '';
+    try { shipmentId = decodeURIComponent(rawId); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
+    if (!shipmentId || shipmentId.length > 128 || shipmentId.includes('/')) return fail('INVALID_SHIPMENT_ID', 400);
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await request.json() as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('INVALID_REQUEST', 400);
+      body = parsed as Record<string, unknown>;
+    } catch { return fail('INVALID_REQUEST', 400); }
+    if (typeof body.passed !== 'boolean') return fail('INVALID_SHIP_PASS_STATE', 400);
+    try {
+      const current = await getShipment(db, shipmentId, profile.organization_id);
+      if (!current) return fail('SHIPMENT_NOT_FOUND', 404);
+      if (body.passed && current.transport_documents_status !== 'ready') {
+        return fail('TRANSPORT_DOCUMENTS_NOT_READY', 409);
+      }
+      const now = new Date().toISOString();
+      const updated = await db.prepare(
+        'UPDATE shipments SET ship_passed=?,ship_passed_at=?,ship_passed_by=?,updated_at=? ' +
+        "WHERE id=? AND organization_id=? AND (?=0 OR transport_documents_status='ready')",
+      ).bind(
+        body.passed ? 1 : 0, body.passed ? now : null, body.passed ? profile.id : null,
+        now, shipmentId, profile.organization_id, body.passed ? 1 : 0,
+      ).run();
+      if (Number(updated.meta?.changes || 0) !== 1) return fail('SHIP_PASS_UPDATE_CONFLICT', 409);
+      const shipment = await getShipment(db, shipmentId, profile.organization_id);
+      if (!shipment) return fail('SHIP_PASS_UPDATE_NOT_CONFIRMED', 503);
+      return json({ ok: true, shipment: { ...shipment, ship_passed: Boolean(shipment.ship_passed) } });
+    } catch {
+      return fail('SHIP_PASS_UPDATE_FAILED', 503);
+    }
+  }
   if (request.method === 'GET' && url.pathname === COLLECTION + '/labels') {
     const ids = (url.searchParams.get('ids') || '').split(',').map(value => value.trim()).filter(Boolean).slice(0, 100);
     if (!ids.length) return json({ ok: true, items: [] });

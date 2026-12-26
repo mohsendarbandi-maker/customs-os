@@ -173,12 +173,18 @@ const parseRoute = (pathname: string): { declarationId: string; action: string; 
 const getDeclaration = (db: DeclarationExitD1Database, id: string, organizationId: string) =>
   db.prepare(
     'SELECT d.id,d.organization_id,d.case_id,d.shipment_id,d.kottaj_number,d.customs_regime,' +
-    'd.customs_path,d.workflow_stage,sc.tariff_code,sc.cargo_description,sc.sata_code,' +
-    's.id AS linked_shipment_id,s.ship_passed,s.transport_documents_status,s.transport_mode,s.finance_status,c.warehouse_receipt_no ' +
+    'd.customs_path,d.declaration_date,d.payment_reference,d.total_duties_irr,d.declaration_file_name,' +
+    'd.declaration_file_manager_file_id,d.customs_office_id,d.workflow_stage,sc.tariff_code,sc.cargo_description,sc.sata_code,' +
+    's.id AS linked_shipment_id,s.display_name AS shipment_name,s.bill_of_lading_no,s.ship_passed,' +
+    's.transport_documents_status,s.transport_mode,s.finance_status,cl.name AS client_name,' +
+    'c.warehouse_receipt_no,c.case_number AS case_number,co.code AS customs_office_code,' +
+    'co.name AS customs_office_name,co.city AS customs_office_city ' +
     'FROM customs_declarations d ' +
     'LEFT JOIN shipments s ON s.id=d.shipment_id AND s.organization_id=d.organization_id ' +
+    'LEFT JOIN cases c ON c.id=COALESCE(d.case_id,s.case_id) AND c.organization_id=d.organization_id ' +
+    'LEFT JOIN clients cl ON cl.id=COALESCE(s.client_id,c.client_id) AND cl.organization_id=d.organization_id ' +
+    'LEFT JOIN customs_offices co ON co.id=d.customs_office_id ' +
     'LEFT JOIN shipment_customs_data sc ON sc.shipment_id=d.shipment_id AND sc.organization_id=d.organization_id ' +
-    'LEFT JOIN cases c ON c.id=d.case_id AND c.organization_id=d.organization_id ' +
     'WHERE d.id=? AND d.organization_id=? LIMIT 1',
   ).bind(id, organizationId).first<DeclarationRow>();
 const getWorkflow = (db: DeclarationExitD1Database, declarationId: string, organizationId: string) =>
