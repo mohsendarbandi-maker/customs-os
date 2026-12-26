@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildPdfPageEvidenceIndex,
+  buildPdfPageEvidenceIndexFromPositionedText,
   findPdfFieldEvidence,
   mapPdfFieldEvidence,
   normalizePdfEvidenceText,
@@ -38,6 +39,18 @@ describe('PDF text-layer field evidence', () => {
       boundingBox: { x: 115, y: 290, width: 42, height: 10 },
       sourceMethod: 'pdf_text',
     });
+  });
+
+  it('builds source evidence and bounding boxes from local OCR word positions', () => {
+    const page = buildPdfPageEvidenceIndexFromPositionedText(5, [
+      { text: 'WH81', box: { x: 510, y: 220, width: 66, height: 22 } },
+      { text: '2026', box: { x: 600, y: 220, width: 45, height: 22 } },
+    ]);
+    const match = findPdfFieldEvidence('warehouseReceiptNo', 'WH81', [page]);
+    expect(match?.pageNumber).toBe(5);
+    expect(match?.quotedText).toBe('WH81');
+    expect(match?.boundingBox).toEqual({ x: 510, y: 220, width: 66, height: 22 });
+    expect(match?.sourceMethod).toBe('ocr_word_box');
   });
 
   it('unions bounding boxes when a field value spans multiple PDF text items', () => {
@@ -110,9 +123,11 @@ describe('pre-declaration PDF evidence integration', () => {
     expect(pageSource).toContain('mapPdfFieldEvidence(outputData,pageTextBatch)');
     expect(pageSource).toContain("verificationStatus:'pending'");
     expect(pageSource).toContain("fetch('/api/pdf-recognition/samples'");
-    expect(pageSource).toContain('matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.45)');
+    expect(pageSource).toContain('matchRecognitionSamplePage(pageFeatures,documentRecognitionSamples,0.38)');
     expect(pageSource).toContain('extractMappedPdfFieldEvidence(mapping,pageNumber');
     expect(pageSource).toContain('createPdfOcrWorker()');
+    expect(pageSource).toContain('buildPdfPageEvidenceIndexFromPositionedText(pageNumber,positionedItems)');
+    expect(pageSource).not.toContain('documentRecognitionSamples.length&&!documentOcrUnavailable');
     expect(pageSource).toContain('isPdfFieldValueSupportedBySource(rawValue,item.quotedText)');
   });
 

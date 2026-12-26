@@ -140,7 +140,8 @@ function pageSimilarity(candidate: DocumentPageFeatures, sample: DocumentPageFea
   if (!left.size || !right.size) return 0;
   let intersection = 0;
   for (const token of left) if (right.has(token)) intersection += 1;
-  const tokenScore = intersection / Math.max(1, Math.min(left.size, right.size));
+  const tokenCoverage = intersection / Math.max(1, Math.min(left.size, right.size));
+  const tokenPrecision = intersection / Math.max(1, Math.max(left.size, right.size));
   const sampleAnchors = (sample.anchors || []).filter((anchor) => left.has(anchor.token));
   const candidateAnchors = candidate.anchors || [];
   let layoutScore = 0;
@@ -153,9 +154,17 @@ function pageSimilarity(candidate: DocumentPageFeatures, sample: DocumentPageFea
     layoutMatches += 1;
   }
   layoutScore = layoutMatches ? layoutScore / layoutMatches : 0;
-  const numberOverlap = (candidate.numericShapes || []).filter((shape) => (sample.numericShapes || []).includes(shape)).length;
-  const numberScore = numberOverlap / Math.max(1, (sample.numericShapes || []).length);
-  return Math.max(0, Math.min(1, tokenScore * 0.62 + layoutScore * 0.28 + numberScore * 0.1));
+  const sampleNumbers = sample.numericShapes || [];
+  const numberOverlap = (candidate.numericShapes || []).filter((shape) => sampleNumbers.includes(shape)).length;
+  const numberScore = numberOverlap / Math.max(1, sampleNumbers.length);
+  // Laboratory features intentionally redact numeric identifiers. When the saved
+  // sample consequently has no anchors/numeric shapes, compare both token sets
+  // instead of dividing by the smaller set (which makes short unrelated pages
+  // score as a perfect match and complete receipt pages fail to match reliably).
+  if (!sampleAnchors.length && !sampleNumbers.length) {
+    return Math.max(0, Math.min(1, tokenPrecision * 0.9 + tokenCoverage * 0.1));
+  }
+  return Math.max(0, Math.min(1, tokenCoverage * 0.62 + layoutScore * 0.28 + numberScore * 0.1));
 }
 
 export function scoreRecognitionSample(candidate: DocumentPageFeatures, sample: RecognitionSample): number {
@@ -203,12 +212,49 @@ export function matchRecognitionSamplePage(
   ).sort((a, b) => b.confidence - a.confidence);
   const winner = ranked[0];
   if (!winner || winner.confidence < minimumConfidence) return null;
-  const ambiguous = ranked.slice(1).some(other =>
+  const nearMatches = ranked.filter(other =>
     other.confidence >= winner.confidence - 0.05 &&
-    (other.sample.id !== winner.sample.id || other.fieldSignature !== winner.fieldSignature),
+    other.sample.document_type === winner.sample.document_type &&
+    other.samplePageNumber === winner.samplePageNumber,
   );
-  if (ambiguous) return null;
-  return { sample: winner.sample, samplePageNumber: winner.samplePageNumber, confidence: winner.confidence };
+  const competing = ranked.slice(1).filter(other => other.confidence >= winner.confidence - 0.05);
+  // A repeated page with the exact same field signature is safe to resolve to
+  // the first page: the rectangles are identical. Different mapped page layouts
+  // remain ambiguous and must never be copied onto the wrong live page.
+  const ambiguousPage = competing.some(other =>
+    other.sample.document_type !== winner.sample.document_type ||
+    (other.samplePageNumber !== winner.samplePageNumber &&
+      other.fieldSignature !== winner.fieldSignature),
+  );
+  if (ambiguousPage) return null;
+
+  // Merge complementary rectangles from separate examples of the same form
+  // page, but never silently choose between two examples that map the same
+  // field. Duplicate/overlapping field maps remain ambiguous for manual review.
+  const nearSampleIds = new Set(nearMatches.map(match => match.sample.id));
+  const distinctSampleIds = nearSampleIds.size;
+  if (distinctSampleIds > 1) {
+    const seenKeys = new Set<string>();
+    for (const match of nearMatches) {
+      for (const mapping of match.sample.field_mappings || []) {
+        if (mapping.page_number !== match.samplePageNumber) continue;
+        if (seenKeys.has(mapping.field_key)) return null;
+        seenKeys.add(mapping.field_key);
+      }
+    }
+  }
+
+  const mappingsByField = new Map<string, RecognitionFieldMapping>();
+  for (const match of nearMatches) {
+    for (const mapping of match.sample.field_mappings || []) {
+      if (mapping.page_number !== match.samplePageNumber || mappingsByField.has(mapping.field_key)) continue;
+      mappingsByField.set(mapping.field_key, { ...mapping, page_number: winner.samplePageNumber });
+    }
+  }
+  const mergedSample = nearMatches.length > 1
+    ? { ...winner.sample, field_mappings: [...mappingsByField.values()] }
+    : winner.sample;
+  return { sample: mergedSample, samplePageNumber: winner.samplePageNumber, confidence: winner.confidence };
 }
 
 export function recognizeDocumentPage(

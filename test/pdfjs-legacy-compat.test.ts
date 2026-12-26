@@ -35,7 +35,7 @@ describe('PDF.js browser compatibility', () => {
     // The worker is copied from the installed pdfjs-dist package to a stable,
     // same-origin public path so installed PWAs never depend on a hashed URL.
     const pdfStudio = consumers.find(({ file }) => file.endsWith(path.join('pages', 'PdfStudioPage.tsx')));
-    expect(pdfStudio?.content).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';");
+    expect(pdfStudio?.content).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';");
     expect(copyAssets).toContain("require.resolve('pdfjs-dist/legacy/build/pdf.worker.min.mjs')");
     expect(copyAssets).toContain("path.join(projectRoot,'public','pdfjs')");
     expect(copyAssets).toContain("'pdf.worker.min.mjs'");
