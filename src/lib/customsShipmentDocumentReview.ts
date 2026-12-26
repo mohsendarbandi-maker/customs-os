@@ -165,7 +165,7 @@ export const buildCustomsShipmentDocumentReview = (input: {
   });
 
   const optionalDocuments = [
-    { id: 'insurance', label: 'بیمه‌نامه', present: documents.some(document => matchesDocument(document, 'insurance')), note: 'در صورت وجود بیمه‌نامه' },
+    { id: 'insurance', label: 'بیمه‌نامه (در صورت وجود)', present: documents.some(document => matchesDocument(document, 'insurance')), note: 'اگر بیمه‌نامه صادر شده باشد، سند و مبلغ بیمه باید بررسی شود؛ نبود بیمه‌نامه به‌تنهایی مانع پیش‌اظهار نیست.' },
     { id: 'inspection', label: 'گواهی بازرسی (IC)', present: documents.some(document => matchesDocument(document, 'inspection')), note: 'غیرالزامی پیش از اظهار' },
     { id: 'payment_instrument', label: 'کد ابزار پرداخت / LC', present: Boolean(String(input.values?.lcNumber || input.paymentInstrumentCode || '').trim()), note: 'غیرالزامی پیش از اظهار' },
     { id: 'sata', label: 'کد رهگیری بانک (ساتا)', present: Boolean(String(input.values?.sataCode || '').trim()) || documents.some(document => matchesDocument(document, 'sata_document')), note: 'غیرالزامی پیش از اظهار؛ پس از صدور بانک ثبت شود' },
