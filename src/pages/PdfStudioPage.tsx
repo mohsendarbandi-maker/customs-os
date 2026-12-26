@@ -30,7 +30,7 @@ import { LARGE_PDF_NO_AUTO_PREVIEW_BYTES, loadPdfDocumentFromFile } from '../lib
 // Keep the PDF.js module worker on the exact origin serving PDF Studio.
 // Rewriting mobile.darbandicommercial.ir to another hostname triggers CORS
 // and makes PDF.js fall back to a blocked cross-origin fake worker.
-GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';
 
 type PdfStudioTool = 'home' | 'pages' | 'merge' | 'split' | 'compression' | 'stamp' | 'text' | 'recognition' | 'scanner';
 type SourceDocument = { id: string; file: File; pageCount: number; hasProtectedFeatures: boolean; convertedFromImage: boolean };
