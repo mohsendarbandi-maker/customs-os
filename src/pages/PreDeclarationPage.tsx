@@ -494,14 +494,65 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
  let box:{x:number;y:number;width:number;height:number};
  try{const parsed=JSON.parse(evidence.bounding_box_json);box={x:Number(parsed.x),y:Number(parsed.y),width:Number(parsed.width),height:Number(parsed.height)};}catch{setStatus('مختصات منبع معتبر نیست.');return;}
  if(![box.x,box.y,box.width,box.height].every(Number.isFinite)||box.x<0||box.y<0||box.width<=0||box.height<=0){setStatus('مختصات منبع معتبر نیست.');return;}
- setEvidenceReviewBusy('source:'+evidence.id);setStatus('در حال آماده‌سازی برش صفحه '+faDigits(evidence.page_number)+' از سند…');
+ setEvidenceReviewBusy('source:'+evidence.id);setStatus('در حال آماده‌سازی ذره‌بین صفحه '+faDigits(evidence.page_number)+' از سند…');
  let pdf:any=null;
  try{
   const response=await fetch('/api/files/'+encodeURIComponent(sourceDocument.file_asset_id)+'/download',{credentials:'same-origin',cache:'no-store'});
   if(!response.ok)throw new Error('دریافت سند از آرشیو ناموفق بود.');
   const bytes=new Uint8Array(await response.arrayBuffer());
   const mime=(response.headers.get('content-type')||sourceDocument.mime_type||'').toLowerCase();
-  if(!mime.includes('pdf')&&!/\.pdf$/i.test(sourceDocument.original_file_name||sourceDocument.document_name))throw new Error('پیش‌نمایش منبع فعلاً برای PDF پشتیبانی می‌شود.');
+  const fieldLabel=fields.find(([key])=>key===evidence.field_key)?.[1]||evidence.field_key;
+  const showCrop=(canvas:HTMLCanvasElement,scale:number)=>{
+   const left=box.x*scale,top=box.y*scale,width=box.width*scale,height=box.height*scale;
+   const padding=56;
+   const cropLeft=Math.max(0,Math.floor(left-padding)),cropTop=Math.max(0,Math.floor(top-padding));
+   const cropRight=Math.min(canvas.width,Math.ceil(left+width+padding)),cropBottom=Math.min(canvas.height,Math.ceil(top+height+padding));
+   const cropWidth=Math.max(1,cropRight-cropLeft),cropHeight=Math.max(1,cropBottom-cropTop);
+   const crop=window.document.createElement('canvas');crop.width=cropWidth;crop.height=cropHeight;
+   const cropContext=crop.getContext('2d');
+   if(!cropContext)throw new Error('ساخت برش منبع ممکن نشد.');
+   cropContext.drawImage(canvas,cropLeft,cropTop,cropWidth,cropHeight,0,0,cropWidth,cropHeight);
+   cropContext.strokeStyle='#e11d48';cropContext.lineWidth=4;
+   cropContext.strokeRect(left-cropLeft,top-cropTop,Math.max(3,width),Math.max(3,height));
+   setEvidenceSourcePreview({
+    fieldKey:evidence.field_key,
+    image:crop.toDataURL('image/png'),
+    quote:evidence.quoted_text,
+    documentName:sourceDocument.document_name,
+    pageNumber:evidence.page_number!,
+    fieldLabel,
+   });
+   crop.width=0;crop.height=0;
+  };
+  const isPdf=mime.includes('pdf')||/\.pdf$/i.test(sourceDocument.original_file_name||sourceDocument.document_name);
+  if(!isPdf){
+   const imageMime=/^image\/(?:jpeg|png|webp)$/.test(mime)?mime:
+    /\.png$/i.test(sourceDocument.original_file_name||sourceDocument.document_name)?'image/png':
+    /\.webp$/i.test(sourceDocument.original_file_name||sourceDocument.document_name)?'image/webp':
+    /\.(?:jpe?g)$/i.test(sourceDocument.original_file_name||sourceDocument.document_name)?'image/jpeg':'';
+   if(!imageMime)throw new Error('نمایش منبع برای این نوع فایل هنوز پشتیبانی نمی‌شود.');
+   const imageUrl=URL.createObjectURL(new Blob([bytes],{type:imageMime}));
+   try{
+    const imageElement=await new Promise<HTMLImageElement>((resolve,reject)=>{
+     const element=new Image();
+     element.onload=()=>resolve(element);
+     element.onerror=()=>reject(new Error('بازکردن تصویر اصلی ناموفق بود.'));
+     element.src=imageUrl;
+    });
+    const scale=Math.min(1,2400/Math.max(imageElement.naturalWidth,imageElement.naturalHeight));
+    const canvas=window.document.createElement('canvas');
+    canvas.width=Math.max(1,Math.ceil(imageElement.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.ceil(imageElement.naturalHeight*scale));
+    const context=canvas.getContext('2d',{alpha:false});
+    if(!context)throw new Error('ساخت پیش‌نمایش تصویر ممکن نشد.');
+    context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(imageElement,0,0,canvas.width,canvas.height);
+    showCrop(canvas,scale);
+    canvas.width=0;canvas.height=0;
+   }finally{URL.revokeObjectURL(imageUrl);}
+   setStatus('');
+   return;
+  }
   pdf=await pdfjsLib.getDocument({data:bytes}).promise;
   if(evidence.page_number>pdf.numPages)throw new Error('شماره صفحه منبع از تعداد صفحات PDF بیشتر است.');
   const page=await pdf.getPage(evidence.page_number);
@@ -512,20 +563,8 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
   if(!context)throw new Error('ساخت پیش‌نمایش صفحه ممکن نشد.');
   context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
   await page.render({canvasContext:context,viewport}).promise;
-  const left=box.x*viewport.scale,top=box.y*viewport.scale,width=box.width*viewport.scale,height=box.height*viewport.scale;
-  const padding=56;
-  const cropLeft=Math.max(0,Math.floor(left-padding)),cropTop=Math.max(0,Math.floor(top-padding));
-  const cropRight=Math.min(canvas.width,Math.ceil(left+width+padding)),cropBottom=Math.min(canvas.height,Math.ceil(top+height+padding));
-  const cropWidth=Math.max(1,cropRight-cropLeft),cropHeight=Math.max(1,cropBottom-cropTop);
-  const crop=window.document.createElement('canvas');crop.width=cropWidth;crop.height=cropHeight;
-  const cropContext=crop.getContext('2d');
-  if(!cropContext)throw new Error('ساخت برش منبع ممکن نشد.');
-  cropContext.drawImage(canvas,cropLeft,cropTop,cropWidth,cropHeight,0,0,cropWidth,cropHeight);
-  cropContext.strokeStyle='#e11d48';cropContext.lineWidth=4;
-  cropContext.strokeRect(left-cropLeft,top-cropTop,width,height);
-  const fieldLabel=fields.find(([key])=>key===evidence.field_key)?.[1]||evidence.field_key;
-  setEvidenceSourcePreview({fieldKey:evidence.field_key,image:crop.toDataURL('image/png'),quote:evidence.quoted_text,documentName:sourceDocument.document_name,pageNumber:evidence.page_number,fieldLabel});
-  canvas.width=0;canvas.height=0;crop.width=0;crop.height=0;page.cleanup();
+  showCrop(canvas,viewport.scale);
+  canvas.width=0;canvas.height=0;page.cleanup();
   setStatus('');
  }catch(error){
   setStatus(error instanceof Error?error.message:'نمایش منبع ناموفق بود.');
