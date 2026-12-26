@@ -382,10 +382,10 @@ const extractAll=async()=>{
      const positionedItems:PositionedPdfText[]=ocrWords.map((word:any)=>({
       text:String(word.text||''),
       box:word.bbox?{
-       x:Number(word.bbox.x0)/imageScale,
-       y:Number(word.bbox.y0)/imageScale,
-       width:(Number(word.bbox.x1)-Number(word.bbox.x0))/imageScale,
-       height:(Number(word.bbox.y1)-Number(word.bbox.y0))/imageScale,
+       x:Number(word.bbox.x0)/(imageCanvas.width/imageElement.naturalWidth),
+       y:Number(word.bbox.y0)/(imageCanvas.height/imageElement.naturalHeight),
+       width:(Number(word.bbox.x1)-Number(word.bbox.x0))/(imageCanvas.width/imageElement.naturalWidth),
+       height:(Number(word.bbox.y1)-Number(word.bbox.y0))/(imageCanvas.height/imageElement.naturalHeight),
       }:null,
      }));
      imageEvidencePage=buildPdfPageEvidenceIndexFromPositionedText(1,positionedItems);
@@ -502,8 +502,8 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
   const bytes=new Uint8Array(await response.arrayBuffer());
   const mime=(response.headers.get('content-type')||sourceDocument.mime_type||'').toLowerCase();
   const fieldLabel=fields.find(([key])=>key===evidence.field_key)?.[1]||evidence.field_key;
-  const showCrop=(canvas:HTMLCanvasElement,scale:number)=>{
-   const left=box.x*scale,top=box.y*scale,width=box.width*scale,height=box.height*scale;
+  const showCrop=(canvas:HTMLCanvasElement,scaleX:number,scaleY:number)=>{
+   const left=box.x*scaleX,top=box.y*scaleY,width=box.width*scaleX,height=box.height*scaleY;
    const padding=56;
    const cropLeft=Math.max(0,Math.floor(left-padding)),cropTop=Math.max(0,Math.floor(top-padding));
    const cropRight=Math.min(canvas.width,Math.ceil(left+width+padding)),cropBottom=Math.min(canvas.height,Math.ceil(top+height+padding));
@@ -547,7 +547,7 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
     if(!context)throw new Error('ساخت پیش‌نمایش تصویر ممکن نشد.');
     context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
     context.drawImage(imageElement,0,0,canvas.width,canvas.height);
-    showCrop(canvas,scale);
+    showCrop(canvas,canvas.width/imageElement.naturalWidth,canvas.height/imageElement.naturalHeight);
     canvas.width=0;canvas.height=0;
    }finally{URL.revokeObjectURL(imageUrl);}
    setStatus('');
@@ -563,7 +563,7 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
   if(!context)throw new Error('ساخت پیش‌نمایش صفحه ممکن نشد.');
   context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
   await page.render({canvasContext:context,viewport}).promise;
-  showCrop(canvas,viewport.scale);
+  showCrop(canvas,viewport.scale,viewport.scale);
   canvas.width=0;canvas.height=0;page.cleanup();
   setStatus('');
  }catch(error){
