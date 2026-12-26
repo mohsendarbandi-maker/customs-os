@@ -9,6 +9,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc=workerUrl;
 import{useAuth}from'../context/AuthContext';
 import{isCloudflareD1AuthHost}from'../lib/recoveryHost';
+import { setCloudflareShipmentShipPass } from '../lib/cloudflareShipmentPass';
 import { useAutosavedDraft, formDraftKey } from '../hooks/useAutosavedDraft';
 import { FormDraftIndicator } from '../components/FormDraftIndicator';
 import{buildShipmentDisplayName}from'../lib/displayNames';
@@ -800,7 +801,7 @@ const renderShipmentFieldSourceButton=(fieldKey:string,fieldLabel:string,value:s
  if(error)return setMessage(error.message||'دریافت نسخه امن فایل ناموفق بود.');
  window.open(data.signedUrl,'_blank','noopener,noreferrer');
 };
- const passShip=async(passed:boolean)=>{if(!selected)return;setBusy(true);setMessage('');try{const{error:e}=await supabase.rpc('set_shipment_ship_pass',{p_shipment_id:selected,p_passed:passed});if(e)throw e;setMessage(passed?'پاس کشتی ثبت شد.':'پاس کشتی لغو شد.');await load()}catch(e:any){setMessage(e?.message||'ثبت پاس کشتی انجام نشد')}finally{setBusy(false)}};
+ const passShip=async(passed:boolean)=>{if(!selected)return;setBusy(true);setMessage('');try{if(isCloudflareD1AuthHost())await setCloudflareShipmentShipPass(selected,passed);else{const{error:e}=await supabase.rpc('set_shipment_ship_pass',{p_shipment_id:selected,p_passed:passed});if(e)throw e;}setMessage(passed?'پاس کشتی ثبت شد.':'پاس کشتی لغو شد.');await load()}catch(e:any){setMessage(e?.message||'ثبت پاس کشتی انجام نشد')}finally{setBusy(false)}};
  const selectedRow=rows.find(r=>r.id===selected);
  const vessel=selectedRow?vessels.find(v=>v.id===selectedRow.vessel_id):vessels.find(v=>same(v.name,form.vessel));
  const openPre=selected?'/operations?tab=pre-declaration&shipmentId='+encodeURIComponent(selected):'/operations';

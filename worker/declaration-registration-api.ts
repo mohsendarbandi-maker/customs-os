@@ -103,7 +103,7 @@ const readShipmentCustoms = (db: DeclarationRegistrationD1Database, shipmentId: 
 const readDeclaration = (db: DeclarationRegistrationD1Database, shipmentId: string, organizationId: string) =>
   db.prepare(
     'SELECT id,shipment_id,kottaj_number,declaration_date,customs_path,payment_reference,' +
-    'total_duties_irr,declaration_file_name,customs_office_id,customs_regime,created_at ' +
+    'total_duties_irr,declaration_file_name,declaration_file_manager_file_id,customs_office_id,customs_regime,created_at ' +
     'FROM customs_declarations WHERE shipment_id=? AND organization_id=? ' +
     'ORDER BY created_at DESC,id DESC LIMIT 1',
   ).bind(shipmentId, organizationId).first<Row>();
@@ -247,6 +247,66 @@ const saveDeclaration = async (
   });
 };
 
+const attachDeclarationFile = async (
+  db: DeclarationRegistrationD1Database,
+  shipmentId: string,
+  profile: DeclarationRegistrationProfile,
+  body: JsonObject,
+) => {
+  const fileId = clean(body.fileManagerFileId, 128);
+  if (!fileId) return fail('FILE_MANAGER_FILE_REQUIRED', 422);
+  const shipment = await readShipment(db, shipmentId, profile.organization_id);
+  if (!shipment) return fail('SHIPMENT_NOT_FOUND', 404);
+  const declaration = await readDeclaration(db, shipmentId, profile.organization_id);
+  if (!declaration?.id) return fail('DECLARATION_NOT_FOUND', 404);
+
+  const file = await db.prepare(
+    'SELECT id,folder_id,shipment_id,client_id,file_asset_id,original_name,mime_type,is_archived ' +
+    'FROM file_manager_files WHERE id=? AND organization_id=? LIMIT 1',
+  ).bind(fileId, profile.organization_id).first<Row>();
+  if (!file || Number(file.is_archived || 0) !== 0 || !file.file_asset_id) {
+    return fail('DECLARATION_FILE_NOT_AVAILABLE', 404);
+  }
+  const originalName = String(file.original_name || '').trim();
+  const mimeType = String(file.mime_type || '').toLowerCase();
+  const supported = mimeType === 'application/pdf' || mimeType === 'image/jpeg' || mimeType === 'image/png' ||
+    /\.(pdf|jpe?g|png)$/i.test(originalName);
+  if (!originalName || !supported) return fail('UNSUPPORTED_DECLARATION_FILE', 422);
+
+  const fileShipmentId = typeof file.shipment_id === 'string' ? file.shipment_id : null;
+  if (fileShipmentId !== shipmentId) {
+    if (fileShipmentId !== null) return fail('DECLARATION_FILE_SCOPE_MISMATCH', 409);
+    let shipmentClientId = typeof shipment.client_id === 'string' ? shipment.client_id : null;
+    if (!shipmentClientId && shipment.case_id) {
+      const caseRow = await db.prepare(
+        'SELECT client_id FROM cases WHERE id=? AND organization_id=? LIMIT 1',
+      ).bind(shipment.case_id, profile.organization_id).first<Row>();
+      shipmentClientId = typeof caseRow?.client_id === 'string' ? caseRow.client_id : null;
+    }
+    if (!shipmentClientId || file.client_id !== shipmentClientId) {
+      return fail('DECLARATION_FILE_SCOPE_MISMATCH', 409);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const storagePath = 'telegram://' + String(file.file_asset_id);
+  try {
+    const updated = await db.prepare(
+      'UPDATE customs_declarations SET declaration_file_manager_file_id=?,declaration_file_name=?,' +
+      'declaration_file_path=?,declaration_file_uploaded_at=?,updated_at=? ' +
+      'WHERE id=? AND shipment_id=? AND organization_id=?',
+    ).bind(
+      fileId, originalName, storagePath, now, now, declaration.id, shipmentId, profile.organization_id,
+    ).run();
+    if (Number(updated.meta?.changes || 0) !== 1) return fail('DECLARATION_FILE_LINK_CONFLICT', 409);
+    const saved = await readDeclaration(db, shipmentId, profile.organization_id);
+    if (!saved) return fail('DECLARATION_FILE_LINK_NOT_CONFIRMED', 503);
+    return json({ ok: true, declaration: saved });
+  } catch {
+    return fail('DECLARATION_FILE_LINK_FAILED', 503);
+  }
+};
+
 export const handleDeclarationRegistrationApi = async (
   request: Request,
   db: DeclarationRegistrationD1Database,
@@ -255,6 +315,19 @@ export const handleDeclarationRegistrationApi = async (
 ): Promise<Response> => {
   if (!profile.is_active || !profile.id || !profile.organization_id || !READ_ROLES.has(profile.role)) {
     return fail('FORBIDDEN', 403);
+  }
+  const fileSuffix = '/file';
+  if (url.pathname.startsWith(PREFIX + '/') && url.pathname.endsWith(fileSuffix)) {
+    const rawId = url.pathname.slice(PREFIX.length + 1, -fileSuffix.length);
+    let shipmentId = '';
+    try { shipmentId = decodeURIComponent(rawId); } catch { return fail('INVALID_SHIPMENT_ID', 400); }
+    if (!shipmentId || shipmentId.length > 128 || shipmentId.includes('/')) return fail('INVALID_SHIPMENT_ID', 400);
+    if (request.method !== 'POST') return fail('METHOD_NOT_ALLOWED', 405, { allowed: ['POST'] });
+    if (!sameOrigin(request, url)) return fail('ORIGIN_FORBIDDEN', 403);
+    if (!WRITE_ROLES.has(profile.role)) return fail('FORBIDDEN', 403);
+    const body = await readBody(request);
+    if (body instanceof Response) return body;
+    return attachDeclarationFile(db, shipmentId, profile, body);
   }
   const shipmentId = parseRoute(url.pathname);
   if (shipmentId instanceof Response) return shipmentId;

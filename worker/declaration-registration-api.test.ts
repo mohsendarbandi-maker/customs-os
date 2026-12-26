@@ -42,6 +42,7 @@ class FakeStatement implements DeclarationRegistrationD1Statement {
 class FakeD1 implements DeclarationRegistrationD1Database {
   declaration: Row | null = null;
   workflow: Row | null = null;
+  fileRow: Row | null = null;
   queries: string[] = [];
   prepare(sql: string) { return new FakeStatement(this, sql); }
   async batch(statements: DeclarationRegistrationD1Statement[]) {
@@ -58,6 +59,9 @@ class FakeD1 implements DeclarationRegistrationD1Database {
       return values[0] === shipment.id && values[1] === owner.organization_id ? customs as T : null;
     }
     if (sql.includes('FROM customs_offices WHERE id=?')) return office as T;
+    if (sql.includes('FROM file_manager_files WHERE id=? AND organization_id=?')) {
+      return this.fileRow && this.fileRow.id === values[0] && this.fileRow.organization_id === values[1] ? this.fileRow as T : null;
+    }
     if (sql.includes('FROM customs_declarations d LEFT JOIN shipment_customs_data')) {
       if (!this.declaration || this.declaration.id !== values[0] || this.declaration.organization_id !== values[1]) return null;
       return {
@@ -85,6 +89,18 @@ class FakeD1 implements DeclarationRegistrationD1Database {
   all<T>(_sql: string, _values: unknown[]): { results: T[] } { return { results: [] }; }
   run(sql: string, values: unknown[]): { meta?: { changes?: number } } {
     this.queries.push(sql);
+    if (sql.startsWith('UPDATE customs_declarations SET declaration_file_manager_file_id=')) {
+      const [fileId, fileName, filePath, uploadedAt, updatedAt, declarationId, shipmentId, organizationId] = values;
+      if (!this.declaration || this.declaration.id !== declarationId ||
+          this.declaration.shipment_id !== shipmentId || this.declaration.organization_id !== organizationId) {
+        return { meta: { changes: 0 } };
+      }
+      Object.assign(this.declaration, {
+        declaration_file_manager_file_id: fileId, declaration_file_name: fileName,
+        declaration_file_path: filePath, declaration_file_uploaded_at: uploadedAt, updated_at: updatedAt,
+      });
+      return { meta: { changes: 1 } };
+    }
     if (sql.startsWith('INSERT INTO customs_declarations')) {
       const [id, organizationId, shipmentId, officeId, regime, kottaj, date, path, payment, amount, workflowStage, createdAt, updatedAt] = values;
       this.declaration = {
@@ -181,6 +197,55 @@ describe('Cloudflare D1 declaration registration API', () => {
     expect(response.status).toBe(409);
     expect(body.error).toBe('KOTTAJ_ALREADY_EXISTS');
     expect(db.declaration?.shipment_id).toBe('another-shipment');
+  });
+
+  it('attaches a same-shipment Telegram file to the declaration without copying its binary', async () => {
+    const db = new FakeD1();
+    db.declaration = {
+      id: 'decl-1', organization_id: owner.organization_id, shipment_id: shipment.id,
+      kottaj_number: '38788551', declaration_file_name: null,
+    };
+    db.fileRow = {
+      id: 'file-1', organization_id: owner.organization_id, shipment_id: shipment.id,
+      client_id: 'client-1', file_asset_id: 'asset-1', original_name: 'اظهارنامه.pdf',
+      mime_type: 'application/pdf', is_archived: 0,
+    };
+    const url = new URL('https://staging.example/api/declaration-registration/shipment-1/file');
+    const response = await handleDeclarationRegistrationApi(request('POST', url.pathname, {
+      fileManagerFileId: 'file-1',
+    }), db, url, owner);
+    const body = await parse(response);
+    expect(response.status).toBe(200);
+    expect(body.declaration).toMatchObject({
+      declaration_file_manager_file_id: 'file-1',
+      declaration_file_name: 'اظهارنامه.pdf',
+    });
+    expect(db.declaration?.declaration_file_path).toBe('telegram://asset-1');
+  });
+
+  it('rejects a declaration file from a different shipment or an archived file', async () => {
+    const db = new FakeD1();
+    db.declaration = {
+      id: 'decl-1', organization_id: owner.organization_id, shipment_id: shipment.id,
+      kottaj_number: '38788551',
+    };
+    db.fileRow = {
+      id: 'file-sibling', organization_id: owner.organization_id, shipment_id: 'shipment-sibling',
+      client_id: 'client-1', file_asset_id: 'asset-sibling', original_name: 'اظهارنامه.pdf',
+      mime_type: 'application/pdf', is_archived: 0,
+    };
+    const url = new URL('https://staging.example/api/declaration-registration/shipment-1/file');
+    const sibling = await handleDeclarationRegistrationApi(request('POST', url.pathname, {
+      fileManagerFileId: 'file-sibling',
+    }), db, url, owner);
+    expect(sibling.status).toBe(409);
+    expect(db.declaration?.declaration_file_manager_file_id).toBeUndefined();
+
+    db.fileRow = { ...db.fileRow, id: 'file-archived', shipment_id: shipment.id, is_archived: 1 };
+    const archived = await handleDeclarationRegistrationApi(request('POST', url.pathname, {
+      fileManagerFileId: 'file-archived',
+    }), db, url, owner);
+    expect(archived.status).toBe(404);
   });
 
   it('requires the customs office and procedure selected in Stage 2', async () => {
