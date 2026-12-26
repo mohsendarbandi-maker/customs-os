@@ -6,6 +6,7 @@ import {
   estimateJpegBytesFromSamples,
   normalizeRecognitionText,
   recognizeDocumentPage,
+  matchRecognitionSamplePage,
   scoreRecognitionSample,
 } from './pdfRecognition';
 
@@ -45,6 +46,23 @@ describe('PDF document recognition features', () => {
     const sample = { id: 'sample-1', document_type: 'مانیفست الکترونیک', sample_name: 'نمونه', source_filename: 'sample.pdf', page_count: 1, features: { pages: [expected] } };
     expect(scoreRecognitionSample(actual, sample)).toBeGreaterThan(0.6);
     expect(recognizeDocumentPage(actual, [sample])?.documentType).toBe('مانیفست الکترونیک');
+  });
+
+  it('returns the matched template page so mapped rectangles can be applied to a live page', () => {
+    const expected = buildDocumentPageFeatures([
+      { str: 'قبض انبار گمرکی شماره', transform: [1, 0, 0, 1, 100, 700] },
+      { str: 'تاریخ صدور سند', transform: [1, 0, 0, 1, 240, 280] },
+    ], 600, 800);
+    const candidate = buildDocumentPageFeatures([
+      { str: 'قبض انبار گمرکی شماره', transform: [1, 0, 0, 1, 100, 700] },
+      { str: 'تاریخ صدور سند', transform: [1, 0, 0, 1, 240, 280] },
+    ], 600, 800);
+    const sample = { id: 'receipt-sample', document_type: 'warehouse_receipt', sample_name: 'نمونه', source_filename: 'sample.pdf', page_count: 2, features: { pages: [expected, expected] }, field_mappings: [] };
+    const match = matchRecognitionSamplePage(candidate, [sample]);
+    expect(match?.sample.id).toBe('receipt-sample');
+    expect(match?.samplePageNumber).toBe(1);
+    expect(match?.confidence).toBeGreaterThan(0.9);
+    expect(matchRecognitionSamplePage(candidate, [sample], 1.01)).toBeNull();
   });
 
   it('provides a conservative three-point preflight size estimate', () => {
