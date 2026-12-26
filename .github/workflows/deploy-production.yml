@@ -23,9 +23,6 @@ jobs:
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 25
-    env:
-      VITE_SUPABASE_URL: https://bjngfgiecvihofemptub.supabase.co
-      VITE_SUPABASE_ANON_KEY: sb_publishable_pIh0yF6SQcQ-IAa_FkbjWA_qTSm83Sr
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -304,12 +301,15 @@ jobs:
             exit 1
           fi
           echo "No direct browser weather or map tile provider requests found."
-      - name: Verify production Supabase client uses the same-origin proxy
+      - name: Verify no Supabase origin or credential is bundled
         shell: bash
         run: |
           set -euo pipefail
-          grep -R -F -q "$VITE_SUPABASE_ANON_KEY" dist/assets
-          grep -R -F -q "location.origin" dist/assets
+          if grep -R -n -E 'bjngfgiecvihofemptub\\.supabase\\.co|sb_publishable_' dist/assets; then
+            echo "Production assets must not contain Supabase origins or credentials."
+            exit 1
+          fi
+          echo "No Supabase origin or publishable credential found in built assets."
       - name: Force a fresh Cloudflare asset manifest
         shell: bash
         run: |
@@ -467,21 +467,13 @@ jobs:
             done
             test "$asset_success" = 1
 
-            echo "Checking the still-required Supabase Auth proxy and protected REST boundary"
-            auth_health_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/auth-health.json -w '%{http_code}' "$base/auth/v1/health")"
-            test "$auth_health_status" = "200"
-            node -e '
-              const fs = require("node:fs");
-              const body = JSON.parse(fs.readFileSync("/tmp/auth-health.json", "utf8"));
-              if (body.name !== "GoTrue" || typeof body.version !== "string") {
-                console.error("Same-origin Auth proxy did not return the expected GoTrue health payload.");
-                process.exit(1);
-              }
-              console.log("Same-origin Supabase Auth proxy is reachable.");
-            '
-            rest_unauth_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/rest-unauth.json -w '%{http_code}' "$base/rest/v1/")"
-            test "$rest_unauth_status" = "401"
-            echo "Protected legacy REST access remains denied without a user token; migration is still module-by-module."
+            echo "Checking legacy Supabase-compatible endpoints are permanently disabled"
+            for legacy_path in "/auth/v1/health" "/rest/v1/" "/storage/v1/" "/realtime/v1/" "/graphql/v1"; do
+              legacy_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/legacy-disabled.json -w '%{http_code}' "$base$legacy_path")"
+              test "$legacy_status" = "410"
+              grep -Fq 'SERVICE_MOVED' /tmp/legacy-disabled.json
+            done
+            echo "All legacy database and auth endpoints return 410 without an upstream request."
 
             echo "Checking self-hosted Persian/English OCR engine and language assets"
             for asset in \
@@ -760,11 +752,11 @@ jobs:
               done
             fi
 
-            echo "Checking Cloudflare-to-Supabase WebRTC endpoint remains protected"
+            echo "Checking the D1-only WebRTC endpoint rejects unauthenticated requests"
             ice_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/ice.json -w '%{http_code}' "$base/api/webrtc/ice")"
             test "$ice_status" = "401"
 
-            echo "Checking Cloudflare-to-Supabase messenger webhook routing"
+            echo "Checking the native Cloudflare messenger webhook route"
             gateway_status="$(curl --silent --show-error --location --max-time 20 -X POST -H 'content-type: application/json' --data '{}' -o /tmp/messenger-gateway.json -w '%{http_code}' "$base/webhooks/messenger/telegram/00000000-0000-4000-8000-000000000000")"
             test "$gateway_status" = "404"
 
