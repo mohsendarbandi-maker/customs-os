@@ -1,5 +1,6 @@
 export type CustomsReviewDocument = {
   id: string;
+  source?: string | null;
   document_type?: string | null;
   document_name?: string | null;
   original_file_name?: string | null;
