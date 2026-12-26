@@ -89,23 +89,10 @@ const parseStartVoiceCallResponse = (value: unknown): StartVoiceCallResponse | n
 };
 
 const getIceServers = async (): Promise<RTCConfiguration> => {
-  // D1-authenticated users rely on the HttpOnly same-origin session cookie.
-  // Keep the bearer/apikey headers only as a compatibility path for older
-  // Supabase-authenticated sessions while voice signaling is still being ported.
-  const headers: Record<string, string> = {};
-  try {
-    const session = (await supabase.auth.getSession()).data.session;
-    if (session?.access_token) headers.Authorization = 'Bearer ' + session.access_token;
-  } catch {
-    // A valid D1 cookie is sufficient; a missing legacy Supabase session is not an error.
-  }
-  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  if (anonKey) headers.apikey = anonKey;
-
+  // D1-authenticated users rely exclusively on the HttpOnly same-origin session cookie.
   const response = await fetch('/api/webrtc/ice', {
     method: 'GET',
     credentials: 'same-origin',
-    headers,
     cache: 'no-store',
   });
 
