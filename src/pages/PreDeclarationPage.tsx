@@ -222,7 +222,7 @@ const extractAll=async()=>{
         if(!templateOcrWarnings.some(item=>item.startsWith(d.document_name+':')))templateOcrWarnings.push(d.document_name+': '+detail);
        }
       }
-      const matchedTemplate=recognitionSamples.length?matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.35):null;
+      const matchedTemplate=recognitionSamples.length?matchRecognitionSamplePage(pageFeatures,recognitionSamples,0.45):null;
       if(matchedTemplate){
        templateMatchedPages++;
        const validKeys=new Set(fields.map(([key])=>key));
