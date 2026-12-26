@@ -424,7 +424,9 @@ const extractAll=async()=>{
  setStatus(results.length+' سند از '+processDocs.length+' سند '+(aiUnavailableMessages.length?'با متن/OCR محلی':'با Cloudflare AI')+' تحلیل شد و نتایج استخراج در D1 ثبت شد. '+(Object.values(incoming).filter(usable).length)+' فیلد به‌عنوان پیش‌نویس به فرم اضافه شد.'+(conflicts.length?' · '+conflicts.length+' فیلد بین اسناد اختلاف داشتند؛ مقدار حدسی انتخاب نشد.':'')+(docs.length>processDocs.length?' · '+(docs.length-processDocs.length)+' سند نسخه آرشیوی قابل دریافت ندارد.':'')+(failures.length?' · '+failures.length+' سند ناموفق: '+failures.slice(0,2).join('؛ '):'')+(aiSummary?' · '+aiSummary:'')+(recognitionSamples.length?' · تطبیق نمونه آزمایشگاه: '+templateMatchedPages.toLocaleString('fa-IR')+' صفحه و '+templateMappedFields.toLocaleString('fa-IR')+' ناحیه فیلد.':'')+(templateOcrWarnings.length?' · خطای OCR نمونه: '+templateOcrWarnings.slice(0,2).join('؛ '):'')+(localSourceFieldCount?' · فیلدهای استخراج‌شده از متن/OCR محلی: '+localSourceFieldCount.toLocaleString('fa-IR'):'')+(localOcrPageCount?' · صفحات OCRشده: '+localOcrPageCount.toLocaleString('fa-IR'):'')+(aiUnavailableMessages.length?' · خطای AI؛ نتایج محلی حفظ شد: '+aiUnavailableMessages.slice(0,2).join('؛ '):''));
  setBusy(false);
 };
-const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence,anchor:HTMLButtonElement)=>{
+const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
+ const activeElement=window.document.activeElement;
+ const anchorRect=activeElement instanceof HTMLElement?activeElement.getBoundingClientRect():null;
  if(!evidence.document_id||!evidence.page_number||!evidence.bounding_box_json)return;
  const sourceDocument=docs.find(item=>item.id===evidence.document_id&&item.source===evidence.document_source);
  if(!sourceDocument?.file_asset_id){setStatus('نسخه قابل دریافت سند در آرشیو پیدا نشد؛ منبع فقط به‌صورت اطلاعات متنی ثبت شده است.');return;}
@@ -461,7 +463,7 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence,anchor:HTM
   cropContext.strokeStyle='#e11d48';cropContext.lineWidth=4;
   cropContext.strokeRect(boxLeft-cropLeft,boxTop-cropTop,width,height);
   const fieldLabel=fields.find(([key])=>key===evidence.field_key)?.[1]||evidence.field_key;
-  const rect=anchor.getBoundingClientRect();const mobile=window.innerWidth<640;const panelWidth=mobile?window.innerWidth-24:420;const panelHeight=mobile?Math.min(460,window.innerHeight-24):460;const left=mobile?12:Math.max(12,Math.min(rect.right+12,window.innerWidth-panelWidth-12));const top=mobile?Math.max(12,window.innerHeight-panelHeight-12):Math.max(12,Math.min(rect.top,window.innerHeight-panelHeight-12));setEvidenceZoom(1);setEvidenceSourcePreview({image:crop.toDataURL('image/png'),quote:evidence.quoted_text,documentName:sourceDocument.document_name,pageNumber:evidence.page_number,fieldLabel,top,left});
+  const rect=anchorRect||{top:Math.max(12,(window.innerHeight-panelHeight)/2),right:12};const mobile=window.innerWidth<640;const panelWidth=mobile?window.innerWidth-24:420;const panelHeight=mobile?Math.min(460,window.innerHeight-24):460;const left=mobile?12:Math.max(12,Math.min(rect.right+12,window.innerWidth-panelWidth-12));const top=mobile?Math.max(12,window.innerHeight-panelHeight-12):Math.max(12,Math.min(rect.top,window.innerHeight-panelHeight-12));setEvidenceZoom(1);setEvidenceSourcePreview({image:crop.toDataURL('image/png'),quote:evidence.quoted_text,documentName:sourceDocument.document_name,pageNumber:evidence.page_number,fieldLabel,top,left});
   canvas.width=0;canvas.height=0;crop.width=0;crop.height=0;page.cleanup();
   setStatus('');
  }catch(error){
@@ -492,7 +494,7 @@ const reviewFieldEvidence=async(evidence:DeclarationFieldEvidence,action:'confir
 const renderFieldSourceIcon=(fieldKey:string,fieldLabel:string)=>{
  const source=fieldEvidence.find(item=>item.field_key===fieldKey&&item.document_id&&item.page_number&&item.bounding_box_json&&item.verification_status!=='no_source');
  const canOpen=!!source?.document_id&&docs.some(document=>document.id===source.document_id&&document.source===source.document_source&&!!document.file_asset_id);
- return <button type="button" aria-label={'پیش‌نمایش منبع '+fieldLabel} title={canOpen?'مشاهده قسمت ثبت‌شده در سند':'برای این فیلد هنوز منبع قابل پیش‌نمایش ثبت نشده است'} disabled={!canOpen||!!evidenceReviewBusy} onClick={event=>source&&void openFieldEvidenceSource(source,event.currentTarget)} className={'mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border app-border '+(canOpen?'text-blue-600 hover:bg-blue-500/10':'app-muted opacity-40')}><FileSearch size={15}/></button>;
+ return <button type="button" aria-label={'پیش‌نمایش منبع '+fieldLabel} title={canOpen?'مشاهده قسمت ثبت‌شده در سند':'برای این فیلد هنوز منبع قابل پیش‌نمایش ثبت نشده است'} disabled={!canOpen||!!evidenceReviewBusy} onClick={()=>source&&void openFieldEvidenceSource(source)} className={'mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border app-border '+(canOpen?'text-blue-600 hover:bg-blue-500/10':'app-muted opacity-40')}><FileSearch size={15}/></button>;
 };
 
 const openStepDocumentPreview=React.useCallback(async(doc:Doc,pageNumber=1)=>{
