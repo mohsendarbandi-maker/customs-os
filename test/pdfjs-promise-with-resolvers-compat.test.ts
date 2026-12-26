@@ -21,9 +21,15 @@ describe('PDF.js compatibility bootstrap', () => {
     expect(polyfill).toContain('reject: rejectPromise');
   });
 
-  it('uses the self-hosted same-origin PDF.js worker in Stage 2', () => {
+  it('loads the Promise compatibility layer inside both PDF.js page and worker runtimes', () => {
     const page = fs.readFileSync(path.join(root, 'src/pages/PreDeclarationPage.tsx'), 'utf8');
-    expect(page).toContain("GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.min.mjs'");
+    const pdfStudio = fs.readFileSync(path.join(root, 'src/pages/PdfStudioPage.tsx'), 'utf8');
+    const worker = fs.readFileSync(path.join(root, 'public/pdfjs/pdf.worker.compat.mjs'), 'utf8');
+
+    expect(page).toContain("GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.compat.mjs'");
+    expect(pdfStudio).toContain("GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.compat.mjs';");
     expect(page).not.toContain("pdf.worker.min.mjs?url");
+    expect(worker.indexOf("import '../compat/promise-with-resolvers.js'")).toBeGreaterThan(-1);
+    expect(worker.indexOf("import './pdf.worker.min.mjs'")).toBeGreaterThan(worker.indexOf("import '../compat/promise-with-resolvers.js'"));
   });
 });
