@@ -167,6 +167,25 @@ export function scoreRecognitionSample(candidate: DocumentPageFeatures, sample: 
   return Math.max(0, Math.min(1, best * 0.75 + second * 0.25));
 }
 
+/** Returns the closest sample page so its field rectangles can be applied to a live page. */
+export function matchRecognitionSamplePage(
+  candidate: DocumentPageFeatures,
+  samples: RecognitionSample[],
+  minimumConfidence = 0.2,
+): { sample: RecognitionSample; samplePageNumber: number; confidence: number } | null {
+  const ranked = samples.flatMap(sample =>
+    (sample.features?.pages || []).map((page, index) => ({
+      sample,
+      samplePageNumber: index + 1,
+      confidence: pageSimilarity(candidate, page),
+    })),
+  ).sort((a, b) => b.confidence - a.confidence);
+  const winner = ranked[0];
+  return winner && winner.confidence >= minimumConfidence
+    ? { sample: winner.sample, samplePageNumber: winner.samplePageNumber, confidence: winner.confidence }
+    : null;
+}
+
 export function recognizeDocumentPage(
   candidate: DocumentPageFeatures,
   samples: RecognitionSample[],
