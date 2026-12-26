@@ -180,12 +180,28 @@ const parseReviewValues=(value:unknown)=>{
  }
  return result;
 };
+const loadPreDeclarationComparisonValues=async(db:PreDeclarationD1Database,profile:PreDeclarationProfile,shipmentId:string)=>{
+ const [saved,shipment]=await Promise.all([
+  db.prepare('SELECT * FROM shipment_customs_data WHERE organization_id=? AND shipment_id=? LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>(),
+  db.prepare('SELECT s.registration_order_id,c.registration_order_no AS case_registration_order_no FROM shipments s LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id WHERE s.id=? AND s.organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<Record<string,unknown>>(),
+ ]);
+ const result:Record<string,unknown>={...(saved||{})};
+ if(!shipment)return saved;
+ const order=await selectOrder(db,profile.organization_id,shipment,null);
+ const fallback=(column:string,value:unknown)=>{if(!String(result[column]??'').trim()&&value!=null)result[column]=value};
+ fallback('registration_order_no',order?.order_number);
+ fallback('bank_name',order?.bank_name);
+ fallback('bank_branch',order?.bank_branch);
+ fallback('bank_branch_code',order?.bank_branch_code);
+ fallback('lc_number',order?.payment_instrument_code);
+ return result;
+};
 const handleCustomsPreDeclarationReview=async(db:PreDeclarationD1Database,request:Request,profile:PreDeclarationProfile,shipmentId:string)=>{
  const path=BASE+'/'+shipmentId+'/customs-pre-declaration-review';
  if(request.method==='GET'){
   const row=await db.prepare('SELECT id,file_asset_id,document_name,extracted_values_json,status,created_by,approved_by,approved_at,created_at,updated_at FROM customs_pre_declaration_reviews WHERE organization_id=? AND shipment_id=? ORDER BY created_at DESC LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>();
   if(!row)return json({ok:true,review:null});
-  const saved=await db.prepare('SELECT * FROM shipment_customs_data WHERE organization_id=? AND shipment_id=? LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>();
+  const saved=await loadPreDeclarationComparisonValues(db,profile,shipmentId);
   let extracted:Record<string,string>={};try{extracted=JSON.parse(String(row.extracted_values_json||'{}'))}catch{}
   return json({ok:true,review:{...row,extractedValues:extracted,comparison:buildPreDeclarationReviewComparison(saved,extracted)}});
  }
@@ -199,7 +215,7 @@ const handleCustomsPreDeclarationReview=async(db:PreDeclarationD1Database,reques
   const [shipment,file,saved]=await Promise.all([
    db.prepare('SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1').bind(shipmentId,profile.organization_id).first<{id:string}>(),
    db.prepare("SELECT file_asset_id,original_name FROM file_manager_files WHERE file_asset_id=? AND shipment_id=? AND organization_id=? AND document_type='CUSTOMS_DECLARATION_PRINT' AND COALESCE(is_archived,0)=0 LIMIT 1").bind(asset,shipmentId,profile.organization_id).first<Record<string,unknown>>(),
-   db.prepare('SELECT * FROM shipment_customs_data WHERE organization_id=? AND shipment_id=? LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>(),
+   loadPreDeclarationComparisonValues(db,profile,shipmentId),
   ]);
   if(!shipment)return fail('SHIPMENT_NOT_FOUND',404);
   if(!file)return fail('PRE_DECLARATION_FILE_NOT_FOUND',404);
@@ -217,7 +233,7 @@ const handleCustomsPreDeclarationReview=async(db:PreDeclarationD1Database,reques
   const reviewId=normalize(body.reviewId,128);if(!reviewId)return fail('INVALID_PRE_DECLARATION_REVIEW_ID',422);
   const [row,saved]=await Promise.all([
    db.prepare('SELECT id,file_asset_id,document_name,extracted_values_json,status FROM customs_pre_declaration_reviews WHERE id=? AND organization_id=? AND shipment_id=? LIMIT 1').bind(reviewId,profile.organization_id,shipmentId).first<Record<string,unknown>>(),
-   db.prepare('SELECT * FROM shipment_customs_data WHERE organization_id=? AND shipment_id=? LIMIT 1').bind(profile.organization_id,shipmentId).first<Record<string,unknown>>(),
+   loadPreDeclarationComparisonValues(db,profile,shipmentId),
   ]);
   if(!row)return fail('PRE_DECLARATION_REVIEW_NOT_FOUND',404);
   if(row.status!=='pending')return fail('PRE_DECLARATION_REVIEW_NOT_PENDING',409);
