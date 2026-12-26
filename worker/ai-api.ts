@@ -1,12 +1,12 @@
-export type AiProvider = 'cloudflare' | 'grok' | 'openai' | 'gemini';
+export type AiProvider = 'cloudflare' | 'groq' | 'openai' | 'gemini';
 export interface AiApiEnvironment {
   AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   AI_DEFAULT_PROVIDER?: string;
   AI_DEFAULT_MODEL?: string;
-  AI_GROK_MODEL?: string;
+  AI_GROQ_MODEL?: string;
   AI_OPENAI_MODEL?: string;
   AI_GEMINI_MODEL?: string;
-  XAI_API_KEY?: string;
+  GROQ_API_KEY?: string;
   OPENAI_API_KEY?: string;
   GEMINI_API_KEY?: string;
 }
@@ -142,14 +142,16 @@ async function callOpenAi(env: AiApiEnvironment, model: string, prompt: string, 
   });
   return extractText(result);
 }
-async function callGrok(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string, images: DocumentImage[]): Promise<string> {
-  if (!env.XAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
+async function callGroq(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string, images: DocumentImage[], extraction: boolean): Promise<string> {
+  if (!env.GROQ_API_KEY) throw new Error('AI_NOT_CONFIGURED');
   if (data && mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
+  if (images.length > 3) throw new Error('AI_TOO_MANY_IMAGES_FOR_GROQ');
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
   if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
   for (const image of images) content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
-  const result = await providerFetch('https://api.x.ai/v1/chat/completions', env.XAI_API_KEY, {
-    model, messages: [{ role: 'user', content }], temperature: 0, max_tokens: 4096,
+  const result = await providerFetch('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, {
+    model, messages: [{ role: 'user', content }], temperature: 0, max_completion_tokens: 4096,
+    ...(extraction ? { response_format: { type: 'json_object' } } : {}),
   });
   return extractText(result);
 }
@@ -171,17 +173,17 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
   if (Array.isArray(input.document_images) && input.document_images.length > MAX_DOCUMENT_IMAGES) return json({ error: 'TOO_MANY_DOCUMENT_PAGES' }, 413);
   if (Array.isArray(input.document_images) && images.length !== input.document_images.length) return json({ error: 'INVALID_DOCUMENT_IMAGES' }, 415);
   const provider = (typeof input.provider === 'string' ? input.provider : env.AI_DEFAULT_PROVIDER || 'cloudflare') as AiProvider;
-  if (!['cloudflare', 'grok', 'openai', 'gemini'].includes(provider)) return json({ error: 'AI_PROVIDER_INVALID' }, 400);
+  if (!['cloudflare', 'groq', 'openai', 'gemini'].includes(provider)) return json({ error: 'AI_PROVIDER_INVALID' }, 400);
   const schema = parseSchema(input);
   const prompt = promptFor(input, schema, extraction);
   const model = provider === 'cloudflare' ? (env.AI_DEFAULT_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct')
-    : provider === 'grok' ? (env.AI_GROK_MODEL || 'grok-4.7')
+    : provider === 'groq' ? (env.AI_GROQ_MODEL || 'qwen/qwen3.8-27b')
     : provider === 'openai' ? (env.AI_OPENAI_MODEL || 'gpt-4.1-mini')
     : (env.AI_GEMINI_MODEL || 'gemini-2.5-flash');
   try {
     let output = '';
     if (provider === 'cloudflare') output = await callCloudflare(env, model, prompt, mime, data, images);
-    else if (provider === 'grok') output = await callGrok(env, model, prompt, mime, data, images);
+    else if (provider === 'groq') output = await callGroq(env, model, prompt, mime, data, images, extraction);
     else if (provider === 'openai') output = await callOpenAi(env, model, prompt, mime, data, typeof input.document_file_name === 'string' ? input.document_file_name.slice(0, 160) : 'document.pdf', images);
     else output = await callGemini(env, model, prompt, mime, data, images);
     if (!output) return json({ error: 'AI_EMPTY_RESPONSE' }, 502);
@@ -196,8 +198,9 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
     const status = code === 'AI_NOT_CONFIGURED' ? 503 : code === 'AI_RATE_LIMITED' ? 429 : code === 'AI_TIMEOUT' ? 504 : code === 'AI_DOCUMENT_UNSUPPORTED' ? 415 : 502;
     return json({ error: code, message: code === 'AI_DOCUMENT_UNSUPPORTED'
       ? 'این ارائه‌دهنده PDF را مستقیم نمی‌پذیرد؛ فایل را به تصویر تبدیل کنید یا از OpenAI/Gemini استفاده کنید.'
-      : code === 'AI_NOT_CONFIGURED' ? 'ارائه‌دهنده انتخاب‌شده در Cloudflare پیکربندی نشده است.'
+      : code === 'AI_NOT_CONFIGURED' ? 'کلید مخفی ارائه‌دهنده انتخاب‌شده در Worker تنظیم نشده است.'
       : code === 'AI_RATE_LIMITED' ? 'سهمیه درخواست هوش مصنوعی موقتاً تمام شده است.'
+      : code === 'AI_TOO_MANY_IMAGES_FOR_GROQ' ? 'برای Groq در هر درخواست حداکثر سه تصویر مجاز است.'
       : 'پردازش درخواست هوش مصنوعی ناموفق بود.' }, status);
   }
 }

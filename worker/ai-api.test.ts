@@ -127,7 +127,43 @@ describe('Cloudflare shipment document extraction', () => {
     expect(await response.json()).toMatchObject({ error: 'TOO_MANY_DOCUMENT_PAGES' });
   });
 
-  it.each(['grok', 'openai', 'gemini'])('requires a server-side credential for %s', async provider => {
+  it('uses the Groq vision endpoint and GROQ_API_KEY Secret for JSON extraction', async () => {
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer groq-test-secret');
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(body.model).toBe('qwen/qwen3.8-27b');
+      expect(body.response_format).toEqual({ type: 'json_object' });
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({ answer: 'بارنامه خوانده شد.', data: { billOfLading: 'BL-2026' } }) } }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const response = await handleAiApi(new Request('https://customs.test/api/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          extraction: true,
+          shipmentExtraction: true,
+          provider: 'groq',
+          document_images: [{ data: 'cGFnZQ==', mime_type: 'image/jpeg', page_number: 4 }],
+          formSchema: [{ key: 'billOfLading', label: 'شماره بارنامه' }],
+        }),
+      }), { GROQ_API_KEY: 'groq-test-secret' });
+      expect(response.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://api.groq.com/openai/v1/chat/completions');
+      expect(await response.json()).toMatchObject({
+        provider: 'groq',
+        status: 'completed',
+        data: { billOfLading: 'BL-2026' },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['groq', 'openai', 'gemini'])('requires a server-side credential for %s', async provider => {
     const response = await handleAiApi(new Request('https://customs.test/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
