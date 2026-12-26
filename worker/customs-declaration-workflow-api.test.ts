@@ -185,6 +185,21 @@ describe('Cloudflare D1 customs declaration workflow API', () => {
     expect(customsWorkflowDefaults(declaration).expertise.plant_quarantine_status).toBe('pending');
   });
 
+  it('stores the evaluator number on creation and updates it without losing other evaluation data', async () => {
+    const db = new FakeD1();
+    const url = new URL('https://staging.example/api/customs-declaration-workflows/decl-1');
+    const first = await handleCustomsDeclarationWorkflowApi(request('POST', url.pathname, { evaluatorNumber: '3' }), db, url, owner);
+    const created = await parse(first);
+    expect(first.status).toBe(201);
+    expect(created.workflow.evaluation_state).toMatchObject({ status: 'required', evaluator_number: '3' });
+
+    const second = await handleCustomsDeclarationWorkflowApi(request('POST', url.pathname, { evaluatorNumber: '4' }), db, url, owner);
+    const updated = await parse(second);
+    expect(second.status).toBe(200);
+    expect(updated.workflow.evaluation_state).toMatchObject({ status: 'required', evaluator_number: '4', expert_requested: false });
+    expect(db.events.filter(event => event.event_type === 'saved')).toHaveLength(1);
+  });
+
   it('creates and patches procedure_state for non-definitive customs regimes', async () => {
     const db = new FakeD1();
     db.declaration = { ...declaration, customs_regime: 'export_definitive' };
