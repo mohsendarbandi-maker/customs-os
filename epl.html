@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="گزارش گمرکی">
+<title>گزارش گمرکی</title>
+<style>
+*{box-sizing:border-box;font-family:-apple-system,Tahoma,sans-serif}
+body{margin:0;background:#0f172a;color:#fff;padding:14px;padding-bottom:90px}
+h1{font-size:21px;text-align:center}h3{margin:4px 0 10px}
+.card{background:#1e293b;border-radius:18px;padding:16px;margin:12px 0}
+label{font-size:13px;color:#cbd5e1;display:block;margin:10px 0 5px}
+input,select,textarea{width:100%;padding:12px;border:0;border-radius:12px;background:#0f172a;color:#fff;font-size:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{width:100%;padding:14px;border:0;border-radius:13px;font-weight:bold;font-size:15px;margin-top:10px;background:#334155;color:#fff}
+.green{background:#22c55e;color:#052e16}.blue{background:#38bdf8;color:#082f49}.red{background:#ef4444}
+.doc{background:#0f172a;border:1px solid #334155;border-radius:15px;padding:13px;margin:10px 0;line-height:1.9}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;background:#334155}
+.wait-owner{background:#7f1d1d}.wait-us{background:#713f12}.wait-org{background:#1e3a8a}.done{background:#14532d}
+.check{display:flex;gap:9px;align-items:center;background:#0f172a;padding:11px;border-radius:12px;margin:7px 0}
+.check input{width:22px;height:22px}
+#out{white-space:pre-wrap;line-height:2;word-break:break-word}
+small{color:#94a3b8}
+</style>
+</head>
+<body>
+<h1>📋 گزارش کار و اسناد گمرکی</h1>
+<div class="card">
+<label>تاریخ گزارش</label><input id="reportDate">
+<label>صاحب کالا / شرکت</label>
+<select id="companySelect" onchange="render()"></select>
+<div class="grid"><input id="newCompany" placeholder="شرکت جدید، مثلا کیانشرق">
+<button class="blue" onclick="addCompany()">➕ افزودن شرکت</button></div>
+</div>
+
+<div class="card"><h3>⚙️ تنظیمات سالانه</h3>
+<div class="grid">
+<div><label>درصد ضمانت‌نامه</label><input id="setGuarantee" type="number" value="98"></div>
+<div><label>عوارض منطقه آزاد، در هزار</label><input id="setFreeZone" type="number" value="1"></div>
+</div><button onclick="saveSettings()">ذخیره تنظیمات</button></div>
+
+<div class="card"><h3>➕ سند جدید</h3>
+<div class="grid">
+<div><label>عنوان سند</label><input id="title" placeholder="۱۴۱ رول"></div>
+<div><label>شماره بارنامه</label><input id="bol" placeholder="۲۸۱"></div>
+<div><label>شماره کوتاژ</label><input id="cotage"></div>
+<div><label>تاریخ کوتاژ</label><input id="cotageDate"></div>
+<div><label>رنگ مسیر</label><select id="route"><option>RED</option><option>YELLOW</option><option>GREEN</option><option>—</option></select></div>
+<div><label>ارزیاب</label><input id="evaluator" placeholder="ارزیاب ۳"></div>
+</div>
+<label>شناسه مادر</label><input id="motherId">
+<div class="grid">
+<div><label>مبلغ حقوق ورودی</label><input id="duties" inputmode="numeric"></div>
+<div><label>مبلغ ارزش افزوده</label><input id="vat" inputmode="numeric"></div>
+<div><label>ارزش سیف</label><input id="cif" inputmode="numeric"></div>
+<div><label>مبلغ کلی اظهارنامه</label><input id="total" inputmode="numeric"></div>
+</div>
+<label class="check"><input type="checkbox" id="eurasia"> اظهارنامه اوراسیا است</label>
+<label class="check"><input type="checkbox" id="needGuarantee" checked> ضمانت‌نامه نیاز دارد</label>
+<div id="calcPreview"></div>
+<button class="blue" onclick="previewCalc()">محاسبه و پیش‌نمایش</button>
+<button class="green" onclick="addDoc()">ذخیره سند</button>
+</div>
+
+<div class="card"><h3>📌 داشبورد اسناد</h3>
+<select id="filter" onchange="render()">
+<option value="all">همه اسناد</option><option value="owner">🔴 منتظر صاحب کالا</option>
+<option value="us">🟡 منتظر ما</option><option value="org">🔵 منتظر گمرک / سازمان</option>
+<option value="done">🟢 انجام‌شده</option></select>
+<input id="search" placeholder="جستجو با کوتاژ، بارنامه یا عنوان" oninput="render()" style="margin-top:10px">
+<div id="docs"></div></div>
+
+<div class="card" id="editor" style="display:none"><h3 id="editorTitle"></h3>
+<div id="checks"></div>
+<div class="grid">
+<div><label>نوبت کارشناسی</label><input id="queueNo"></div>
+<div><label>مبلغ عوارض استاندارد</label><input id="standardFee" inputmode="numeric"></div>
+</div>
+<label>اقدام بعدی بر عهده کیست؟</label>
+<select id="waiting"><option value="owner">🔴 صاحب کالا</option><option value="us">🟡 ما</option><option value="org">🔵 گمرک / سازمان</option><option value="done">🟢 انجام شد</option></select>
+<label>توضیح آزاد امروز</label><textarea id="note" rows="3"></textarea>
+<button class="green" onclick="saveToday()">ثبت گزارش امروز</button>
+<button class="red" onclick="deleteDoc()">حذف این سند</button>
+</div>
+
+<div class="card"><h3>📤 گزارش شرکت انتخاب‌شده</h3>
+<div class="grid">
+<button onclick="makeReport('detail')">گزارش جزئی</button>
+<button onclick="makeReport('general')">گزارش کلی</button>
+</div>
+<div id="out">هنوز گزارشی ساخته نشده</div>
+<button class="blue" onclick="copyOut()">📋 کپی متن</button>
+<button class="green" onclick="shareWA()">ارسال به واتساپ</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const faNum=n=>Number(n||0).toLocaleString('fa-IR');
+const clean=n=>Number(String(n||'').replace(/[^\d]/g,''))||0;
+let db=JSON.parse(localStorage.getItem('customsDB')||'{"companies":["کیانشرق"],"docs":[],"settings":{"guarantee":98,"freeZone":1}}');
+let currentId=null;
+const CHECKS=[
+['declaring','اظهار در حال انجام است'],['paymentTool','ابزار پرداخت ثبت شد'],
+['sata','کد ساتا ثبت شد'],['queue','نوبت کارشناسی'],
+['evaluated','ارزیابی انجام شد'],['standardReg','استاندارد ثبت شد و در انتظار کارشناسی است'],
+['standardFee','مبلغ عوارض استاندارد صادر شد، لطفا پرداخت کنید'],
+['originReg','گواهی مبدأ ثبت شد و در انتظار کارشناسی است'],
+['originOk','گواهی مبدأ تأیید شد'],['waitPayment','در انتظار ابزار پرداخت و کد ساتا'],
+['waitFinance','منتظر تأیید مالی و ادامه مسیر'],['loading','در حال بارگیری'],
+['unloading','منتظر تخلیه و اخذ هزینه ترخیصیه']];
+
+function today(){return new Date().toLocaleDateString('fa-IR')}
+$('reportDate').value=today();$('cotageDate').value=today();
+function save(){localStorage.setItem('customsDB',JSON.stringify(db))}
+function saveSettings(){db.settings={guarantee:+$('setGuarantee').value,freeZone:+$('setFreeZone').value};save();alert('ذخیره شد')}
+function addCompany(){let v=$('newCompany').value.trim();if(!v)return;db.companies.push(v);save();initCompanies(v)}
+function initCompanies(sel){$('companySelect').innerHTML=db.companies.map(c=>`<option ${c==sel?'selected':''}>${c}</option>`).join('');render()}
+function calc(d){let g=db.settings.guarantee/100;return{
+ dutyGuarantee:d.eurasia||!d.needGuarantee?0:Math.round(d.duties*g),
+ vatGuarantee:!d.needGuarantee?0:Math.round(d.vat*g),
+ freeZone:Math.round(d.cif*db.settings.freeZone/1000)}}
+function formDoc(){return{company:$('companySelect').value,title:$('title').value,bol:$('bol').value,
+cotage:$('cotage').value,cotageDate:$('cotageDate').value,route:$('route').value,evaluator:$('evaluator').value,
+motherId:$('motherId').value,duties:clean($('duties').value),vat:clean($('vat').value),cif:clean($('cif').value),
+total:clean($('total').value),eurasia:$('eurasia').checked,needGuarantee:$('needGuarantee').checked}}
+function previewCalc(){let d=formDoc(),c=calc(d);
+$('calcPreview').innerHTML=`<div class="doc">
+${c.dutyGuarantee?`ضمانت‌نامه حقوق ورودی: <b>${faNum(c.dutyGuarantee)}</b> ریال<br>`:''}
+${c.vatGuarantee?`ضمانت‌نامه ارزش افزوده: <b>${faNum(c.vatGuarantee)}</b> ریال<br>`:''}
+عوارض منطقه آزاد: <b>${faNum(c.freeZone)}</b> ریال</div>`}
+function addDoc(){let d=formDoc();if(!d.title)return alert('عنوان سند را وارد کن');
+d.id=Date.now();d.waiting='us';d.history=[];db.docs.unshift(d);save();render();alert('سند ذخیره شد ✅')}
+function waitLabel(w){return{owner:'🔴 منتظر صاحب کالا',us:'🟡 منتظر ما',org:'🔵 منتظر گمرک / سازمان',done:'🟢 انجام‌شده'}[w]}
+function render(){
+ let comp=$('companySelect').value,f=$('filter').value,q=$('search').value.trim();
+ let list=db.docs.filter(d=>d.company==comp&&(f=='all'||d.waiting==f)&&(!q||JSON.stringify(d).includes(q)));
+ $('docs').innerHTML=list.length?list.map(d=>`<div class="doc" onclick="openDoc(${d.id})">
+ <b>*${d.title}*</b> ${d.bol?`*بارنامه ${d.bol}*`:''}<br>
+ <span class="badge wait-${d.waiting}">${waitLabel(d.waiting)}</span>
+ <span class="badge">${d.route}</span> ${d.eurasia?'<span class="badge">اوراسیا</span>':''}<br>
+ <small>کوتاژ: ${d.cotage||'—'} | ${d.evaluator||''}<br>برای ثبت گزارش امروز بزن</small></div>`).join('')
+ :'<p><small>سندی نیست</small></p>';
+}
+function openDoc(id){currentId=id;let d=db.docs.find(x=>x.id==id);
+ $('editor').style.display='block';$('editorTitle').textContent='گزارش امروز: '+d.title;
+ $('waiting').value=d.waiting;$('note').value='';$('queueNo').value='';$('standardFee').value='';
+ $('checks').innerHTML=CHECKS.map(c=>`<label class="check"><input type="checkbox" value="${c[0]}"> ${c[1]}</label>`).join('');
+ $('editor').scrollIntoView({behavior:'smooth'})}
+function linesFor(h){let lines=h.checks.map(k=>{
+ let t=CHECKS.find(c=>c[0]==k)[1];
+ if(k=='queue'&&h.queueNo)t+=' '+h.queueNo;
+ if(k=='standardFee')t+=(h.standardFee?` (${faNum(h.standardFee)} ریال)`:'')+'\nhttps://coc.inso.gov.ir/payment.aspx';
+ return '- '+t});
+ if(h.note)lines.push('- '+h.note);return lines}
+function saveToday(){let d=db.docs.find(x=>x.id==currentId);if(!d)return;
+ let checks=[...document.querySelectorAll('#checks input:checked')].map(x=>x.value);
+ d.waiting=$('waiting').value;
+ d.history.push({date:$('reportDate').value,checks,queueNo:$('queueNo').value,
+ standardFee:clean($('standardFee').value),note:$('note').value.trim()});
+ save();render();alert('گزارش امروز ذخیره شد ✅')}
+function deleteDoc(){if(!confirm('حذف شود؟'))return;db.docs=db.docs.filter(d=>d.id!=currentId);
+ $('editor').style.display='none';save();render()}
+function makeReport(type){let comp=$('companySelect').value,date=$('reportDate').value;
+ let docs=db.docs.filter(d=>d.company==comp);
+ let text=`📋 *گزارش ${comp}*\n📅 ${date}\n━━━━━━━━━━━━━━\n`;
+ if(type=='general'){
+   text+=docs.map(d=>`- *${d.title}* ${d.bol?'بارنامه '+d.bol:''} | ${waitLabel(d.waiting)}`).join('\n');
+ }else{
+   text+=docs.map(d=>{let c=calc(d),h=[...d.history].reverse().find(x=>x.date==date);
+   let s=`\n*${d.title}* ${d.bol?`*بارنامه ${d.bol}*`:''}\n`;
+   if(d.cotage)s+=`شماره کوتاژ: ${d.cotage}\nتاریخ کوتاژ: ${d.cotageDate}\nرنگ مسیر: ${d.route}\n${d.evaluator}\n`;
+   if(d.motherId)s+=`شناسه: ${d.motherId}\n`;
+   if(d.total)s+=`مبلغ: ${faNum(d.total)}\n`;
+   if(c.dutyGuarantee)s+=`- *ضمانت‌نامه حقوق ورودی*\n*${faNum(c.dutyGuarantee)}* ریال\n`;
+   if(c.vatGuarantee)s+=`- *ضمانت‌نامه ارزش افزوده*\n*${faNum(c.vatGuarantee)}* ریال\n`;
+   if(c.freeZone)s+=`- *عوارض منطقه آزاد*\n${faNum(c.freeZone)} ریال\n`;
+   if(h)s+=linesFor(h).join('\n')+'\n';
+   return s}).join('\n');
+ }
+ $('out').textContent=text}
+async function copyOut(){await navigator.clipboard.writeText($('out').textContent);alert('کپی شد ✅')}
+function shareWA(){window.open('https://wa.me/?text='+encodeURIComponent($('out').textContent),'_blank')}
+$('setGuarantee').value=db.settings.guarantee;$('setFreeZone').value=db.settings.freeZone;
+initCompanies(db.companies[0]);
+</script>
+</body>
+</html>
