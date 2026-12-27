@@ -34,15 +34,18 @@ sourceFiles.sort();
 
 const patterns = {
   supabaseImports: /\bimport\s+(?!type\b)[^\n;]*\bfrom\s*['"]@supabase\/supabase-js['"]/g,
-  tables: /\b(?:supabase|baseClient)\s*\.\s*from\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  rpc: /\b(?:supabase|baseClient)\s*\.\s*rpc\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  edgeFunctions: /\b(?:supabase|baseClient)\s*\.\s*functions\s*\.\s*invoke\s*\(\s*['"`]([^'"`]+)['"`]/g,
+  supabaseDenoSdkImports: /\bimport\s+[^\n;]*\bfrom\s*['"]jsr:@supabase\/supabase-js@[^'"]+['"]/g,
+  supabaseEdgeRuntimeImports: /\bimport\s+['"]jsr:@supabase\/functions-js\/edge-runtime\.d\.ts['"]/g,
+  tables: /\b(?:supabase|baseClient|admin)\s*\.\s*from\s*\(\s*['"`]([^'"`]+)['"`]/g,
+  rpc: /\b(?:supabase|baseClient|admin)\s*\.\s*rpc\s*\(\s*['"`]([^'"`]+)['"`]/g,
+  edgeFunctions: /\b(?:supabase|baseClient|admin)\s*\.\s*functions\s*\.\s*invoke\s*\(\s*['"`]([^'"`]+)['"`]/g,
   edgeFunctionWrappers: /\binvokeEdgeFunction(?:\s*<[^>]+>)?\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  storageBuckets: /\b(?:supabase|baseClient)\s*\.\s*storage\s*\.\s*from\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  realtimeChannels: /\b(?:supabase|baseClient)\s*\.\s*channel\s*\(\s*['"`]([^'"`]+)['"`]/g,
-  authMethods: /\b(?:supabase|baseClient)\s*\.\s*auth\s*\.\s*([A-Za-z_$][\w$]*)/g,
+  storageBuckets: /\b(?:supabase|baseClient|admin)\s*\.\s*storage\s*\.\s*from\s*\(\s*['"`]([^'"`]+)['"`]/g,
+  realtimeChannels: /\b(?:supabase|baseClient|admin)\s*\.\s*channel\s*\(\s*['"`]([^'"`]+)['"`]/g,
+  authMethods: /\b(?:supabase|baseClient|admin)\s*\.\s*auth\s*\.\s*([A-Za-z_$][\w$]*)/g,
   supabaseHosts: /https?:\/\/[a-z0-9-]+\.supabase\.co/gi,
   supabaseEnvNames: /\b(?:VITE_)?SUPABASE_(?:URL|ANON_KEY|SECRET_KEY)\b/g,
+  supabaseServiceRoleEnvNames: /\bSUPABASE_SERVICE_ROLE_KEY\b/g,
 };
 
 const results = Object.fromEntries(Object.keys(patterns).map((key) => [key, new Set()]));
