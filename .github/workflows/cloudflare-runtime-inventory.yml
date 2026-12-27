@@ -8,6 +8,7 @@ on:
       - "scripts/audit-cloudflare-dependencies.mjs"
       - "src/**"
       - "worker/**"
+      - "supabase/functions/**"
       - "docs/**"
       - ".github/workflows/cloudflare-runtime-inventory.yml"
   pull_request:
