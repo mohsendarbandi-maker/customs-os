@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = process.cwd();
-const SCAN_ROOTS = ['src', 'worker'];
+const SCAN_ROOTS = ['src', 'worker', 'supabase/functions'];
 const EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const IGNORED_DIRS = new Set(['node_modules', 'dist', 'staging-dist', '.git']);
 const sourceFiles = [];
