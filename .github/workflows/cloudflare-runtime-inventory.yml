@@ -39,8 +39,17 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFileSync, appendFileSync } from 'node:fs';
           const report = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/customs-os-runtime-inventory.json', 'utf8'));
-          if (report.counts.supabaseImports !== 0 || report.counts.supabaseHosts !== 0 || report.counts.supabaseEnvNames !== 0) {
-            throw new Error('Production browser/Worker source must not import the Supabase SDK or contain Supabase hosts or build environment names.');
+          const productionFiles = report.perFile.filter(({ file }) =>
+            file.startsWith('src/') || file.startsWith('worker/')
+          );
+          const forbiddenCategories = ['supabaseImports', 'supabaseHosts', 'supabaseEnvNames'];
+          const violations = productionFiles.flatMap(({ file, dependencies }) =>
+            forbiddenCategories
+              .filter((category) => (dependencies[category] ?? []).length > 0)
+              .map((category) => ({ file, category }))
+          );
+          if (violations.length > 0) {
+            throw new Error('Production browser/Worker source must not import the Supabase SDK or contain Supabase hosts or build environment names: ' + JSON.stringify(violations));
           }
           const lines = [
             '## Static runtime dependency inventory',
