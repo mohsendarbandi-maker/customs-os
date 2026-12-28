@@ -565,11 +565,17 @@ async function handleSession(
   url: URL,
 ): Promise<Response> {
   if (request.method !== 'GET') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET' });
-  if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
+  const reportBridge = url.searchParams.get('report') === '1';
+  const origin = request.headers.get('origin');
+  const reportBridgeOriginAllowed = reportBridge &&
+    (!origin || origin === url.origin || origin === 'https://reports.darbandicommercial.ir') &&
+    request.headers.get('sec-fetch-site') !== 'cross-site';
+  if (!(reportBridgeOriginAllowed || (!reportBridge && isSameOrigin(request, url)))) {
+    return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
+  }
 
   try {
     const account = await getAuthenticatedAccount(request, database);
-    const reportBridge = url.searchParams.get('report') === '1';
     if (!account) {
       if (reportBridge) {
         return new Response(null, {
