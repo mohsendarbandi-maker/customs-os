@@ -126,7 +126,7 @@ export const handleReportSyncApi = async (
   const warnings: string[] = [];
   const org = profile.organization_id;
   const [shipments, cases, declarations, workflowsRaw, checklistRaw, exitChecklistRaw,
-    permits, caseExitOperations, workflowEvents, fileManagerFiles, customsDocuments, shipmentDocuments, registrationOrders] = await Promise.all([
+    permits, caseExitOperations, workflowEvents, auditEvents, fileManagerFiles, customsDocuments, shipmentDocuments, registrationOrders] = await Promise.all([
     readRows<Record<string, unknown>>(
       db,
       'SELECT s.id,s.case_id,s.registration_order_id,' +
@@ -224,6 +224,13 @@ export const handleReportSyncApi = async (
     ),
     readRows<Record<string, unknown>>(
       db,
+      'SELECT id,action,entity_type,entity_id,actor_user_id,request_id,created_at ' +
+      'FROM customs_os_audit_events WHERE organization_id=? ' +
+      'ORDER BY created_at DESC,id DESC LIMIT 2000',
+      org, warnings, 'audit_events',
+    ),
+    readRows<Record<string, unknown>>(
+      db,
       'SELECT f.id,f.folder_id,f.shipment_id,f.client_id,f.file_asset_id,f.original_name,' +
       'f.mime_type,f.size_bytes,f.document_type,f.tags,f.metadata,f.shipment_document_id,' +
       'f.customs_document_id,f.operation_sections,f.created_at,' +
@@ -306,6 +313,7 @@ export const handleReportSyncApi = async (
       exit_checklists: declarationExitChecklists.length,
       permits: permits.length,
       case_exit_operations: caseExitOperations.length,
+      audit_events: auditEvents.length,
       file_manager_files: fileManagerFiles.length,
       customs_documents: documents.customs.length,
       shipment_documents: documents.shipment.length,
@@ -318,6 +326,7 @@ export const handleReportSyncApi = async (
     declaration_checklists: declarationChecklists,
     exit_checklists: declarationExitChecklists,
     workflow_events: workflowEvents,
+    audit_events: auditEvents,
     documents: { ...documents, file_manager: fileManagerFiles },
     registration_orders: registrationOrders.map(row => ({
       ...row,
