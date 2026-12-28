@@ -326,6 +326,8 @@ export const handleReportSyncApi = async (
     workflows,
     declaration_checklists: declarationChecklists,
     exit_checklists: declarationExitChecklists,
+    permits,
+    case_exit_operations: caseExitOperations,
     workflow_events: workflowEvents,
     audit_events: auditEvents,
     documents: { ...documents, file_manager: fileManagerFiles },
