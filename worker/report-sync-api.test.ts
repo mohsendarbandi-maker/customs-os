@@ -95,7 +95,7 @@ describe('read-only report app operational sync API', () => {
     const response = await handleReportSyncApi(reportRequest(), db, url, owner);
     const body = await response.json() as Row;
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(200);
     expect(response.headers.get('access-control-allow-origin')).toBe('https://reports.darbandicommercial.ir');
     expect(response.headers.get('access-control-allow-credentials')).toBe('true');
     expect(body).toMatchObject({
@@ -141,7 +141,7 @@ describe('read-only report app operational sync API', () => {
     const db = new FakeD1();
     const url = new URL('https://mobile.darbandicommercial.ir/api/report-sync/snapshot');
     const response = await handleReportSyncApi(reportRequest('OPTIONS'), db, url, owner);
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(204);
     expect(response.headers.get('access-control-allow-origin')).toBe('https://reports.darbandicommercial.ir');
     expect(response.headers.get('access-control-allow-credentials')).toBe('true');
     expect(db.queries).toHaveLength(0);
