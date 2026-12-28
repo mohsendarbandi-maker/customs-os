@@ -404,14 +404,15 @@ export default {
       if (request.method === 'OPTIONS') {
         return await handleReportSyncApi(request, env.CUSTOMS_AUTH_DB || null, url);
       }
-      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'REPORT_SYNC_D1_NOT_CONFIGURED' }, 503);
+      if (!env.CUSTOMS_AUTH_DB) {
+        return await handleReportSyncApi(request, null, url, null);
+      }
       try {
         const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
-        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
-        return await handleReportSyncApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+        return await handleReportSyncApi(request, env.CUSTOMS_AUTH_DB, url, profile || null);
       } catch (error) {
         console.error('[Report sync D1 API] request failed:', error instanceof Error ? error.message : String(error));
-        return json({ ok: false, error: 'REPORT_SYNC_API_UNAVAILABLE' }, 503);
+        return await handleReportSyncApi(request, null, url, null);
       }
     }
 
