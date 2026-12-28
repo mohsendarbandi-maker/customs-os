@@ -64,6 +64,9 @@ class FakeD1 implements ReportSyncDatabase {
     if (sql.includes('FROM customs_declaration_workflow_events')) {
       return { results: [{ id: 'event-1', declaration_id: 'decl-1', event_type: 'stage_changed' }] as T[] };
     }
+    if (sql.includes('FROM file_manager_files f')) {
+      return { results: [{ id: 'fm-file-1', original_name: 'بارنامه اصلی.pdf', document_type: 'bill_of_lading', folder_name: 'اسناد حمل' }] as T[] };
+    }
     if (sql.includes('FROM customs_documents')) {
       return { results: [{ id: 'doc-1', original_name: 'بارنامه.pdf', is_archived: 0 }] as T[] };
     }
@@ -114,6 +117,7 @@ describe('read-only report app operational sync API', () => {
     expect((body.workflows as Row[])[0].evaluation_state).toEqual({ status: 'required' });
     expect((body.declaration_checklists as Row[])[0].completed).toBe(true);
     expect((body.exit_checklists as Row[])[0].completed).toBe(false);
+    expect(((body.documents as Row).file_manager as Row[])[0]).toMatchObject({ id: 'fm-file-1', original_name: 'بارنامه اصلی.pdf' });
     expect((body.documents as Row).customs).toEqual([
       { id: 'doc-1', original_name: 'بارنامه.pdf', is_archived: false },
     ]);
@@ -121,7 +125,7 @@ describe('read-only report app operational sync API', () => {
     expect((body.case_exit_operations as Row[])[0]).toMatchObject({ id: 'case-exit-1', exit_status: 'pending' });
     expect((body.registration_orders as Row[])[0].is_closed).toBe(false);
     expect(body.warnings).toEqual([]);
-    expect(db.queries).toHaveLength(12);
+    expect(db.queries).toHaveLength(13);
     expect(db.queries.every(query => query.values[0] === 'org-1')).toBe(true);
     expect(db.queries.every(query => !/\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(query.sql))).toBe(true);
   });
