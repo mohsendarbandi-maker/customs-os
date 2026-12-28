@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useMemo,useState}from'react';
-import{AlertTriangle,ArrowLeft,Check,Loader2,Plus,Save,Trash2}from'lucide-react';
+import{AlertTriangle,ArrowLeft,Check,Loader2,Plus,RotateCcw,Save,Trash2}from'lucide-react';
 import{Link,useSearchParams}from'react-router-dom';
 import{CustomsDeclarationWorkflow}from'../components/CustomsDeclarationWorkflow';
 import{ShipmentShipPassControl}from'../components/ShipmentShipPassControl';
@@ -46,6 +46,7 @@ export const DeclarationOperationsChecklistPage:React.FC=()=>{
  const[newItem,setNewItem]=useState('');
  const[addOpen,setAddOpen]=useState(false);
  const[busy,setBusy]=useState(false);
+ const[savingItems,setSavingItems]=useState<Record<string,boolean>>({});
  const[error,setError]=useState('');
  const[message,setMessage]=useState('');
  const[aiDocumentSection,setAiDocumentSection]=useState<CustomsOperationSection>('evaluation');
@@ -172,17 +173,50 @@ export const DeclarationOperationsChecklistPage:React.FC=()=>{
  const completed=items.length-pending.length;
 
  const toggle=async(item:Item)=>{
-  if(!canEdit||item.workflowManaged)return;
+  if(!canEdit||(!useCloudflare&&item.workflowManaged)||savingItems[item.id])return;
   const next=!item.completed;
+  setSavingItems(p=>({...p,[item.id]:true}));
   setItems(p=>p.map(x=>x.id===item.id?{...x,completed:next}:x));
   setError('');setMessage('');
   if(useCloudflare){
-    try{await cloudflareDeclarationExitApi.updateChecklistItem(declarationId,item.id,{completed:next})}
-    catch(e:any){setItems(p=>p.map(x=>x.id===item.id?{...x,completed:item.completed}:x));setError(e?.message||'ثبت وضعیت چک‌لیست انجام نشد')}
+    try{
+      await cloudflareDeclarationExitApi.updateChecklistItem(declarationId,item.id,{
+        completed:next,
+        ...(item.workflowManaged?{source:'manual' as const}:{}),
+      });
+      setItems(p=>p.map(x=>x.id===item.id?{
+        ...x,completed:next,
+        ...(item.workflowManaged?{source:'manual',workflowManaged:false}:{})
+      }:x));
+    }catch(e:any){
+      setItems(p=>p.map(x=>x.id===item.id?{...x,completed:item.completed,source:item.source,workflowManaged:item.workflowManaged}:x));
+      setError(e?.message||'ثبت وضعیت چک‌لیست انجام نشد');
+    }finally{
+      setSavingItems(p=>{const next={...p};delete next[item.id];return next});
+    }
     return;
-   }
-   const{error:e}=await supabase.rpc('update_declaration_checklist_item',{p_item_id:item.id,p_completed:next});
-  if(e){setItems(p=>p.map(x=>x.id===item.id?{...x,completed:item.completed}:x));setError(e.message)}
+  }
+  const{error:e}=await supabase.rpc('update_declaration_checklist_item',{p_item_id:item.id,p_completed:next});
+  if(e){
+    setItems(p=>p.map(x=>x.id===item.id?{...x,completed:item.completed}:x));
+    setError(e.message);
+  }
+  setSavingItems(p=>{const next={...p};delete next[item.id];return next});
+ };
+
+ const resetWorkflowStatus=async(item:Item)=>{
+  if(!canEdit||!useCloudflare||item.source!=='manual'||item.item_key!==item.item_label||savingItems[item.id])return;
+  setSavingItems(p=>({...p,[item.id]:true}));
+  setError('');setMessage('');
+  try{
+    await cloudflareDeclarationExitApi.updateChecklistItem(declarationId,item.id,{source:'system'});
+    await load();
+    setMessage('وضعیت این مورد دوباره از گردش‌کار گمرکی خوانده می‌شود.');
+  }catch(e:any){
+    setError(e?.message||'بازگردانی وضعیت خودکار انجام نشد');
+  }finally{
+    setSavingItems(p=>{const next={...p};delete next[item.id];return next});
+  }
  };
 
  const saveNote=async(item:Item)=>{
@@ -290,11 +324,13 @@ export const DeclarationOperationsChecklistPage:React.FC=()=>{
    {busy&&!items.length?<div className="py-12 text-center app-muted"><Loader2 className="animate-spin mx-auto"/></div>:items.length===0?<div className="p-8 text-center app-muted text-sm">هنوز مورد فعالی در این چک‌لیست نیست. یک مورد اضافه کنید.</div>:items.map((item,i)=>{
     const open=!!noteOpen[item.id];
     const note=draftNote[item.id]??item.note??'';
+    const manualOverride=item.source==='manual'&&item.item_key===item.item_label;
+    const userAdded=item.source==='manual'&&!manualOverride;
     return <div key={item.id} className="border-b app-border last:border-b-0">
       <div className="flex items-start gap-2 p-3 md:p-4">
-       <button type="button" onClick={()=>void toggle(item)} disabled={!canEdit||item.workflowManaged} className={`mt-0.5 w-7 h-7 rounded-lg border grid place-items-center shrink-0 ${item.completed?'bg-emerald-500 border-emerald-500 text-white':'app-border'} ${!canEdit?'opacity-70':''}`}>{item.completed&&<Check size={16}/>}</button>
-       <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-2"><span className={`text-sm font-semibold ${item.completed?'line-through opacity-70':''}`}>{i+1}. {item.item_label||item.item_key}</span>{item.source==='manual'&&<span className="rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 px-2 py-0.5 text-[10px] font-bold">افزوده‌شده</span>}{item.workflowManaged&&<span className="rounded-full bg-[var(--primary)]/10 text-[var(--primary)] px-2 py-0.5 text-[10px] font-bold">وضعیت از عملیات</span>}</div>{item.note&&<div className="mt-1 text-xs app-muted">توضیح: {item.note}</div>}</div>
-       {canEdit&&<div className="flex items-center gap-1 shrink-0"><button type="button" onClick={()=>setNoteOpen(p=>({...p,[item.id]:!open}))} className="w-8 h-8 rounded-lg border app-border grid place-items-center" title="افزودن توضیح"><span className="font-black text-base">{open?'−':'+'}</span></button>{!item.workflowManaged&&<button type="button" onClick={()=>void removeItem(item)} className="w-8 h-8 rounded-lg border app-border grid place-items-center text-red-500" title="حذف از این اظهارنامه"><Trash2 size={14}/></button>}</div>}
+       <button type="button" onClick={()=>void toggle(item)} disabled={!canEdit||(!useCloudflare&&item.workflowManaged)||!!savingItems[item.id]} aria-pressed={item.completed} aria-label={`${item.completed?'برداشتن تیک':'تکمیل'} ${item.item_label||item.item_key}`} className={`mt-0.5 w-7 h-7 rounded-lg border grid place-items-center shrink-0 ${item.completed?'bg-emerald-500 border-emerald-500 text-white':'app-border'} ${!canEdit?'opacity-70':''}`}>{savingItems[item.id]?<Loader2 size={14} className="animate-spin"/>:item.completed&&<Check size={16}/>}</button>
+       <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-2"><span className={`text-sm font-semibold ${item.completed?'line-through opacity-70':''}`}>{i+1}. {item.item_label||item.item_key}</span>{userAdded&&<span className="rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 px-2 py-0.5 text-[10px] font-bold">افزوده‌شده</span>}{manualOverride&&<span className="rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 px-2 py-0.5 text-[10px] font-bold">وضعیت دستی</span>}{item.workflowManaged&&<span className="rounded-full bg-[var(--primary)]/10 text-[var(--primary)] px-2 py-0.5 text-[10px] font-bold">وضعیت از عملیات</span>}</div>{item.note&&<div className="mt-1 text-xs app-muted">توضیح: {item.note}</div>}</div>
+       {canEdit&&<div className="flex items-center gap-1 shrink-0"><button type="button" onClick={()=>setNoteOpen(p=>({...p,[item.id]:!open}))} className="w-8 h-8 rounded-lg border app-border grid place-items-center" title="افزودن توضیح"><span className="font-black text-base">{open?'−':'+'}</span></button>{manualOverride&&<button type="button" onClick={()=>void resetWorkflowStatus(item)} disabled={!!savingItems[item.id]} className="w-8 h-8 rounded-lg border app-border grid place-items-center app-muted disabled:opacity-40" title="بازگشت به وضعیت خودکار گردش‌کار"><RotateCcw size={14}/></button>}{!item.workflowManaged&&!manualOverride&&<button type="button" onClick={()=>void removeItem(item)} className="w-8 h-8 rounded-lg border app-border grid place-items-center text-red-500" title="حذف از این اظهارنامه"><Trash2 size={14}/></button>}</div>}
       </div>
       {open&&canEdit&&<div className="px-3 pb-4 md:px-14"><div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3"><div className="text-xs font-bold mb-2">توضیح / دلیل ناقص ماندن مورد</div><textarea value={note} onChange={e=>setDraftNote(p=>({...p,[item.id]:e.target.value}))} rows={2} placeholder="مثلاً: منتظر تأیید کارشناس یا دریافت نامه هستیم..." className="w-full rounded-xl border app-border bg-[var(--surface)] p-3 text-sm"/><button type="button" onClick={()=>void saveNote(item)} className="mt-2 rounded-xl bg-[var(--primary)] text-white px-3 py-2 text-xs font-bold"><Save size={14} className="inline ml-1"/>ذخیره توضیح</button></div></div>}
     </div>;
