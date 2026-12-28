@@ -17,8 +17,6 @@ export interface ReportSyncProfile {
 
 const REPORTS_ORIGIN = 'https://reports.darbandicommercial.ir';
 const READ_ROLES = new Set(['owner', 'admin', 'broker', 'accountant', 'warehouse']);
-const MAX_ROWS = 500;
-
 const parseObject = (value: unknown): Record<string, unknown> => {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return value as Record<string, unknown>;
@@ -105,7 +103,17 @@ export const handleReportSyncApi = async (
     if (request.headers.get('origin') !== REPORTS_ORIGIN) {
       return fail(request, url, 'ORIGIN_FORBIDDEN', 403);
     }
-    return json(request, url, { ok: true }, 204);
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'access-control-allow-origin': REPORTS_ORIGIN,
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-methods': 'GET, OPTIONS',
+        'access-control-allow-headers': 'Content-Type',
+        'access-control-max-age': '600',
+        'vary': 'Origin',
+      },
+    });
   }
   if (request.method !== 'GET') {
     return fail(request, url, 'METHOD_NOT_ALLOWED', 405);
