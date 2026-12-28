@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>سامانه هوشمند مدیریت اظهارنامه و گزارش گمرکی</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- فونت فارسی Vazirmatn -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            vazir: ['Vazirmatn', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f0f7fa',
+              100: '#d9ecf4',
+              600: '#0f4c5c',
+              700: '#0b3b47',
+              800: '#082b34',
+              900: '#051c22',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Vazirmatn', sans-serif;
+      background-color: #f3f6f9;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* اسکرول‌بار ظریف */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    .safe-pb { padding-bottom: env(safe-area-inset-bottom, 12px); }
+    /* انیمیشن نرم برای تغییر تب و Toast */
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .whatsapp-preview {
+      font-family: 'Vazirmatn', sans-serif;
+      background-color: #e7ffdb;
+      background-image: radial-gradient(#d1f2c2 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    .num-ltr {
+      direction: ltr;
+      unicode-bidi: isolate;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- هدر اصلی -->
+  <header class="sticky top-0 z-30 bg-brand-700 text-white shadow-md">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5 text-emerald-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold truncate leading-tight">مدیریت اظهارنامه گمرکی</h1>
+          <p class="text-[11px] text-teal-100/80 truncate">محاسبه ضمانتنامه و گزارش هوشمند واتساپ</p>
+        </div>
+      </div>
+
+      <!-- تاریخ شمسی روز -->
+      <div class="flex items-center gap-1.5 bg-white/10 border border-white/15 rounded-xl px-2.5 py-1.5 shrink-0">
+        <svg class="w-4 h-4 text-amber-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <input id="reportDateInput" type="text" title="تاریخ گزارش (قابل ویرایش)"
+          class="bg-transparent text-xs sm:text-sm font-semibold w-24 text-center text-white focus:outline-none focus:ring-1 focus:ring-emerald-300 rounded num-ltr" />
+      </div>
+    </div>
+
+    <!-- نوار ناوبری دسکتاپ -->
+    <nav class="hidden md:block bg-brand-800/70 border-t border-white/10">
+      <div class="max-w-6xl mx-auto px-6 flex items-center gap-1">
+        <button data-tab="docs" class="nav-btn px-4 py-2.5 text-sm font-medium border-b-2 transition flex items-center gap-2">
+          <span>📋 اسناد و کوتاژها</span>
+        </button>
+        <button data-tab="parser" class="nav-btn px-4 py-2.5 text-sm font-medium border-b-2 transition flex items-center gap-2">
+          <span>⚡ ثبت سریع / هوشمند</span>
+        </button>
+        <button data-tab="report" class="nav-btn px-4 py-2.5 text-sm font-medium border-b-2 transition flex items-center gap-2">
+          <span>💬 گزارش واتساپ</span>
+        </button>
+        <button data-tab="settings" class="nav-btn px-4 py-2.5 text-sm font-medium border-b-2 transition flex items-center gap-2">
+          <span>⚙️ تنظیمات و شرکت‌ها</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- نوار انتخاب سریع شرکت (همیشه در دسترس) -->
+  <div class="bg-white border-b border-slate-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 overflow-x-auto">
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-xs font-semibold text-slate-500 whitespace-nowrap">صاحب کالا:</span>
+        <select id="companySelector"
+          class="bg-slate-50 border border-slate-300 text-slate-800 text-sm font-semibold rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-600">
+        </select>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="openAddCompanyModal()"
+          class="text-xs font-semibold bg-brand-50 text-brand-700 hover:bg-brand-100 border border-brand-100 px-3 py-1.5 rounded-xl transition whitespace-nowrap">
+          + شرکت جدید
+        </button>
+        <button onclick="switchTab('parser')"
+          class="text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 px-3 py-1.5 rounded-xl transition whitespace-nowrap">
+          + سند جدید
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- محتوای اصلی -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 pb-24 md:pb-10">
+
+    <!-- ==================== تب 1: اسناد و چک‌لیست ==================== -->
+    <section id="tab-docs" class="tab-panel fade-in space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- ستون لیست اسناد شرکت انتخاب شده -->
+        <div class="lg:col-span-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm sm:text-base font-bold text-slate-800">
+              اسناد <span id="activeCompanyTitle" class="text-brand-700"></span>
+              <span id="docCountBadge" class="mr-1 text-xs bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full">0</span>
+            </h2>
+            <button onclick="switchTab('report'); setReportMode('company');"
+              class="text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg transition">
+              گزارش کلی شرکت ←
+            </button>
+          </div>
+          <div id="docsListContainer" class="space-y-2.5"></div>
+        </div>
+
+        <!-- ستون جزئیات سند، محاسبه‌گر و چک‌لیست -->
+        <div class="lg:col-span-7">
+          <div id="selectedDocPanel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <!-- توسط JS پر می‌شود -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== تب 2: ثبت هوشمند (Smart Paste Parser) ==================== -->
+    <section id="tab-parser" class="tab-panel hidden fade-in space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- جعبه چسباندن متن خام -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm sm:text-base font-bold text-brand-700 flex items-center gap-1.5">
+              <span>⚡ استخراج هوشمند متن کوتاژ</span>
+            </h2>
+            <span class="text-[11px] bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full">پشتیبانی از اعداد فارسی</span>
+          </div>
+          <p class="text-xs text-slate-500 leading-relaxed">
+            متن خام دریافتی از واتساپ یا سیستم گمرک را اینجا بچسبانید تا فیلدهای نام، بارنامه، کوتاژ، تاریخ، مسیر، ارزیاب، شناسه و مبلغ خودکار پر شوند.
+          </p>
+          <textarea id="rawPasteInput" rows="8"
+            placeholder="مثال:&#10;کیانشرق 141 رول     *بارنامه 281*&#10;شماره کوتاژ : 38800293&#10;تاریخ کوتاژ : 1405/10/6&#10;رنگ مسیر : RED&#10;ارزیاب 3&#10;شناسه : 212001174110500008100017256563&#10;مبلغ : 135772218170"
+            class="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 text-xs sm:text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-brand-600"></textarea>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="parseRawText()"
+              class="flex-1 bg-brand-700 hover:bg-brand-800 text-white font-semibold text-sm py-2.5 px-4 rounded-xl transition shadow-sm">
+              استخراج و پر کردن فرم
+            </button>
+            <button onclick="loadSampleText(1)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-3 py-2 rounded-xl transition">
+              مثال کیانشرق
+            </button>
+            <button onclick="loadSampleText(2)" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium px-3 py-2 rounded-xl transition">
+              مثال فولاد ماهان
+            </button>
+          </div>
+        </div>
+
+        <!-- فرم اطلاعات سند -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 class="text-sm sm:text-base font-bold text-slate-800">مشخصات سند / اظهارنامه جدید</h2>
+            <button onclick="clearDocForm()" class="text-xs text-rose-600 hover:underline">پاک کردن فرم</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">صاحب کالا (شرکت)</label>
+              <select id="formCompanyId" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">عنوان محموله (مثلاً: 141 رول پارس خزر 1)</label>
+              <input id="formTitle" type="text" placeholder="141 رول" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">شماره بارنامه / کشتی</label>
+              <input id="formBl" type="text" placeholder="بارنامه 281" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">شماره کوتاژ</label>
+              <input id="formCottage" type="text" placeholder="38800293" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm num-ltr focus:outline-none focus:ring-2 focus:ring-brand-600" />
+            </div>
+            <div --- TRUNCATED --- 142,316 chars
