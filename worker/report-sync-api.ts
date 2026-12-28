@@ -126,7 +126,7 @@ export const handleReportSyncApi = async (
   const warnings: string[] = [];
   const org = profile.organization_id;
   const [shipments, cases, declarations, workflowsRaw, checklistRaw, exitChecklistRaw,
-    workflowEvents, customsDocuments, shipmentDocuments, registrationOrders] = await Promise.all([
+    permits, caseExitOperations, workflowEvents, customsDocuments, shipmentDocuments, registrationOrders] = await Promise.all([
     readRows<Record<string, unknown>>(
       db,
       'SELECT s.id,s.case_id,s.registration_order_id,' +
@@ -203,6 +203,20 @@ export const handleReportSyncApi = async (
     ),
     readRows<Record<string, unknown>>(
       db,
+      'SELECT id,case_id,permit_type,permit_number,issuing_authority,status,issued_at,expires_at,created_at,updated_at ' +
+      'FROM permits WHERE organization_id=? ORDER BY created_at DESC,id DESC LIMIT 1000',
+      org, warnings, 'permits',
+    ),
+    readRows<Record<string, unknown>>(
+      db,
+      'SELECT id,organization_id,case_id,exit_status,exit_permit_no,exit_permit_date,' +
+      'exit_authorized_at,exit_at,vehicle_plate,driver_name,driver_national_id,notes,' +
+      'created_by,created_at,updated_at FROM case_exit_operations ' +
+      'WHERE organization_id=? ORDER BY updated_at DESC,id DESC LIMIT 500',
+      org, warnings, 'case_exit_operations',
+    ),
+    readRows<Record<string, unknown>>(
+      db,
       'SELECT id,declaration_id,event_type,previous_stage,current_stage,changed_fields,actor_id,created_at ' +
       'FROM customs_declaration_workflow_events WHERE organization_id=? ' +
       'ORDER BY created_at DESC,id DESC LIMIT 1000',
@@ -222,7 +236,9 @@ export const handleReportSyncApi = async (
       'SELECT sd.id,sd.shipment_id,sd.document_name,sd.original_file_name,sd.mime_type,' +
       'sd.file_size_bytes,sd.telegram_archive_requested,sd.created_at ' +
       'FROM shipment_documents sd JOIN shipments s ON s.id=sd.shipment_id ' +
-      'WHERE s.organization_id=? ORDER BY sd.created_at DESC,sd.id DESC LIMIT 1000',
+      'AND s.organization_id=sd.organization_id ' +
+      'WHERE s.organization_id=? AND COALESCE(sd.is_archived,0)=0 ' +
+      'ORDER BY sd.created_at DESC,sd.id DESC LIMIT 1000',
       org, warnings, 'shipment_documents',
     ),
     readRows<Record<string, unknown>>(
@@ -276,6 +292,8 @@ export const handleReportSyncApi = async (
       workflows: workflows.length,
       declaration_checklists: declarationChecklists.length,
       exit_checklists: declarationExitChecklists.length,
+      permits: permits.length,
+      case_exit_operations: caseExitOperations.length,
       customs_documents: documents.customs.length,
       shipment_documents: documents.shipment.length,
       registration_orders: registrationOrders.length,
