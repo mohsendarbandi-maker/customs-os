@@ -153,14 +153,19 @@ describe('read-only report app operational sync API', () => {
     expect(db.queries).toHaveLength(0);
   });
 
-  it('answers the report app CORS preflight without querying operational data', async () => {
-    const db = new FakeD1();
+  it('answers the report app CORS preflight before requiring a database binding', async () => {
     const url = new URL('https://mobile.darbandicommercial.ir/api/report-sync/snapshot');
-    const response = await handleReportSyncApi(reportRequest('OPTIONS'), db, url, owner);
+    const response = await handleReportSyncApi(reportRequest('OPTIONS'), null, url);
     expect(response.status).toBe(204);
     expect(response.headers.get('access-control-allow-origin')).toBe('https://reports.darbandicommercial.ir');
     expect(response.headers.get('access-control-allow-credentials')).toBe('true');
-    expect(db.queries).toHaveLength(0);
+  });
+
+  it('returns an explicit service-unavailable result when the D1 binding is missing', async () => {
+    const url = new URL('https://mobile.darbandicommercial.ir/api/report-sync/snapshot');
+    const response = await handleReportSyncApi(reportRequest(), null, url, owner);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ ok: false, error: 'REPORT_SYNC_DATABASE_UNAVAILABLE' });
   });
 
   it('returns partial data with an explicit warning when an optional source is unavailable', async () => {
