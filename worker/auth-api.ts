@@ -569,7 +569,40 @@ async function handleSession(
 
   try {
     const account = await getAuthenticatedAccount(request, database);
-    if (!account) return json({ authenticated: false });
+    const reportBridge = url.searchParams.get('report') === '1';
+    if (!account) {
+      if (reportBridge) {
+        return new Response(null, {
+          status: 303,
+          headers: {
+            location: 'https://mobile.darbandicommercial.ir/operations?reportAuth=required',
+            'cache-control': 'no-store',
+          },
+        });
+      }
+      return json({ authenticated: false });
+    }
+
+    // Refresh the shared parent-domain cookie on authenticated session reads.
+    // This upgrades existing mobile-host-only sessions without logging the user out.
+    const token = readAuthSessionToken(request);
+    const responseHeaders = new Headers();
+    if (token) {
+      responseHeaders.set(
+        'set-cookie',
+        buildAuthSessionCookie(token, AUTH_SESSION_LIFETIME_SECONDS, url.hostname),
+      );
+    }
+
+    if (reportBridge) {
+      if (!token || !isProductionAuthCookieHost(url.hostname)) {
+        return json({ error: 'REPORT_SESSION_BRIDGE_UNAVAILABLE' }, 503);
+      }
+      responseHeaders.set('location', 'https://reports.darbandicommercial.ir/');
+      responseHeaders.set('cache-control', 'no-store');
+      return new Response(null, { status: 303, headers: responseHeaders });
+    }
+
     return json({
       authenticated: true,
       user: {
@@ -579,7 +612,7 @@ async function handleSession(
       },
       profile: account.profile,
       session_id: account.session.session_id,
-    });
+    }, 200, responseHeaders);
   } catch {
     return json({ error: 'AUTH_SESSION_UNAVAILABLE' }, 503);
   }
