@@ -55,6 +55,12 @@ class FakeD1 implements ReportSyncDatabase {
     if (sql.includes('FROM declaration_exit_checklist_items')) {
       return { results: [{ id: 'exit-1', declaration_id: 'decl-1', completed: 0 }] as T[] };
     }
+    if (sql.includes('FROM permits')) {
+      return { results: [{ id: 'permit-1', case_id: 'case-1', permit_type: 'standard', status: 'pending' }] as T[] };
+    }
+    if (sql.includes('FROM case_exit_operations')) {
+      return { results: [{ id: 'case-exit-1', case_id: 'case-1', exit_status: 'pending' }] as T[] };
+    }
     if (sql.includes('FROM customs_declaration_workflow_events')) {
       return { results: [{ id: 'event-1', declaration_id: 'decl-1', event_type: 'stage_changed' }] as T[] };
     }
@@ -111,9 +117,11 @@ describe('read-only report app operational sync API', () => {
     expect((body.documents as Row).customs).toEqual([
       { id: 'doc-1', original_name: 'بارنامه.pdf', is_archived: false },
     ]);
+    expect((body.permits as Row[])[0]).toMatchObject({ id: 'permit-1', status: 'pending' });
+    expect((body.case_exit_operations as Row[])[0]).toMatchObject({ id: 'case-exit-1', exit_status: 'pending' });
     expect((body.registration_orders as Row[])[0].is_closed).toBe(false);
     expect(body.warnings).toEqual([]);
-    expect(db.queries).toHaveLength(10);
+    expect(db.queries).toHaveLength(12);
     expect(db.queries.every(query => query.values[0] === 'org-1')).toBe(true);
     expect(db.queries.every(query => !/\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(query.sql))).toBe(true);
   });
