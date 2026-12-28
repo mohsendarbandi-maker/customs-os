@@ -471,7 +471,7 @@ const updateChecklistItem = async (
     'FROM declaration_checklist_items WHERE id=? AND organization_id=? AND declaration_id=? LIMIT 1',
   ).bind(itemId, profile.organization_id, declaration.id).first<ChecklistRow>();
   if (!before) return fail('CHECKLIST_ITEM_NOT_FOUND', 404);
-  const allowed = new Set(['completed', 'note', 'is_active']);
+  const allowed = new Set(['completed', 'note', 'is_active', 'source']);
   const keys = Object.keys(body);
   if (!keys.length || keys.some(key => !allowed.has(key))) return fail('INVALID_CHECKLIST_PATCH', 422);
   const patch: JsonObject = {};
@@ -484,6 +484,13 @@ const updateChecklistItem = async (
   if ('is_active' in body) {
     if (typeof body.is_active !== 'boolean') return fail('INVALID_IS_ACTIVE_VALUE', 422);
     patch.is_active = body.is_active ? 1 : 0;
+  }
+  if ('source' in body) {
+    if (!['system', 'manual'].includes(String(body.source)) ||
+      before.item_key !== before.item_label || !['system', 'manual'].includes(before.source)) {
+      return fail('INVALID_CHECKLIST_SOURCE', 422);
+    }
+    patch.source = body.source;
   }
   if ('note' in body) {
     if (body.note !== null && typeof body.note !== 'string') return fail('INVALID_CHECKLIST_NOTE', 422);
