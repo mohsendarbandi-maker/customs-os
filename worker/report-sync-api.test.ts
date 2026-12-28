@@ -20,6 +20,7 @@ class FakeStatement implements ReportSyncStatement {
 }
 
 class FakeD1 implements ReportSyncDatabase {
+  failShipmentDocuments = false;
   queries: Array<{ sql: string; values: unknown[] }> = [];
   prepare(sql: string) {
     return new FakeStatement(this, sql);
@@ -61,6 +62,7 @@ class FakeD1 implements ReportSyncDatabase {
       return { results: [{ id: 'doc-1', original_name: 'بارنامه.pdf', is_archived: 0 }] as T[] };
     }
     if (sql.includes('FROM shipment_documents sd')) {
+      if (this.failShipmentDocuments) throw new Error('optional table unavailable');
       return { results: [{ id: 'ship-doc-1', shipment_id: 'shipment-1', telegram_archive_requested: 1 }] as T[] };
     }
     if (sql.includes('FROM registration_orders')) {
@@ -147,11 +149,7 @@ describe('read-only report app operational sync API', () => {
 
   it('returns partial data with an explicit warning when an optional source is unavailable', async () => {
     const db = new FakeD1();
-    const originalAll = db.all.bind(db);
-    db.all = ((sql: string, values: unknown[]) => {
-      if (sql.includes('FROM shipment_documents sd')) throw new Error('optional table unavailable');
-      return originalAll(sql, values);
-    }) as FakeD1['all'];
+    db.failShipmentDocuments = true;
     const url = new URL('https://mobile.darbandicommercial.ir/api/report-sync/snapshot');
     const response = await handleReportSyncApi(reportRequest(), db, url, owner);
     const body = await response.json() as Row;
