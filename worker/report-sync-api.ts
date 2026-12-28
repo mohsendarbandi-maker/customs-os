@@ -91,9 +91,9 @@ async function readRows<T>(
 
 export const handleReportSyncApi = async (
   request: Request,
-  db: ReportSyncDatabase,
+  db: ReportSyncDatabase | null,
   url: URL,
-  profile: ReportSyncProfile,
+  profile?: ReportSyncProfile,
 ): Promise<Response> => {
   if (url.pathname !== '/api/report-sync/snapshot') {
     return fail(request, url, 'NOT_FOUND', 404);
@@ -110,7 +110,8 @@ export const handleReportSyncApi = async (
   if (request.method !== 'GET') {
     return fail(request, url, 'METHOD_NOT_ALLOWED', 405);
   }
-  if (!profile.is_active || !profile.id || !profile.organization_id || !READ_ROLES.has(profile.role)) {
+  if (!db) return fail(request, url, 'REPORT_SYNC_DATABASE_UNAVAILABLE', 503);
+  if (!profile || !profile.is_active || !profile.id || !profile.organization_id || !READ_ROLES.has(profile.role)) {
     return fail(request, url, 'FORBIDDEN', 403);
   }
 
