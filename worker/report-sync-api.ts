@@ -126,7 +126,7 @@ export const handleReportSyncApi = async (
   const warnings: string[] = [];
   const org = profile.organization_id;
   const [shipments, cases, declarations, workflowsRaw, checklistRaw, exitChecklistRaw,
-    permits, caseExitOperations, workflowEvents, customsDocuments, shipmentDocuments, registrationOrders] = await Promise.all([
+    permits, caseExitOperations, workflowEvents, fileManagerFiles, customsDocuments, shipmentDocuments, registrationOrders] = await Promise.all([
     readRows<Record<string, unknown>>(
       db,
       'SELECT s.id,s.case_id,s.registration_order_id,' +
@@ -224,6 +224,18 @@ export const handleReportSyncApi = async (
     ),
     readRows<Record<string, unknown>>(
       db,
+      'SELECT f.id,f.folder_id,f.shipment_id,f.client_id,f.file_asset_id,f.original_name,' +
+      'f.mime_type,f.size_bytes,f.document_type,f.tags,f.metadata,f.shipment_document_id,' +
+      'f.customs_document_id,f.operation_sections,f.created_at,' +
+      'd.display_name AS folder_name,d.relative_path AS folder_path ' +
+      'FROM file_manager_files f LEFT JOIN file_manager_folders d ' +
+      'ON d.id=f.folder_id AND d.organization_id=f.organization_id ' +
+      'WHERE f.organization_id=? AND COALESCE(f.is_archived,0)=0 ' +
+      'ORDER BY f.created_at DESC,f.id DESC LIMIT 2000',
+      org, warnings, 'file_manager_files',
+    ),
+    readRows<Record<string, unknown>>(
+      db,
       'SELECT id,client_id,case_id,shipment_id,document_type,original_name,display_name,' +
       'status,document_number,issue_date,issue_date_shamsi,is_archived,mime_type,size_bytes,' +
       'storage_backend,file_asset_id,folder_id,created_at FROM customs_documents ' +
@@ -294,6 +306,7 @@ export const handleReportSyncApi = async (
       exit_checklists: declarationExitChecklists.length,
       permits: permits.length,
       case_exit_operations: caseExitOperations.length,
+      file_manager_files: fileManagerFiles.length,
       customs_documents: documents.customs.length,
       shipment_documents: documents.shipment.length,
       registration_orders: registrationOrders.length,
