@@ -67,6 +67,10 @@ class FakeD1 implements DeclarationExitD1Database {
       return this.workflow && this.workflow.declaration_id === values[0] &&
         this.workflow.organization_id === values[1] ? { ...this.workflow } as T : null;
     }
+    if (sql.includes('FROM declaration_checklist_items WHERE id=')) {
+      return (this.checklist.find(row => row.id === values[0] &&
+        row.organization_id === values[1] && row.declaration_id === values[2]) || null) as T | null;
+    }
     if (sql.includes('FROM declaration_exit_checklist_items')) {
       return (this.exitItems.find(row => row.declaration_id === values[0] &&
         row.organization_id === values[1] && row.item_key === values[2]) || null) as T | null;
@@ -111,6 +115,17 @@ class FakeD1 implements DeclarationExitD1Database {
           completed_at: null, completed_by: null, created_at, updated_at,
         });
       }
+      return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith('UPDATE declaration_checklist_items SET ')) {
+      const setClause = sql.match(/SET (.+?) WHERE/)?.[1] || '';
+      const columns = setClause.split(', ').map(part => part.split('=')[0]);
+      const patchValues = values.slice(0, columns.length);
+      const [itemId, organizationId, declarationId, expectedUpdatedAt] = values.slice(columns.length);
+      const row = this.checklist.find(item => item.id === itemId && item.organization_id === organizationId &&
+        item.declaration_id === declarationId && item.updated_at === expectedUpdatedAt);
+      if (!row) return { meta: { changes: 0 } };
+      columns.forEach((column, index) => { row[column] = patchValues[index]; });
       return { meta: { changes: 1 } };
     }
     if (sql.includes('UPDATE shipments SET finance_status')) {
@@ -239,6 +254,86 @@ describe('Cloudflare D1 declaration exit API', () => {
     expect(db.checklist).toHaveLength(8);
     expect(db.exitItems).toHaveLength(3);
     expect((body.declaration as Row).organization_id).toBe('org-1');
+  });
+
+  it('allows a seeded workflow checklist item to be manually checked and persists that mode', async () => {
+    const db = new FakeD1();
+    db.checklist = [{
+      id: 'check-evaluation',
+      organization_id: 'org-1',
+      declaration_id: 'declaration-1',
+      item_key: 'ارزیابی',
+      item_label: 'ارزیابی',
+      completed: 0,
+      note: null,
+      sort_order: 10,
+      source: 'system',
+      is_active: 1,
+      updated_at: '2026-11-26T08:00:00.000Z',
+    }];
+    const path = '/api/declarations/declaration-1/exit/items/check-evaluation';
+    const response = await handleDeclarationExitApi(
+      makeRequest('PATCH', path, { completed: true, source: 'manual' }),
+      db, new URL('https://staging.example' + path), owner,
+    );
+    const body = await parse(response);
+    expect(response.status).toBe(200);
+    expect((body.item as Row).completed).toBe(true);
+    expect((body.item as Row).source).toBe('manual');
+    expect(db.checklist[0].completed).toBe(1);
+    expect(db.checklist[0].source).toBe('manual');
+  });
+
+  it('allows a manually overridden seeded item to return to workflow-managed status', async () => {
+    const db = new FakeD1();
+    db.checklist = [{
+      id: 'check-evaluation',
+      organization_id: 'org-1',
+      declaration_id: 'declaration-1',
+      item_key: 'ارزیابی',
+      item_label: 'ارزیابی',
+      completed: 1,
+      note: null,
+      sort_order: 10,
+      source: 'manual',
+      is_active: 1,
+      updated_at: '2026-11-26T08:00:00.000Z',
+    }];
+    const path = '/api/declarations/declaration-1/exit/items/check-evaluation';
+    const response = await handleDeclarationExitApi(
+      makeRequest('PATCH', path, { source: 'system' }),
+      db, new URL('https://staging.example' + path), owner,
+    );
+    const body = await parse(response);
+    expect(response.status).toBe(200);
+    expect((body.item as Row).source).toBe('system');
+    expect(db.checklist[0].source).toBe('system');
+    expect(db.checklist[0].completed).toBe(1);
+  });
+
+  it('does not allow converting a user-added checklist item into a workflow-managed item', async () => {
+    const db = new FakeD1();
+    db.checklist = [{
+      id: 'check-custom',
+      organization_id: 'org-1',
+      declaration_id: 'declaration-1',
+      item_key: 'custom-random-key',
+      item_label: 'پیگیری نامه اختصاصی',
+      completed: 0,
+      note: null,
+      sort_order: 100,
+      source: 'manual',
+      is_active: 1,
+      updated_at: '2026-11-26T08:00:00.000Z',
+    }];
+    const path = '/api/declarations/declaration-1/exit/items/check-custom';
+    const response = await handleDeclarationExitApi(
+      makeRequest('PATCH', path, { source: 'system' }),
+      db, new URL('https://staging.example' + path), owner,
+    );
+    const body = await parse(response);
+    expect(response.status).toBe(422);
+    expect(body.error).toBe('INVALID_CHECKLIST_SOURCE');
   });
 
   it('allows stage 5 to advance to stage 6 with remaining checklist items recorded', async () => {

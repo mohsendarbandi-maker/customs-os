@@ -91,7 +91,7 @@ export const cloudflareDeclarationExitApi = {
       item_label: itemLabel, sort_order: sortOrder,
     }),
   updateChecklistItem: (declarationId: string, itemId: string, patch: {
-    completed?: boolean; note?: string | null; is_active?: boolean;
+    completed?: boolean; note?: string | null; is_active?: boolean; source?: 'system' | 'manual';
   }) => call<{ ok: true; item: DeclarationChecklistItem }>(
     base(declarationId) + '/items/' + encodeURIComponent(itemId), 'PATCH', patch,
   ),
