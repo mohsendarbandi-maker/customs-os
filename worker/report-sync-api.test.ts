@@ -142,6 +142,17 @@ describe('read-only report app operational sync API', () => {
     expect(db.queries).toHaveLength(0);
   });
 
+  it('returns a CORS-readable 401 when the main-site session is missing', async () => {
+    const db = new FakeD1();
+    const url = new URL('https://mobile.darbandicommercial.ir/api/report-sync/snapshot');
+    const response = await handleReportSyncApi(reportRequest(), db, url, null);
+    expect(response.status).toBe(401);
+    expect(response.headers.get('access-control-allow-origin')).toBe('https://reports.darbandicommercial.ir');
+    expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+    expect(await response.json()).toMatchObject({ ok: false, error: 'UNAUTHENTICATED' });
+    expect(db.queries).toHaveLength(0);
+  });
+
   it('rejects inactive and unsupported roles', async () => {
     const db = new FakeD1();
     const url = new URL('https://mobile.darbandicommercial.ir/api/report-sync/snapshot');
