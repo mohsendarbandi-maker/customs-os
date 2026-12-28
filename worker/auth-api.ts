@@ -604,7 +604,7 @@ async function handleSession(
       if (!token || !isProductionAuthCookieHost(url.hostname)) {
         return json({ error: 'REPORT_SESSION_BRIDGE_UNAVAILABLE' }, 503);
       }
-      responseHeaders.set('location', 'https://reports.darbandicommercial.ir/');
+      responseHeaders.set('location', 'https://reports.darbandicommercial.ir/?connected=1&ts=' + Date.now());
       responseHeaders.set('cache-control', 'no-store');
       return new Response(null, { status: 303, headers: responseHeaders });
     }
