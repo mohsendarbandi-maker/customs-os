@@ -318,7 +318,7 @@ export const handleReportSyncApi = async (
     declaration_checklists: declarationChecklists,
     exit_checklists: declarationExitChecklists,
     workflow_events: workflowEvents,
-    documents,
+    documents: { ...documents, file_manager: fileManagerFiles },
     registration_orders: registrationOrders.map(row => ({
       ...row,
       is_closed: Boolean(row.is_closed),
