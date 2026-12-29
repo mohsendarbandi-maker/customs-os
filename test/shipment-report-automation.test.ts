@@ -29,6 +29,11 @@ describe('main-site shipment report automation', () => {
     }
     expect(automation).toContain('GROUP BY cl.id,cl.name');
     expect(automation).toContain("row.current_status).toLowerCase() !== 'completed'");
+    expect(automation).toContain("selectedPhases.has('declaration')");
+    expect(automation).toContain("selectedPhases.has('customs')");
+    expect(automation).toContain("selectedPhases.has('exit')");
+    expect(automation).toContain("selectedPhases.has('finance')");
+    expect(automation).toContain("return lines.join('\\n')");
     expect(automation).toContain("COALESCE(s.client_id,c.client_id,cl.id)=cl.id");
   });
 
@@ -76,6 +81,8 @@ describe('main-site shipment report automation', () => {
     expect(html).toContain('درب خروج');
     expect(html).toContain('تسویه مالی');
     expect(html).toContain('CUSTOMS_SHIPMENT_REPORT_READY');
+    expect(html).toContain('selectedPhases.includes');
+    expect(html).toContain('payload.options?.includeChecklist===true');
     expect(worker).toContain("url.pathname === '/shipment-report.html'");
     expect(gateway).toContain('/api/messenger/shipment-report-automation');
     expect(reportsApi).toContain("url.pathname === PREFIX + '/digest'");
