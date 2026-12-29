@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {AlertCircle,Clipboard,RefreshCw,Search,Share2} from 'lucide-react';
 import {useSearchParams} from 'react-router-dom';
+import {ShipmentReportAutomationPanel} from '../components/ShipmentReportAutomationPanel';
 
 type Shipment={
  id:string;
@@ -182,6 +183,7 @@ export const ShipmentReportsPage:React.FC=()=>{
     {notice&&<p role="status" className="reports-success">{notice}</p>}
    </section>
   </section>
+  <ShipmentReportAutomationPanel shipmentId={selected}/>
  </main>;
 };
 export default ShipmentReportsPage;
