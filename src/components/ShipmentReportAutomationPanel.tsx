@@ -210,6 +210,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    </div>
   </form>
   <div className="space-y-2">
+   <p className="text-xs app-muted">هر ۱۵ دقیقه یک زمان‌بندی اجرا می‌شود؛ اگر چند گزارش هم‌زمان سررسید شوند، بقیه در نوبت بعدی صف می‌مانند.</p>
    <div className="flex items-center justify-between gap-2"><b className="text-sm">زمان‌بندی‌های ثبت‌شده</b><span className="text-xs app-muted">{schedules.length.toLocaleString('fa-IR')} مورد</span></div>
    {!schedules.length&&<p className="rounded-xl bg-[var(--surface-2)] p-3 text-xs app-muted">هنوز زمان‌بندی اختصاصی ثبت نشده است.</p>}
    {schedules.map(item=><article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border app-border p-3">
