@@ -151,7 +151,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    <span className="text-xs app-muted">{previewLoading?'در حال ساخت پیش‌نمایش…':digest?Number(digest.totals.companies||0).toLocaleString('fa-IR')+' شرکت · '+Number(digest.totals.shipments||0).toLocaleString('fa-IR')+' محموله':reportType==='one_shipment'&&!shipmentId?'ابتدا محموله را انتخاب کن':'پیش‌نمایش در دسترس نیست'}</span>
   </div>
   <div className="overflow-hidden rounded-xl border app-border">
-   <div className="flex items-center justify-between gap-2 border-b app-border px-3 py-2"><b className="text-sm">پیش‌نمایش قالب HTML سایت</b><a href="/shipment-report.html" target="_blank" rel="noreferrer" className="text-xs underline">بازکردن قالب HTML</a></div>
+   <div className="border-b app-border px-3 py-2"><b className="text-sm">پیش‌نمایش قالب HTML سایت</b></div>
    <iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[560px] w-full bg-white" sandbox="allow-scripts allow-same-origin"/>
   </div>
   <form onSubmit={saveSchedule} className="rounded-xl border app-border p-3 space-y-3">
