@@ -82,7 +82,7 @@ const DONE = new Set([
 ]);
 const PROGRESS = new Set([
   'in_progress','scheduled','sent','processing','requested','submitted','in_review',
-  'under_review','partial','ready_for_review',
+  'under_review','partial','ready_for_review','ready','cash','bank_guarantee','mixed',
 ]);
 const BLOCKER = new Set(['blocked','rejected','failed','denied','error','action_required','invalid']);
 export const classifyShipmentReportStatus = (value: unknown): ShipmentReportCategory | null => {
@@ -110,7 +110,7 @@ const statusLabel = (value: unknown): string => {
     not_sent: 'ارسال نشده', pending: 'در انتظار اقدام', required: 'الزامی',
     waiting: 'در انتظار', draft: 'پیش‌نویس', unpaid: 'پرداخت نشده',
     unregistered: 'ثبت نشده', ready: 'آماده اقدام', not_ready: 'آماده نیست',
-    cash: 'نقدی', bank_guarantee: 'ضمانت‌نامه بانکی', mixed: 'ترکیبی',
+    cash: 'روش نقدی انتخاب شد', bank_guarantee: 'روش ضمانت‌نامه انتخاب شد', mixed: 'روش ترکیبی انتخاب شد',
     red: 'قرمز', green: 'سبز',
   };
   const raw = text(value).toLowerCase();
@@ -257,8 +257,8 @@ const buildItems = async (
   if (text(exit.loading_completed_at)) addItem(items, 'اتمام بارگیری', 'done', 'exit', text(exit.loading_completed_at));
 
   addEnum(items, 'پیگیری بیمه‌نامه', port.insurance_followup_status, 'exit');
-  addEnum(items, 'صورت‌حساب انبارداری اولیه', port.initial_invoice_status, 'exit');
-  addEnum(items, 'وکالت حمل', port.transport_power_of_attorney_status, 'exit');
+  addEnum(items, 'وضعیت پرداخت صورت‌حساب اولیه', port.initial_invoice_status, 'exit');
+  addEnum(items, 'وضعیت تأیید وکالت حمل', port.transport_power_of_attorney_status, 'exit');
   if (text(port.supplemental_invoice_status)) addEnum(items, 'صورت‌حساب انبارداری متمم', port.supplemental_invoice_status, 'exit');
   if (text(port.warehouse_receipt_date)) addItem(items, 'تاریخ قبض انبار', 'done', 'exit', text(port.warehouse_receipt_date));
   if (text(port.insurance_issue_date)) addItem(items, 'تاریخ بیمه‌نامه', 'done', 'exit', text(port.insurance_issue_date));
