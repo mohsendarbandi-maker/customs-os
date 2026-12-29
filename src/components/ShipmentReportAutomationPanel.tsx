@@ -5,7 +5,7 @@ type ReportType='one_shipment'|'company_active'|'company_today'|'today_activity'
 type Phase='declaration'|'customs'|'exit'|'finance';
 type Destination={id:string;display_name:string|null;external_chat_id:string;platform:string;connection_name:string};
 type Company={id:string;name:string;shipment_count:number};
-type Schedule={id:string;title:string;report_type:ReportType;client_id:string|null;shipment_id:string|null;send_time:string;enabled:number|boolean;destination_name:string|null;platform:string;options_json:string};
+type Schedule={id:string;messenger_chat_id:string;title:string;report_type:ReportType;client_id:string|null;shipment_id:string|null;send_time:string;enabled:number|boolean;destination_name:string|null;platform:string;options_json:string;client_name:string|null;shipment_name:string|null;bill_of_lading_no:string|null};
 type Digest={title:string;reportDate:string;scopeLabel:string;companies:Array<{id:string|null;name:string;shipments:Array<Record<string,unknown>>}>;totals:Record<string,number>};
 const types:Array<{value:ReportType;label:string;description:string}>=[
  {value:'one_shipment',label:'یک محموله',description:'گزارش کامل و مرحله‌ای یک محموله'},
@@ -30,6 +30,8 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
  const [companies,setCompanies]=useState<Company[]>([]);
  const [schedules,setSchedules]=useState<Schedule[]>([]);
  const [destinationId,setDestinationId]=useState('');
+ const [editingScheduleId,setEditingScheduleId]=useState('');
+ const [editingShipmentId,setEditingShipmentId]=useState('');
  const [reportType,setReportType]=useState<ReportType>(shipmentId?'one_shipment':'today_activity');
  const [clientId,setClientId]=useState('');
  const [sendTime,setSendTime]=useState('15:00');
@@ -96,15 +98,46 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
   e.preventDefault();
   if(!destinationId){setError('مقصد تلگرام را انتخاب کن.');return;}
   if(!/^([01][0-9]|2[0-3]):(00|15|30|45)$/.test(sendTime)){setError('زمان باید روی دقیقه‌های ۰۰، ۱۵، ۳۰ یا ۴۵ باشد.');return;}
-  if(reportType==='one_shipment'&&!shipmentId){setError('برای گزارش یک محموله، ابتدا محموله را انتخاب کن.');return;}
+  const targetShipmentId=editingScheduleId?(editingShipmentId||shipmentId):shipmentId;
+  if(reportType==='one_shipment'&&!targetShipmentId){setError('برای گزارش یک محموله، ابتدا محموله را انتخاب کن.');return;}
   if(['company_active','company_today'].includes(reportType)&&!clientId){setError('شرکت موردنظر را انتخاب کن.');return;}
   setBusy(true);setError('');setNotice('');
   try{
-   await request('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({action:'create',destinationId,reportType,clientId:clientId||null,shipmentId:reportType==='one_shipment'?shipmentId:null,sendTime,title:reportTypeLabel(reportType),options:options()})});
-   setNotice('زمان‌بندی جدید ثبت شد. می‌توانی چند زمان و نوع گزارش جداگانه اضافه کنی.');
+   await request('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({
+    action:editingScheduleId?'update':'create',
+    scheduleId:editingScheduleId||undefined,
+    destinationId,reportType,clientId:clientId||null,
+    shipmentId:reportType==='one_shipment'?targetShipmentId:null,
+    sendTime,title:reportTypeLabel(reportType),options:options()
+   })});
+   setNotice(editingScheduleId?'زمان‌بندی ویرایش شد.':'زمان‌بندی جدید ثبت شد.');
+   setEditingScheduleId('');setEditingShipmentId('');
    await loadSettings();
   }catch(e){setError(e instanceof Error?e.message:'ثبت زمان‌بندی ناموفق بود.');}
   finally{setBusy(false);}
+ };
+ const editSchedule=(item:Schedule)=>{
+  setEditingScheduleId(item.id);
+  setEditingShipmentId(item.shipment_id||'');
+  setDestinationId(item.messenger_chat_id);
+  setReportType(item.report_type);
+  setClientId(item.client_id||'');
+  setSendTime(item.send_time);
+  try{
+   const saved=JSON.parse(item.options_json||'{}') as Record<string,unknown>;
+   setIncludeChecklist(saved.includeChecklist===true);
+   setSeparateCompanies(saved.separateCompanies===true);
+   setPhases(Array.isArray(saved.phases)?saved.phases.filter((phase):phase is Phase=>typeof phase==='string'&&phaseOptions.some(option=>option.value===phase)):(['declaration','customs','exit','finance'] as Phase[]));
+  }catch{
+   setIncludeChecklist(false);setSeparateCompanies(true);
+   setPhases(['declaration','customs','exit','finance']);
+  }
+  setNotice('در حال ویرایش: '+(item.title||reportTypeLabel(item.report_type)));
+  setError('');
+ };
+ const cancelEdit=()=>{
+  setEditingScheduleId('');setEditingShipmentId('');
+  setNotice('ویرایش لغو شد.');
  };
  const toggleSchedule=async(item:Schedule)=>{
   setBusy(true);setError('');setNotice('');
@@ -155,21 +188,25 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    <iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[560px] w-full bg-white" sandbox="allow-scripts allow-same-origin"/>
   </div>
   <form onSubmit={saveSchedule} className="rounded-xl border app-border p-3 space-y-3">
-   <div className="flex items-center gap-2"><Clock3 size={17}/><b className="text-sm">افزودن زمان ارسال خودکار</b></div>
+   <div className="flex items-center gap-2"><Clock3 size={17}/><b className="text-sm">{editingScheduleId?'ویرایش زمان‌بندی':'افزودن زمان ارسال خودکار'}</b></div>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-bold">ساعت ارسال (تهران)
      <input className={field+' mt-1'} type="time" step={900} value={sendTime} onChange={e=>setSendTime(e.target.value)}/>
     </label>
     <div className="rounded-lg bg-[var(--surface-2)] p-3 text-xs leading-6 app-muted">می‌توانی برای هر نوع گزارش یک یا چند زمان جدا ثبت کنی. زمان‌بندی با منطقهٔ زمانی تهران و دقت ۱۵ دقیقه اجرا می‌شود.</div>
    </div>
-   <button disabled={busy||!destinationId} className="rounded-xl border app-border px-4 py-2.5 text-sm font-bold disabled:opacity-50">ثبت این زمان‌بندی</button>
+   <div className="flex flex-wrap gap-2">
+    <button disabled={busy||!destinationId} className="rounded-xl border app-border px-4 py-2.5 text-sm font-bold disabled:opacity-50">{editingScheduleId?'ذخیرهٔ تغییرات':'ثبت این زمان‌بندی'}</button>
+    {editingScheduleId&&<button type="button" disabled={busy} onClick={cancelEdit} className="rounded-xl border app-border px-4 py-2.5 text-sm">لغو ویرایش</button>}
+   </div>
   </form>
   <div className="space-y-2">
    <div className="flex items-center justify-between gap-2"><b className="text-sm">زمان‌بندی‌های ثبت‌شده</b><span className="text-xs app-muted">{schedules.length.toLocaleString('fa-IR')} مورد</span></div>
    {!schedules.length&&<p className="rounded-xl bg-[var(--surface-2)] p-3 text-xs app-muted">هنوز زمان‌بندی اختصاصی ثبت نشده است.</p>}
    {schedules.map(item=><article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border app-border p-3">
-    <div className="min-w-0"><b className="text-sm">{item.title||reportTypeLabel(item.report_type)}</b><p className="mt-1 text-xs app-muted">{item.send_time} تهران · {reportTypeLabel(item.report_type)} · {item.destination_name||'مقصد گزارش'}</p></div>
+    <div className="min-w-0"><b className="text-sm">{item.title||reportTypeLabel(item.report_type)}</b><p className="mt-1 text-xs app-muted">{item.send_time} تهران · {reportTypeLabel(item.report_type)} · {item.destination_name||'مقصد گزارش'}{item.client_name?' · '+item.client_name:''}{item.shipment_name?' · '+item.shipment_name:''}{item.bill_of_lading_no?' · '+item.bill_of_lading_no:''}</p></div>
     <div className="flex gap-2">
+     <button type="button" disabled={busy} onClick={()=>editSchedule(item)} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">ویرایش</button>
      <button type="button" disabled={busy} onClick={()=>void toggleSchedule(item)} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">{Boolean(item.enabled)?'خاموش کردن':'روشن کردن'}</button>
      <button type="button" aria-label="غیرفعال‌کردن زمان‌بندی" disabled={busy} onClick={()=>void deleteSchedule(item)} className="rounded-lg border border-red-500/30 px-3 py-2 text-red-500"><Trash2 size={15}/></button>
     </div>
