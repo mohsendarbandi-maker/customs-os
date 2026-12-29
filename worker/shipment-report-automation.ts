@@ -251,30 +251,34 @@ export const buildShipmentReportDigest = async (
 };
 
 export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string => {
+  const selectedPhases = new Set(digest.options.phases);
   const lines = [
     '📊 ' + digest.title,
     '📅 تاریخ گزارش: ' + digest.reportDate,
     '📌 ' + digest.scopeLabel,
     '🏢 تعداد شرکت‌ها: ' + digest.totals.companies.toLocaleString('fa-IR'),
     '🚢 تعداد محموله‌ها: ' + digest.totals.shipments.toLocaleString('fa-IR'),
-    'اظهار شده: ' + digest.totals.declared.toLocaleString('fa-IR') +
-      ' · پروانه شده: ' + digest.totals.permitIssued.toLocaleString('fa-IR') +
-      ' · درب خروج: ' + digest.totals.shipPassed.toLocaleString('fa-IR') +
-      ' · تسویه مالی: ' + digest.totals.financeClosed.toLocaleString('fa-IR'),
   ];
+  const milestoneTotals = [
+    ...(selectedPhases.has('declaration') ? ['اظهار شده: ' + digest.totals.declared.toLocaleString('fa-IR')] : []),
+    ...(selectedPhases.has('customs') ? ['پروانه شده: ' + digest.totals.permitIssued.toLocaleString('fa-IR')] : []),
+    ...(selectedPhases.has('exit') ? ['درب خروج: ' + digest.totals.shipPassed.toLocaleString('fa-IR')] : []),
+    ...(selectedPhases.has('finance') ? ['تسویه مالی: ' + digest.totals.financeClosed.toLocaleString('fa-IR')] : []),
+  ];
+  if (milestoneTotals.length) lines.push(milestoneTotals.join(' · '));
   for (const company of digest.companies) {
     lines.push('', '🏢 ' + company.name + ' — ' + company.shipments.length.toLocaleString('fa-IR') + ' محموله');
     for (const item of company.shipments) {
       const milestones = [
-        item.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار',
-        item.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده',
-        item.shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج باقی است',
-        item.shipment.financeStatus === 'closed' ? 'تسویه مالی شد' : 'تسویه مالی باقی است',
+        ...(selectedPhases.has('declaration') ? [item.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار'] : []),
+        ...(selectedPhases.has('customs') ? [item.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
+        ...(selectedPhases.has('exit') ? [item.shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج باقی است'] : []),
+        ...(selectedPhases.has('finance') ? [item.shipment.financeStatus === 'closed' ? 'تسویه مالی شد' : 'تسویه مالی باقی است'] : []),
       ];
       lines.push('• ' + item.shipment.displayName +
         (item.shipment.billOfLadingNo ? ' · ' + item.shipment.billOfLadingNo : '') +
         (item.shipment.kottajNumber ? ' · کوتاژ ' + item.shipment.kottajNumber : ''));
-      lines.push('  مراحل: ' + milestones.join(' | '));
+      if (milestones.length) lines.push('  مراحل: ' + milestones.join(' | '));
       if (item.lastActivityAt && ['today_activity', 'company_today'].includes(digest.reportType)) {
         lines.push('  آخرین فعالیت: ' + item.lastActivityAt);
       }
@@ -294,7 +298,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
     }
   }
   if (!digest.companies.length) lines.push('', 'موردی برای نمایش در این گزارش پیدا نشد.');
-  return lines.join('\n');
+  return lines.join('\\n');
 };
 
 const splitMessage = (value: string, max = 3800): string[] => {
