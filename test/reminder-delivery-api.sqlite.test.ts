@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import {
   claimReminderDeliveries,
   finishReminderDelivery,
@@ -39,8 +40,8 @@ describe('D1 reminder lease SQL against real SQLite', () => {
   it('claims once, reclaims an expired lease, rejects stale completion and accepts the current owner', async () => {
     // Node 22.5+ ships the same SQLite engine family used by D1. Dynamic import
     // keeps the project type surface compatible with its pinned @types/node.
-    const moduleName: string = 'node:sqlite';
-    const sqlite = await import(moduleName) as unknown as { DatabaseSync: SqliteConstructor };
+    const require = createRequire(import.meta.url);
+    const sqlite = require('node:sqlite') as { DatabaseSync: SqliteConstructor };
     db = new sqlite.DatabaseSync(':memory:');
     db.exec(`
       CREATE TABLE operational_reminders (
