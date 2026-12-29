@@ -2,6 +2,7 @@ import { resolveMessengerSecret, type MessengerPlatform, type MessengerWorkerEnv
 export { resolveMessengerSecret } from './messenger-worker-secrets';
 import { handleFileManagerUpload } from './file-manager-upload-api';
 import type { FileManagerD1Database } from './file-manager-api';
+import { buildShipmentReportData, formatShipmentReport, type ShipmentReportDatabase } from './shipment-report-core';
 
 interface MessengerStatement {
   bind(...values: unknown[]): MessengerStatement;
@@ -41,6 +42,7 @@ type MessengerChat = {
   shipment_id: string | null;
   conversation_id: string | null;
   client_id: string | null;
+  shipment_report_enabled: number;
   enabled: number;
 };
 type InboundMedia = {
@@ -408,7 +410,7 @@ export async function handleMessengerWorkerApi(
     }
     if (path === '/api/messenger/chats' && request.method === 'GET') {
       const rows = await db.prepare(
-        'SELECT id,connection_id,external_chat_id,chat_type,purpose,display_name,shipment_id,conversation_id,client_id,enabled,created_at ' +
+        'SELECT id,connection_id,external_chat_id,chat_type,purpose,display_name,shipment_id,shipment_report_enabled,conversation_id,client_id,enabled,created_at ' +
         'FROM messenger_worker_chats WHERE organization_id=? ORDER BY created_at DESC',
       ).bind(profile.organization_id).all();
       return messengerJson({ ok: true, chats: rows.results });
@@ -421,6 +423,8 @@ export async function handleMessengerWorkerApi(
       const chatType = String(body.chatType || 'unknown');
       const conversationId = typeof body.conversationId === 'string' && body.conversationId ? body.conversationId : null;
       const displayName = messengerCleanText(body.displayName, 120) || null;
+      const shipmentId = purpose === 'daily_report' ? messengerCleanText(body.shipmentId, 128) || null : null;
+      const shipmentReportEnabled = purpose === 'daily_report' && body.shipmentReportEnabled === true ? 1 : 0;
       if (!isMessengerUuid(connectionId) || !externalChatId ||
           !['inbox','file_archive','daily_report','shipment_notifications','shipment'].includes(purpose) ||
           !['private','group','channel','business','unknown'].includes(chatType)) {
@@ -430,6 +434,12 @@ export async function handleMessengerWorkerApi(
         'SELECT id FROM messenger_worker_connections WHERE id=? AND organization_id=?',
       ).bind(connectionId, profile.organization_id).first<{ id: string }>();
       if (!connection) return messengerFail('CONNECTION_NOT_FOUND', 404);
+      if (shipmentReportEnabled && purpose !== 'daily_report') return messengerFail('SHIPMENT_REPORT_REQUIRES_DAILY_REPORT_DESTINATION', 422);
+      if (shipmentId) {
+        const shipment = await db.prepare('SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1')
+          .bind(shipmentId, profile.organization_id).first<{ id: string }>();
+        if (!shipment) return messengerFail('SHIPMENT_NOT_FOUND', 404);
+      }
       if (['inbox','shipment_notifications','shipment'].includes(purpose)) {
         if (!conversationId || !isMessengerUuid(conversationId)) return messengerFail('INTERNAL_CONVERSATION_REQUIRED', 422);
         const conversation = await db.prepare(
@@ -445,13 +455,16 @@ export async function handleMessengerWorkerApi(
       const id = crypto.randomUUID();
       await db.prepare(
         'INSERT INTO messenger_worker_chats ' +
-        '(id,organization_id,connection_id,external_chat_id,chat_type,purpose,display_name,conversation_id,enabled,created_at,updated_at) ' +
-        'VALUES (?,?,?,?,?,?,?,?,1,?,?) ' +
+        '(id,organization_id,connection_id,external_chat_id,chat_type,purpose,display_name,shipment_id,shipment_report_enabled,conversation_id,enabled,created_at,updated_at) ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?) ' +
         'ON CONFLICT(connection_id,external_chat_id) DO UPDATE SET chat_type=excluded.chat_type,purpose=excluded.purpose,' +
-        'display_name=excluded.display_name,conversation_id=excluded.conversation_id,enabled=1,updated_at=excluded.updated_at',
-      ).bind(id, profile.organization_id, connectionId, externalChatId, chatType, purpose, displayName, conversationId, now, now).run();
+        'display_name=excluded.display_name,' +
+        'shipment_id=CASE WHEN excluded.purpose=\'daily_report\' THEN excluded.shipment_id ELSE messenger_worker_chats.shipment_id END,' +
+        'shipment_report_enabled=CASE WHEN excluded.purpose=\'daily_report\' THEN excluded.shipment_report_enabled ELSE 0 END,' +
+        'conversation_id=excluded.conversation_id,enabled=1,updated_at=excluded.updated_at',
+      ).bind(id, profile.organization_id, connectionId, externalChatId, chatType, purpose, displayName, shipmentId, shipmentReportEnabled, conversationId, now, now).run();
       const saved = await db.prepare(
-        'SELECT id,connection_id,external_chat_id,chat_type,purpose,display_name,shipment_id,conversation_id,client_id,enabled ' +
+        'SELECT id,connection_id,external_chat_id,chat_type,purpose,display_name,shipment_id,shipment_report_enabled,conversation_id,client_id,enabled ' +
         'FROM messenger_worker_chats WHERE connection_id=? AND external_chat_id=?',
       ).bind(connectionId, externalChatId).first();
       return messengerJson({ ok: true, chat: saved }, 201);
@@ -985,6 +998,93 @@ export async function processMessengerDeliveryOutbox(db: MessengerDatabase, env:
   }
 }
 
+type MessengerShipmentReportChat = {
+  id: string; organization_id: string; connection_id: string; external_chat_id: string; shipment_id: string | null;
+};
+
+async function claimMessengerShipmentReport(
+  db: MessengerDatabase, chat: MessengerShipmentReportChat, shipmentId: string, reportDate: string,
+  mode: 'scheduled' | 'retry',
+): Promise<boolean> {
+  const existing = await db.prepare(
+    'SELECT status FROM messenger_worker_shipment_report_runs WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? LIMIT 1',
+  ).bind(chat.id, shipmentId, reportDate).first<{ status: string }>();
+  if (mode === 'retry' && !existing) return false;
+  const now = new Date().toISOString();
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const result = await db.prepare(
+    "INSERT INTO messenger_worker_shipment_report_runs " +
+    "(id,organization_id,messenger_chat_id,connection_id,shipment_id,report_date,status,attempt_count,report_snapshot,created_at,updated_at) " +
+    "VALUES (?,?,?,?,?,?,'sending',1,'{}',?,?) " +
+    "ON CONFLICT(messenger_chat_id,shipment_id,report_date) DO UPDATE SET status='sending'," +
+    "attempt_count=messenger_worker_shipment_report_runs.attempt_count+1,error_code=NULL,updated_at=excluded.updated_at " +
+    "WHERE (messenger_worker_shipment_report_runs.status='failed' OR " +
+    "(messenger_worker_shipment_report_runs.status='sending' AND messenger_worker_shipment_report_runs.updated_at<?)) " +
+    "AND messenger_worker_shipment_report_runs.attempt_count<12",
+  ).bind(crypto.randomUUID(),chat.organization_id,chat.id,chat.connection_id,shipmentId,reportDate,now,now,staleBefore).run();
+  return Number(result.meta?.changes || 0) > 0;
+}
+
+export async function processMessengerShipmentReports(
+  db: MessengerDatabase, env: MessengerWorkerEnv, mode: 'scheduled' | 'retry',
+): Promise<void> {
+  const window = tehranReportWindow();
+  const chats = await db.prepare(
+    "SELECT ch.id,ch.organization_id,ch.connection_id,ch.external_chat_id,ch.shipment_id " +
+    "FROM messenger_worker_chats ch JOIN messenger_worker_connections conn " +
+    "ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
+    "WHERE ch.purpose='daily_report' AND ch.shipment_report_enabled=1 AND ch.enabled=1 AND conn.enabled=1 " +
+    "ORDER BY ch.created_at,ch.id LIMIT 50",
+  ).all<MessengerShipmentReportChat>();
+  for (const chat of chats.results) {
+    const shipmentRows = chat.shipment_id
+      ? await db.prepare('SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1').bind(chat.shipment_id,chat.organization_id).all<{id:string}>()
+      : await db.prepare("SELECT id FROM shipments WHERE organization_id=? AND COALESCE(current_status,'')<>'cancelled' ORDER BY updated_at DESC,id LIMIT 50").bind(chat.organization_id).all<{id:string}>();
+    for (const shipment of shipmentRows.results) {
+      const claimed = await claimMessengerShipmentReport(db,chat,shipment.id,window.reportDate,mode);
+      if (!claimed) continue;
+      const now = new Date().toISOString();
+      try {
+        const connection = await readMessengerConnection(db,chat.connection_id,true);
+        if (!connection || connection.organization_id !== chat.organization_id) throw new Error('CONNECTION_NOT_FOUND');
+        const token = await readMessengerToken(env,connection,'access');
+        const data = await buildShipmentReportData(db as unknown as ShipmentReportDatabase,chat.organization_id,shipment.id);
+        if (!data) {
+          await db.prepare("UPDATE messenger_worker_shipment_report_runs SET status='skipped',error_code='SHIPMENT_NOT_FOUND',updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
+            .bind(now,chat.id,shipment.id,window.reportDate).run();
+          continue;
+        }
+        const snapshot = { report_date:window.reportDate, report:data };
+        const messageText = formatShipmentReport(data);
+        await db.prepare("UPDATE messenger_worker_shipment_report_runs SET report_snapshot=?,updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
+          .bind(JSON.stringify(snapshot),now,chat.id,shipment.id,window.reportDate).run();
+        const result = await messengerProvider(token,connection.platform,'sendMessage',{
+          chat_id:chat.external_chat_id,text:messageText,disable_web_page_preview:true,
+        });
+        const providerResult = result.result && typeof result.result === 'object' ? result.result as Record<string,unknown> : {};
+        const externalMessageId = String(providerResult.message_id || '');
+        const sentAt = new Date().toISOString();
+        await db.prepare("UPDATE messenger_worker_shipment_report_runs SET status='sent',external_message_id=?,error_code=NULL,sent_at=?,updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
+          .bind(externalMessageId,sentAt,sentAt,chat.id,shipment.id,window.reportDate).run();
+        if (externalMessageId) {
+          try {
+            await db.prepare(
+              'INSERT OR IGNORE INTO messenger_worker_messages ' +
+              '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,sender_name,text_body,status,payload_summary,created_at,sent_at) ' +
+              'VALUES (?,?,?,? ,\'outbound\',\'text\',?,\'Customs OS\',?,\'sent\',?,?,?)',
+            ).bind(crypto.randomUUID(),chat.organization_id,chat.connection_id,chat.external_chat_id,externalMessageId,messageText,
+              messengerJsonSummary({source:'shipment_report',shipmentId:shipment.id,reportDate:window.reportDate}),sentAt,sentAt).run();
+          } catch { /* delivery state is already committed in the dedicated run table */ }
+        }
+      } catch (error) {
+        const code = error instanceof Error ? error.message.replace(/[^A-Za-z0-9_.:-]/g,'_').slice(0,96) : 'SHIPMENT_REPORT_FAILED';
+        await db.prepare("UPDATE messenger_worker_shipment_report_runs SET status='failed',error_code=?,updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
+          .bind(code,new Date().toISOString(),chat.id,shipment.id,window.reportDate).run();
+      }
+    }
+  }
+}
+
 export async function processMessengerWorkerScheduled(
   db: MessengerDatabase,
   env: MessengerWorkerEnv,
@@ -997,5 +1097,9 @@ export async function processMessengerWorkerScheduled(
   if ((cron === '0 15 * * *' || cron === '*/15 * * * *') &&
       env.CRON_MESSENGER_DAILY_REPORT_ENABLED === 'true') {
     await processMessengerDailyReports(db, env, cron === '0 15 * * *' ? 'scheduled' : 'retry');
+  }
+  if ((cron === '30 11 * * *' || cron === '*/15 * * * *') &&
+      env.CRON_MESSENGER_SHIPMENT_REPORT_ENABLED === 'true') {
+    await processMessengerShipmentReports(db, env, cron === '30 11 * * *' ? 'scheduled' : 'retry');
   }
 }
