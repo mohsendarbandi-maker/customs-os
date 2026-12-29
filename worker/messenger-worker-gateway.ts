@@ -1105,8 +1105,8 @@ export async function processMessengerWorkerScheduled(
   if ((cron === '30 11 * * *' || cron === '*/15 * * * *') &&
       env.CRON_MESSENGER_SHIPMENT_REPORT_ENABLED === 'true') {
     await processMessengerShipmentReports(db, env, cron === '30 11 * * *' ? 'scheduled' : 'retry');
+  }
   if (cron === '*/15 * * * *') {
     await processShipmentReportSchedules(db as unknown as ShipmentReportAutomationDatabase, env);
-  }
   }
 }
