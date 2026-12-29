@@ -33,6 +33,7 @@ export interface ShipmentReportAutomationProfile {
 type Row = Record<string, unknown>;
 type ReportOptions = {
   includeChecklist?: boolean;
+  separateCompanies?: boolean;
   phases?: Array<'declaration' | 'customs' | 'exit' | 'finance'>;
   statuses?: ShipmentReportCategory[];
 };
@@ -153,7 +154,7 @@ const parseOptions = (value: unknown): Required<ReportOptions> => {
   const statuses = Array.isArray(raw.statuses)
     ? raw.statuses.filter((status): status is ShipmentReportCategory => typeof status === 'string' && STATUSES.has(status as ShipmentReportCategory))
     : [];
-  return { includeChecklist: raw.includeChecklist === true, phases, statuses };
+  return { includeChecklist: raw.includeChecklist === true, separateCompanies: raw.separateCompanies === true, phases, statuses };
 };
 const isReportType = (value: unknown): value is ShipmentReportType =>
   typeof value === 'string' && REPORT_TYPES.has(value as ShipmentReportType);
@@ -338,27 +339,47 @@ const sendDigest = async (
 ): Promise<string[]> => {
   const token = resolveMessengerSecret(env, destination.platform, 'access');
   if (!token) throw new Error('MESSENGER_ACCESS_SECRET_MISSING');
-  const report = formatShipmentReportDigest(digest);
-  const chunks = splitMessage(report);
+  const reports = digest.options.separateCompanies && digest.companies.length > 1
+    ? digest.companies.map(company => {
+      const companyShipments = company.shipments;
+      return {
+        ...digest,
+        title: digest.title + ' — ' + company.name,
+        scopeLabel: company.name,
+        totals: {
+          companies: 1,
+          shipments: companyShipments.length,
+          declared: companyShipments.filter(item => item.milestones.declared).length,
+          permitIssued: companyShipments.filter(item => item.milestones.permitIssued).length,
+          shipPassed: companyShipments.filter(item => item.shipment.shipPassed).length,
+          financeClosed: companyShipments.filter(item => item.shipment.financeStatus === 'closed').length,
+        },
+        companies: [company],
+      };
+    })
+    : [digest];
   const ids: string[] = [];
-  for (const chunk of chunks) {
-    const messageId = await providerSend(destination.platform, token, destination.external_chat_id, chunk);
-    ids.push(messageId);
-    if (messageId) {
-      const now = nowIso();
-      try {
-        await db.prepare(
-          'INSERT OR IGNORE INTO messenger_worker_messages ' +
-          '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,sender_name,text_body,status,payload_summary,created_at,sent_at) ' +
-          "VALUES (?,?,?,?,'outbound','text',?,'Customs OS',?,'sent',?,?,?)",
-        ).bind(
-          crypto.randomUUID(), destination.organization_id, destination.connection_id,
-          destination.external_chat_id, messageId, chunk,
-          JSON.stringify({ source: 'shipment_report_automation', reportType: digest.reportType, reportDate: digest.reportDateKey }),
-          now, now,
-        ).run();
-      } catch {
-        // The provider delivery has already succeeded. Message-history logging is best effort.
+  for (const reportDigest of reports) {
+    const chunks = splitMessage(formatShipmentReportDigest(reportDigest));
+    for (const chunk of chunks) {
+      const messageId = await providerSend(destination.platform, token, destination.external_chat_id, chunk);
+      ids.push(messageId);
+      if (messageId) {
+        const now = nowIso();
+        try {
+          await db.prepare(
+            'INSERT OR IGNORE INTO messenger_worker_messages ' +
+            '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,sender_name,text_body,status,payload_summary,created_at,sent_at) ' +
+            "VALUES (?,?,?,?,'outbound','text',?,'Customs OS',?,'sent',?,?,?)",
+          ).bind(
+            crypto.randomUUID(), destination.organization_id, destination.connection_id,
+            destination.external_chat_id, messageId, chunk,
+            JSON.stringify({ source: 'shipment_report_automation', reportType: digest.reportType, reportDate: digest.reportDateKey }),
+            now, now,
+          ).run();
+        } catch {
+          // The provider delivery has already succeeded. Message-history logging is best effort.
+        }
       }
     }
   }
