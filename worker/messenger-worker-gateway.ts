@@ -1041,7 +1041,7 @@ export async function processMessengerShipmentReports(
       ? await db.prepare('SELECT id FROM shipments WHERE id=? AND organization_id=? LIMIT 1').bind(chat.shipment_id,chat.organization_id).all<{id:string}>()
       : await db.prepare("SELECT id FROM shipments WHERE organization_id=? AND COALESCE(current_status,'')<>'cancelled' ORDER BY updated_at DESC,id LIMIT 50").bind(chat.organization_id).all<{id:string}>();
     for (const shipment of shipmentRows.results) {
-      const claimed = await claimMessengerShipmentReport(db,chat,shipment.id,window.reportDate,mode);
+      const claimed = await claimMessengerShipmentReport(db,chat,shipment.id,window.today,mode);
       if (!claimed) continue;
       const now = new Date().toISOString();
       try {
@@ -1051,13 +1051,13 @@ export async function processMessengerShipmentReports(
         const data = await buildShipmentReportData(db as unknown as ShipmentReportDatabase,chat.organization_id,shipment.id);
         if (!data) {
           await db.prepare("UPDATE messenger_worker_shipment_report_runs SET status='skipped',error_code='SHIPMENT_NOT_FOUND',updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
-            .bind(now,chat.id,shipment.id,window.reportDate).run();
+            .bind(now,chat.id,shipment.id,window.today).run();
           continue;
         }
-        const snapshot = { report_date:window.reportDate, report:data };
+        const snapshot = { report_date:window.today, report:data };
         const messageText = formatShipmentReport(data);
         await db.prepare("UPDATE messenger_worker_shipment_report_runs SET report_snapshot=?,updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
-          .bind(JSON.stringify(snapshot),now,chat.id,shipment.id,window.reportDate).run();
+          .bind(JSON.stringify(snapshot),now,chat.id,shipment.id,window.today).run();
         const result = await messengerProvider(token,connection.platform,'sendMessage',{
           chat_id:chat.external_chat_id,text:messageText,disable_web_page_preview:true,
         });
@@ -1065,7 +1065,7 @@ export async function processMessengerShipmentReports(
         const externalMessageId = String(providerResult.message_id || '');
         const sentAt = new Date().toISOString();
         await db.prepare("UPDATE messenger_worker_shipment_report_runs SET status='sent',external_message_id=?,error_code=NULL,sent_at=?,updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
-          .bind(externalMessageId,sentAt,sentAt,chat.id,shipment.id,window.reportDate).run();
+          .bind(externalMessageId,sentAt,sentAt,chat.id,shipment.id,window.today).run();
         if (externalMessageId) {
           try {
             await db.prepare(
@@ -1073,13 +1073,13 @@ export async function processMessengerShipmentReports(
               '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,sender_name,text_body,status,payload_summary,created_at,sent_at) ' +
               'VALUES (?,?,?,? ,\'outbound\',\'text\',?,\'Customs OS\',?,\'sent\',?,?,?)',
             ).bind(crypto.randomUUID(),chat.organization_id,chat.connection_id,chat.external_chat_id,externalMessageId,messageText,
-              messengerJsonSummary({source:'shipment_report',shipmentId:shipment.id,reportDate:window.reportDate}),sentAt,sentAt).run();
+              messengerJsonSummary({source:'shipment_report',shipmentId:shipment.id,reportDate:window.today}),sentAt,sentAt).run();
           } catch { /* delivery state is already committed in the dedicated run table */ }
         }
       } catch (error) {
         const code = error instanceof Error ? error.message.replace(/[^A-Za-z0-9_.:-]/g,'_').slice(0,96) : 'SHIPMENT_REPORT_FAILED';
         await db.prepare("UPDATE messenger_worker_shipment_report_runs SET status='failed',error_code=?,updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
-          .bind(code,new Date().toISOString(),chat.id,shipment.id,window.reportDate).run();
+          .bind(code,new Date().toISOString(),chat.id,shipment.id,window.today).run();
       }
     }
   }
