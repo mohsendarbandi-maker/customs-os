@@ -1054,8 +1054,8 @@ export async function processMessengerShipmentReports(
             .bind(now,chat.id,shipment.id,window.today).run();
           continue;
         }
-        const snapshot = { report_date:window.today, report:data };
         const messageText = formatShipmentReport(data);
+        const snapshot = { report_date:window.today, report_text:messageText };
         await db.prepare("UPDATE messenger_worker_shipment_report_runs SET report_snapshot=?,updated_at=? WHERE messenger_chat_id=? AND shipment_id=? AND report_date=? AND status='sending'")
           .bind(JSON.stringify(snapshot),now,chat.id,shipment.id,window.today).run();
         const result = await messengerProvider(token,connection.platform,'sendMessage',{
