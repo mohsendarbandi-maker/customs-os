@@ -113,6 +113,20 @@ describe('D1 reminder delivery claim and lease engine', () => {
     expect(db.calls[0].values).toContain('2026-12-29T08:05:00.000Z');
   });
 
+  it('rejects invalid retry timestamps before issuing a finish update', async () => {
+    const db = new FakeDatabase();
+    await expect(finishReminderDelivery(db, {
+      reminderId: 'reminder-1',
+      userId: 'user-1',
+      fireAt: '2026-12-29T07:00:00.000Z',
+      leaseToken: 'lease-token',
+      status: 'pending',
+      retryAt: 'not-a-date',
+      now: '2026-12-29T08:00:00.000Z',
+    })).rejects.toThrow('INVALID_RETRY_TIME');
+    expect(db.calls).toHaveLength(0);
+  });
+
   it('clamps claim batch and lease duration to bounded limits', async () => {
     const db = new FakeDatabase();
     await claimReminderDeliveries(db, {
