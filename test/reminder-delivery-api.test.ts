@@ -89,7 +89,7 @@ describe('D1 reminder delivery claim and lease engine', () => {
     expect(finished).toBe(false);
     expect(db.calls).toHaveLength(1);
     expect(db.calls[0].sql).toContain('lease_token = ?');
-    expect(db.calls[0].sql).toContain('julianday(d.lease_expires_at) > julianday(?)');
+    expect(db.calls[0].sql).toContain('julianday(lease_expires_at) > julianday(?)');
     expect(db.calls[0].sql).toContain("status = 'pending'");
     expect(db.calls[0].values).toContain('stale-token');
   });
