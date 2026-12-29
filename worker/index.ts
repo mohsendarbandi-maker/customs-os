@@ -911,6 +911,13 @@ export default {
     // HTML shell and mobile-host assets so custom-domain Host headers cannot affect
     // the asset lookup while the browser remains on its original hostname.
     const assetsOrigin = 'https://assets.local';
+    if (url.pathname === '/shipment-report.html' && ['GET', 'HEAD'].includes(request.method)) {
+      const reportAsset = await env.ASSETS.fetch(new URL('/shipment-report.html', assetsOrigin));
+      const reportHeaders = new Headers(reportAsset.headers);
+      reportHeaders.set('Content-Type', 'text/html; charset=utf-8');
+      reportHeaders.set('Cache-Control', 'private, no-store');
+      return new Response(request.method === 'HEAD' ? null : reportAsset.body, { status: reportAsset.status, statusText: reportAsset.statusText, headers: reportHeaders });
+    }
     const isMobileStaticAssetRequest =
       url.hostname.toLowerCase() === 'mobile.darbandicommercial.ir' &&
       isStaticAsset &&
