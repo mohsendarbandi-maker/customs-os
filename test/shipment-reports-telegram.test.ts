@@ -7,7 +7,7 @@ const reportPage = read('src/pages/ShipmentReportsPage.tsx');
 const reportApi = read('worker/shipment-reports-api.ts');
 const reportCore = read('worker/shipment-report-core.ts');
 const gateway = read('worker/messenger-worker-gateway.ts');
-const migration = read('supabase/migrations-cloudflare/0032_shipment_workflow_telegram_reports.sql');
+const migration = read('supabase/migrations-cloudflare/0033_shipment_workflow_telegram_reports.sql');
 const messengerSettings = read('src/pages/MessengerIntegrationsPage.tsx');
 const wrangler = read('wrangler.jsonc');
 
