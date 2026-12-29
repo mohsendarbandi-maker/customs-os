@@ -50,7 +50,15 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
   if(typeof init.body==='string'&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
   const response=await fetch(url,{...init,headers,credentials:'same-origin',cache:'no-store'});
   const data=await response.json().catch(()=>({})) as Record<string,unknown>;
-  if(!response.ok||data.ok===false)throw new Error(String(data.error||'درخواست ناموفق بود.'));
+  if(!response.ok||data.ok===false){
+   const code=String(data.error||'');
+   const messages:Record<string,string>={
+    REPORT_TOO_LARGE_FOR_FREE_SEND_LIMIT:'این گزارش برای ارسال در محدودهٔ رایگان خیلی بزرگ است. جزئیات چک‌لیست را خاموش کن یا ارسال جداگانهٔ شرکت‌ها را غیرفعال کن.',
+    NO_REPORT_ROWS:'در این گزارش موردی برای ارسال وجود ندارد.',
+    REPORT_DESTINATION_NOT_FOUND:'مقصد گزارش فعال پیدا نشد؛ اتصال و مقصد پیام‌رسان را بررسی کن.',
+   };
+   throw new Error(messages[code]||code||'درخواست ناموفق بود.');
+  }
   return data as T;
  },[]);
  const options=()=>({includeChecklist,separateCompanies,phases,statuses:[] as string[]});
@@ -178,6 +186,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{phaseOptions.map(item=><label key={item.value} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={phases.includes(item.value)} onChange={e=>togglePhase(item.value,e.target.checked)}/>{item.label}</label>)}</div>
    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includeChecklist} onChange={e=>setIncludeChecklist(e.target.checked)}/> نمایش ریزآیتم‌های چک‌لیست در کنار خلاصهٔ اظهار، پروانه، درب خروج و تسویه مالی</label>
    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={separateCompanies} onChange={e=>setSeparateCompanies(e.target.checked)}/> ارسال گزارش هر شرکت در پیام جداگانه (برای گزارش‌های چندشرکتی)</label>
+   <p className="text-xs app-muted">هر گزارش حداکثر ۱۰۰ محموله را بررسی می‌کند. ارسال‌های جداگانه پیش از شروع کنترل می‌شوند تا گزارش در میانهٔ کار ناقص نماند.</p>
   </div>
   <div className="flex flex-wrap items-center gap-2">
    <button type="button" onClick={()=>void sendNow()} disabled={busy||previewLoading||!destinationId||!digest?.totals.shipments} className="flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><Send size={16}/> ارسال گزارش به تلگرام</button>
