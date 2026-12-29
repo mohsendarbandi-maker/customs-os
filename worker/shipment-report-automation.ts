@@ -196,6 +196,9 @@ export const buildShipmentReportDigest = async (
   const options = parseOptions(filter.options);
   const result = await db.prepare(TARGETS_SQL).bind(organizationId).all<ShipmentRow>();
   let rows = result.results.filter(row => text(row.current_status).toLowerCase() !== 'cancelled');
+  if (['company_active', 'all_active'].includes(reportType)) {
+    rows = rows.filter(row => text(row.current_status).toLowerCase() !== 'completed');
+  }
   if (reportType === 'one_shipment') rows = rows.filter(row => row.id === filter.shipmentId);
   if (['company_active', 'company_today'].includes(reportType)) rows = rows.filter(row => row.client_id === filter.clientId);
   if (['today_activity', 'company_today'].includes(reportType)) {
