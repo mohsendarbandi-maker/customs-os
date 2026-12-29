@@ -29,7 +29,6 @@ type ReportData={
  items:Array<{title:string;detail?:string;note?:string|null;category:ReportCategory;phase:string}>;
 };
 type ReportResponse={ok:boolean;data:ReportData;report:string};
-const categoryLabels:Record<ReportCategory,string>={done:'انجام شده',progress:'در حال انجام',pending:'در انتظار اقدام',blocker:'موانع / نیازمند پیگیری'};
 const categoryIcons:Record<ReportCategory,string>={done:'✅',progress:'🔄',pending:'⏳',blocker:'⚠️'};
 const field="w-full rounded-xl border app-border bg-[var(--surface-2)] px-3 py-2.5 text-sm outline-none focus:border-[var(--primary)]";
 const reportCheckboxes:Array<{key:ReportCategory;label:string}>=[
