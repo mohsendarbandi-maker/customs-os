@@ -28,6 +28,7 @@ describe('main-site shipment report automation', () => {
       expect(panel).toContain("'" + type + "'");
     }
     expect(automation).toContain('GROUP BY cl.id,cl.name');
+    expect(automation).toContain("row.current_status).toLowerCase() !== 'completed'");
     expect(automation).toContain("COALESCE(s.client_id,c.client_id,cl.id)=cl.id");
   });
 
@@ -50,7 +51,7 @@ describe('main-site shipment report automation', () => {
     expect(migration).toContain("timezone TEXT NOT NULL DEFAULT 'Asia/Tehran'");
     expect(automation).toContain('attempt_count<6');
     expect(automation).toContain('shipment_report_schedule_runs');
-    expect(automation).toContain("cron === '*/15 * * * *'");
+    expect(gateway).toContain("cron === '*/15 * * * *'");
     expect(wrangler).toContain('"*/15 * * * *"');
   });
 
