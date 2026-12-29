@@ -332,11 +332,13 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(fileManager).toContain('file-manager-flat-panel');
   });
 
-  it('keeps File Manager archive-only and exposes shipment reports in a separate workspace', () => {
+  it('keeps File Manager archive-only and exposes D1 checklist reports in a separate workspace', () => {
     expect(fileManager).not.toContain('file_manager_shipment_reports');
     expect(fileManager).not.toContain('گزارش محموله');
-    expect(shipmentReportsPage).toContain('file_manager_shipment_reports');
-    expect(shipmentReportsPage).toContain('گزارش‌های محموله');
+    expect(shipmentReportsPage).toContain('/api/shipment-reports');
+    expect(shipmentReportsPage).toContain('گزارش محموله');
+    expect(shipmentReportsPage).not.toContain('file_manager_shipment_reports');
+    expect(shipmentReportsPage).toContain('چک‌لیست و گردش‌کار واقعی محموله');
     expect(app).toContain('path="/shipment-reports"');
     expect(navigation).toContain("to: '/shipment-reports'");
   });

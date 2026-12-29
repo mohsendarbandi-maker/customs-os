@@ -21,7 +21,9 @@ import { handleDeclarationExitApi } from './declaration-exit-api';
 import { handleFileManagerApi } from './file-manager-api';
 import { getFileManagerArchiveStatus, handleFileManagerUpload } from './file-manager-upload-api';
 import { handleTelegramFileDownload } from './telegram-files-api';
-import { handleMessengerWorkerApi, handleMessengerWorkerWebhook } from './messenger-worker-gateway';
+import { handleMessengerWorkerApi, handleMessengerWorkerWebhook, processMessengerWorkerScheduled } from './messenger-worker-gateway';
+import type { MessengerWorkerEnv } from './messenger-worker-secrets';
+import { handleShipmentReportsApi } from './shipment-reports-api';
 import { handleAiApi } from './ai-api';
 
 export interface Env {
@@ -31,9 +33,13 @@ export interface Env {
   TURN_KEY_ID_V2?: string;
   OPEN_WATERS_API_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+  BALE_BOT_TOKEN?: string;
+  BALE_WEBHOOK_SECRET?: string;
   MESSENGER_PORT_ENABLED?: string;
   CRON_MESSENGER_OUTBOX_ENABLED?: string;
   CRON_MESSENGER_DAILY_REPORT_ENABLED?: string;
+  CRON_MESSENGER_SHIPMENT_REPORT_ENABLED?: string;
   CRON_MESSENGER_ARCHIVE_ENABLED?: string;
   AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   AI_DEFAULT_PROVIDER?: string;
@@ -398,6 +404,19 @@ export default {
 
     // Operational modules use the same HttpOnly D1 session as login.
     // The browser's synthetic compatibility token is never forwarded upstream.
+    if (url.pathname === '/api/shipment-reports' || url.pathname.startsWith('/api/shipment-reports/')) {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'SHIPMENT_REPORTS_D1_NOT_CONFIGURED' }, 503);
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        if (!profile) return json({ ok: false, error: 'UNAUTHENTICATED' }, 401);
+        return await handleShipmentReportsApi(request, env.CUSTOMS_AUTH_DB, url, profile);
+      } catch (error) {
+        console.error('[Shipment reports D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return json({ ok: false, error: 'SHIPMENT_REPORTS_API_UNAVAILABLE' }, 503);
+      }
+    }
+
     if (url.pathname === '/api/shipments' || url.pathname.startsWith('/api/shipments/')) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       if (!env.CUSTOMS_AUTH_DB) return json({ ok: false, error: 'SHIPMENTS_D1_NOT_CONFIGURED' }, 503);
@@ -997,5 +1016,9 @@ export default {
       finalHeaders.set('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     }
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers: finalHeaders });
+  },
+  scheduled(controller: { cron: string }, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+    if (!env.CUSTOMS_AUTH_DB || env.MESSENGER_PORT_ENABLED !== 'true') return;
+    ctx.waitUntil(processMessengerWorkerScheduled(env.CUSTOMS_AUTH_DB, env as Env & MessengerWorkerEnv, controller.cron));
   },
 };
