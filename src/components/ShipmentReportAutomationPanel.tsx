@@ -6,7 +6,7 @@ type Phase='declaration'|'customs'|'exit'|'finance';
 type Destination={id:string;display_name:string|null;external_chat_id:string;platform:string;connection_name:string};
 type Company={id:string;name:string;shipment_count:number};
 type Schedule={id:string;title:string;report_type:ReportType;client_id:string|null;shipment_id:string|null;send_time:string;enabled:number|boolean;destination_name:string|null;platform:string;options_json:string};
-type Digest={title:string;reportDate:string;scopeLabel:string;companies:Array<{id:string|null;name:string;shipments:Array<Record<string,any>>}>;totals:Record<string,number>};
+type Digest={title:string;reportDate:string;scopeLabel:string;companies:Array<{id:string|null;name:string;shipments:Array<Record<string,unknown>>}>;totals:Record<string,number>};
 const types:Array<{value:ReportType;label:string;description:string}>=[
  {value:'one_shipment',label:'یک محموله',description:'گزارش کامل و مرحله‌ای یک محموله'},
  {value:'company_active',label:'محموله‌های فعال یک شرکت',description:'فهرست محموله‌های فعال یک صاحب کالا'},
@@ -74,7 +74,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    setDigest(result.digest||null);
   }catch(e){setDigest(null);setError(e instanceof Error?e.message:'ساخت پیش‌نمایش ناموفق بود.');}
   finally{setPreviewLoading(false);}
- },[request,reportType,clientId,shipmentId,includeChecklist,separateCompanies,phases]);
+ },[request,reportType,clientId,shipmentId,includeChecklist,phases]);
  useEffect(()=>{void loadPreview();},[loadPreview]);
  useEffect(()=>{
   if(!frameReady||!digest)return;
