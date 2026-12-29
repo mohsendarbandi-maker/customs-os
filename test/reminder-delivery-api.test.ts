@@ -54,7 +54,7 @@ describe('D1 reminder delivery claim and lease engine', () => {
     expect(db.calls[0].sql).toContain('p.organization_id = r.organization_id');
     expect(db.calls[0].sql).toContain("p.role <> 'client'");
     expect(db.calls[0].sql).toContain('np.push_enabled = 1');
-    expect(db.calls[0].sql).toContain('d.lease_expires_at IS NULL OR d.lease_expires_at <= ?');
+    expect(db.calls[0].sql).toContain('julianday(d.lease_expires_at) <= julianday(?)');
     expect(db.calls[0].values).toEqual([
       '2026-12-29T08:00:00.000Z',
       30,
