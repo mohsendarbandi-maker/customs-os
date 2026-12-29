@@ -528,7 +528,7 @@ export const processShipmentReportSchedules = async (
     'JOIN messenger_worker_chats ch ON ch.id=sc.messenger_chat_id AND ch.organization_id=sc.organization_id ' +
     'JOIN messenger_worker_connections conn ON conn.id=sc.connection_id AND conn.organization_id=sc.organization_id ' +
     "WHERE sc.enabled=1 AND sc.send_time<=? AND ch.enabled=1 AND ch.purpose='daily_report' AND conn.enabled=1 " +
-    'ORDER BY sc.send_time,sc.id LIMIT 100',
+    'ORDER BY sc.send_time,sc.id LIMIT 1',
   ).bind(window.time).all<ScheduleRow>();
   for (const schedule of due.results) {
     const nowText = now.toISOString();
