@@ -1,3 +1,5 @@
+import { buildShipmentReportDigest, formatShipmentReportDigest } from './shipment-report-automation';
+import type { ShipmentReportAutomationDatabase, ShipmentReportType } from './shipment-report-automation';
 import {
   buildShipmentReportData,
   formatShipmentReport,
