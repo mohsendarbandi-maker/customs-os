@@ -37,7 +37,12 @@ body{padding:18px}.sheet{width:min(100%,980px);margin:0 auto;background:var(--pa
     $('date').textContent='تاریخ گزارش: '+(payload.reportDate||'—');
     $('scope').textContent='دامنه: '+(payload.scopeLabel||'—');
     const totals=payload.totals||{};
-    const metrics=[['companies','شرکت‌ها'],['shipments','محموله‌ها'],['declared','اظهار شده'],['permitIssued','پروانه شده'],['shipPassed','درب خروج'],['financeClosed','تسویه مالی']];
+    const selectedPhases=Array.isArray(payload.options?.phases)?payload.options.phases:['declaration','customs','exit','finance'];
+    const metrics=[['companies','شرکت‌ها'],['shipments','محموله‌ها'],
+      ...(selectedPhases.includes('declaration')?[['declared','اظهار شده']]:[]),
+      ...(selectedPhases.includes('customs')?[['permitIssued','پروانه شده']]:[]),
+      ...(selectedPhases.includes('exit')?[['shipPassed','درب خروج']]:[]),
+      ...(selectedPhases.includes('finance')?[['financeClosed','تسویه مالی']]:[])];
     const summary=$('summary');summary.replaceChildren();
     for(const [key,label] of metrics){const card=el('div','metric');card.append(el('b','',money(totals[key]||0)),el('small','',label));summary.append(card);}
     const root=$('companies');root.replaceChildren();
@@ -62,13 +67,14 @@ body{padding:18px}.sheet{width:min(100%,980px);margin:0 auto;background:var(--pa
         ].filter(Boolean).join('  ·  ')||'اطلاعات تکمیلی ثبت نشده است';
         card.append(meta);
         const badges=el('div','badges');
-        badges.append(milestone('اظهار شد',!!(report.milestones&&report.milestones.declared)));
-        badges.append(milestone('پروانه شد',!!(report.milestones&&report.milestones.permitIssued)));
-        badges.append(milestone('درب خروج',!!shipment.shipPassed));
-        badges.append(milestone('تسویه مالی',shipment.financeStatus==='closed'));
-        card.append(badges);
+        if(selectedPhases.includes('declaration'))badges.append(milestone('اظهار شد',!!(report.milestones&&report.milestones.declared)));
+        if(selectedPhases.includes('customs'))badges.append(milestone('پروانه شد',!!(report.milestones&&report.milestones.permitIssued)));
+        if(selectedPhases.includes('exit'))badges.append(milestone('درب خروج',!!shipment.shipPassed));
+        if(selectedPhases.includes('finance'))badges.append(milestone('تسویه مالی',shipment.financeStatus==='closed'));
+        if(badges.childNodes.length)card.append(badges);
         const allItems=Array.isArray(report.items)?report.items:[];
-        for(const [phase,label] of phases){
+        if(payload.options?.includeChecklist===true)for(const [phase,label] of phases){
+          if(!selectedPhases.includes(phase))continue;
           const items=allItems.filter(item=>item.phase===phase);
           if(!items.length)continue;
           const phaseBox=el('div','phase');phaseBox.append(el('h4','',label));
