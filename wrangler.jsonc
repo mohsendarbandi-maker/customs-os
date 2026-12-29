@@ -15,6 +15,7 @@
     "MESSENGER_PORT_ENABLED": "true",
     "CRON_MESSENGER_OUTBOX_ENABLED": "false",
     "CRON_MESSENGER_DAILY_REPORT_ENABLED": "false",
+    "CRON_MESSENGER_SHIPMENT_REPORT_ENABLED": "true",
     "CRON_MESSENGER_ARCHIVE_ENABLED": "false",
     "AI_DEFAULT_PROVIDER": "cloudflare"
   },
@@ -49,6 +50,9 @@
     ],
     "html_handling": "none",
     "not_found_handling": "single-page-application"
+  },
+  "triggers": {
+    "crons": ["30 11 * * *", "*/15 * * * *"]
   },
   "routes": [
     {
