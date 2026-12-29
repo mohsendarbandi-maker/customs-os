@@ -34,6 +34,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
  const [clientId,setClientId]=useState('');
  const [sendTime,setSendTime]=useState('15:00');
  const [includeChecklist,setIncludeChecklist]=useState(false);
+ const [separateCompanies,setSeparateCompanies]=useState(true);
  const [phases,setPhases]=useState<Phase[]>(['declaration','customs','exit','finance']);
  const [digest,setDigest]=useState<Digest|null>(null);
  const [previewLoading,setPreviewLoading]=useState(false);
@@ -50,7 +51,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
   if(!response.ok||data.ok===false)throw new Error(String(data.error||'درخواست ناموفق بود.'));
   return data as T;
  },[]);
- const options=()=>({includeChecklist,phases,statuses:[] as string[]});
+ const options=()=>({includeChecklist,separateCompanies,phases,statuses:[] as string[]});
  const loadSettings=useCallback(async()=>{
   try{
    const result=await request<{destinations:Destination[];companies:Company[];schedules:Schedule[]}>('/api/messenger/shipment-report-automation');
@@ -73,7 +74,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    setDigest(result.digest||null);
   }catch(e){setDigest(null);setError(e instanceof Error?e.message:'ساخت پیش‌نمایش ناموفق بود.');}
   finally{setPreviewLoading(false);}
- },[request,reportType,clientId,shipmentId,includeChecklist,phases]);
+ },[request,reportType,clientId,shipmentId,includeChecklist,separateCompanies,phases]);
  useEffect(()=>{void loadPreview();},[loadPreview]);
  useEffect(()=>{
   if(!frameReady||!digest)return;
@@ -143,6 +144,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    <b className="text-sm">مراحل قابل‌نمایش در گزارش</b>
    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{phaseOptions.map(item=><label key={item.value} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={phases.includes(item.value)} onChange={e=>togglePhase(item.value,e.target.checked)}/>{item.label}</label>)}</div>
    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includeChecklist} onChange={e=>setIncludeChecklist(e.target.checked)}/> نمایش ریزآیتم‌های چک‌لیست در کنار خلاصهٔ اظهار، پروانه، درب خروج و تسویه مالی</label>
+   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={separateCompanies} onChange={e=>setSeparateCompanies(e.target.checked)}/> ارسال گزارش هر شرکت در پیام جداگانه (برای گزارش‌های چندشرکتی)</label>
   </div>
   <div className="flex flex-wrap items-center gap-2">
    <button type="button" onClick={()=>void sendNow()} disabled={busy||previewLoading||!destinationId||!digest?.totals.shipments} className="flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><Send size={16}/> ارسال گزارش به تلگرام</button>
