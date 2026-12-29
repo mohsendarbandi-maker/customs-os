@@ -135,7 +135,7 @@ export async function finishReminderDelivery(
       AND user_id = ?
       AND fire_at = ?
       AND lease_token = ?
-      AND lease_expires_at > ?
+      AND julianday(lease_expires_at) > julianday(?)
       AND status = 'pending'
   `).bind(
     options.status,
