@@ -415,11 +415,14 @@ export const handleShipmentReportAutomationApi = async (
           'WHERE cl.organization_id=? AND COALESCE(s.client_id,c.client_id,cl.id)=cl.id GROUP BY cl.id,cl.name ORDER BY cl.name',
         ).bind(profile.organization_id).all<Row>(),
         db.prepare(
-          'SELECT sc.id,sc.title,sc.report_type,sc.client_id,sc.shipment_id,sc.send_time,sc.options_json,sc.enabled,' +
-          'ch.display_name AS destination_name,ch.external_chat_id,conn.platform ' +
+          'SELECT sc.id,sc.messenger_chat_id,sc.title,sc.report_type,sc.client_id,sc.shipment_id,sc.send_time,sc.options_json,sc.enabled,' +
+          'ch.display_name AS destination_name,ch.external_chat_id,conn.platform,cl.name AS client_name,' +
+          's.display_name AS shipment_name,s.bill_of_lading_no ' +
           'FROM messenger_worker_shipment_report_schedules sc ' +
           'JOIN messenger_worker_chats ch ON ch.id=sc.messenger_chat_id AND ch.organization_id=sc.organization_id ' +
           'JOIN messenger_worker_connections conn ON conn.id=sc.connection_id AND conn.organization_id=sc.organization_id ' +
+          'LEFT JOIN clients cl ON cl.id=sc.client_id AND cl.organization_id=sc.organization_id ' +
+          'LEFT JOIN shipments s ON s.id=sc.shipment_id AND s.organization_id=sc.organization_id ' +
           'WHERE sc.organization_id=? ORDER BY sc.send_time,sc.created_at',
         ).bind(profile.organization_id).all<Row>(),
       ]);
