@@ -298,7 +298,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
     }
   }
   if (!digest.companies.length) lines.push('', 'موردی برای نمایش در این گزارش پیدا نشد.');
-  return lines.join('\\n');
+  return lines.join('\n');
 };
 
 const splitMessage = (value: string, max = 3800): string[] => {
