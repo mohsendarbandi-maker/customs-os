@@ -8,15 +8,13 @@ import {
 } from './shipment-report-core';
 
 class FixtureStatement implements ShipmentReportStatement {
-  private values: unknown[] = [];
   constructor(
     private readonly sql: string,
     private readonly shipment: Record<string, unknown>,
     private readonly checklist: Record<string, unknown>[],
     private readonly exitChecklist: Record<string, unknown>[],
   ) {}
-  bind(...values: unknown[]): ShipmentReportStatement {
-    this.values = values;
+  bind(..._values: unknown[]): ShipmentReportStatement {
     return this;
   }
   async first<T>(): Promise<T | null> {
