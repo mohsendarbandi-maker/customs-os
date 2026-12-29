@@ -3,6 +3,7 @@ export { resolveMessengerSecret } from './messenger-worker-secrets';
 import { handleFileManagerUpload } from './file-manager-upload-api';
 import type { FileManagerD1Database } from './file-manager-api';
 import { buildShipmentReportData, formatShipmentReport, type ShipmentReportDatabase } from './shipment-report-core';
+import { handleShipmentReportAutomationApi, processShipmentReportSchedules, type ShipmentReportAutomationDatabase } from './shipment-report-automation';
 
 interface MessengerStatement {
   bind(...values: unknown[]): MessengerStatement;
@@ -352,6 +353,9 @@ export async function handleMessengerWorkerApi(
   const path = url.pathname;
 
   try {
+    if (path === '/api/messenger/shipment-report-automation') {
+      return await handleShipmentReportAutomationApi(request, db as unknown as ShipmentReportAutomationDatabase, url, profile, env);
+    }
     if (path === '/api/messenger/health' && request.method === 'GET') {
       return messengerJson({
         ok: true,
@@ -1101,5 +1105,8 @@ export async function processMessengerWorkerScheduled(
   if ((cron === '30 11 * * *' || cron === '*/15 * * * *') &&
       env.CRON_MESSENGER_SHIPMENT_REPORT_ENABLED === 'true') {
     await processMessengerShipmentReports(db, env, cron === '30 11 * * *' ? 'scheduled' : 'retry');
+  if (cron === '*/15 * * * *') {
+    await processShipmentReportSchedules(db as unknown as ShipmentReportAutomationDatabase, env);
+  }
   }
 }
