@@ -388,7 +388,7 @@ export const handleShipmentReportAutomationApi = async (
           'SELECT cl.id,cl.name,COUNT(s.id) AS shipment_count FROM clients cl ' +
           'LEFT JOIN shipments s ON s.organization_id=cl.organization_id AND COALESCE(s.current_status,\'\')<>\'cancelled\' ' +
           'LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id ' +
-          'WHERE cl.organization_id=? AND COALESCE(s.client_id,c.client_id,cl.id)=cl.id GROUP BY cl.id,cl.name ORDER BY cl.name';
+          'WHERE cl.organization_id=? AND COALESCE(s.client_id,c.client_id,cl.id)=cl.id GROUP BY cl.id,cl.name ORDER BY cl.name',
         ).bind(profile.organization_id).all<Row>(),
         db.prepare(
           'SELECT sc.id,sc.title,sc.report_type,sc.client_id,sc.shipment_id,sc.send_time,sc.options_json,sc.enabled,' +
