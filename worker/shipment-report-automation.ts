@@ -361,28 +361,28 @@ const sendDigest = async (
       };
     })
     : [digest];
+  const messages = reports.flatMap(report => splitMessage(formatShipmentReportDigest(report)));
+  // Leave headroom under the Workers Free external-subrequest limit of 50.
+  if (messages.length > 40) throw new Error('REPORT_TOO_LARGE_FOR_FREE_SEND_LIMIT');
   const ids: string[] = [];
-  for (const reportDigest of reports) {
-    const chunks = splitMessage(formatShipmentReportDigest(reportDigest));
-    for (const chunk of chunks) {
-      const messageId = await providerSend(destination.platform, token, destination.external_chat_id, chunk);
-      ids.push(messageId);
-      if (messageId) {
-        const now = nowIso();
-        try {
-          await db.prepare(
-            'INSERT OR IGNORE INTO messenger_worker_messages ' +
-            '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,sender_name,text_body,status,payload_summary,created_at,sent_at) ' +
-            "VALUES (?,?,?,?,'outbound','text',?,'Customs OS',?,'sent',?,?,?)",
-          ).bind(
-            crypto.randomUUID(), destination.organization_id, destination.connection_id,
-            destination.external_chat_id, messageId, chunk,
-            JSON.stringify({ source: 'shipment_report_automation', reportType: digest.reportType, reportDate: digest.reportDateKey }),
-            now, now,
-          ).run();
-        } catch {
-          // The provider delivery has already succeeded. Message-history logging is best effort.
-        }
+  for (const chunk of messages) {
+    const messageId = await providerSend(destination.platform, token, destination.external_chat_id, chunk);
+    ids.push(messageId);
+    if (messageId) {
+      const now = nowIso();
+      try {
+        await db.prepare(
+          'INSERT OR IGNORE INTO messenger_worker_messages ' +
+          '(id,organization_id,connection_id,external_chat_id,direction,message_type,external_message_id,sender_name,text_body,status,payload_summary,created_at,sent_at) ' +
+          "VALUES (?,?,?,?,'outbound','text',?,'Customs OS',?,'sent',?,?,?)",
+        ).bind(
+          crypto.randomUUID(), destination.organization_id, destination.connection_id,
+          destination.external_chat_id, messageId, chunk,
+          JSON.stringify({ source: 'shipment_report_automation', reportType: digest.reportType, reportDate: digest.reportDateKey }),
+          now, now,
+        ).run();
+      } catch {
+        // The provider delivery has already succeeded. Message-history logging is best effort.
       }
     }
   }
@@ -507,7 +507,9 @@ export const handleShipmentReportAutomationApi = async (
     }
     return fail('METHOD_NOT_ALLOWED', 405);
   } catch (error) {
-    console.error('[Shipment report automation] request failed:', error instanceof Error ? error.message : String(error));
+    const code = error instanceof Error ? error.message : 'SHIPMENT_REPORT_AUTOMATION_UNAVAILABLE';
+    console.error('[Shipment report automation] request failed:', code);
+    if (code === 'REPORT_TOO_LARGE_FOR_FREE_SEND_LIMIT') return fail(code, 422);
     return fail('SHIPMENT_REPORT_AUTOMATION_UNAVAILABLE', 503);
   }
 };
