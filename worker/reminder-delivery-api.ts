@@ -48,7 +48,7 @@ export async function claimReminderDeliveries(
   const result = await db.prepare(`
     UPDATE reminder_deliveries
     SET lease_token = lower(hex(randomblob(16))),
-        lease_expires_at = datetime(?, '+' || ? || ' seconds'),
+        lease_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+' || ? || ' seconds'),
         last_attempt_at = ?,
         updated_at = ?,
         attempts = attempts + 1
@@ -67,9 +67,9 @@ export async function claimReminderDeliveries(
        AND np.push_enabled = 1
       WHERE d.status = 'pending'
         AND d.attempts < ?
-        AND d.fire_at <= ?
-        AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= ?)
-        AND (d.lease_expires_at IS NULL OR d.lease_expires_at <= ?)
+        AND julianday(d.fire_at) <= julianday(?)
+        AND (d.next_attempt_at IS NULL OR julianday(d.next_attempt_at) <= julianday(?))
+        AND (d.lease_expires_at IS NULL OR julianday(d.lease_expires_at) <= julianday(?))
         AND r.status = 'open'
         AND r.deleted_at IS NULL
       ORDER BY d.fire_at ASC, d.reminder_id ASC, d.user_id ASC
@@ -115,11 +115,11 @@ export async function finishReminderDelivery(
   const at = new Date(options.now);
   if (!Number.isFinite(at.getTime())) throw new Error('INVALID_FINISH_TIME');
   const error = typeof options.error === 'string' ? options.error.slice(0, 1000) : null;
-  const retryAt = options.status === 'pending' && options.retryAt
-    ? new Date(options.retryAt).toISOString()
-    : null;
-  if (options.status === 'pending' && options.retryAt && !retryAt) {
-    throw new Error('INVALID_RETRY_TIME');
+  let retryAt: string | null = null;
+  if (options.status === 'pending' && options.retryAt) {
+    const parsedRetryAt = new Date(options.retryAt);
+    if (!Number.isFinite(parsedRetryAt.getTime())) throw new Error('INVALID_RETRY_TIME');
+    retryAt = parsedRetryAt.toISOString();
   }
 
   const result = await db.prepare(`
