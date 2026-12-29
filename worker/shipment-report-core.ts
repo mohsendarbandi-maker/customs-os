@@ -203,12 +203,12 @@ const buildItems = async (
     const standardRequired = text(standard.expert_review) !== 'not_required';
     addEnum(items, 'بازدید / نمونه‌گیری استاندارد', standard.inspection_status, 'customs');
     if (standardRequired && standard.inspection_status && text(standard.inspection_status) !== 'not_required') {
-      addBoolean(items, 'پرداخت هزینه بازرسی', standard.inspection_paid);
+      addBoolean(items, 'پرداخت هزینه بازرسی', standard.inspection_paid, 'customs');
       addEnum(items, 'فاکتور بازرسی', standard.inspection_invoice_status || (bool(standard.inspection_invoice_received) ? 'received' : 'pending'), 'customs');
     }
     addEnum(items, 'وضعیت نمونه استاندارد', standard.sample_status, 'customs');
     if (standardRequired && text(standard.sample_status) !== 'not_required') {
-      addBoolean(items, 'بارگذاری نتیجه آزمایش', standard.results_uploaded);
+      addBoolean(items, 'بارگذاری نتیجه آزمایش', standard.results_uploaded, 'customs');
       addBoolean(items, 'پرداخت کارمزد استاندارد', standard.standard_fee_paid, 'customs');
       addBoolean(items, 'اطلاع‌رسانی به استاندارد', standard.standard_notified, 'customs');
     }
@@ -253,7 +253,7 @@ const buildItems = async (
     addEnum(items, 'اجازه بارگیری در درب خروج', exit.loading_permission_status, 'exit');
   }
   addEnum(items, 'ثبت مالی در درب خروج', exit.financial_registration_status, 'exit');
-  if (bool(exit.weighbridge_required)) addBoolean(items, 'پرداخت دیماند باسکول', exit.weighbridge_paid);
+  if (bool(exit.weighbridge_required)) addBoolean(items, 'پرداخت دیماند باسکول', exit.weighbridge_paid, 'exit');
   if (text(exit.loading_completed_at)) addItem(items, 'اتمام بارگیری', 'done', 'exit', text(exit.loading_completed_at));
 
   addEnum(items, 'پیگیری بیمه‌نامه', port.insurance_followup_status, 'exit');
@@ -375,7 +375,8 @@ export const formatShipmentReport = (
     }
   }
   if (data.shipment.declarationId === null) lines.push('', 'اظهارنامه برای این محموله هنوز ثبت نشده است.');
-  if (lines.length <= 8) lines.push('', 'موردی برای نمایش در وضعیت‌های انتخاب‌شده وجود ندارد.');
+  const visibleItems = data.items.filter(item => !selectedStatuses || selectedStatuses.has(item.category));
+  if (!visibleItems.length) lines.push('', 'موردی برای نمایش در وضعیت‌های انتخاب‌شده وجود ندارد.');
   return lines.join('\n').slice(0, 3900);
 };
 
