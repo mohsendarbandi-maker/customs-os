@@ -56,6 +56,8 @@ describe('main-site shipment report automation', () => {
     expect(migration).toContain("timezone TEXT NOT NULL DEFAULT 'Asia/Tehran'");
     expect(automation).toContain('attempt_count<6');
     expect(automation).toContain('shipment_report_schedule_runs');
+    expect(automation).toContain("r.status IN ('sent','skipped')");
+    expect(automation).toContain("r.status='failed' AND r.attempt_count>=6");
     expect(gateway).toContain("cron === '*/15 * * * *'");
     expect(wrangler).toContain('"*/15 * * * *"');
   });
