@@ -525,6 +525,8 @@ export const processShipmentReportSchedules = async (
 ): Promise<void> => {
   if (env.MESSENGER_PORT_ENABLED !== 'true') return;
   const window = tehranReportWindow(now);
+  const nowText = now.toISOString();
+  const staleBefore = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
   const due = await db.prepare(
     'SELECT sc.id,sc.organization_id,sc.connection_id,sc.messenger_chat_id,ch.external_chat_id,conn.platform,' +
     'sc.title,sc.report_type,sc.client_id,sc.shipment_id,sc.send_time,sc.options_json ' +
@@ -532,11 +534,13 @@ export const processShipmentReportSchedules = async (
     'JOIN messenger_worker_chats ch ON ch.id=sc.messenger_chat_id AND ch.organization_id=sc.organization_id ' +
     'JOIN messenger_worker_connections conn ON conn.id=sc.connection_id AND conn.organization_id=sc.organization_id ' +
     "WHERE sc.enabled=1 AND sc.send_time<=? AND ch.enabled=1 AND ch.purpose='daily_report' AND conn.enabled=1 " +
+    'AND NOT EXISTS (SELECT 1 FROM messenger_worker_shipment_report_schedule_runs r ' +
+    'WHERE r.schedule_id=sc.id AND r.report_date=? AND (' +
+    "r.status IN ('sent','skipped') OR (r.status='failed' AND r.attempt_count>=6) OR " +
+    "(r.status='sending' AND r.updated_at>=?))) " +
     'ORDER BY sc.send_time,sc.id LIMIT 1',
-  ).bind(window.time).all<ScheduleRow>();
+  ).bind(window.time, window.key, staleBefore).all<ScheduleRow>();
   for (const schedule of due.results) {
-    const nowText = now.toISOString();
-    const staleBefore = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
     const claim = await db.prepare(
       'INSERT INTO messenger_worker_shipment_report_schedule_runs ' +
       "(id,organization_id,schedule_id,report_date,status,attempt_count,external_message_ids,created_at,updated_at) " +
