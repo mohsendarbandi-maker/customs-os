@@ -18,11 +18,11 @@ class FixtureStatement implements ShipmentReportStatement {
     return this;
   }
   async first<T>(): Promise<T | null> {
-    return this.sql.includes('FROM shipments s') ? this.shipment as T : null;
+    return this.sql.includes('FROM shipments s') ? this.shipment as unknown as T : null;
   }
   async all<T>(): Promise<{ results: T[] }> {
-    if (this.sql.includes('FROM declaration_checklist_items')) return { results: this.checklist as T[] };
-    if (this.sql.includes('FROM declaration_exit_checklist_items')) return { results: this.exitChecklist as T[] };
+    if (this.sql.includes('FROM declaration_checklist_items')) return { results: this.checklist as unknown as T[] };
+    if (this.sql.includes('FROM declaration_exit_checklist_items')) return { results: this.exitChecklist as unknown as T[] };
     return { results: [] };
   }
   async run(): Promise<{ meta?: { changes?: number } }> {
