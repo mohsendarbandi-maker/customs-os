@@ -316,9 +316,11 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
     ] : []),
   ];
   const milestoneTotals = [
-    ...(selectedPhases.has('customs') ? ['اظهار شده: ' + digest.totals.declared.toLocaleString('fa-IR'), 'پروانه شده: ' + digest.totals.permitIssued.toLocaleString('fa-IR')] : []),
-    ...(selectedPhases.has('exit') ? ['درب خروج: ' + digest.totals.shipPassed.toLocaleString('fa-IR')] : []),
-    ...(selectedPhases.has('finance') ? ['تسویه مالی: ' + digest.totals.financeClosed.toLocaleString('fa-IR')] : []),
+    ...(!selectedStatuses || selectedStatuses.has('done') ? [
+      ...(selectedPhases.has('customs') ? ['اظهار شده: ' + digest.totals.declared.toLocaleString('fa-IR'), 'پروانه شده: ' + digest.totals.permitIssued.toLocaleString('fa-IR')] : []),
+      ...(selectedPhases.has('exit') ? ['درب خروج: ' + digest.totals.shipPassed.toLocaleString('fa-IR')] : []),
+      ...(selectedPhases.has('finance') ? ['تسویه مالی: ' + digest.totals.financeClosed.toLocaleString('fa-IR')] : []),
+    ] : []),
   ];
   if (milestoneTotals.length && companyFields.summary) lines.push(milestoneTotals.join(' · '));
   for (const company of digest.companies) {
@@ -351,9 +353,14 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
       if (fields.amounts && shipment.finalSettlementAmountIrr != null) meta.push('مبلغ تسویه نهایی: ' + Number(shipment.finalSettlementAmountIrr).toLocaleString('fa-IR') + ' ریال');
       if (meta.length) lines.push('  ' + meta.join(' · '));
       const milestones = [
-        ...(selectedPhases.has('customs') ? [report.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار', report.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
-        ...(selectedPhases.has('exit') ? [shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده'] : []),
-        ...(selectedPhases.has('finance') ? [shipment.financeStatus === 'closed' ? 'تسویه مالی شد' : 'تسویه مالی باقی است'] : []),
+        ...(selectedPhases.has('customs') && (!selectedStatuses || selectedStatuses.has(report.milestones.declared ? 'done' : 'pending'))
+          ? [report.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار'] : []),
+        ...(selectedPhases.has('customs') && (!selectedStatuses || selectedStatuses.has(report.milestones.permitIssued ? 'done' : 'pending'))
+          ? [report.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
+        ...(selectedPhases.has('exit') && (!selectedStatuses || selectedStatuses.has(shipment.shipPassed ? 'done' : 'pending'))
+          ? [shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده'] : []),
+        ...(selectedPhases.has('finance') && (!selectedStatuses || selectedStatuses.has(shipment.financeStatus === 'closed' ? 'done' : shipment.financeStatus === 'ready' ? 'progress' : 'pending'))
+          ? [shipment.financeStatus === 'closed' ? 'تسویه مالی شد' : shipment.financeStatus === 'ready' ? 'در حال تسویه مالی' : 'تسویه مالی باقی است'] : []),
       ];
       if (fields.status && milestones.length) lines.push('  وضعیت مراحل: ' + milestones.join(' | '));
       if (fields.nextAction && shipment.nextAction) lines.push('  اقدام بعدی: ' + shipment.nextAction);
