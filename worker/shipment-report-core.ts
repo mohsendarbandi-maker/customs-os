@@ -274,9 +274,9 @@ const buildItems = async (
   }
   if (text(row.transport_documents_status)) {
     const raw = text(row.transport_documents_status).toLowerCase();
-    const category = raw === 'ready' ? 'done' : classifyShipmentReportStatus(raw);
+    const category = raw === 'ready' ? 'progress' : classifyShipmentReportStatus(raw);
     addItem(items, 'pre:transport_documents', 'اسناد حمل', category, 'pre',
-      raw === 'ready' ? 'کامل و آماده' : statusLabel(raw), undefined, 'اسناد و ترخیصیه');
+      raw === 'ready' ? 'آماده است' : statusLabel(raw), undefined, 'اسناد و ترخیصیه');
   }
   if (text(row.release_invoice_payment_status)) {
     addEnum(items, 'pre:release_invoice_payment', 'صورتحساب ترخیصیه', row.release_invoice_payment_status, 'pre',
