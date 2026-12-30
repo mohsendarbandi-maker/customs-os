@@ -341,7 +341,13 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
         (shipment.warehouseReceiptDate ? ' · ' + shipment.warehouseReceiptDate : ''));
       if (fields.vessel && shipment.vesselType) meta.push('کشتی: ' + shipment.vesselType);
       if (fields.cargo && shipment.cargoDescription) meta.push('شرح کالا: ' + shipment.cargoDescription);
-      if (fields.amounts && shipment.totalDutiesIrr != null) meta.push('حقوق ورودی: ' + Number(shipment.totalDutiesIrr).toLocaleString('fa-IR') + ' ریال');
+      if (fields.amounts && shipment.invoiceAmount != null) meta.push('ارزش فاکتور: ' + Number(shipment.invoiceAmount).toLocaleString('fa-IR') + (shipment.invoiceCurrency ? ' ' + shipment.invoiceCurrency : ''));
+      if (fields.amounts && shipment.customsValueIrr != null) meta.push('ارزش گمرکی: ' + Number(shipment.customsValueIrr).toLocaleString('fa-IR') + ' ریال');
+      if (fields.amounts && shipment.importDutyRate != null) meta.push('نرخ حقوق ورودی: ' + Number(shipment.importDutyRate).toLocaleString('fa-IR') + '٪');
+      if (fields.amounts && shipment.importDutyIrr != null) meta.push('حقوق ورودی: ' + Number(shipment.importDutyIrr).toLocaleString('fa-IR') + ' ریال');
+      if (fields.amounts && shipment.vatIrr != null) meta.push('مالیات بر ارزش افزوده: ' + Number(shipment.vatIrr).toLocaleString('fa-IR') + ' ریال');
+      if (fields.amounts && shipment.totalPayableIrr != null) meta.push('جمع قابل پرداخت: ' + Number(shipment.totalPayableIrr).toLocaleString('fa-IR') + ' ریال');
+      if (fields.amounts && shipment.totalDutiesIrr != null) meta.push('حقوق و عوارض اظهارشده: ' + Number(shipment.totalDutiesIrr).toLocaleString('fa-IR') + ' ریال');
       if (fields.amounts && shipment.finalSettlementAmountIrr != null) meta.push('مبلغ تسویه نهایی: ' + Number(shipment.finalSettlementAmountIrr).toLocaleString('fa-IR') + ' ریال');
       if (meta.length) lines.push('  ' + meta.join(' · '));
       const milestones = [
