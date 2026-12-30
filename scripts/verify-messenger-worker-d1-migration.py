@@ -5,6 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 legacy_sql = (ROOT / "migrations/cloudflare-d1/0023_create_legacy_tables.sql").read_text()
 migration_sql = (ROOT / "migrations/cloudflare-d1/0025_messenger_worker_gateway.sql").read_text()
 fixed_secret_sql = (ROOT / "migrations/cloudflare-d1/0026_messenger_fixed_worker_secrets.sql").read_text()
+schedule_sql = (ROOT / "migrations/cloudflare-d1/0035_shipment_report_schedules.sql").read_text()
 
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys = ON")
@@ -102,4 +103,77 @@ assert db.execute("SELECT COUNT(*) FROM legacy_messenger_chats").fetchone()[0] =
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_report_runs").fetchone()[0] == 1
 assert db.execute("SELECT COUNT(*) FROM legacy_messenger_archive_topics").fetchone()[0] == 1
 
+# New configurable shipment report schedules are additive and idempotent.
+db.execute(
+    "INSERT INTO messenger_worker_chats "
+    "(id,organization_id,connection_id,external_chat_id,chat_type,purpose,display_name,enabled,created_at,updated_at) "
+    "VALUES (?,?,?,?,?,?,?,?,?,?)",
+    ("chat-report-1", org_id, telegram_id, "-100987654321", "group", "daily_report",
+     "Shipment reports", 1, "2026-01-03T00:00:00.000Z", "2026-01-03T00:00:00.000Z"),
+)
+db.executescript(schedule_sql)
+db.executescript(schedule_sql)
+
+db.execute(
+    "INSERT INTO messenger_worker_shipment_report_schedules "
+    "(id,organization_id,connection_id,messenger_chat_id,title,report_type,client_id,shipment_id,"
+    "send_time,timezone,options_json,enabled,created_by,created_at,updated_at) "
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    ("schedule-1", org_id, telegram_id, "chat-report-1", "Today activity",
+     "today_activity", None, None, "09:15", "Asia/Tehran",
+     '{"includeChecklist":true,"phases":["customs","exit"]}', 1, "owner-user",
+     "2026-01-03T00:00:00.000Z", "2026-01-03T00:00:00.000Z"),
+)
+schedule = db.execute(
+    "SELECT connection_id,messenger_chat_id,report_type,send_time,timezone,enabled "
+    "FROM messenger_worker_shipment_report_schedules WHERE id='schedule-1'"
+).fetchone()
+assert schedule == (telegram_id, "chat-report-1", "today_activity", "09:15", "Asia/Tehran", 1), schedule
+
+db.execute(
+    "INSERT INTO messenger_worker_shipment_report_schedule_runs "
+    "(id,organization_id,schedule_id,report_date,status,attempt_count,external_message_ids,created_at,updated_at) "
+    "VALUES (?,?,?,?,?,?,?,?,?)",
+    ("schedule-run-1", org_id, "schedule-1", "2026-01-03", "sent", 1, '["message-17"]',
+     "2026-01-03T09:15:00.000Z", "2026-01-03T09:15:00.000Z"),
+)
+run = db.execute(
+    "SELECT status,attempt_count,external_message_ids FROM messenger_worker_shipment_report_schedule_runs "
+    "WHERE schedule_id='schedule-1' AND report_date='2026-01-03'"
+).fetchone()
+assert run == ("sent", 1, '["message-17"]'), run
+
+try:
+    db.execute(
+        "INSERT INTO messenger_worker_shipment_report_schedule_runs "
+        "(id,organization_id,schedule_id,report_date,status,attempt_count,created_at,updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        ("schedule-run-duplicate", org_id, "schedule-1", "2026-01-03", "sending", 1,
+         "2026-01-03T09:30:00.000Z", "2026-01-03T09:30:00.000Z"),
+    )
+    raise AssertionError("duplicate schedule/day run was accepted")
+except sqlite3.IntegrityError:
+    pass
+
+for invalid in [
+    ("bad-timezone", "UTC", "{}"),
+    ("bad-options", "Asia/Tehran", "[]"),
+]:
+    try:
+        db.execute(
+            "INSERT INTO messenger_worker_shipment_report_schedules "
+            "(id,organization_id,connection_id,messenger_chat_id,title,report_type,send_time,timezone,options_json,enabled,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (invalid[0], org_id, telegram_id, "chat-report-1", "Invalid", "today_activity",
+             "09:15", invalid[1], invalid[2], 1, "2026-01-03T00:00:00.000Z", "2026-01-03T00:00:00.000Z"),
+        )
+        raise AssertionError(f"invalid schedule metadata was accepted: {invalid}")
+    except sqlite3.IntegrityError:
+        pass
+
+assert db.execute("SELECT COUNT(*) FROM messenger_worker_shipment_report_schedule_runs").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM messenger_worker_report_runs").fetchone()[0] == 1
+assert db.execute("SELECT COUNT(*) FROM messenger_worker_messages").fetchone()[0] == 0
+assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+print("Shipment report schedule migration 0035 passed: idempotent DDL, linked Telegram destinations, valid Tehran schedule options, and one delivery-run record per schedule/day; legacy messenger report history remains unchanged.")
 print("Messenger D1 migrations 0024+0025 passed: connections, chats, archive topics, report history and outbox copied idempotently; fixed Worker secret names mapped; secret values excluded; legacy rows preserved.")
