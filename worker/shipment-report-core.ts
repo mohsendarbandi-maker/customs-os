@@ -316,7 +316,6 @@ const buildItems = async (
     'FROM shipment_documents WHERE shipment_id=? AND organization_id=? AND COALESCE(is_archived,0)=0 ' +
     'ORDER BY created_at,document_name LIMIT 100',
   ).bind(text(row.shipment_id), organizationId).all<Row>();
-  const shipmentDocKeys = new Set<string>();
   for (const doc of shipmentDocs.results) {
     const type = text(doc.document_type).toUpperCase() || 'OTHER';
     const key = 'pre:shipment_document:' + type;
@@ -331,7 +330,6 @@ const buildItems = async (
       extractionLabel(extraction),
     ].filter(Boolean).join(' · ');
     addItem(items, key, label, category, 'pre', detail, undefined, 'فایل‌های محموله');
-    shipmentDocKeys.add(type);
   }
 
   const customsDocs = await db.prepare(
