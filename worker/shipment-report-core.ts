@@ -485,7 +485,7 @@ export const buildShipmentReportData = async (
   const permitIssued = declarationId !== '' && text(exit.loading_permission_status) === 'approved';
   const items = await buildItems(db, organizationId, declarationId, row, permitIssued);
   const next = items.find(item => item.category === 'blocker') || items.find(item => item.category === 'pending');
-  const registrationNo = text(row.order_number) || text(row.sc_registration_order_no);
+  const registrationNo = text(row.order_number) || text(row.sc_registration_order_no) || text(row.case_registration_order_no);
   const registrationDate = text(row.registration_order_date_shamsi) || text(row.order_date);
   const warehouseReceiptNo = text(row.sc_warehouse_receipt_no) || text(row.case_warehouse_receipt_no);
   const warehouseReceiptDate = text(row.warehouse_receipt_date_shamsi) || text(row.case_warehouse_receipt_date);
@@ -627,15 +627,28 @@ export const formatShipmentReport = (
   for (const phase of orderedPhases) {
     const phaseItems = items.filter(item => item.phase === phase);
     if (!phaseItems.length) continue;
+    const requestedOrder = options.order || [];
+    phaseItems.sort((a, b) => {
+      const ai = requestedOrder.indexOf(a.key), bi = requestedOrder.indexOf(b.key);
+      if (ai < 0 && bi < 0) return 0;
+      if (ai < 0) return 1;
+      if (bi < 0) return -1;
+      return ai - bi;
+    });
     lines.push('', '【' + PHASE_LABELS[phase] + '】');
-    for (const category of ['done', 'progress', 'pending', 'blocker'] as ShipmentReportCategory[]) {
-      if (!fields[CATEGORY_FIELD[category]] || (selectedStatuses && !selectedStatuses.has(category))) continue;
-      const categoryItems = phaseItems.filter(item => item.category === category);
-      if (!categoryItems.length) continue;
-      lines.push(STATUS_LABELS[category]);
-      for (const item of categoryItems) {
-        lines.push('- ' + item.title + (item.detail ? ': ' + item.detail : ''));
-        if (fields.notes && item.note) lines.push('  توضیحات: ' + item.note);
+    const groupNames = [...new Set(phaseItems.map(item => item.group || 'موارد'))];
+    for (const groupName of groupNames) {
+      const groupItems = phaseItems.filter(item => (item.group || 'موارد') === groupName);
+      if (groupNames.length > 1 && groupName !== 'موارد') lines.push(groupName + ':');
+      for (const category of ['done', 'progress', 'pending', 'blocker'] as ShipmentReportCategory[]) {
+        if (!fields[CATEGORY_FIELD[category]] || (selectedStatuses && !selectedStatuses.has(category))) continue;
+        const categoryItems = groupItems.filter(item => item.category === category);
+        if (!categoryItems.length) continue;
+        lines.push(STATUS_LABELS[category]);
+        for (const item of categoryItems) {
+          lines.push('- ' + item.title + (item.detail ? ': ' + item.detail : ''));
+          if (fields.notes && item.note) lines.push('  توضیحات: ' + item.note);
+        }
       }
     }
   }
