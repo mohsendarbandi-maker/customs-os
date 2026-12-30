@@ -222,7 +222,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    setItemOrder(savedList(saved.order,value=>value.length<=160));
   }catch{
    setIncludeChecklist(true);setSeparateCompanies(true);
-   setPhases(['pre','declaration','customs','exit','finance']);
+   setPhases(['pre','customs','exit','finance']);
    setFields(defaultFields);setCompanyFields(defaultCompanyFields);
    setItemVisibility({});setItemOrder([]);
   }
