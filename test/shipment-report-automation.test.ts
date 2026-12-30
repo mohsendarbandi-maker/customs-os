@@ -46,6 +46,9 @@ describe('main-site shipment report automation', () => {
     expect(automation).toContain('customs_documents');
     expect(automation).toContain('shipment_documents');
     expect(automation).toContain('shipment_tracking_events');
+    expect(automation).toContain('customs_declaration_workflow w');
+    expect(automation).toContain('shipment_customs_data x');
+    expect(automation).toContain('registration_orders x');
     expect(automation).toContain("timeZone: 'Asia/Tehran'");
     expect(automation).toContain('last_activity_at >= window.start');
     expect(automation).toContain('last_activity_at < window.end');
@@ -102,6 +105,11 @@ describe('main-site shipment report automation', () => {
     expect(reportCore).toContain("declaration_checklist_items");
     expect(reportCore).toContain("declaration_exit_checklist_items");
     expect(reportCore).toContain("final_settlement_status");
+    expect(reportCore).toContain("customs_value_irr");
+    expect(reportCore).toContain("import_duty_irr");
+    expect(reportCore).toContain("vat_irr");
+    expect(reportCore).toContain("total_payable_irr");
+    expect(reportCore).toContain("payment_instrument_code");
     expect(reportCore).toContain("item.key");
     expect(reportCore).toContain("options.items[item.key] === false");
     expect(reportCore).toContain("options.order");
@@ -129,7 +137,10 @@ describe('main-site shipment report automation', () => {
     expect(html).toContain("options.companyFields");
     expect(html).toContain("itemVisibility[item.key]!==false");
     expect(html).toContain("options.order");
-    expect(html).toContain("phaseItems");
+    expect(html).toContain("shipment.customsValueIrr");
+    expect(html).toContain("shipment.importDutyIrr");
+    expect(html).toContain("shipment.totalPayableIrr");
+    expect(html).toContain("let items=allItems.filter");
     expect(html).toContain("payload.options");
   });
 
