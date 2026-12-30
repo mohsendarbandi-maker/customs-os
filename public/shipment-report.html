@@ -61,7 +61,7 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
     const options=payload.options||{};
     const fields={...defaultFields,...(options.fields||{})};
     const companyFields={...defaultCompanyFields,...(options.companyFields||{})};
-    const selectedPhases=Array.isArray(options.phases)?options.phases:['pre','declaration','customs','exit','finance'];
+    const selectedPhases=Array.isArray(options.phases)?options.phases:['pre','customs','exit','finance'];
     const statusSet=Array.isArray(options.statuses)&&options.statuses.length?new Set(options.statuses):null;
     const itemVisibility=options.items||{};
     const order=Array.isArray(options.order)?options.order:[];
