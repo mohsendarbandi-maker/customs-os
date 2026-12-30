@@ -1,0 +1,227 @@
+import React,{useCallback,useEffect,useRef,useState} from 'react';
+import {CheckCircle2,Clock3,RefreshCw,Send,Trash2} from 'lucide-react';
+
+type ReportType='one_shipment'|'company_active'|'company_today'|'today_activity'|'all_active'|'company_overview'|'milestone_board';
+type Phase='declaration'|'customs'|'exit'|'finance';
+type Destination={id:string;display_name:string|null;external_chat_id:string;platform:string;connection_name:string};
+type Company={id:string;name:string;shipment_count:number};
+type Schedule={id:string;messenger_chat_id:string;title:string;report_type:ReportType;client_id:string|null;shipment_id:string|null;send_time:string;enabled:number|boolean;destination_name:string|null;platform:string;options_json:string;client_name:string|null;shipment_name:string|null;bill_of_lading_no:string|null};
+type Digest={title:string;reportDate:string;scopeLabel:string;companies:Array<{id:string|null;name:string;shipments:Array<Record<string,unknown>>}>;totals:Record<string,number>};
+const types:Array<{value:ReportType;label:string;description:string}>=[
+ {value:'one_shipment',label:'یک محموله',description:'گزارش کامل و مرحله‌ای یک محموله'},
+ {value:'company_active',label:'محموله‌های فعال یک شرکت',description:'فهرست محموله‌های فعال یک صاحب کالا'},
+ {value:'company_today',label:'فعالیت امروز یک شرکت',description:'فقط محموله‌هایی که امروز تغییر یا فعالیت داشته‌اند'},
+ {value:'today_activity',label:'فعالیت امروز همه شرکت‌ها',description:'گزارش فعالیت امروز به تفکیک صاحب کالا'},
+ {value:'all_active',label:'همه محموله‌های فعال',description:'تمام محموله‌های غیرلغوشده، گروه‌بندی‌شده برای هر شرکت'},
+ {value:'company_overview',label:'فهرست شرکت‌ها و محموله‌ها',description:'وضعیت کلی شرکت‌ها و تعداد محموله‌های هر شرکت'},
+ {value:'milestone_board',label:'گزارش مراحل',description:'اظهار شد، پروانه شد، درب خروج و تسویه مالی'},
+];
+const phaseOptions:Array<{value:Phase;label:string}>=[
+ {value:'declaration',label:'اظهار'},
+ {value:'customs',label:'مراحل گمرکی تا پروانه'},
+ {value:'exit',label:'درب خروج'},
+ {value:'finance',label:'تسویه مالی'},
+];
+const field='w-full rounded-xl border app-border bg-[var(--surface-2)] px-3 py-2.5 text-sm outline-none focus:border-[var(--primary)]';
+const card='rounded-2xl border app-border bg-[var(--surface)] p-4';
+const reportTypeLabel=(value:ReportType)=>types.find(item=>item.value===value)?.label||value;
+export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipmentId})=>{
+ const [destinations,setDestinations]=useState<Destination[]>([]);
+ const [companies,setCompanies]=useState<Company[]>([]);
+ const [schedules,setSchedules]=useState<Schedule[]>([]);
+ const [destinationId,setDestinationId]=useState('');
+ const [editingScheduleId,setEditingScheduleId]=useState('');
+ const [editingShipmentId,setEditingShipmentId]=useState('');
+ const [reportType,setReportType]=useState<ReportType>(shipmentId?'one_shipment':'today_activity');
+ const [clientId,setClientId]=useState('');
+ const [sendTime,setSendTime]=useState('15:00');
+ const [includeChecklist,setIncludeChecklist]=useState(false);
+ const [separateCompanies,setSeparateCompanies]=useState(true);
+ const [phases,setPhases]=useState<Phase[]>(['declaration','customs','exit','finance']);
+ const [digest,setDigest]=useState<Digest|null>(null);
+ const [previewLoading,setPreviewLoading]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [frameReady,setFrameReady]=useState(false);
+ const [notice,setNotice]=useState('');
+ const [error,setError]=useState('');
+ const frameRef=useRef<HTMLIFrameElement|null>(null);
+ const request=useCallback(async<T,>(url:string,init:RequestInit={}):Promise<T>=>{
+  const headers=new Headers(init.headers);
+  if(typeof init.body==='string'&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
+  const response=await fetch(url,{...init,headers,credentials:'same-origin',cache:'no-store'});
+  const data=await response.json().catch(()=>({})) as Record<string,unknown>;
+  if(!response.ok||data.ok===false){
+   const code=String(data.error||'');
+   const messages:Record<string,string>={
+    REPORT_TOO_LARGE_FOR_FREE_SEND_LIMIT:'این گزارش برای ارسال در محدودهٔ رایگان خیلی بزرگ است. جزئیات چک‌لیست را خاموش کن یا ارسال جداگانهٔ شرکت‌ها را غیرفعال کن.',
+    NO_REPORT_ROWS:'در این گزارش موردی برای ارسال وجود ندارد.',
+    REPORT_DESTINATION_NOT_FOUND:'مقصد گزارش فعال پیدا نشد؛ اتصال و مقصد پیام‌رسان را بررسی کن.',
+   };
+   throw new Error(messages[code]||code||'درخواست ناموفق بود.');
+  }
+  return data as T;
+ },[]);
+ const options=()=>({includeChecklist,separateCompanies,phases,statuses:[] as string[]});
+ const loadSettings=useCallback(async()=>{
+  try{
+   const result=await request<{destinations:Destination[];companies:Company[];schedules:Schedule[]}>('/api/messenger/shipment-report-automation');
+   setDestinations(result.destinations||[]);
+   setCompanies(result.companies||[]);
+   setSchedules(result.schedules||[]);
+   if(!destinationId&&result.destinations?.[0])setDestinationId(result.destinations[0].id);
+  }catch(e){setError(e instanceof Error?e.message:'دریافت تنظیمات گزارش ناموفق بود.');}
+ },[request,destinationId]);
+ useEffect(()=>{void loadSettings();},[loadSettings]);
+ const loadPreview=useCallback(async()=>{
+  if(reportType==='one_shipment'&&!shipmentId){setDigest(null);return;}
+  if(['company_active','company_today'].includes(reportType)&&!clientId){setDigest(null);return;}
+  setPreviewLoading(true);setError('');
+  try{
+   const query=new URLSearchParams({type:reportType,includeChecklist:includeChecklist?'1':'0',phases:phases.join(',')});
+   if(clientId)query.set('clientId',clientId);
+   if(shipmentId)query.set('shipmentId',shipmentId);
+   const result=await request<{digest:Digest}>('/api/shipment-reports/digest?'+query.toString());
+   setDigest(result.digest||null);
+  }catch(e){setDigest(null);setError(e instanceof Error?e.message:'ساخت پیش‌نمایش ناموفق بود.');}
+  finally{setPreviewLoading(false);}
+ },[request,reportType,clientId,shipmentId,includeChecklist,phases]);
+ useEffect(()=>{void loadPreview();},[loadPreview]);
+ useEffect(()=>{
+  if(!frameReady||!digest)return;
+  frameRef.current?.contentWindow?.postMessage({type:'CUSTOMS_SHIPMENT_REPORT_RENDER',payload:digest},window.location.origin);
+ },[frameReady,digest]);
+ const togglePhase=(phase:Phase,checked:boolean)=>setPhases(current=>checked?[...current,phase]:current.filter(item=>item!==phase));
+ const sendNow=async()=>{
+  if(!destinationId){setError('ابتدا مقصد تلگرام را انتخاب کن.');return;}
+  if(reportType==='one_shipment'&&!shipmentId){setError('ابتدا یک محموله را در بالای صفحه انتخاب کن.');return;}
+  if(['company_active','company_today'].includes(reportType)&&!clientId){setError('برای این نوع گزارش باید شرکت را انتخاب کنی.');return;}
+  setBusy(true);setError('');setNotice('');
+  try{
+   const result=await request<{sent:number;reportTitle:string}>('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({action:'send',destinationId,reportType,clientId:clientId||null,shipmentId:reportType==='one_shipment'?shipmentId:null,options:options()})});
+   setNotice('گزارش «'+(result.reportTitle||reportTypeLabel(reportType))+'» در '+result.sent+' پیام به تلگرام ارسال شد.');
+  }catch(e){setError(e instanceof Error?e.message:'ارسال گزارش به تلگرام ناموفق بود.');}
+  finally{setBusy(false);}
+ };
+ const saveSchedule=async(e:React.FormEvent)=>{
+  e.preventDefault();
+  if(!destinationId){setError('مقصد تلگرام را انتخاب کن.');return;}
+  if(!/^([01][0-9]|2[0-3]):(00|15|30|45)$/.test(sendTime)){setError('زمان باید روی دقیقه‌های ۰۰، ۱۵، ۳۰ یا ۴۵ باشد.');return;}
+  const targetShipmentId=editingScheduleId?(editingShipmentId||shipmentId):shipmentId;
+  if(reportType==='one_shipment'&&!targetShipmentId){setError('برای گزارش یک محموله، ابتدا محموله را انتخاب کن.');return;}
+  if(['company_active','company_today'].includes(reportType)&&!clientId){setError('شرکت موردنظر را انتخاب کن.');return;}
+  setBusy(true);setError('');setNotice('');
+  try{
+   await request('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({
+    action:editingScheduleId?'update':'create',
+    scheduleId:editingScheduleId||undefined,
+    destinationId,reportType,clientId:clientId||null,
+    shipmentId:reportType==='one_shipment'?targetShipmentId:null,
+    sendTime,title:reportTypeLabel(reportType),options:options()
+   })});
+   setNotice(editingScheduleId?'زمان‌بندی ویرایش شد.':'زمان‌بندی جدید ثبت شد.');
+   setEditingScheduleId('');setEditingShipmentId('');
+   await loadSettings();
+  }catch(e){setError(e instanceof Error?e.message:'ثبت زمان‌بندی ناموفق بود.');}
+  finally{setBusy(false);}
+ };
+ const editSchedule=(item:Schedule)=>{
+  setEditingScheduleId(item.id);
+  setEditingShipmentId(item.shipment_id||'');
+  setDestinationId(item.messenger_chat_id);
+  setReportType(item.report_type);
+  setClientId(item.client_id||'');
+  setSendTime(item.send_time);
+  try{
+   const saved=JSON.parse(item.options_json||'{}') as Record<string,unknown>;
+   setIncludeChecklist(saved.includeChecklist===true);
+   setSeparateCompanies(saved.separateCompanies===true);
+   setPhases(Array.isArray(saved.phases)?saved.phases.filter((phase):phase is Phase=>typeof phase==='string'&&phaseOptions.some(option=>option.value===phase)):(['declaration','customs','exit','finance'] as Phase[]));
+  }catch{
+   setIncludeChecklist(false);setSeparateCompanies(true);
+   setPhases(['declaration','customs','exit','finance']);
+  }
+  setNotice('در حال ویرایش: '+(item.title||reportTypeLabel(item.report_type)));
+  setError('');
+ };
+ const cancelEdit=()=>{
+  setEditingScheduleId('');setEditingShipmentId('');
+  setNotice('ویرایش لغو شد.');
+ };
+ const toggleSchedule=async(item:Schedule)=>{
+  setBusy(true);setError('');setNotice('');
+  try{
+   await request('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({action:'toggle',scheduleId:item.id,enabled:!item.enabled})});
+   await loadSettings();setNotice('وضعیت زمان‌بندی تغییر کرد.');
+  }catch(e){setError(e instanceof Error?e.message:'تغییر زمان‌بندی ناموفق بود.');}
+  finally{setBusy(false);}
+ };
+ const deleteSchedule=async(item:Schedule)=>{
+  setBusy(true);setError('');setNotice('');
+  try{
+   await request('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({action:'delete',scheduleId:item.id})});
+   await loadSettings();setNotice('زمان‌بندی غیرفعال شد.');
+  }catch(e){setError(e instanceof Error?e.message:'غیرفعال‌کردن زمان‌بندی ناموفق بود.');}
+  finally{setBusy(false);}
+ };
+ return <section className={card+' mt-5 space-y-4'} dir="rtl">
+  <header className="flex flex-wrap items-center justify-between gap-3">
+   <div><h2 className="text-lg font-black">ارسال و زمان‌بندی گزارش تلگرام</h2><p className="mt-1 text-xs app-muted">ارسال فوری یا تعریف چند گزارش در ساعت‌های متفاوت به تفکیک شرکت و محموله</p></div>
+   <button type="button" onClick={()=>{void loadSettings();void loadPreview();}} disabled={busy||previewLoading} className="flex items-center gap-2 rounded-xl border app-border px-3 py-2 text-xs"><RefreshCw size={15}/> تازه‌سازی</button>
+  </header>
+  {error&&<div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-500">{error}</div>}
+  {notice&&<div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm text-emerald-600 flex gap-2"><CheckCircle2 size={17}/>{notice}</div>}
+  <div className="grid gap-3 sm:grid-cols-2">
+   <label className="text-xs font-bold">نوع گزارش
+    <select className={field+' mt-1'} value={reportType} onChange={e=>setReportType(e.target.value as ReportType)}>{types.map(item=><option key={item.value} value={item.value}>{item.label}</option>)}</select>
+   </label>
+   <label className="text-xs font-bold">مقصد تلگرام / بله
+    <select className={field+' mt-1'} value={destinationId} onChange={e=>setDestinationId(e.target.value)}><option value="">انتخاب مقصد گزارش</option>{destinations.map(item=><option key={item.id} value={item.id}>{item.platform==='telegram'?'تلگرام':'بله'} · {item.display_name||item.external_chat_id} · {item.connection_name}</option>)}</select>
+   </label>
+   {['company_active','company_today'].includes(reportType)&&<label className="text-xs font-bold sm:col-span-2">شرکت
+    <select className={field+' mt-1'} value={clientId} onChange={e=>setClientId(e.target.value)}><option value="">انتخاب شرکت</option>{companies.map(item=><option key={item.id} value={item.id}>{item.name} · {Number(item.shipment_count||0).toLocaleString('fa-IR')} محموله</option>)}</select>
+   </label>}
+  </div>
+  <div className="rounded-xl border app-border bg-[var(--surface-2)] p-3 space-y-2">
+   <b className="text-sm">مراحل قابل‌نمایش در گزارش</b>
+   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{phaseOptions.map(item=><label key={item.value} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={phases.includes(item.value)} onChange={e=>togglePhase(item.value,e.target.checked)}/>{item.label}</label>)}</div>
+   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includeChecklist} onChange={e=>setIncludeChecklist(e.target.checked)}/> نمایش ریزآیتم‌های چک‌لیست در کنار خلاصهٔ اظهار، پروانه، درب خروج و تسویه مالی</label>
+   <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={separateCompanies} onChange={e=>setSeparateCompanies(e.target.checked)}/> ارسال گزارش هر شرکت در پیام جداگانه (برای گزارش‌های چندشرکتی)</label>
+   <p className="text-xs app-muted">هر گزارش حداکثر ۱۰۰ محموله را بررسی می‌کند. ارسال‌های جداگانه پیش از شروع کنترل می‌شوند تا گزارش در میانهٔ کار ناقص نماند.</p>
+  </div>
+  <div className="flex flex-wrap items-center gap-2">
+   <button type="button" onClick={()=>void sendNow()} disabled={busy||previewLoading||!destinationId||!digest?.totals.shipments} className="flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><Send size={16}/> ارسال گزارش به تلگرام</button>
+   <span className="text-xs app-muted">{previewLoading?'در حال ساخت پیش‌نمایش…':digest?Number(digest.totals.companies||0).toLocaleString('fa-IR')+' شرکت · '+Number(digest.totals.shipments||0).toLocaleString('fa-IR')+' محموله':reportType==='one_shipment'&&!shipmentId?'ابتدا محموله را انتخاب کن':'پیش‌نمایش در دسترس نیست'}</span>
+  </div>
+  <div className="overflow-hidden rounded-xl border app-border">
+   <div className="border-b app-border px-3 py-2"><b className="text-sm">پیش‌نمایش قالب HTML سایت</b></div>
+   <iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[560px] w-full bg-white" sandbox="allow-scripts allow-same-origin"/>
+  </div>
+  <form onSubmit={saveSchedule} className="rounded-xl border app-border p-3 space-y-3">
+   <div className="flex items-center gap-2"><Clock3 size={17}/><b className="text-sm">{editingScheduleId?'ویرایش زمان‌بندی':'افزودن زمان ارسال خودکار'}</b></div>
+   <div className="grid gap-3 sm:grid-cols-2">
+    <label className="text-xs font-bold">ساعت ارسال (تهران)
+     <input className={field+' mt-1'} type="time" step={900} value={sendTime} onChange={e=>setSendTime(e.target.value)}/>
+    </label>
+    <div className="rounded-lg bg-[var(--surface-2)] p-3 text-xs leading-6 app-muted">می‌توانی برای هر نوع گزارش یک یا چند زمان جدا ثبت کنی. زمان‌بندی با منطقهٔ زمانی تهران و دقت ۱۵ دقیقه اجرا می‌شود.</div>
+   </div>
+   <div className="flex flex-wrap gap-2">
+    <button disabled={busy||!destinationId} className="rounded-xl border app-border px-4 py-2.5 text-sm font-bold disabled:opacity-50">{editingScheduleId?'ذخیرهٔ تغییرات':'ثبت این زمان‌بندی'}</button>
+    {editingScheduleId&&<button type="button" disabled={busy} onClick={cancelEdit} className="rounded-xl border app-border px-4 py-2.5 text-sm">لغو ویرایش</button>}
+   </div>
+  </form>
+  <div className="space-y-2">
+   <p className="text-xs app-muted">هر ۱۵ دقیقه یک زمان‌بندی اجرا می‌شود؛ اگر چند گزارش هم‌زمان سررسید شوند، بقیه در نوبت بعدی صف می‌مانند.</p>
+   <div className="flex items-center justify-between gap-2"><b className="text-sm">زمان‌بندی‌های ثبت‌شده</b><span className="text-xs app-muted">{schedules.length.toLocaleString('fa-IR')} مورد</span></div>
+   {!schedules.length&&<p className="rounded-xl bg-[var(--surface-2)] p-3 text-xs app-muted">هنوز زمان‌بندی اختصاصی ثبت نشده است.</p>}
+   {schedules.map(item=><article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border app-border p-3">
+    <div className="min-w-0"><b className="text-sm">{item.title||reportTypeLabel(item.report_type)}</b><p className="mt-1 text-xs app-muted">{item.send_time} تهران · {reportTypeLabel(item.report_type)} · {item.destination_name||'مقصد گزارش'}{item.client_name?' · '+item.client_name:''}{item.shipment_name?' · '+item.shipment_name:''}{item.bill_of_lading_no?' · '+item.bill_of_lading_no:''}</p></div>
+    <div className="flex gap-2">
+     <button type="button" disabled={busy} onClick={()=>editSchedule(item)} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">ویرایش</button>
+     <button type="button" disabled={busy} onClick={()=>void toggleSchedule(item)} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">{item.enabled?'خاموش کردن':'روشن کردن'}</button>
+     <button type="button" aria-label="غیرفعال‌کردن زمان‌بندی" disabled={busy} onClick={()=>void deleteSchedule(item)} className="rounded-lg border border-red-500/30 px-3 py-2 text-red-500"><Trash2 size={15}/></button>
+    </div>
+   </article>)}
+  </div>
+ </section>;
+};
+export default ShipmentReportAutomationPanel;

@@ -1,3 +1,5 @@
+import { buildShipmentReportDigest, formatShipmentReportDigest } from './shipment-report-automation';
+import type { ShipmentReportAutomationDatabase, ShipmentReportType } from './shipment-report-automation';
 import {
   buildShipmentReportData,
   formatShipmentReport,
@@ -70,6 +72,19 @@ export const handleShipmentReportsApi = async (
   if (request.method === 'OPTIONS') return new Response(null,{status:204});
   if (request.method !== 'GET') return fail('METHOD_NOT_ALLOWED',405);
   if (!sameOrigin(request,url)) return fail('ORIGIN_FORBIDDEN',403);
+  if (url.pathname === PREFIX + '/digest' && request.method === 'GET') {
+    const reportType = url.searchParams.get('type') as ShipmentReportType | null;
+    const allowed = new Set(['one_shipment','company_active','company_today','today_activity','all_active','company_overview','milestone_board']);
+    if (!reportType || !allowed.has(reportType)) return fail('INVALID_REPORT_TYPE', 422);
+    const phases = (url.searchParams.get('phases') || 'declaration,customs,exit,finance')
+      .split(',').filter(value => ['declaration','customs','exit','finance'].includes(value));
+    const digest = await buildShipmentReportDigest(db as unknown as ShipmentReportAutomationDatabase, profile.organization_id, reportType, {
+      clientId: url.searchParams.get('clientId'),
+      shipmentId: url.searchParams.get('shipmentId'),
+      options: { includeChecklist: url.searchParams.get('includeChecklist') === '1', phases },
+    });
+    return json({ ok: true, digest, report: formatShipmentReportDigest(digest) });
+  }
   const shipmentId = parseShipmentId(url.pathname);
   if (shipmentId instanceof Response) return shipmentId;
   try {

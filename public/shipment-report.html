@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>گزارش محموله‌ها | Customs OS</title>
+<style>
+:root{color-scheme:light;--ink:#172033;--muted:#667085;--line:#dce3ec;--paper:#fff;--wash:#f3f6fa;--blue:#0a4d8c;--green:#16794b;--amber:#9a5a00;--red:#b42318}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#eef2f6;color:var(--ink);font-family:Vazirmatn,"Segoe UI",Tahoma,sans-serif}
+body{padding:18px}.sheet{width:min(100%,980px);margin:0 auto;background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 35px rgba(16,24,40,.08);overflow:hidden}
+.hero{padding:24px 28px;background:linear-gradient(120deg,#0a4d8c,#1e88e5);color:white}.brand{font-size:11px;letter-spacing:.08em;opacity:.82}.hero h1{font-size:24px;margin:9px 0 5px}.hero p{margin:0;font-size:13px;opacity:.9}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}.toolbar button{border:1px solid var(--line);background:white;border-radius:10px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer}.meta{display:flex;flex-wrap:wrap;gap:8px;color:var(--muted);font-size:12px}.summary{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;padding:18px 20px}.metric{border:1px solid var(--line);background:var(--wash);border-radius:12px;padding:12px}.metric b{display:block;font-size:20px;color:var(--blue)}.metric small{display:block;color:var(--muted);margin-top:3px;font-size:11px}.company{margin:0 20px 18px;border:1px solid var(--line);border-radius:14px;overflow:hidden}.company-head{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:13px 15px;background:#edf4fb;border-bottom:1px solid var(--line)}.company-head h2{margin:0;font-size:16px}.company-head span{font-size:12px;color:var(--muted)}.shipment{padding:15px;border-bottom:1px solid var(--line)}.shipment:last-child{border-bottom:0}.shipment-title{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.shipment-title h3{margin:0;font-size:15px}.ship-meta{margin-top:6px;color:var(--muted);font-size:12px;line-height:1.9}.badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.badge{display:inline-flex;align-items:center;border-radius:999px;padding:5px 9px;font-size:11px;background:#eef2f6;color:#344054}.badge.ok{background:#e8f5ee;color:var(--green)}.badge.wait{background:#fff4e5;color:var(--amber)}.badge.no{background:#feeceb;color:var(--red)}.phase{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}.phase h4{margin:0 0 7px;font-size:12px;color:var(--blue)}.groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.group{border:1px solid var(--line);border-radius:10px;padding:9px}.group h5{margin:0 0 5px;font-size:11px}.group ul{margin:0;padding:0 17px 0 0;font-size:11px;line-height:1.9;color:#344054}.empty{padding:40px 20px;text-align:center;color:var(--muted)}.footer{padding:14px 20px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);text-align:center}
+@media(max-width:680px){body{padding:0}.sheet{border-radius:0;border-left:0;border-right:0}.hero{padding:20px}.summary{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}.company{margin:0 12px 13px}.company-head{align-items:flex-start;flex-direction:column}.shipment{padding:12px}.groups{grid-template-columns:1fr}.toolbar{padding:10px 12px}.hero h1{font-size:20px}}
+@media print{html,body{background:white;padding:0}.sheet{width:100%;border:0;border-radius:0;box-shadow:none}.toolbar{display:none}.company,.shipment,.metric{break-inside:avoid}.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}.company-head{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main class="sheet">
+<header class="hero"><div class="brand">CUSTOMS OS · SHIPMENT REPORT</div><h1 id="title">گزارش محموله‌ها</h1><p id="subtitle">قالب گزارش زنده از اطلاعات چک‌لیست و گردش‌کار سایت</p></header>
+<div class="toolbar"><div class="meta"><span id="date">تاریخ گزارش: —</span><span id="scope">دامنه: —</span></div><button id="print" type="button">چاپ / ذخیره PDF</button></div>
+<section class="summary" id="summary"></section>
+<section id="companies"><div class="empty">برای نمایش گزارش، این صفحه را از بخش «گزارش محموله» باز کنید.</div></section>
+<footer class="footer">گزارش بر اساس آخرین وضعیت ثبت‌شده در چک‌لیست و گردش‌کار Customs OS ساخته شده است.</footer>
+</main>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const el=(tag,cls,content)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(content!==undefined)node.textContent=String(content);return node;};
+  const money=(value)=>value==null?'—':new Intl.NumberFormat('fa-IR').format(Number(value));
+  const milestone=(label,ok)=>el('span','badge '+(ok?'ok':'wait'),(ok?'✓ ':'◷ ')+label);
+  const groups=[['done','انجام شده'],['progress','در حال انجام'],['pending','در انتظار اقدام'],['blocker','موانع / نیازمند پیگیری']];
+  const phases=[['declaration','اظهار و ثبت اظهارنامه'],['customs','مراحل گمرکی تا پروانه'],['exit','درب خروج'],['finance','تسویه مالی']];
+  function render(payload){
+    if(!payload||!Array.isArray(payload.companies))return;
+    $('title').textContent=payload.title||'گزارش محموله‌ها';
+    $('subtitle').textContent=payload.scopeLabel||'گزارش زنده از اطلاعات چک‌لیست و گردش‌کار سایت';
+    $('date').textContent='تاریخ گزارش: '+(payload.reportDate||'—');
+    $('scope').textContent='دامنه: '+(payload.scopeLabel||'—');
+    const totals=payload.totals||{};
+    const selectedPhases=Array.isArray(payload.options?.phases)?payload.options.phases:['declaration','customs','exit','finance'];
+    const metrics=[['companies','شرکت‌ها'],['shipments','محموله‌ها'],
+      ...(selectedPhases.includes('declaration')?[['declared','اظهار شده']]:[]),
+      ...(selectedPhases.includes('customs')?[['permitIssued','پروانه شده']]:[]),
+      ...(selectedPhases.includes('exit')?[['shipPassed','درب خروج']]:[]),
+      ...(selectedPhases.includes('finance')?[['financeClosed','تسویه مالی']]:[])];
+    const summary=$('summary');summary.replaceChildren();
+    for(const [key,label] of metrics){const card=el('div','metric');card.append(el('b','',money(totals[key]||0)),el('small','',label));summary.append(card);}
+    const root=$('companies');root.replaceChildren();
+    if(!payload.companies.length){root.append(el('div','empty','در این بازه محموله‌ای برای نمایش پیدا نشد.'));return;}
+    for(const company of payload.companies){
+      const section=el('section','company');
+      const head=el('div','company-head');
+      head.append(el('h2','',company.name||'صاحب کالا ثبت نشده'),el('span','',(company.shipments||[]).length+' محموله'));
+      section.append(head);
+      for(const report of company.shipments||[]){
+        const shipment=report.shipment||{};
+        const card=el('article','shipment');
+        const title=el('div','shipment-title');
+        title.append(el('h3','',shipment.displayName||'محموله'));
+        card.append(title);
+        const meta=el('div','ship-meta');
+        meta.textContent=[
+          shipment.billOfLadingNo?'بارنامه: '+shipment.billOfLadingNo:'',
+          shipment.shippingLine?'خط کشتیرانی: '+shipment.shippingLine:'',
+          shipment.kottajNumber?'کوتاژ: '+shipment.kottajNumber:'',
+          shipment.customsOfficeName?'گمرک: '+shipment.customsOfficeName:''
+        ].filter(Boolean).join('  ·  ')||'اطلاعات تکمیلی ثبت نشده است';
+        card.append(meta);
+        const badges=el('div','badges');
+        if(selectedPhases.includes('declaration'))badges.append(milestone('اظهار شد',!!(report.milestones&&report.milestones.declared)));
+        if(selectedPhases.includes('customs'))badges.append(milestone('پروانه شد',!!(report.milestones&&report.milestones.permitIssued)));
+        if(selectedPhases.includes('exit'))badges.append(milestone('درب خروج',!!shipment.shipPassed));
+        if(selectedPhases.includes('finance'))badges.append(milestone('تسویه مالی',shipment.financeStatus==='closed'));
+        if(badges.childNodes.length)card.append(badges);
+        const allItems=Array.isArray(report.items)?report.items:[];
+        if(payload.options?.includeChecklist===true)for(const [phase,label] of phases){
+          if(!selectedPhases.includes(phase))continue;
+          const items=allItems.filter(item=>item.phase===phase);
+          if(!items.length)continue;
+          const phaseBox=el('div','phase');phaseBox.append(el('h4','',label));
+          const grid=el('div','groups');
+          for(const [status,statusLabel] of groups){
+            const selected=items.filter(item=>item.category===status);if(!selected.length)continue;
+            const group=el('div','group');group.append(el('h5','',statusLabel));
+            const list=el('ul');
+            for(const item of selected)list.append(el('li','',item.title+(item.detail?' — '+item.detail:'')));
+            group.append(list);grid.append(group);
+          }
+          phaseBox.append(grid);card.append(phaseBox);
+        }
+        if(report.lastActivityAt)card.append(el('div','ship-meta','آخرین فعالیت: '+report.lastActivityAt));
+        section.append(card);
+      }
+      root.append(section);
+    }
+  }
+  $('print').addEventListener('click',()=>window.print());
+  window.addEventListener('message',event=>{
+    if(event.source!==window.parent||event.origin!==window.location.origin)return;
+    const message=event.data;
+    if(!message||message.type!=='CUSTOMS_SHIPMENT_REPORT_RENDER')return;
+    render(message.payload);
+  });
+  window.parent.postMessage({type:'CUSTOMS_SHIPMENT_REPORT_READY'},window.location.origin);
+})();
+</script>
+</body>
+</html>
