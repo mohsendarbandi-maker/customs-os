@@ -13,6 +13,7 @@ const panel = read('src/components/ShipmentReportAutomationPanel.tsx');
 const html = read('public/shipment-report.html');
 const worker = read('worker/index.ts');
 const wrangler = read('wrangler.jsonc');
+const productionWorkflow = read('.github/workflows/deploy-production.yml');
 
 describe('main-site shipment report automation', () => {
   it('supports independent shipment and company report types', () => {
@@ -77,11 +78,23 @@ describe('main-site shipment report automation', () => {
     expect(panel).toContain('افزودن زمان ارسال خودکار');
     expect(panel).toContain('ارسال گزارش هر شرکت در پیام جداگانه');
     expect(panel).toContain("step={900}");
+    expect(automation).toContain("availableDestinations");
+    expect(automation).toContain("Boolean(resolveMessengerSecret(env, platform, 'access'))");
+    expect(automation).toContain("TELEGRAM_SEND_FAILED_");
+    expect(automation).toContain("MESSENGER_ACCESS_SECRET_MISSING");
   });
 
   it('previews and serves the HTML report template on the main website only', () => {
     expect(reportPage).toContain('ShipmentReportAutomationPanel');
     expect(panel).toContain('src="/shipment-report.html"');
+    expect(panel).toContain('متن آمادهٔ کپی و ارسال به واتساپ');
+    expect(panel).toContain('https://wa.me/?text=');
+    expect(panel).toContain('allow-modals allow-downloads');
+    expect(reportPage).toContain('متن آمادهٔ کپی و ارسال به واتساپ');
+    expect(reportPage).toContain('https://wa.me/?text=');
+    expect(reportPage).toContain('allow-modals allow-downloads');
+    expect(reportPage).toContain('document.execCommand(\'copy\')');
+    expect(panel).toContain('document.execCommand(\'copy\')');
     expect(panel).toContain('CUSTOMS_SHIPMENT_REPORT_RENDER');
     expect(html).toContain('اظهار شد');
     expect(html).toContain('پروانه شد');
@@ -121,6 +134,8 @@ describe('main-site shipment report automation', () => {
     expect(reportsApi).toContain("companyFields: options.companyFields");
     expect(reportsApi).toContain("items: options.items");
     expect(reportsApi).toContain("order: options.order");
+    expect(productionWorkflow).toContain("jq -cn --arg sql");
+    expect(productionWorkflow).not.toContain("\\\\u0027");
   });
 
   it('renders the same report template for a single shipment, digest preview, and scheduled message', () => {
