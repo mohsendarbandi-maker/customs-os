@@ -16,7 +16,7 @@ type Shipment={
  declaration_id:string|null;
 };
 type ReportCategory='done'|'progress'|'pending'|'blocker';
-type ReportPhase='pre'|'declaration'|'customs'|'exit'|'finance';
+type ReportPhase='pre'|'customs'|'exit'|'finance';
 type ReportData={
  reportDate:string;
  shipment:{
@@ -120,7 +120,7 @@ export const ShipmentReportsPage:React.FC=()=>{
    companies:[{id:null,name:shipment.clientName||'صاحب کالا ثبت نشده',shipments:[{...data,lastActivityAt:null}]}],
    options:{
     includeChecklist:true,separateCompanies:false,
-    phases:['pre','declaration','customs','exit','finance'] as ReportPhase[],
+    phases:['pre','customs','exit','finance'] as ReportPhase[],
     statuses,statusFilter:'all',
     fields:{
      company:true,date:showDate,document:true,bl:true,cottage:showCottage,
