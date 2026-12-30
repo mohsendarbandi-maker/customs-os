@@ -304,7 +304,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
   };
   const lines = [
     '📊 ' + digest.title,
-    ...(companyFields.date ? ['📅 تاریخ گزارش: ' + digest.reportDate] : []),
+    ...(companyFields.date && fields.date ? ['📅 تاریخ گزارش: ' + digest.reportDate] : []),
     '📌 ' + digest.scopeLabel,
     ...(companyFields.summary ? [
       '🏢 تعداد شرکت‌ها: ' + digest.totals.companies.toLocaleString('fa-IR'),
@@ -318,7 +318,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
   ];
   if (milestoneTotals.length && companyFields.summary) lines.push(milestoneTotals.join(' · '));
   for (const company of digest.companies) {
-    if (companyFields.company) {
+    if (companyFields.company && fields.company) {
       lines.push('', '🏢 ' + company.name + ' — ' + company.shipments.length.toLocaleString('fa-IR') + ' محموله');
     }
     for (const report of company.shipments) {
@@ -328,6 +328,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
       if (companyFields.bl && fields.bl && shipment.billOfLadingNo) meta.push('بارنامه: ' + shipment.billOfLadingNo);
       if (companyFields.cottage && fields.cottage && shipment.kottajNumber) meta.push('کوتاژ: ' + shipment.kottajNumber);
       if (fields.path && shipment.customsPath) meta.push('مسیر: ' + shipment.customsPath);
+      if (fields.path && shipment.customsOfficeName) meta.push('گمرک: ' + shipment.customsOfficeName);
       if (fields.inspector && shipment.inspectorNumber) meta.push('ارزیاب: ' + shipment.inspectorNumber);
       if (fields.identifier && shipment.caseNumber) meta.push('شناسه پرونده: ' + shipment.caseNumber);
       if (fields.registrationOrder && shipment.registrationOrderNo) meta.push('ثبت سفارش: ' + shipment.registrationOrderNo +
@@ -337,6 +338,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
       if (fields.vessel && shipment.vesselType) meta.push('کشتی: ' + shipment.vesselType);
       if (fields.cargo && shipment.cargoDescription) meta.push('شرح کالا: ' + shipment.cargoDescription);
       if (fields.amounts && shipment.totalDutiesIrr != null) meta.push('حقوق ورودی: ' + Number(shipment.totalDutiesIrr).toLocaleString('fa-IR') + ' ریال');
+      if (fields.amounts && shipment.finalSettlementAmountIrr != null) meta.push('مبلغ تسویه نهایی: ' + Number(shipment.finalSettlementAmountIrr).toLocaleString('fa-IR') + ' ریال');
       if (meta.length) lines.push('  ' + meta.join(' · '));
       const milestones = [
         ...(selectedPhases.has('customs') ? [report.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار', report.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
