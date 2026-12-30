@@ -32,6 +32,11 @@ export interface ShipmentReportData {
     tariffCode: string | null;
     sataCode: string | null;
     totalDutiesIrr: number | null;
+    customsValueIrr: number | null;
+    importDutyRate: number | null;
+    importDutyIrr: number | null;
+    vatIrr: number | null;
+    totalPayableIrr: number | null;
     financeStatus: string | null;
     finalSettlementStatus: string | null;
     finalSettlementAmountIrr: number | null;
@@ -190,6 +195,8 @@ const SHIPMENT_SQL =
   'c.warehouse_receipt_no AS case_warehouse_receipt_no,' +
   'c.warehouse_receipt_date AS case_warehouse_receipt_date,c.unloading_date,c.release_status AS case_release_status,' +
   'c.invoice_amount AS case_invoice_amount,c.invoice_currency AS case_invoice_currency,' +
+  'c.customs_value_irr AS case_customs_value_irr,c.import_duty_rate AS case_import_duty_rate,' +
+  'c.import_duty_irr AS case_import_duty_irr,c.vat_irr AS case_vat_irr,c.total_payable_irr AS case_total_payable_irr,' +
   'd.id AS declaration_id,d.kottaj_number,d.declaration_date,d.workflow_stage AS declaration_workflow_stage,' +
   'd.customs_regime,d.customs_path,d.total_duties_irr,d.customs_office_id,' +
   'co.name AS customs_office_name,co.code AS customs_office_code,' +
@@ -515,6 +522,11 @@ export const buildShipmentReportData = async (
       tariffCode: text(row.sc_tariff_code) || text(row.case_tariff_code) || text(row.tariff_code) || null,
       sataCode: text(row.sc_sata_code) || null,
       totalDutiesIrr: money(row.total_duties_irr),
+      customsValueIrr: money(row.case_customs_value_irr),
+      importDutyRate: money(row.case_import_duty_rate),
+      importDutyIrr: money(row.case_import_duty_irr),
+      vatIrr: money(row.case_vat_irr),
+      totalPayableIrr: money(row.case_total_payable_irr),
       financeStatus,
       finalSettlementStatus: text(row.final_settlement_status) || null,
       finalSettlementAmountIrr: money(row.final_settlement_amount_irr),
@@ -607,7 +619,13 @@ export const formatShipmentReport = (
   }
   if (fields.vessel && data.shipment.vesselType) lines.push('نوع کشتی: ' + data.shipment.vesselType);
   if (fields.cargo && data.shipment.cargoDescription) lines.push('شرح کالا: ' + data.shipment.cargoDescription);
-  if (fields.amounts && data.shipment.totalDutiesIrr != null) lines.push('حقوق ورودی ثبت‌شده: ' + fa(data.shipment.totalDutiesIrr) + ' ریال');
+  if (fields.amounts && data.shipment.invoiceAmount != null) lines.push('ارزش فاکتور: ' + fa(data.shipment.invoiceAmount) + (data.shipment.invoiceCurrency ? ' ' + data.shipment.invoiceCurrency : ''));
+  if (fields.amounts && data.shipment.customsValueIrr != null) lines.push('ارزش گمرکی: ' + fa(data.shipment.customsValueIrr) + ' ریال');
+  if (fields.amounts && data.shipment.importDutyRate != null) lines.push('نرخ حقوق ورودی: ' + fa(data.shipment.importDutyRate) + '٪');
+  if (fields.amounts && data.shipment.importDutyIrr != null) lines.push('حقوق ورودی: ' + fa(data.shipment.importDutyIrr) + ' ریال');
+  if (fields.amounts && data.shipment.vatIrr != null) lines.push('مالیات بر ارزش افزوده: ' + fa(data.shipment.vatIrr) + ' ریال');
+  if (fields.amounts && data.shipment.totalPayableIrr != null) lines.push('جمع قابل پرداخت: ' + fa(data.shipment.totalPayableIrr) + ' ریال');
+  if (fields.amounts && data.shipment.totalDutiesIrr != null) lines.push('حقوق و عوارض اظهارشده: ' + fa(data.shipment.totalDutiesIrr) + ' ریال');
   if (fields.amounts && data.shipment.finalSettlementAmountIrr != null) lines.push('مبلغ تسویه نهایی: ' + fa(data.shipment.finalSettlementAmountIrr) + ' ریال');
   if (fields.status) {
     const milestones = [
