@@ -80,7 +80,7 @@ describe('main-site shipment report automation', () => {
     expect(panel).toContain("step={900}");
     expect(automation).toContain("availableDestinations");
     expect(automation).toContain("Boolean(resolveMessengerSecret(env, platform, 'access'))");
-    expect(automation).toContain("TELEGRAM_SEND_FAILED_");
+    expect(automation).toContain("'_SEND_FAILED_'");
     expect(automation).toContain("MESSENGER_ACCESS_SECRET_MISSING");
   });
 
