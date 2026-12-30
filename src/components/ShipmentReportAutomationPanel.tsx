@@ -150,7 +150,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
  const toggleSchedule=async(item:Schedule)=>{
   setBusy(true);setError('');setNotice('');
   try{
-   await request('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({action:'toggle',scheduleId:item.id,enabled:!Boolean(item.enabled)})});
+   await request('/api/messenger/shipment-report-automation',{method:'POST',body:JSON.stringify({action:'toggle',scheduleId:item.id,enabled:!item.enabled})});
    await loadSettings();setNotice('وضعیت زمان‌بندی تغییر کرد.');
   }catch(e){setError(e instanceof Error?e.message:'تغییر زمان‌بندی ناموفق بود.');}
   finally{setBusy(false);}
@@ -217,7 +217,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
     <div className="min-w-0"><b className="text-sm">{item.title||reportTypeLabel(item.report_type)}</b><p className="mt-1 text-xs app-muted">{item.send_time} تهران · {reportTypeLabel(item.report_type)} · {item.destination_name||'مقصد گزارش'}{item.client_name?' · '+item.client_name:''}{item.shipment_name?' · '+item.shipment_name:''}{item.bill_of_lading_no?' · '+item.bill_of_lading_no:''}</p></div>
     <div className="flex gap-2">
      <button type="button" disabled={busy} onClick={()=>editSchedule(item)} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">ویرایش</button>
-     <button type="button" disabled={busy} onClick={()=>void toggleSchedule(item)} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">{Boolean(item.enabled)?'خاموش کردن':'روشن کردن'}</button>
+     <button type="button" disabled={busy} onClick={()=>void toggleSchedule(item)} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">{item.enabled?'خاموش کردن':'روشن کردن'}</button>
      <button type="button" aria-label="غیرفعال‌کردن زمان‌بندی" disabled={busy} onClick={()=>void deleteSchedule(item)} className="rounded-lg border border-red-500/30 px-3 py-2 text-red-500"><Trash2 size={15}/></button>
     </div>
    </article>)}
