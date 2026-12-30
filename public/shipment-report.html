@@ -35,7 +35,7 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
   const money=value=>value==null?'—':new Intl.NumberFormat('fa-IR').format(Number(value));
   const milestone=(label,state)=>el('span','badge '+state,(state==='ok'?'✓ ':state==='progress'?'↻ ':state==='no'?'! ':'◷ ')+label);
   const groups=[['done','انجام شده','ok'],['progress','در حال انجام','progress'],['pending','در انتظار اقدام','wait'],['blocker','موانع / نیازمند پیگیری','no']];
-  const phases=[['pre','قبل از اظهار'],['declaration','وضعیت اظهار'],['customs','تشریفات گمرکی'],['exit','درب خروج'],['finance','تسویه مالی']];
+  const phases=[['pre','قبل از اظهار'],['customs','تشریفات گمرکی'],['exit','درب خروج'],['finance','تسویه مالی']];
   const defaultFields={company:true,date:true,document:true,bl:true,cottage:true,path:true,inspector:true,identifier:true,registrationOrder:true,warehouseReceipt:true,vessel:true,cargo:true,status:true,nextAction:true,amounts:false,notes:false,completed:true,inProgress:true,pending:true,blockers:true};
   const defaultCompanyFields={company:true,date:true,document:true,bl:true,cottage:true,summary:true};
   const enabled=(map,key,fallback=true)=>typeof map?.[key]==='boolean'?map[key]:fallback;
@@ -71,8 +71,7 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
     $('scope').textContent='دامنه: '+(payload.scopeLabel||'—');
     const totals=payload.totals||{};
     const metrics=[['companies','شرکت‌ها'],['shipments','محموله‌ها'],
-      ...(selectedPhases.includes('declaration')?[['declared','اظهار شده']]:[]),
-      ...(selectedPhases.includes('customs')?[['permitIssued','پروانه شده']]:[]),
+      ...(selectedPhases.includes('customs')?[['declared','اظهار شده'],['permitIssued','پروانه شده']]:[]),
       ...(selectedPhases.includes('exit')?[['shipPassed','درب خروج']]:[]),
       ...(selectedPhases.includes('finance')?[['financeClosed','تسویه مالی']]:[])];
     const summary=$('summary');summary.replaceChildren();
@@ -99,8 +98,10 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
         if(metaLines.length){const meta=el('div','ship-meta');meta.textContent=metaLines.join('  ·  ');card.append(meta);}
         const badges=el('div','badges');
         if(enabled(fields,'status')){
-          if(selectedPhases.includes('declaration'))badges.append(milestone('اظهار شد',report.milestones?.declared?'ok':'wait'));
-          if(selectedPhases.includes('customs'))badges.append(milestone('پروانه شد',report.milestones?.permitIssued?'ok':'wait'));
+          if(selectedPhases.includes('customs')){
+            badges.append(milestone('اظهار شد',report.milestones?.declared?'ok':'wait'));
+            badges.append(milestone('پروانه شد',report.milestones?.permitIssued?'ok':'wait'));
+          }
           if(selectedPhases.includes('exit'))badges.append(milestone('درب خروج',shipment.shipPassed?'ok':'wait'));
           if(selectedPhases.includes('finance')){
             const financeDone=shipment.financeStatus==='closed'||shipment.finalSettlementStatus==='settled'||shipment.finalSettlementStatus==='closed';
