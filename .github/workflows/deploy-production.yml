@@ -366,6 +366,23 @@ jobs:
             throw new Error('Refusing production deployment: explicit Worker target validation failed.');
           }
           NODE
+      - name: Verify shipment report schema in production D1
+        if: steps.freshness.outputs.is_latest == 'true'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail --max-time 30 \
+            -X POST \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"sql":"SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type=\\u0027table\\u0027 AND name IN (\\u0027messenger_worker_shipment_report_schedules\\u0027,\\u0027messenger_worker_shipment_report_schedule_runs\\u0027)) AS table_count, (SELECT COUNT(*) FROM d1_migrations WHERE name=\\u00270035_shipment_report_schedules.sql\\u0027) AS migration_count"}' \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/253f07bd-69b7-4bbe-a555-973b84fa7e83/query")"
+          echo "$response" | jq -e '.success == true and .result[0].results[0].table_count == 2 and .result[0].results[0].migration_count == 1' >/dev/null
+          echo "Production D1 shipment report schema is present."
+
       - name: Deploy Worker to Cloudflare
         if: steps.freshness.outputs.is_latest == 'true'
         run: npx wrangler@4 deploy --config wrangler.jsonc
