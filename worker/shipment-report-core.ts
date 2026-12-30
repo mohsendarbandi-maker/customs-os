@@ -1,5 +1,5 @@
 export type ShipmentReportCategory = 'done' | 'progress' | 'pending' | 'blocker';
-export type ShipmentReportPhase = 'pre' | 'declaration' | 'customs' | 'exit' | 'finance';
+export type ShipmentReportPhase = 'pre' | 'customs' | 'exit' | 'finance';
 
 export interface ShipmentReportItem {
   key: string;
@@ -350,9 +350,9 @@ const buildItems = async (
       'pre', detail || statusLabel(doc.status), undefined, 'اسناد گمرکی');
   }
 
-  if (declarationId) addItem(items, 'declaration:record', 'اظهارنامه', 'done', 'declaration',
+  if (declarationId) addItem(items, 'declaration:record', 'اظهارنامه', 'done', 'customs',
     text(row.kottaj_number) ? 'کوتاژ ' + text(row.kottaj_number) : 'ثبت اظهارنامه');
-  else addItem(items, 'declaration:record', 'اظهارنامه', 'pending', 'declaration', 'هنوز ثبت نشده است');
+  else addItem(items, 'declaration:record', 'اظهارنامه', 'pending', 'customs', 'هنوز ثبت نشده است');
 
   if (!declarationId) return items;
 
@@ -555,12 +555,11 @@ const STATUS_LABELS: Record<ShipmentReportCategory, string> = {
 };
 const PHASE_LABELS: Record<ShipmentReportPhase, string> = {
   pre: 'قبل از اظهار',
-  declaration: 'وضعیت اظهار',
   customs: 'تشریفات گمرکی',
   exit: 'درب خروج',
   finance: 'تسویه مالی',
 };
-const DEFAULT_PHASE_ORDER: ShipmentReportPhase[] = ['pre', 'declaration', 'customs', 'exit', 'finance'];
+const DEFAULT_PHASE_ORDER: ShipmentReportPhase[] = ['pre', 'customs', 'exit', 'finance'];
 
 export const formatShipmentReport = (
   data: ShipmentReportData,
@@ -603,12 +602,15 @@ export const formatShipmentReport = (
   if (fields.amounts && data.shipment.totalDutiesIrr != null) lines.push('حقوق ورودی ثبت‌شده: ' + fa(data.shipment.totalDutiesIrr) + ' ریال');
   if (fields.amounts && data.shipment.finalSettlementAmountIrr != null) lines.push('مبلغ تسویه نهایی: ' + fa(data.shipment.finalSettlementAmountIrr) + ' ریال');
   if (fields.status) {
-    lines.push('وضعیت مراحل: ' + [
-      data.milestones.declared ? 'اظهار شد' : 'اظهار نشده',
-      data.milestones.permitIssued ? 'پروانه شد' : 'پروانه صادر نشده',
-      data.shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده',
-      data.shipment.financeStatus === 'closed' ? 'تسویه شد' : 'تسویه نشده',
-    ].join(' · '));
+    const milestones = [
+      ...(orderedPhases.includes('customs') ? [
+        data.milestones.declared ? 'اظهار شد' : 'اظهار نشده',
+        data.milestones.permitIssued ? 'پروانه شد' : 'پروانه صادر نشده',
+      ] : []),
+      ...(orderedPhases.includes('exit') ? [data.shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده'] : []),
+      ...(orderedPhases.includes('finance') ? [data.shipment.financeStatus === 'closed' ? 'تسویه شد' : 'تسویه نشده'] : []),
+    ];
+    if (milestones.length) lines.push('وضعیت مراحل: ' + milestones.join(' · '));
   }
   if (fields.nextAction && data.shipment.nextAction) lines.push('اقدام بعدی: ' + data.shipment.nextAction);
 
