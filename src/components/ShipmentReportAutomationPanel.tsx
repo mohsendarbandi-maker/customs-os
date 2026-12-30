@@ -73,6 +73,17 @@ const booleanRecord=(value:unknown):Record<string,boolean>=>{
 };
 const savedList=(value:unknown,valid:(value:string)=>boolean)=>Array.isArray(value)?value.filter((item):item is string=>typeof item==='string'&&valid(item)):[];
 const isPhase=(value:string):value is Phase=>phaseOptions.some(option=>option.value===value);
+const copyTextToClipboard=async(value:string)=>{
+ try{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);return;}
+ }catch{/* Fall back for iOS webviews that deny the Clipboard API. */}
+ const input=document.createElement('textarea');
+ input.value=value;input.setAttribute('readonly','');
+ input.style.position='fixed';input.style.opacity='0';input.style.pointerEvents='none';
+ document.body.appendChild(input);input.focus();input.select();input.setSelectionRange(0,input.value.length);
+ const copied=document.execCommand('copy');input.remove();
+ if(!copied)throw new Error('CLIPBOARD_COPY_FAILED');
+};
 
 export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipmentId})=>{
  const [destinations,setDestinations]=useState<Destination[]>([]);
@@ -92,6 +103,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
  const [itemVisibility,setItemVisibility]=useState<Record<string,boolean>>({});
  const [itemOrder,setItemOrder]=useState<string[]>([]);
  const [digest,setDigest]=useState<Digest|null>(null);
+ const [messageText,setMessageText]=useState('');
  const [previewLoading,setPreviewLoading]=useState(false);
  const [busy,setBusy]=useState(false);
  const [frameReady,setFrameReady]=useState(false);
@@ -109,7 +121,15 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
     REPORT_TOO_LARGE_FOR_FREE_SEND_LIMIT:'این گزارش برای ارسال در محدودهٔ رایگان خیلی بزرگ است. جزئیات چک‌لیست را خاموش کن یا ارسال جداگانهٔ شرکت‌ها را غیرفعال کن.',
     NO_REPORT_ROWS:'در این گزارش موردی برای ارسال وجود ندارد.',
     REPORT_DESTINATION_NOT_FOUND:'مقصد گزارش فعال پیدا نشد؛ اتصال و مقصد پیام‌رسان را بررسی کن.',
+    MESSENGER_ACCESS_SECRET_MISSING:'توکن ربات این پیام‌رسان در Worker تنظیم نشده است؛ مقصد دیگری را انتخاب کن.',
+    INVALID_SCHEDULE:'زمان باید با گام‌های ۱۵ دقیقه‌ای ثبت شود.',
+    SHIPMENT_NOT_FOUND:'محمولهٔ انتخاب‌شده پیدا نشد.',
+    COMPANY_NOT_FOUND:'شرکت انتخاب‌شده پیدا نشد.',
    };
+   if(code.startsWith('TELEGRAM_SEND_FAILED_401'))throw new Error('توکن ربات تلگرام نامعتبر یا منقضی است.');
+   if(code.startsWith('TELEGRAM_SEND_FAILED_403'))throw new Error('ربات تلگرام اجازهٔ ارسال به این مقصد را ندارد؛ دسترسی ربات به گروه یا گفتگو را بررسی کن.');
+   if(code.startsWith('TELEGRAM_SEND_FAILED_400'))throw new Error('تلگرام مقصد یا محتوای پیام را نپذیرفت؛ شناسهٔ مقصد و وضعیت عضویت ربات را بررسی کن.');
+   if(code.startsWith('BALE_SEND_FAILED_'))throw new Error('ارسال به بله ناموفق شد؛ اتصال و دسترسی ربات بله را بررسی کن.');
    throw new Error(messages[code]||code||'درخواست ناموفق بود.');
   }
   return data as T;
@@ -130,8 +150,8 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
  },[request,destinationId]);
  useEffect(()=>{void loadSettings();},[loadSettings]);
  const loadPreview=useCallback(async()=>{
-  if(reportType==='one_shipment'&&!shipmentId){setDigest(null);return;}
-  if(['company_active','company_today'].includes(reportType)&&!clientId){setDigest(null);return;}
+  if(reportType==='one_shipment'&&!shipmentId){setDigest(null);setMessageText('');return;}
+  if(['company_active','company_today'].includes(reportType)&&!clientId){setDigest(null);setMessageText('');return;}
   setPreviewLoading(true);setError('');
   try{
    const settings=options();
@@ -143,9 +163,10 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    });
    if(clientId)query.set('clientId',clientId);
    if(shipmentId)query.set('shipmentId',shipmentId);
-   const result=await request<{digest:Digest}>('/api/shipment-reports/digest?'+query.toString());
+   const result=await request<{digest:Digest;report:string}>('/api/shipment-reports/digest?'+query.toString());
    setDigest(result.digest||null);
-  }catch(e){setDigest(null);setError(e instanceof Error?e.message:'ساخت پیش‌نمایش ناموفق بود.');}
+   setMessageText(typeof result.report==='string'?result.report:'');
+  }catch(e){setDigest(null);setMessageText('');setError(e instanceof Error?e.message:'ساخت پیش‌نمایش ناموفق بود.');}
   finally{setPreviewLoading(false);}
  },[request,reportType,clientId,shipmentId,includeChecklist,phases,fields,companyFields,itemVisibility,itemOrder,options]);
  useEffect(()=>{void loadPreview();},[loadPreview]);
@@ -164,6 +185,12 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
   return result.sort((a,b)=>(positions.get(a.key)??Number.MAX_SAFE_INTEGER)-(positions.get(b.key)??Number.MAX_SAFE_INTEGER));
  },[digest,itemOrder]);
  const selectedCount=availableItems.filter(item=>itemVisibility[item.key]!==false).length;
+ const whatsappUrl=messageText?'https://wa.me/?text='+encodeURIComponent(messageText):'';
+ const copyMessage=async()=>{
+  if(!messageText)return;
+  try{await copyTextToClipboard(messageText);setNotice('متن پیام گزارش کپی شد.');setError('');}
+  catch{setError('کپی خودکار در این دستگاه در دسترس نیست؛ متن پیام را از کادر انتخاب و کپی کن.');}
+ };
  const togglePhase=(phase:Phase,checked:boolean)=>setPhases(current=>checked?[...current,phase]:current.filter(item=>item!==phase));
  const moveItem=(key:string,direction:-1|1)=>{
   const base=itemOrder.length?itemOrder:[...availableItems.map(item=>item.key)];
@@ -308,8 +335,18 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
   </div>
   <div className="overflow-hidden rounded-xl border app-border">
    <div className="border-b app-border px-3 py-2"><b className="text-sm">پیش‌نمایش قالب گزارش سایت</b></div>
-   <iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[640px] w-full bg-white" sandbox="allow-scripts allow-same-origin"/>
+   <iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[640px] w-full bg-white" sandbox="allow-scripts allow-same-origin allow-modals allow-downloads"/>
   </div>
+  {messageText&&<section className="rounded-xl border app-border p-3 space-y-3">
+   <div className="flex flex-wrap items-center justify-between gap-2">
+    <b className="text-sm">متن آمادهٔ کپی و ارسال به واتساپ</b>
+    <div className="flex flex-wrap gap-2">
+     <button type="button" onClick={()=>void copyMessage()} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">کپی پیام</button>
+     <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-bold text-white">ارسال به واتساپ</a>
+    </div>
+   </div>
+   <textarea readOnly value={messageText} rows={8} aria-label="متن پیام آماده ارسال" className={field+' w-full resize-y leading-7'} dir="rtl"/>
+  </section>}
   <form onSubmit={saveSchedule} className="rounded-xl border app-border p-3 space-y-3">
    <div className="flex items-center gap-2"><Clock3 size={17}/><b className="text-sm">{editingScheduleId?'ویرایش زمان‌بندی':'افزودن زمان ارسال خودکار'}</b></div>
    <div className="grid gap-3 sm:grid-cols-2">
