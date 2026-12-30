@@ -438,7 +438,9 @@ const providerSend = async (
   });
   const result = await response.json().catch(() => null) as Record<string, unknown> | null;
   if (!response.ok || !result || result.ok === false || result.error) {
-    throw new Error(platform.toUpperCase() + '_SEND_FAILED_' + response.status);
+    const description = typeof result?.description === 'string' ? result.description : '';
+    const reason = description.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 72);
+    throw new Error(platform.toUpperCase() + '_SEND_FAILED_' + response.status + (reason ? '_' + reason : ''));
   }
   const payload = result.result && typeof result.result === 'object' ? result.result as Row : {};
   return text(payload.message_id);
@@ -535,7 +537,12 @@ export const handleShipmentReportAutomationApi = async (
           'WHERE sc.organization_id=? ORDER BY sc.send_time,sc.created_at',
         ).bind(profile.organization_id).all<Row>(),
       ]);
-      return json({ ok: true, destinations: destinations.results, companies: clients.results, schedules: schedules.results, reportTypes: [...REPORT_TYPES].map(value => ({ value, label: TYPE_LABELS[value] })) });
+      const availableDestinations = destinations.results.filter(item => {
+        const platform = text(item.platform);
+        return (platform === 'telegram' || platform === 'bale') &&
+          Boolean(resolveMessengerSecret(env, platform, 'access'));
+      });
+      return json({ ok: true, destinations: availableDestinations, companies: clients.results, schedules: schedules.results, reportTypes: [...REPORT_TYPES].map(value => ({ value, label: TYPE_LABELS[value] })) });
     }
     if (request.method === 'POST') {
       const body = await request.json() as Row;
@@ -548,6 +555,7 @@ export const handleShipmentReportAutomationApi = async (
           "WHERE ch.id=? AND ch.organization_id=? AND ch.purpose='daily_report' AND ch.enabled=1 AND conn.enabled=1 LIMIT 1",
         ).bind(destinationId, profile.organization_id).first<{ id: string; organization_id: string; connection_id: string; external_chat_id: string; platform: MessengerPlatform }>();
         if (!destination) return fail('REPORT_DESTINATION_NOT_FOUND', 404);
+        if (!resolveMessengerSecret(env, destination.platform, 'access')) return fail('MESSENGER_ACCESS_SECRET_MISSING', 503);
         if (!isReportType(body.reportType)) return fail('INVALID_REPORT_TYPE', 422);
         const digest = await buildShipmentReportDigest(db, profile.organization_id, body.reportType, {
           clientId: text(body.clientId) || null,
@@ -565,11 +573,12 @@ export const handleShipmentReportAutomationApi = async (
         const title = text(body.title) || (isReportType(reportType) ? TYPE_LABELS[reportType] : 'گزارش زمان‌بندی‌شده');
         if (!isReportType(reportType) || !validTime(sendTime)) return fail('INVALID_SCHEDULE', 422);
         const destination = await db.prepare(
-          "SELECT ch.id,ch.connection_id FROM messenger_worker_chats ch JOIN messenger_worker_connections conn " +
+          "SELECT ch.id,ch.connection_id,conn.platform FROM messenger_worker_chats ch JOIN messenger_worker_connections conn " +
           "ON conn.id=ch.connection_id AND conn.organization_id=ch.organization_id " +
           "WHERE ch.id=? AND ch.organization_id=? AND ch.purpose='daily_report' AND ch.enabled=1 AND conn.enabled=1 LIMIT 1",
-        ).bind(destinationId, profile.organization_id).first<{ id: string; connection_id: string }>();
+        ).bind(destinationId, profile.organization_id).first<{ id: string; connection_id: string; platform: MessengerPlatform }>();
         if (!destination) return fail('REPORT_DESTINATION_NOT_FOUND', 404);
+        if (!resolveMessengerSecret(env, destination.platform, 'access')) return fail('MESSENGER_ACCESS_SECRET_MISSING', 503);
         const clientId = text(body.clientId) || null;
         const shipmentId = text(body.shipmentId) || null;
         if (['company_active', 'company_today'].includes(reportType as string)) {
@@ -619,6 +628,8 @@ export const handleShipmentReportAutomationApi = async (
     const code = error instanceof Error ? error.message : 'SHIPMENT_REPORT_AUTOMATION_UNAVAILABLE';
     console.error('[Shipment report automation] request failed:', code);
     if (code === 'REPORT_TOO_LARGE_FOR_FREE_SEND_LIMIT') return fail(code, 422);
+    if (code === 'MESSENGER_ACCESS_SECRET_MISSING') return fail(code, 503);
+    if (/^(TELEGRAM|BALE)_SEND_FAILED_[0-9]{3}(?:_[A-Z0-9_]+)*$/.test(code)) return fail(code, 502);
     return fail('SHIPMENT_REPORT_AUTOMATION_UNAVAILABLE', 503);
   }
 };
