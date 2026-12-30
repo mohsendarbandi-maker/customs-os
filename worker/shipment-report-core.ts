@@ -289,6 +289,10 @@ const buildItems = async (
         registrationStatus ? 'وضعیت: ' + statusLabel(registrationStatus) : ''].filter(Boolean).join(' · '),
       undefined, 'اسناد صاحب کالا');
   }
+  const paymentInstrumentCode = text(row.payment_instrument_code);
+  if (paymentInstrumentCode) {
+    addItem(items, 'pre:payment_tool', 'ابزار پرداخت', 'done', 'pre', paymentInstrumentCode, undefined, 'اسناد صاحب کالا');
+  }
   const warehouseNo = text(row.sc_warehouse_receipt_no) || text(row.case_warehouse_receipt_no);
   const warehouseDate = text(row.warehouse_receipt_date_shamsi) || text(row.case_warehouse_receipt_date);
   if (warehouseNo || warehouseDate) {
