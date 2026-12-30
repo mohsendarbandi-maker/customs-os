@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
 const automation = read('worker/shipment-report-automation.ts');
+const reportCore = read('worker/shipment-report-core.ts');
 const migration = read('migrations/cloudflare-d1/0035_shipment_report_schedules.sql');
 const gateway = read('worker/messenger-worker-gateway.ts');
 const reportsApi = read('worker/shipment-reports-api.ts');
@@ -29,7 +30,8 @@ describe('main-site shipment report automation', () => {
     }
     expect(automation).toContain('GROUP BY cl.id,cl.name');
     expect(automation).toContain("row.current_status).toLowerCase() !== 'completed'");
-    expect(automation).toContain("selectedPhases.has('declaration')");
+    expect(automation).toContain("selectedPhases.has('customs')");
+    expect(automation).toContain("'اظهار شده: '");
     expect(automation).toContain("selectedPhases.has('customs')");
     expect(automation).toContain("selectedPhases.has('exit')");
     expect(automation).toContain("selectedPhases.has('finance')");
@@ -44,6 +46,9 @@ describe('main-site shipment report automation', () => {
     expect(automation).toContain('customs_documents');
     expect(automation).toContain('shipment_documents');
     expect(automation).toContain('shipment_tracking_events');
+    expect(automation).toContain('customs_declaration_workflow w');
+    expect(automation).toContain('shipment_customs_data x');
+    expect(automation).toContain('registration_orders x');
     expect(automation).toContain("timeZone: 'Asia/Tehran'");
     expect(automation).toContain('last_activity_at >= window.start');
     expect(automation).toContain('last_activity_at < window.end');
@@ -84,9 +89,59 @@ describe('main-site shipment report automation', () => {
     expect(html).toContain('تسویه مالی');
     expect(html).toContain('CUSTOMS_SHIPMENT_REPORT_READY');
     expect(html).toContain('selectedPhases.includes');
-    expect(html).toContain('payload.options?.includeChecklist===true');
+    expect(html).toContain('options.includeChecklist!==false');
+    expect(html).toContain("const phases=[['pre','قبل از اظهار'],['customs','تشریفات گمرکی'],['exit','درب خروج'],['finance','تسویه مالی']]");
     expect(worker).toContain("url.pathname === '/shipment-report.html'");
     expect(gateway).toContain('/api/messenger/shipment-report-automation');
     expect(reportsApi).toContain("url.pathname === PREFIX + '/digest'");
   });
+  it('uses the uploaded report schema with live D1 sources rather than backup sample records', () => {
+    expect(reportCore).toContain("export type ShipmentReportPhase = 'pre' | 'customs' | 'exit' | 'finance'");
+    expect(reportCore).toContain("pre: 'قبل از اظهار'");
+    expect(reportCore).toContain("customs_documents");
+    expect(reportCore).toContain("shipment_documents");
+    expect(reportCore).toContain("shipment_customs_data");
+    expect(reportCore).toContain("registration_orders");
+    expect(reportCore).toContain("declaration_checklist_items");
+    expect(reportCore).toContain("declaration_exit_checklist_items");
+    expect(reportCore).toContain("final_settlement_status");
+    expect(reportCore).toContain("customs_value_irr");
+    expect(reportCore).toContain("import_duty_irr");
+    expect(reportCore).toContain("vat_irr");
+    expect(reportCore).toContain("total_payable_irr");
+    expect(reportCore).toContain("payment_instrument_code");
+    expect(reportCore).toContain("item.key");
+    expect(reportCore).toContain("options.items[item.key] === false");
+    expect(reportCore).toContain("options.order");
+    expect(reportCore).toContain("STATUS_LABELS");
+    expect(automation).toContain("fields?: Record<string, boolean>");
+    expect(automation).toContain("companyFields?: Record<string, boolean>");
+    expect(automation).toContain("statusFilter");
+    expect(automation).toContain("options.items[entry.key] !== false");
+    expect(reportsApi).toContain("companyFields: options.companyFields");
+    expect(reportsApi).toContain("items: options.items");
+    expect(reportsApi).toContain("order: options.order");
+  });
+
+  it('renders the same report template for a single shipment, digest preview, and scheduled message', () => {
+    expect(reportPage).toContain("CUSTOMS_SHIPMENT_REPORT_RENDER");
+    expect(reportPage).toContain("src=\"/shipment-report.html\"");
+    expect(panel).toContain("fields:JSON.stringify(fields)");
+    expect(panel).toContain("companyFields:JSON.stringify(companyFields)");
+    expect(panel).toContain("items:JSON.stringify(itemVisibility)");
+    expect(panel).toContain("order:JSON.stringify(itemOrder)");
+    expect(panel).toContain("defaultCompanyFields");
+    expect(panel).toContain("وضعیت‌ها و آیتم‌های چک‌لیست");
+    expect(panel).toContain("ارسال گزارش به تلگرام / بله");
+    expect(html).toContain("قبل از اظهار");
+    expect(html).toContain("options.companyFields");
+    expect(html).toContain("itemVisibility[item.key]!==false");
+    expect(html).toContain("options.order");
+    expect(html).toContain("shipment.customsValueIrr");
+    expect(html).toContain("shipment.importDutyIrr");
+    expect(html).toContain("shipment.totalPayableIrr");
+    expect(html).toContain("let items=allItems.filter");
+    expect(html).toContain("payload.options");
+  });
+
 });

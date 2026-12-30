@@ -7,6 +7,7 @@ import {
   type ShipmentReportCategory,
   type ShipmentReportDatabase,
   type ShipmentReportOptions,
+  type ShipmentReportPhase,
 } from './shipment-report-core';
 
 export interface ShipmentReportsProfile {
@@ -33,25 +34,52 @@ const sameOrigin = (request: Request, url: URL) => {
   return (!origin || origin === url.origin) && request.headers.get('sec-fetch-site') !== 'cross-site';
 };
 const STATUSES = new Set<ShipmentReportCategory>(['done','progress','pending','blocker']);
-const parseShipmentId = (pathname: string): string | null | Response => {
-  if (pathname === PREFIX || pathname === PREFIX + '/') return null;
-  if (!pathname.startsWith(PREFIX + '/')) return fail('NOT_FOUND',404);
-  const raw = pathname.slice(PREFIX.length + 1);
-  if (!raw || raw.includes('/')) return fail('INVALID_SHIPMENT_ID',400);
+const PHASES = new Set<ShipmentReportPhase>(['pre','customs','exit','finance']);
+const parseJsonRecord = (value: string | null): Record<string, unknown> => {
+  if (!value) return {};
   try {
-    const id = decodeURIComponent(raw);
-    return id && id.length <= 128 && !id.includes('/') ? id : fail('INVALID_SHIPMENT_ID',400);
+    const parsed: unknown = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown> : {};
   } catch {
-    return fail('INVALID_SHIPMENT_ID',400);
+    return {};
   }
 };
+const booleanRecord = (value: Record<string, unknown>): Record<string, boolean> =>
+  Object.fromEntries(Object.entries(value).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'));
+const stringList = (value: string | null, valid?: Set<string>): string[] => {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed.filter((item): item is string =>
+      typeof item === 'string' && (!valid || valid.has(item)));
+  } catch {
+    // Comma-separated fallback is retained for existing report links.
+  }
+  return value.split(',').filter(item => !valid || valid.has(item));
+};
 const parseOptions = (url: URL): ShipmentReportOptions => {
-  const rawStatuses = url.searchParams.get('statuses');
-  const statuses = rawStatuses === null
-    ? undefined
-    : rawStatuses.split(',').filter((value): value is ShipmentReportCategory => STATUSES.has(value as ShipmentReportCategory));
+  const fields = booleanRecord(parseJsonRecord(url.searchParams.get('fields')));
+  const companyFields = booleanRecord(parseJsonRecord(url.searchParams.get('companyFields')));
+  const items = booleanRecord(parseJsonRecord(url.searchParams.get('items')));
+  const statuses = stringList(url.searchParams.get('statuses'), STATUSES) as ShipmentReportCategory[];
+  const phases = stringList(url.searchParams.get('phases'), PHASES) as ShipmentReportPhase[];
+  const order = stringList(url.searchParams.get('order')).slice(0, 250);
+  if (url.searchParams.get('date') === '0') fields.date = false;
+  if (url.searchParams.get('cottage') === '0') fields.cottage = false;
+  if (url.searchParams.get('route') === '0') fields.path = false;
+  if (url.searchParams.get('amounts') === '0') fields.amounts = false;
+  if (url.searchParams.get('amounts') === '1') fields.amounts = true;
+  if (url.searchParams.get('notes') === '1') fields.notes = true;
   return {
-    statuses,
+    statuses: statuses.length ? statuses : undefined,
+    statusFilter: (['all','done','progress','pending','blocker'].includes(url.searchParams.get('statusFilter') || 'all')
+      ? url.searchParams.get('statusFilter') : 'all') as ShipmentReportOptions['statusFilter'],
+    phases: phases.length ? phases : undefined,
+    fields: Object.keys(fields).length ? fields : undefined,
+    companyFields: Object.keys(companyFields).length ? companyFields : undefined,
+    items: Object.keys(items).length ? items : undefined,
+    order: order.length ? order : undefined,
     showDate: url.searchParams.get('date') !== '0',
     showCottage: url.searchParams.get('cottage') !== '0',
     showRoute: url.searchParams.get('route') !== '0',
@@ -72,20 +100,39 @@ export const handleShipmentReportsApi = async (
   if (request.method === 'OPTIONS') return new Response(null,{status:204});
   if (request.method !== 'GET') return fail('METHOD_NOT_ALLOWED',405);
   if (!sameOrigin(request,url)) return fail('ORIGIN_FORBIDDEN',403);
-  if (url.pathname === PREFIX + '/digest' && request.method === 'GET') {
+  if (url.pathname === PREFIX + '/digest') {
     const reportType = url.searchParams.get('type') as ShipmentReportType | null;
     const allowed = new Set(['one_shipment','company_active','company_today','today_activity','all_active','company_overview','milestone_board']);
     if (!reportType || !allowed.has(reportType)) return fail('INVALID_REPORT_TYPE', 422);
-    const phases = (url.searchParams.get('phases') || 'declaration,customs,exit,finance')
-      .split(',').filter(value => ['declaration','customs','exit','finance'].includes(value));
+    const options = parseOptions(url);
     const digest = await buildShipmentReportDigest(db as unknown as ShipmentReportAutomationDatabase, profile.organization_id, reportType, {
       clientId: url.searchParams.get('clientId'),
       shipmentId: url.searchParams.get('shipmentId'),
-      options: { includeChecklist: url.searchParams.get('includeChecklist') === '1', phases },
+      options: {
+        includeChecklist: url.searchParams.get('includeChecklist') !== '0',
+        phases: options.phases,
+        statuses: options.statuses,
+        statusFilter: options.statusFilter,
+        fields: options.fields,
+        companyFields: options.companyFields,
+        items: options.items,
+        order: options.order,
+      },
     });
     return json({ ok: true, digest, report: formatShipmentReportDigest(digest) });
   }
-  const shipmentId = parseShipmentId(url.pathname);
+  const shipmentId = (() => {
+    if (url.pathname === PREFIX || url.pathname === PREFIX + '/') return null;
+    if (!url.pathname.startsWith(PREFIX + '/')) return fail('NOT_FOUND',404);
+    const raw = url.pathname.slice(PREFIX.length + 1);
+    if (!raw || raw.includes('/')) return fail('INVALID_SHIPMENT_ID',400);
+    try {
+      const id = decodeURIComponent(raw);
+      return id && id.length <= 128 && !id.includes('/') ? id : fail('INVALID_SHIPMENT_ID',400);
+    } catch {
+      return fail('INVALID_SHIPMENT_ID',400);
+    }
+  })();
   if (shipmentId instanceof Response) return shipmentId;
   try {
     if (!shipmentId) {

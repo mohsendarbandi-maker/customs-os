@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useMemo,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {AlertCircle,Clipboard,RefreshCw,Search,Share2} from 'lucide-react';
 import {useSearchParams} from 'react-router-dom';
 import {ShipmentReportAutomationPanel} from '../components/ShipmentReportAutomationPanel';
@@ -16,18 +16,26 @@ type Shipment={
  declaration_id:string|null;
 };
 type ReportCategory='done'|'progress'|'pending'|'blocker';
+type ReportPhase='pre'|'customs'|'exit'|'finance';
 type ReportData={
  reportDate:string;
  shipment:{
   id:string;displayName:string;billOfLadingNo:string|null;shippingLine:string|null;
-  clientName:string|null;caseNumber:string|null;warehouseReceiptNo:string|null;
+  clientName:string|null;caseNumber:string|null;warehouseReceiptNo:string|null;warehouseReceiptDate:string|null;
   customsOfficeName:string|null;customsOfficeCode:string|null;kottajNumber:string|null;
   declarationDate:string|null;customsPath:string|null;customsRegime:string|null;
   cargoDescription:string|null;tariffCode:string|null;sataCode:string|null;
-  totalDutiesIrr:number|null;financeStatus:string|null;shipPassed:boolean;declarationId:string|null;
+  totalDutiesIrr:number|null;customsValueIrr:number|null;importDutyRate:number|null;importDutyIrr:number|null;vatIrr:number|null;totalPayableIrr:number|null;financeStatus:string|null;finalSettlementStatus:string|null;
+  finalSettlementAmountIrr:number|null;shipPassed:boolean;declarationId:string|null;
+  registrationOrderNo:string|null;registrationOrderDate:string|null;registrationOrderStatus:string|null;
+  paymentInstrumentCode:string|null;vesselType:string|null;unloadingDate:string|null;
+  releaseStatus:string|null;releaseInvoiceNo:string|null;releaseInvoiceDate:string|null;
+  releaseInvoicePaymentStatus:string|null;transportDocumentsStatus:string|null;electronicReleaseNo:string|null;
+  invoiceAmount:number|null;invoiceCurrency:string|null;originCountry:string|null;transactionCountry:string|null;
+  inspectorNumber:string|null;currentStatus:string|null;nextAction:string|null;
  };
  milestones:{declared:boolean;permitIssued:boolean};
- items:Array<{title:string;detail?:string;note?:string|null;category:ReportCategory;phase:string}>;
+ items:Array<{key:string;title:string;detail?:string;note?:string|null;category:ReportCategory;phase:ReportPhase;group?:string}>;
 };
 type ReportResponse={ok:boolean;data:ReportData;report:string};
 const categoryIcons:Record<ReportCategory,string>={done:'✅',progress:'🔄',pending:'⏳',blocker:'⚠️'};
@@ -47,14 +55,16 @@ export const ShipmentReportsPage:React.FC=()=>{
  const [showDate,setShowDate]=useState(true);
  const [showCottage,setShowCottage]=useState(true);
  const [showRoute,setShowRoute]=useState(true);
- const [showAmounts,setShowAmounts]=useState(true);
+ const [showAmounts,setShowAmounts]=useState(false);
  const [showNotes,setShowNotes]=useState(false);
  const [data,setData]=useState<ReportData|null>(null);
  const [report,setReport]=useState('');
  const [loading,setLoading]=useState(true);
  const [reportLoading,setReportLoading]=useState(false);
+ const [frameReady,setFrameReady]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const frameRef=useRef<HTMLIFrameElement|null>(null);
  const api=useCallback(async<T,>(path:string):Promise<T>=>{
   const response=await fetch(path,{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
   const body=await response.json().catch(()=>({})) as Record<string,unknown>;
@@ -92,6 +102,41 @@ export const ShipmentReportsPage:React.FC=()=>{
   finally{setReportLoading(false);}
  },[api,reportUrl]);
  useEffect(()=>{void loadReport();},[loadReport]);
+ const htmlPayload=useMemo(()=>{
+  if(!data)return null;
+  const shipment=data.shipment;
+  return {
+   reportType:'one_shipment',
+   title:'گزارش محموله',
+   reportDate:data.reportDate,
+   scopeLabel:shipment.clientName||'گزارش یک محموله',
+   totals:{
+    companies:1,shipments:1,
+    declared:data.milestones.declared?1:0,
+    permitIssued:data.milestones.permitIssued?1:0,
+    shipPassed:shipment.shipPassed?1:0,
+    financeClosed:shipment.financeStatus==='closed'?1:0,
+   },
+   companies:[{id:null,name:shipment.clientName||'صاحب کالا ثبت نشده',shipments:[{...data,lastActivityAt:null}]}],
+   options:{
+    includeChecklist:true,separateCompanies:false,
+    phases:['pre','customs','exit','finance'] as ReportPhase[],
+    statuses,statusFilter:'all',
+    fields:{
+     company:true,date:showDate,document:true,bl:true,cottage:showCottage,
+     path:showRoute,inspector:true,identifier:true,registrationOrder:true,warehouseReceipt:true,
+     vessel:true,cargo:true,status:true,nextAction:true,amounts:showAmounts,notes:showNotes,
+     completed:true,inProgress:true,pending:true,blockers:true,
+    },
+    companyFields:{company:true,date:showDate,document:true,bl:true,cottage:showCottage,summary:false},
+    items:{},order:[],
+   },
+  };
+ },[data,statuses,showDate,showCottage,showRoute,showAmounts,showNotes]);
+ useEffect(()=>{
+  if(!frameReady||!htmlPayload)return;
+  frameRef.current?.contentWindow?.postMessage({type:'CUSTOMS_SHIPMENT_REPORT_RENDER',payload:htmlPayload},window.location.origin);
+ },[frameReady,htmlPayload]);
  const filteredShipments=useMemo(()=>{
   const q=query.trim().toLocaleLowerCase();
   if(!q)return shipments;
@@ -119,8 +164,8 @@ export const ShipmentReportsPage:React.FC=()=>{
  };
  return <main className="shipment-reports-page" dir="rtl">
   <header className="reports-hero">
-   <div><span className="showcase-kicker">D1 CHECKLIST · AUTOMATIC REPORT</span><h1>گزارش محموله</h1>
-    <p>گزارش زنده از چک‌لیست و گردش‌کار واقعی محموله؛ بدون ثبت دستی وضعیت‌های تکراری.</p>
+   <div><span className="showcase-kicker">D1 CHECKLIST · REPORT TEMPLATE</span><h1>گزارش محموله</h1>
+    <p>گزارش با قالب ریپورت؛ از چک‌لیست و گردش‌کار واقعی محموله ساخته می‌شود.</p>
    </div>
    <button onClick={()=>{void loadShipments();void loadReport();}} disabled={loading||reportLoading}><RefreshCw size={16}/> تازه‌سازی</button>
   </header>
@@ -159,26 +204,18 @@ export const ShipmentReportsPage:React.FC=()=>{
     </div>
    </aside>
    <section className="reports-history">
-    <div className="reports-history-head"><div><span className="showcase-kicker">LIVE CHECKLIST REPORT</span><h2>پیش‌نمایش گزارش</h2>
-      <p>{data?data.items.length.toLocaleString('fa-IR')+' وضعیت خوانده‌شده از چک‌لیست':''}</p>
+    <div className="reports-history-head"><div><span className="showcase-kicker">REPORT TEMPLATE PREVIEW</span><h2>پیش‌نمایش قالب گزارش</h2>
+      <p>{data?data.items.length.toLocaleString('fa-IR')+' وضعیت واقعی خوانده‌شده از سایت':''}</p>
      </div>
      <div className="flex flex-wrap gap-2">
-      <button onClick={()=>void copyReport()} disabled={!report||reportLoading}><Clipboard size={15}/> کپی</button>
-      <button onClick={()=>void shareReport()} disabled={!report||reportLoading}><Share2 size={15}/> اشتراک‌گذاری</button>
+      <button onClick={()=>void copyReport()} disabled={!report||reportLoading}><Clipboard size={15}/> کپی متن</button>
+      <button onClick={()=>void shareReport()} disabled={!report||reportLoading}><Share2 size={15}/> اشتراک‌گذاری متن</button>
      </div>
     </div>
     {!selected?<div className="showcase-empty">برای ساخت گزارش، ابتدا یک محموله انتخاب کنید.</div>
-     :reportLoading?<div className="showcase-empty">در حال خواندن چک‌لیست و ساخت گزارش…</div>
-     :report?<><div className="reports-selected-shipment mb-3">
-       <div className="flex flex-wrap gap-2 text-xs">
-        <span>{data?.milestones.declared?'✅ اظهار ثبت شده':'⏳ در انتظار اظهار'}</span>
-        {data?.milestones.permitIssued&&<span>✅ پروانه شد</span>}
-        {data?.shipment.shipPassed&&<span>✅ درب خروج ثبت شده</span>}
-       </div>
-       {data?.shipment.financeStatus&&<small>وضعیت مالی: {data.shipment.financeStatus==='closed'?'تسویه نهایی':data.shipment.financeStatus==='ready'?'آماده تسویه':'در انتظار آماده‌سازی'}</small>}
-      </div>
-      <pre className="report-preview whitespace-pre-wrap break-words">{report}</pre>
-     </>:<div className="showcase-empty">هنوز گزارشی برای این محموله تولید نشده است.</div>}
+     :reportLoading?<div className="showcase-empty">در حال خواندن اطلاعات محموله و ساخت گزارش…</div>
+     :htmlPayload?<iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[760px] w-full rounded-xl border app-border bg-white" sandbox="allow-scripts allow-same-origin"/>
+     :<div className="showcase-empty">هنوز گزارشی برای این محموله تولید نشده است.</div>}
     {error&&<div role="alert" className="reports-error"><AlertCircle size={16}/>{error}</div>}
     {notice&&<p role="status" className="reports-success">{notice}</p>}
    </section>

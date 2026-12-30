@@ -27,8 +27,9 @@ describe('main-site shipment reports', () => {
     expect(reportCore).toContain('🔄 در حال انجام');
     expect(reportCore).toContain('⏳ در انتظار اقدام');
     expect(reportCore).toContain('⚠️ موانع / نیازمند پیگیری');
-    expect(reportCore).toContain("addItem(items, 'اظهار شد', 'done', 'declaration')");
-    expect(reportCore).toContain("addItem(items, 'پروانه شد', 'done', 'customs')");
+    expect(reportCore).toContain("addItem(items, 'declaration:record', 'اظهارنامه', 'done', 'customs'");
+    expect(reportCore).toContain("data.milestones.declared ? 'اظهار شد'");
+    expect(reportCore).toContain("addItem(items, 'customs:permit', 'پروانه شد', 'done', 'customs'");
     expect(reportCore).toContain("text(exit.loading_permission_status) === 'approved'");
   });
 
