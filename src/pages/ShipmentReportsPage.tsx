@@ -25,7 +25,7 @@ type ReportData={
   customsOfficeName:string|null;customsOfficeCode:string|null;kottajNumber:string|null;
   declarationDate:string|null;customsPath:string|null;customsRegime:string|null;
   cargoDescription:string|null;tariffCode:string|null;sataCode:string|null;
-  totalDutiesIrr:number|null;financeStatus:string|null;finalSettlementStatus:string|null;
+  totalDutiesIrr:number|null;customsValueIrr:number|null;importDutyRate:number|null;importDutyIrr:number|null;vatIrr:number|null;totalPayableIrr:number|null;financeStatus:string|null;finalSettlementStatus:string|null;
   finalSettlementAmountIrr:number|null;shipPassed:boolean;declarationId:string|null;
   registrationOrderNo:string|null;registrationOrderDate:string|null;registrationOrderStatus:string|null;
   paymentInstrumentCode:string|null;vesselType:string|null;unloadingDate:string|null;
