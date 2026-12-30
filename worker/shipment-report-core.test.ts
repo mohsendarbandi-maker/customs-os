@@ -99,7 +99,7 @@ describe('shipment report checklist formatter', () => {
       },
       milestones: { declared: true, permitIssued: false },
       items: [
-        { title: 'اظهار شد', category: 'done' as const, phase: 'declaration' as const },
+        { title: 'اظهارنامه', category: 'done' as const, phase: 'customs' as const },
         { title: 'استاندارد', category: 'progress' as const, phase: 'customs' as const, note: 'توضیح داخلی' },
         { title: 'ثبت مالی', category: 'pending' as const, phase: 'exit' as const },
         { title: 'نقص سند', category: 'blocker' as const, phase: 'customs' as const },
@@ -131,7 +131,7 @@ describe('shipment report checklist formatter', () => {
     );
     expect(beforePermit).not.toBeNull();
     expect(beforePermit?.items.some(item => item.title === 'آیتم چک‌لیست استاندارد')).toBe(true);
-    expect(beforePermit?.items.some(item => item.title === 'ارزیابی')).toBe(true);
+    expect(beforePermit?.items.some(item => item.title === 'ارزیابی کالا')).toBe(true);
     expect(beforePermit?.items.some(item => item.title === 'پروانه شد')).toBe(false);
 
     const afterPermit = await buildShipmentReportData(
