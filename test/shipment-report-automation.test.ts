@@ -30,7 +30,8 @@ describe('main-site shipment report automation', () => {
     }
     expect(automation).toContain('GROUP BY cl.id,cl.name');
     expect(automation).toContain("row.current_status).toLowerCase() !== 'completed'");
-    expect(automation).toContain("selectedPhases.has('declaration')");
+    expect(automation).toContain("selectedPhases.has('customs')");
+    expect(automation).toContain("'اظهار شده: '");
     expect(automation).toContain("selectedPhases.has('customs')");
     expect(automation).toContain("selectedPhases.has('exit')");
     expect(automation).toContain("selectedPhases.has('finance')");
@@ -86,12 +87,13 @@ describe('main-site shipment report automation', () => {
     expect(html).toContain('CUSTOMS_SHIPMENT_REPORT_READY');
     expect(html).toContain('selectedPhases.includes');
     expect(html).toContain('options.includeChecklist!==false');
+    expect(html).toContain("const phases=[['pre','قبل از اظهار'],['customs','تشریفات گمرکی'],['exit','درب خروج'],['finance','تسویه مالی']]");
     expect(worker).toContain("url.pathname === '/shipment-report.html'");
     expect(gateway).toContain('/api/messenger/shipment-report-automation');
     expect(reportsApi).toContain("url.pathname === PREFIX + '/digest'");
   });
   it('uses the uploaded report schema with live D1 sources rather than backup sample records', () => {
-    expect(reportCore).toContain("export type ShipmentReportPhase = 'pre' | 'declaration' | 'customs' | 'exit' | 'finance'");
+    expect(reportCore).toContain("export type ShipmentReportPhase = 'pre' | 'customs' | 'exit' | 'finance'");
     expect(reportCore).toContain("pre: 'قبل از اظهار'");
     expect(reportCore).toContain("customs_documents");
     expect(reportCore).toContain("shipment_documents");
