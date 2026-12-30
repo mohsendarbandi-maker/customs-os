@@ -597,7 +597,8 @@ export const formatShipmentReport = (
       ? new Set([options.statusFilter])
       : null;
   const orderedPhases = options.phases?.length ? options.phases : DEFAULT_PHASE_ORDER;
-  const lines = ['📊 گزارش محموله'];
+  const categorySelected = (category: ShipmentReportCategory) => !selectedStatuses || selectedStatuses.has(category);
+  const lines = ['📋 گزارش محموله'];
   if (fields.date) lines.push('📅 تاریخ گزارش: ' + data.reportDate);
   if (fields.company) lines.push('🏢 صاحب کالا: ' + (data.shipment.clientName || 'ثبت نشده'));
   if (fields.document) lines.push('🚢 محموله: ' + data.shipment.displayName);
@@ -628,13 +629,25 @@ export const formatShipmentReport = (
   if (fields.amounts && data.shipment.totalDutiesIrr != null) lines.push('حقوق و عوارض اظهارشده: ' + fa(data.shipment.totalDutiesIrr) + ' ریال');
   if (fields.amounts && data.shipment.finalSettlementAmountIrr != null) lines.push('مبلغ تسویه نهایی: ' + fa(data.shipment.finalSettlementAmountIrr) + ' ریال');
   if (fields.status) {
+    const declaredCategory: ShipmentReportCategory = data.milestones.declared ? 'done' : 'pending';
+    const permitCategory: ShipmentReportCategory = data.milestones.permitIssued ? 'done' : 'pending';
+    const exitCategory: ShipmentReportCategory = data.shipment.shipPassed ? 'done' : 'pending';
+    const financeCategory: ShipmentReportCategory = data.shipment.financeStatus === 'closed' ? 'done'
+      : data.shipment.financeStatus === 'ready' ? 'progress' : 'pending';
     const milestones = [
-      ...(orderedPhases.includes('customs') ? [
+      ...(orderedPhases.includes('customs') && categorySelected(declaredCategory) ? [
         data.milestones.declared ? 'اظهار شد' : 'اظهار نشده',
+      ] : []),
+      ...(orderedPhases.includes('customs') && categorySelected(permitCategory) ? [
         data.milestones.permitIssued ? 'پروانه شد' : 'پروانه صادر نشده',
       ] : []),
-      ...(orderedPhases.includes('exit') ? [data.shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده'] : []),
-      ...(orderedPhases.includes('finance') ? [data.shipment.financeStatus === 'closed' ? 'تسویه شد' : 'تسویه نشده'] : []),
+      ...(orderedPhases.includes('exit') && categorySelected(exitCategory) ? [
+        data.shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده',
+      ] : []),
+      ...(orderedPhases.includes('finance') && categorySelected(financeCategory) ? [
+        data.shipment.financeStatus === 'closed' ? 'تسویه شد'
+          : data.shipment.financeStatus === 'ready' ? 'در حال تسویه' : 'تسویه نشده',
+      ] : []),
     ];
     if (milestones.length) lines.push('وضعیت مراحل: ' + milestones.join(' · '));
   }
