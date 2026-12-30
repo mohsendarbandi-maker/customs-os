@@ -51,7 +51,13 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
     if(enabled(fields,'warehouseReceipt')&&shipment.warehouseReceiptNo)lines.push('قبض انبار: '+shipment.warehouseReceiptNo+(shipment.warehouseReceiptDate?' · '+shipment.warehouseReceiptDate:''));
     if(enabled(fields,'vessel')&&shipment.vesselType)lines.push('نوع کشتی: '+shipment.vesselType);
     if(enabled(fields,'cargo')&&shipment.cargoDescription)lines.push('شرح کالا: '+shipment.cargoDescription);
-    if(enabled(fields,'amounts')&&shipment.totalDutiesIrr!=null)lines.push('حقوق ورودی: '+money(shipment.totalDutiesIrr)+' ریال');
+    if(enabled(fields,'amounts')&&shipment.invoiceAmount!=null)lines.push('ارزش فاکتور: '+money(shipment.invoiceAmount)+(shipment.invoiceCurrency?' '+shipment.invoiceCurrency:''));
+    if(enabled(fields,'amounts')&&shipment.customsValueIrr!=null)lines.push('ارزش گمرکی: '+money(shipment.customsValueIrr)+' ریال');
+    if(enabled(fields,'amounts')&&shipment.importDutyRate!=null)lines.push('نرخ حقوق ورودی: '+money(shipment.importDutyRate)+'٪');
+    if(enabled(fields,'amounts')&&shipment.importDutyIrr!=null)lines.push('حقوق ورودی: '+money(shipment.importDutyIrr)+' ریال');
+    if(enabled(fields,'amounts')&&shipment.vatIrr!=null)lines.push('مالیات بر ارزش افزوده: '+money(shipment.vatIrr)+' ریال');
+    if(enabled(fields,'amounts')&&shipment.totalPayableIrr!=null)lines.push('جمع قابل پرداخت: '+money(shipment.totalPayableIrr)+' ریال');
+    if(enabled(fields,'amounts')&&shipment.totalDutiesIrr!=null)lines.push('حقوق و عوارض اظهارشده: '+money(shipment.totalDutiesIrr)+' ریال');
     if(enabled(fields,'amounts')&&shipment.finalSettlementAmountIrr!=null)lines.push('مبلغ تسویه نهایی: '+money(shipment.finalSettlementAmountIrr)+' ریال');
     if(enabled(fields,'bl')&&shipment.shippingLine)lines.push('خط کشتیرانی: '+shipment.shippingLine);
     if(enabled(fields,'document')&&shipment.customsOfficeName)lines.push('گمرک: '+shipment.customsOfficeName);
