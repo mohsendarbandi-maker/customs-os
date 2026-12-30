@@ -210,11 +210,15 @@ const TARGETS_SQL =
   'SELECT s.id,COALESCE(s.client_id,c.client_id) AS client_id,cl.name AS client_name,' +
   's.display_name,s.bill_of_lading_no,s.current_status,' +
   'MAX(COALESCE(s.created_at,\'\'),COALESCE(s.updated_at,\'\'),COALESCE(c.created_at,\'\'),COALESCE(c.updated_at,\'\'),' +
+  'COALESCE(d.updated_at,\'\'),' +
   'COALESCE((SELECT MAX(e.created_at) FROM customs_declaration_workflow_events e WHERE e.organization_id=s.organization_id AND e.declaration_id=d.id),\'\'),' +
+  'COALESCE((SELECT MAX(w.updated_at) FROM customs_declaration_workflow w WHERE w.organization_id=s.organization_id AND w.declaration_id=d.id),\'\'),' +
   'COALESCE((SELECT MAX(x.updated_at) FROM declaration_checklist_items x WHERE x.organization_id=s.organization_id AND x.declaration_id=d.id),\'\'),' +
   'COALESCE((SELECT MAX(x.updated_at) FROM declaration_exit_checklist_items x WHERE x.organization_id=s.organization_id AND x.declaration_id=d.id),\'\'),' +
   'COALESCE((SELECT MAX(x.updated_at) FROM customs_documents x WHERE x.organization_id=s.organization_id AND x.shipment_id=s.id),\'\'),' +
   'COALESCE((SELECT MAX(x.updated_at) FROM shipment_documents x WHERE x.organization_id=s.organization_id AND x.shipment_id=s.id),\'\'),' +
+  'COALESCE((SELECT MAX(x.updated_at) FROM shipment_customs_data x WHERE x.organization_id=s.organization_id AND x.shipment_id=s.id),\'\'),' +
+  'COALESCE((SELECT MAX(x.updated_at) FROM registration_orders x WHERE x.organization_id=s.organization_id AND x.id=s.registration_order_id),\'\'),' +
   'COALESCE((SELECT MAX(x.created_at) FROM shipment_tracking_events x WHERE x.organization_id=s.organization_id AND x.shipment_id=s.id),\'\')) AS last_activity_at ' +
   'FROM shipments s ' +
   'LEFT JOIN cases c ON c.id=s.case_id AND c.organization_id=s.organization_id ' +
