@@ -31,11 +31,17 @@ export interface ShipmentReportAutomationProfile {
   is_active: boolean;
 }
 type Row = Record<string, unknown>;
+type ReportPhase = 'pre' | 'declaration' | 'customs' | 'exit' | 'finance';
 type ReportOptions = {
   includeChecklist?: boolean;
   separateCompanies?: boolean;
-  phases?: Array<'declaration' | 'customs' | 'exit' | 'finance'>;
+  phases?: ReportPhase[];
   statuses?: ShipmentReportCategory[];
+  statusFilter?: 'all' | ShipmentReportCategory;
+  fields?: Record<string, boolean>;
+  companyFields?: Record<string, boolean>;
+  items?: Record<string, boolean>;
+  order?: string[];
 };
 type ShipmentRow = {
   id: string;
@@ -88,11 +94,12 @@ const REPORT_TYPES = new Set<ShipmentReportType>([
   'one_shipment', 'company_active', 'company_today', 'today_activity',
   'all_active', 'company_overview', 'milestone_board',
 ]);
-const PHASES = new Set(['declaration', 'customs', 'exit', 'finance']);
+const PHASES = new Set<ReportPhase>(['pre', 'declaration', 'customs', 'exit', 'finance']);
 const STATUSES = new Set<ShipmentReportCategory>(['done', 'progress', 'pending', 'blocker']);
-const PHASE_LABELS: Record<string, string> = {
-  declaration: 'اظهار و ثبت اظهارنامه',
-  customs: 'مراحل گمرکی تا پروانه',
+const PHASE_LABELS: Record<ReportPhase, string> = {
+  pre: 'قبل از اظهار',
+  declaration: 'وضعیت اظهار',
+  customs: 'تشریفات گمرکی',
   exit: 'درب خروج',
   finance: 'تسویه مالی',
 };
@@ -146,15 +153,50 @@ const tehranReportWindow = (now = new Date()) => {
     }).format(now),
   };
 };
+const DEFAULT_REPORT_FIELDS: Record<string, boolean> = {
+  company: true, date: true, document: true, bl: true, cottage: true,
+  path: true, inspector: true, identifier: true, registrationOrder: true,
+  warehouseReceipt: true, vessel: true, cargo: true, status: true,
+  nextAction: true, amounts: false, notes: false,
+  completed: true, inProgress: true, pending: true, blockers: true,
+};
+const DEFAULT_COMPANY_FIELDS: Record<string, boolean> = {
+  company: true, date: true, document: true, bl: true, cottage: true, summary: true,
+};
 const parseOptions = (value: unknown): Required<ReportOptions> => {
   const raw = value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
   const phases = Array.isArray(raw.phases)
-    ? raw.phases.filter((phase): phase is 'declaration' | 'customs' | 'exit' | 'finance' => typeof phase === 'string' && PHASES.has(phase))
-    : ['declaration', 'customs', 'exit', 'finance'] as Array<'declaration' | 'customs' | 'exit' | 'finance'>;
+    ? raw.phases.filter((phase): phase is ReportPhase => typeof phase === 'string' && PHASES.has(phase as ReportPhase))
+    : ['pre', 'declaration', 'customs', 'exit', 'finance'] as ReportPhase[];
   const statuses = Array.isArray(raw.statuses)
     ? raw.statuses.filter((status): status is ShipmentReportCategory => typeof status === 'string' && STATUSES.has(status as ShipmentReportCategory))
     : [];
-  return { includeChecklist: raw.includeChecklist === true, separateCompanies: raw.separateCompanies === true, phases, statuses };
+  const rawFields = raw.fields && typeof raw.fields === 'object' && !Array.isArray(raw.fields) ? raw.fields as Row : {};
+  const rawCompanyFields = raw.companyFields && typeof raw.companyFields === 'object' && !Array.isArray(raw.companyFields)
+    ? raw.companyFields as Row : {};
+  const rawItems = raw.items && typeof raw.items === 'object' && !Array.isArray(raw.items) ? raw.items as Row : {};
+  const fields = { ...DEFAULT_REPORT_FIELDS };
+  for (const [key, value] of Object.entries(rawFields)) if (typeof value === 'boolean') fields[key] = value;
+  const companyFields = { ...DEFAULT_COMPANY_FIELDS };
+  for (const [key, value] of Object.entries(rawCompanyFields)) if (typeof value === 'boolean') companyFields[key] = value;
+  const items: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(rawItems)) if (typeof value === 'boolean') items[key] = value;
+  const statusFilter = typeof raw.statusFilter === 'string' && ['all', ...STATUSES].includes(raw.statusFilter)
+    ? raw.statusFilter as 'all' | ShipmentReportCategory : 'all';
+  const order = Array.isArray(raw.order)
+    ? raw.order.filter((key): key is string => typeof key === 'string' && key.length <= 160).slice(0, 250)
+    : [];
+  return {
+    includeChecklist: raw.includeChecklist !== false,
+    separateCompanies: raw.separateCompanies === true,
+    phases,
+    statuses,
+    statusFilter,
+    fields,
+    companyFields,
+    items,
+    order,
+  };
 };
 const isReportType = (value: unknown): value is ShipmentReportType =>
   typeof value === 'string' && REPORT_TYPES.has(value as ShipmentReportType);
@@ -251,13 +293,24 @@ export const buildShipmentReportDigest = async (
 };
 
 export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string => {
-  const selectedPhases = new Set(digest.options.phases);
+  const options = digest.options;
+  const fields = options.fields;
+  const companyFields = options.companyFields;
+  const selectedPhases = new Set(options.phases);
+  const selectedStatuses = options.statuses.length
+    ? new Set(options.statuses)
+    : options.statusFilter !== 'all' ? new Set([options.statusFilter]) : null;
+  const categoryField: Record<ShipmentReportCategory, string> = {
+    done: 'completed', progress: 'inProgress', pending: 'pending', blocker: 'blockers',
+  };
   const lines = [
     '📊 ' + digest.title,
-    '📅 تاریخ گزارش: ' + digest.reportDate,
+    ...(companyFields.date ? ['📅 تاریخ گزارش: ' + digest.reportDate] : []),
     '📌 ' + digest.scopeLabel,
-    '🏢 تعداد شرکت‌ها: ' + digest.totals.companies.toLocaleString('fa-IR'),
-    '🚢 تعداد محموله‌ها: ' + digest.totals.shipments.toLocaleString('fa-IR'),
+    ...(companyFields.summary ? [
+      '🏢 تعداد شرکت‌ها: ' + digest.totals.companies.toLocaleString('fa-IR'),
+      '🚢 تعداد محموله‌ها: ' + digest.totals.shipments.toLocaleString('fa-IR'),
+    ] : []),
   ];
   const milestoneTotals = [
     ...(selectedPhases.has('declaration') ? ['اظهار شده: ' + digest.totals.declared.toLocaleString('fa-IR')] : []),
@@ -265,33 +318,68 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
     ...(selectedPhases.has('exit') ? ['درب خروج: ' + digest.totals.shipPassed.toLocaleString('fa-IR')] : []),
     ...(selectedPhases.has('finance') ? ['تسویه مالی: ' + digest.totals.financeClosed.toLocaleString('fa-IR')] : []),
   ];
-  if (milestoneTotals.length) lines.push(milestoneTotals.join(' · '));
+  if (milestoneTotals.length && companyFields.summary) lines.push(milestoneTotals.join(' · '));
   for (const company of digest.companies) {
-    lines.push('', '🏢 ' + company.name + ' — ' + company.shipments.length.toLocaleString('fa-IR') + ' محموله');
-    for (const item of company.shipments) {
+    if (companyFields.company) {
+      lines.push('', '🏢 ' + company.name + ' — ' + company.shipments.length.toLocaleString('fa-IR') + ' محموله');
+    }
+    for (const report of company.shipments) {
+      const shipment = report.shipment;
+      if (companyFields.document && fields.document) lines.push('🚢 ' + shipment.displayName);
+      const meta: string[] = [];
+      if (companyFields.bl && fields.bl && shipment.billOfLadingNo) meta.push('بارنامه: ' + shipment.billOfLadingNo);
+      if (companyFields.cottage && fields.cottage && shipment.kottajNumber) meta.push('کوتاژ: ' + shipment.kottajNumber);
+      if (fields.path && shipment.customsPath) meta.push('مسیر: ' + shipment.customsPath);
+      if (fields.inspector && shipment.inspectorNumber) meta.push('ارزیاب: ' + shipment.inspectorNumber);
+      if (fields.identifier && shipment.caseNumber) meta.push('شناسه پرونده: ' + shipment.caseNumber);
+      if (fields.registrationOrder && shipment.registrationOrderNo) meta.push('ثبت سفارش: ' + shipment.registrationOrderNo +
+        (shipment.registrationOrderDate ? ' · ' + shipment.registrationOrderDate : ''));
+      if (fields.warehouseReceipt && shipment.warehouseReceiptNo) meta.push('قبض انبار: ' + shipment.warehouseReceiptNo +
+        (shipment.warehouseReceiptDate ? ' · ' + shipment.warehouseReceiptDate : ''));
+      if (fields.vessel && shipment.vesselType) meta.push('کشتی: ' + shipment.vesselType);
+      if (fields.cargo && shipment.cargoDescription) meta.push('شرح کالا: ' + shipment.cargoDescription);
+      if (fields.amounts && shipment.totalDutiesIrr != null) meta.push('حقوق ورودی: ' + Number(shipment.totalDutiesIrr).toLocaleString('fa-IR') + ' ریال');
+      if (meta.length) lines.push('  ' + meta.join(' · '));
       const milestones = [
-        ...(selectedPhases.has('declaration') ? [item.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار'] : []),
-        ...(selectedPhases.has('customs') ? [item.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
-        ...(selectedPhases.has('exit') ? [item.shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج باقی است'] : []),
-        ...(selectedPhases.has('finance') ? [item.shipment.financeStatus === 'closed' ? 'تسویه مالی شد' : 'تسویه مالی باقی است'] : []),
+        ...(selectedPhases.has('declaration') ? [report.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار'] : []),
+        ...(selectedPhases.has('customs') ? [report.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
+        ...(selectedPhases.has('exit') ? [shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده'] : []),
+        ...(selectedPhases.has('finance') ? [shipment.financeStatus === 'closed' ? 'تسویه مالی شد' : 'تسویه مالی باقی است'] : []),
       ];
-      lines.push('• ' + item.shipment.displayName +
-        (item.shipment.billOfLadingNo ? ' · ' + item.shipment.billOfLadingNo : '') +
-        (item.shipment.kottajNumber ? ' · کوتاژ ' + item.shipment.kottajNumber : ''));
-      if (milestones.length) lines.push('  مراحل: ' + milestones.join(' | '));
-      if (item.lastActivityAt && ['today_activity', 'company_today'].includes(digest.reportType)) {
-        lines.push('  آخرین فعالیت: ' + item.lastActivityAt);
+      if (fields.status && milestones.length) lines.push('  وضعیت مراحل: ' + milestones.join(' | '));
+      if (fields.nextAction && shipment.nextAction) lines.push('  اقدام بعدی: ' + shipment.nextAction);
+      if (['today_activity', 'company_today'].includes(digest.reportType) && report.lastActivityAt) {
+        lines.push('  آخرین فعالیت: ' + report.lastActivityAt);
       }
-      if (digest.options.includeChecklist) {
-        for (const phase of digest.options.phases) {
-          const phaseItems = item.items.filter(entry => entry.phase === phase &&
-            (!digest.options.statuses.length || digest.options.statuses.includes(entry.category)));
-          if (!phaseItems.length) continue;
-          lines.push('  ' + PHASE_LABELS[phase] + ':');
+      if (!options.includeChecklist) continue;
+      for (const phase of options.phases) {
+        const phaseItems = report.items.filter(entry => entry.phase === phase &&
+          options.items[entry.key] !== false &&
+          (!selectedStatuses || selectedStatuses.has(entry.category)) &&
+          fields[categoryField[entry.category]]);
+        if (!phaseItems.length) continue;
+        const requestedOrder = options.order;
+        phaseItems.sort((a, b) => {
+          const ai = requestedOrder.indexOf(a.key), bi = requestedOrder.indexOf(b.key);
+          if (ai < 0 && bi < 0) return 0;
+          if (ai < 0) return 1;
+          if (bi < 0) return -1;
+          return ai - bi;
+        });
+        lines.push('  【' + PHASE_LABELS[phase] + '】');
+        const groups = [...new Set(phaseItems.map(entry => entry.group || 'موارد'))];
+        for (const groupName of groups) {
+          const groupItems = phaseItems.filter(entry => (entry.group || 'موارد') === groupName);
+          if (groups.length > 1 && groupName !== 'موارد') lines.push('    ' + groupName + ':');
           for (const category of ['done', 'progress', 'pending', 'blocker'] as ShipmentReportCategory[]) {
-            if (digest.options.statuses.length && !digest.options.statuses.includes(category)) continue;
-            const selected = phaseItems.filter(entry => entry.category === category);
-            if (selected.length) lines.push('    ' + STATUS_LABELS[category] + ': ' + selected.map(entry => entry.title).join('، '));
+            if (!fields[categoryField[category]] || (selectedStatuses && !selectedStatuses.has(category))) continue;
+            const selected = groupItems.filter(entry => entry.category === category);
+            if (!selected.length) continue;
+            lines.push('      ' + STATUS_LABELS[category] + ':');
+            for (const item of selected) {
+              lines.push('        - ' + item.title + (item.detail ? ': ' + item.detail : ''));
+              if (fields.notes && item.note) lines.push('          توضیحات: ' + item.note);
+            }
           }
         }
       }
@@ -300,7 +388,6 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
   if (!digest.companies.length) lines.push('', 'موردی برای نمایش در این گزارش پیدا نشد.');
   return lines.join('\n');
 };
-
 const splitMessage = (value: string, max = 3800): string[] => {
   const chunks: string[] = [];
   let current = '';
