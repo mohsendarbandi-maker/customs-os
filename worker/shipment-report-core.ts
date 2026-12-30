@@ -597,7 +597,7 @@ export const formatShipmentReport = (
       ? new Set([options.statusFilter])
       : null;
   const orderedPhases = options.phases?.length ? options.phases : DEFAULT_PHASE_ORDER;
-  const categorySelected = (category: ShipmentReportCategory) => !selectedStatuses || selectedStatuses.has(category);
+  const categorySelected = (category: ShipmentReportCategory) => (!selectedStatuses || selectedStatuses.has(category)) && fields[CATEGORY_FIELD[category]];
   const lines = ['📋 گزارش محموله'];
   if (fields.date) lines.push('📅 تاریخ گزارش: ' + data.reportDate);
   if (fields.company) lines.push('🏢 صاحب کالا: ' + (data.shipment.clientName || 'ثبت نشده'));
