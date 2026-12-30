@@ -115,7 +115,7 @@ describe('main-site shipment report automation', () => {
     expect(reportCore).toContain("options.order");
     expect(reportCore).toContain("STATUS_LABELS");
     expect(automation).toContain("fields?: Record<string, boolean>");
-    expect(automation).toContain("companyFields: Record<string, boolean>");
+    expect(automation).toContain("companyFields?: Record<string, boolean>");
     expect(automation).toContain("statusFilter");
     expect(automation).toContain("options.items[entry.key] !== false");
     expect(reportsApi).toContain("companyFields: options.companyFields");
