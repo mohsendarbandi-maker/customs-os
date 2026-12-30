@@ -34,7 +34,7 @@ const sameOrigin = (request: Request, url: URL) => {
   return (!origin || origin === url.origin) && request.headers.get('sec-fetch-site') !== 'cross-site';
 };
 const STATUSES = new Set<ShipmentReportCategory>(['done','progress','pending','blocker']);
-const PHASES = new Set<ShipmentReportPhase>(['pre','declaration','customs','exit','finance']);
+const PHASES = new Set<ShipmentReportPhase>(['pre','customs','exit','finance']);
 const parseJsonRecord = (value: string | null): Record<string, unknown> => {
   if (!value) return {};
   try {
@@ -73,7 +73,8 @@ const parseOptions = (url: URL): ShipmentReportOptions => {
   if (url.searchParams.get('notes') === '1') fields.notes = true;
   return {
     statuses: statuses.length ? statuses : undefined,
-    statusFilter: (url.searchParams.get('statusFilter') || 'all') as ShipmentReportOptions['statusFilter'],
+    statusFilter: (['all','done','progress','pending','blocker'].includes(url.searchParams.get('statusFilter') || 'all')
+      ? url.searchParams.get('statusFilter') : 'all') as ShipmentReportOptions['statusFilter'],
     phases: phases.length ? phases : undefined,
     fields: Object.keys(fields).length ? fields : undefined,
     companyFields: Object.keys(companyFields).length ? companyFields : undefined,
