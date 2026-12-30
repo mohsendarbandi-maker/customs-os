@@ -165,7 +165,7 @@ export const ShipmentReportsPage:React.FC=()=>{
  return <main className="shipment-reports-page" dir="rtl">
   <header className="reports-hero">
    <div><span className="showcase-kicker">D1 CHECKLIST · REPORT TEMPLATE</span><h1>گزارش محموله</h1>
-    <p>گزارش با قالب ریپورت؛ از اطلاعات واقعی محموله، اسناد و گردش‌کار سایت ساخته می‌شود.</p>
+    <p>گزارش با قالب ریپورت؛ از چک‌لیست و گردش‌کار واقعی محموله ساخته می‌شود.</p>
    </div>
    <button onClick={()=>{void loadShipments();void loadReport();}} disabled={loading||reportLoading}><RefreshCw size={16}/> تازه‌سازی</button>
   </header>
