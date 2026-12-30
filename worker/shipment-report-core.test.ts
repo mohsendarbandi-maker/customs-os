@@ -3,6 +3,7 @@ import {
   buildShipmentReportData,
   classifyShipmentReportStatus,
   formatShipmentReport,
+  type ShipmentReportData,
   type ShipmentReportDatabase,
   type ShipmentReportStatement,
 } from './shipment-report-core';
@@ -86,23 +87,33 @@ describe('shipment report checklist formatter', () => {
   });
 
   it('renders the HTML report format with the same four status headings and hides notes by default', () => {
-    const data = {
+    const data: ShipmentReportData = {
       reportDate: '۱۴۰۵/۱۰/۰۹',
       shipment: {
         id: 'shipment-1', displayName: 'محموله آزمایشی', billOfLadingNo: 'BL-100',
         shippingLine: 'خط کشتیرانی', clientName: 'صاحب کالا', caseNumber: 'CASE-1',
-        warehouseReceiptNo: 'WR-1', customsOfficeName: 'گمرک نمونه', customsOfficeCode: '123',
+        warehouseReceiptNo: 'WR-1', warehouseReceiptDate: null,
+        customsOfficeName: 'گمرک نمونه', customsOfficeCode: '123',
         kottajNumber: 'K-100', declarationDate: '2026-12-29', customsPath: 'red',
         customsRegime: 'import_definitive', cargoDescription: 'شرح محموله', tariffCode: '7208',
-        sataCode: 'SATA-100', totalDutiesIrr: 100000, financeStatus: 'not_ready',
+        sataCode: 'SATA-100', totalDutiesIrr: 100000, customsValueIrr: null,
+        importDutyRate: null, importDutyIrr: null, vatIrr: null, totalPayableIrr: null,
+        financeStatus: 'not_ready', finalSettlementStatus: null, finalSettlementAmountIrr: null,
         shipPassed: false, declarationId: 'declaration-1',
+        registrationOrderNo: null, registrationOrderDate: null, registrationOrderStatus: null,
+        paymentInstrumentCode: null, vesselType: null, unloadingDate: null,
+        releaseStatus: null, releaseInvoiceNo: null, releaseInvoiceDate: null,
+        releaseInvoicePaymentStatus: null, transportDocumentsStatus: null,
+        electronicReleaseNo: null, invoiceAmount: null, invoiceCurrency: null,
+        originCountry: null, transactionCountry: null, inspectorNumber: null,
+        currentStatus: 'loaded', nextAction: null,
       },
       milestones: { declared: true, permitIssued: false },
       items: [
-        { title: 'اظهارنامه', category: 'done' as const, phase: 'customs' as const },
-        { title: 'استاندارد', category: 'progress' as const, phase: 'customs' as const, note: 'توضیح داخلی' },
-        { title: 'ثبت مالی', category: 'pending' as const, phase: 'exit' as const },
-        { title: 'نقص سند', category: 'blocker' as const, phase: 'customs' as const },
+        { key: 'customs:declaration', title: 'اظهارنامه', category: 'done', phase: 'customs' },
+        { key: 'customs:standard', title: 'استاندارد', category: 'progress', phase: 'customs', note: 'توضیح داخلی' },
+        { key: 'exit:financial', title: 'ثبت مالی', category: 'pending', phase: 'exit' },
+        { key: 'customs:blocker', title: 'نقص سند', category: 'blocker', phase: 'customs' },
       ],
     };
     const report = formatShipmentReport(data);
@@ -143,7 +154,7 @@ describe('shipment report checklist formatter', () => {
     expect(afterPermit?.milestones.permitIssued).toBe(true);
     expect(afterPermit?.items.some(item => item.title === 'پروانه شد')).toBe(true);
     expect(afterPermit?.items.some(item => item.title === 'آیتم چک‌لیست استاندارد')).toBe(false);
-    expect(afterPermit?.items.some(item => item.title === 'ارزیابی')).toBe(false);
+    expect(afterPermit?.items.some(item => item.title === 'ارزیابی کالا')).toBe(false);
     expect(afterPermit?.items.some(item => item.title === 'صورت‌حساب انبارداری اولیه')).toBe(true);
     expect(afterPermit?.items.some(item => item.title === 'تسویه مالی')).toBe(true);
   });
