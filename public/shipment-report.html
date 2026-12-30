@@ -39,11 +39,12 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
   const defaultFields={company:true,date:true,document:true,bl:true,cottage:true,path:true,inspector:true,identifier:true,registrationOrder:true,warehouseReceipt:true,vessel:true,cargo:true,status:true,nextAction:true,amounts:false,notes:false,completed:true,inProgress:true,pending:true,blockers:true};
   const defaultCompanyFields={company:true,date:true,document:true,bl:true,cottage:true,summary:true};
   const enabled=(map,key,fallback=true)=>typeof map?.[key]==='boolean'?map[key]:fallback;
-  function shipmentMeta(shipment,fields){
+  function shipmentMeta(shipment,fields,companyFields){
     const lines=[];
-    if(enabled(fields,'bl')&&shipment.billOfLadingNo)lines.push('بارنامه: '+shipment.billOfLadingNo);
-    if(enabled(fields,'cottage')&&shipment.kottajNumber)lines.push('کوتاژ: '+shipment.kottajNumber+(shipment.declarationDate?' · '+shipment.declarationDate:''));
+    if(enabled(companyFields,'bl')&&enabled(fields,'bl')&&shipment.billOfLadingNo)lines.push('بارنامه: '+shipment.billOfLadingNo);
+    if(enabled(companyFields,'cottage')&&enabled(fields,'cottage')&&shipment.kottajNumber)lines.push('کوتاژ: '+shipment.kottajNumber+(shipment.declarationDate?' · '+shipment.declarationDate:''));
     if(enabled(fields,'path')&&shipment.customsPath)lines.push('مسیر: '+shipment.customsPath);
+    if(enabled(fields,'path')&&shipment.customsOfficeName)lines.push('گمرک: '+shipment.customsOfficeName);
     if(enabled(fields,'inspector')&&shipment.inspectorNumber)lines.push('ارزیاب: '+shipment.inspectorNumber);
     if(enabled(fields,'identifier')&&shipment.caseNumber)lines.push('شناسه پرونده: '+shipment.caseNumber);
     if(enabled(fields,'registrationOrder')&&shipment.registrationOrderNo)lines.push('ثبت سفارش: '+shipment.registrationOrderNo+(shipment.registrationOrderDate?' · '+shipment.registrationOrderDate:''));
@@ -67,7 +68,7 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
     const order=Array.isArray(options.order)?options.order:[];
     $('title').textContent=payload.title||'گزارش محموله‌ها';
     $('subtitle').textContent=payload.scopeLabel||'گزارش زنده از اطلاعات محموله و چک‌لیست';
-    $('date').textContent=enabled(companyFields,'date')?'تاریخ گزارش: '+(payload.reportDate||'—'):'';
+    $('date').textContent=enabled(companyFields,'date')&&enabled(fields,'date')?'تاریخ گزارش: '+(payload.reportDate||'—'):'';
     $('scope').textContent='دامنه: '+(payload.scopeLabel||'—');
     const totals=payload.totals||{};
     const metrics=[['companies','شرکت‌ها'],['shipments','محموله‌ها'],
@@ -83,7 +84,7 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
     const categoryField={done:'completed',progress:'inProgress',pending:'pending',blocker:'blockers'};
     for(const company of payload.companies){
       const section=el('section','company');
-      if(enabled(companyFields,'company')){
+      if(enabled(companyFields,'company')&&enabled(fields,'company')){
         const head=el('div','company-head');
         head.append(el('h2','',company.name||'صاحب کالا ثبت نشده'),el('span','',(company.shipments||[]).length.toLocaleString('fa-IR')+' محموله'));
         section.append(head);
@@ -94,7 +95,7 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
         if(enabled(companyFields,'document')&&enabled(fields,'document')){
           const title=el('div','shipment-title');title.append(el('h3','',shipment.displayName||'محموله'));card.append(title);
         }
-        const metaLines=shipmentMeta(shipment,fields);
+        const metaLines=shipmentMeta(shipment,fields,companyFields);
         if(metaLines.length){const meta=el('div','ship-meta');meta.textContent=metaLines.join('  ·  ');card.append(meta);}
         const badges=el('div','badges');
         if(enabled(fields,'status')){
