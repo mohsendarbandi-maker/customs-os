@@ -186,7 +186,7 @@ const SHIPMENT_SQL =
   's.release_invoice_date,s.electronic_release_no,s.transport_documents_status,s.release_invoice_payment_status,' +
   'cl.name AS client_name,c.case_number,c.registration_order_no AS case_registration_order_no,c.proforma_no AS case_proforma_no,' +
   'c.vessel_type AS case_vessel_type,c.cargo_description AS case_cargo_description,c.tariff_code AS case_tariff_code,' +
-  'c.origin_country_code AS case_origin_country,c.transaction_country_code AS case_transaction_country,' +
+  'c.origin_country_code AS case_origin_country,c.transaction_country_code AS case_transaction_country,c.customs_regime AS case_customs_regime,' +
   'c.warehouse_receipt_no AS case_warehouse_receipt_no,' +
   'c.warehouse_receipt_date AS case_warehouse_receipt_date,c.unloading_date,c.release_status AS case_release_status,' +
   'c.invoice_amount AS case_invoice_amount,c.invoice_currency AS case_invoice_currency,' +
