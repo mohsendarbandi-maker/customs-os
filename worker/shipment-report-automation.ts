@@ -629,7 +629,7 @@ export const handleShipmentReportAutomationApi = async (
     console.error('[Shipment report automation] request failed:', code);
     if (code === 'REPORT_TOO_LARGE_FOR_FREE_SEND_LIMIT') return fail(code, 422);
     if (code === 'MESSENGER_ACCESS_SECRET_MISSING') return fail(code, 503);
-    if (/^(TELEGRAM|BALE)_SEND_FAILED_\\d{3}(?:_[A-Z0-9_]+)*$/.test(code)) return fail(code, 502);
+    if (/^(TELEGRAM|BALE)_SEND_FAILED_[0-9]{3}(?:_[A-Z0-9_]+)*$/.test(code)) return fail(code, 502);
     return fail('SHIPMENT_REPORT_AUTOMATION_UNAVAILABLE', 503);
   }
 };
