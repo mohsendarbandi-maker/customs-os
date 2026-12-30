@@ -40,6 +40,17 @@ type ReportData={
 type ReportResponse={ok:boolean;data:ReportData;report:string};
 const categoryIcons:Record<ReportCategory,string>={done:'✅',progress:'🔄',pending:'⏳',blocker:'⚠️'};
 const field="w-full rounded-xl border app-border bg-[var(--surface-2)] px-3 py-2.5 text-sm outline-none focus:border-[var(--primary)]";
+const copyTextToClipboard=async(value:string)=>{
+ try{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(value);return;}
+ }catch{/* Fall back for iOS webviews that deny the Clipboard API. */}
+ const input=document.createElement('textarea');
+ input.value=value;input.setAttribute('readonly','');
+ input.style.position='fixed';input.style.opacity='0';input.style.pointerEvents='none';
+ document.body.appendChild(input);input.focus();input.select();input.setSelectionRange(0,input.value.length);
+ const copied=document.execCommand('copy');input.remove();
+ if(!copied)throw new Error('CLIPBOARD_COPY_FAILED');
+};
 const reportCheckboxes:Array<{key:ReportCategory;label:string}>=[
  {key:'done',label:'انجام شده'},
  {key:'progress',label:'در حال انجام'},
@@ -154,14 +165,15 @@ export const ShipmentReportsPage:React.FC=()=>{
  };
  const copyReport=async()=>{
   if(!report)return;
-  try{await navigator.clipboard.writeText(report);setNotice('متن گزارش کپی شد.');}
-  catch{setNotice('کپی خودکار ممکن نیست؛ متن گزارش را انتخاب و کپی کنید.');}
+  try{await copyTextToClipboard(report);setNotice('متن گزارش کپی شد.');}
+  catch{setNotice('کپی خودکار ممکن نیست؛ متن گزارش را از کادر پیام انتخاب و کپی کنید.');}
  };
  const shareReport=async()=>{
   if(!report)return;
   try{if(navigator.share)await navigator.share({text:report});else await copyReport();}
   catch{/* user dismissed share */}
  };
+ const whatsappUrl=report?'https://wa.me/?text='+encodeURIComponent(report):'';
  return <main className="shipment-reports-page" dir="rtl">
   <header className="reports-hero">
    <div><span className="showcase-kicker">D1 CHECKLIST · REPORT TEMPLATE</span><h1>گزارش محموله</h1>
@@ -208,13 +220,18 @@ export const ShipmentReportsPage:React.FC=()=>{
       <p>{data?data.items.length.toLocaleString('fa-IR')+' وضعیت واقعی خوانده‌شده از سایت':''}</p>
      </div>
      <div className="flex flex-wrap gap-2">
-      <button onClick={()=>void copyReport()} disabled={!report||reportLoading}><Clipboard size={15}/> کپی متن</button>
-      <button onClick={()=>void shareReport()} disabled={!report||reportLoading}><Share2 size={15}/> اشتراک‌گذاری متن</button>
+      <button onClick={()=>void copyReport()} disabled={!report||reportLoading}><Clipboard size={15}/> کپی پیام</button>
+      <button onClick={()=>void shareReport()} disabled={!report||reportLoading}><Share2 size={15}/> اشتراک‌گذاری</button>
+      <a href={whatsappUrl||undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!report||reportLoading} className={!report||reportLoading?'pointer-events-none opacity-50':''}>ارسال به واتساپ</a>
      </div>
     </div>
+    {report&&!reportLoading&&<section className="mb-3 rounded-xl border app-border p-3 space-y-2">
+     <b className="text-sm">متن آمادهٔ کپی و ارسال به واتساپ</b>
+     <textarea readOnly value={report} rows={8} aria-label="متن پیام آماده ارسال" className={field+' w-full resize-y leading-7'} dir="rtl"/>
+    </section>}
     {!selected?<div className="showcase-empty">برای ساخت گزارش، ابتدا یک محموله انتخاب کنید.</div>
      :reportLoading?<div className="showcase-empty">در حال خواندن اطلاعات محموله و ساخت گزارش…</div>
-     :htmlPayload?<iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[760px] w-full rounded-xl border app-border bg-white" sandbox="allow-scripts allow-same-origin"/>
+     :htmlPayload?<iframe ref={frameRef} src="/shipment-report.html" title="پیش‌نمایش قالب گزارش محموله" onLoad={()=>setFrameReady(true)} className="block h-[760px] w-full rounded-xl border app-border bg-white" sandbox="allow-scripts allow-same-origin allow-modals allow-downloads"/>
      :<div className="showcase-empty">هنوز گزارشی برای این محموله تولید نشده است.</div>}
     {error&&<div role="alert" className="reports-error"><AlertCircle size={16}/>{error}</div>}
     {notice&&<p role="status" className="reports-success">{notice}</p>}
