@@ -31,7 +31,7 @@ export interface ShipmentReportAutomationProfile {
   is_active: boolean;
 }
 type Row = Record<string, unknown>;
-type ReportPhase = 'pre' | 'declaration' | 'customs' | 'exit' | 'finance';
+type ReportPhase = 'pre' | 'customs' | 'exit' | 'finance';
 type ReportOptions = {
   includeChecklist?: boolean;
   separateCompanies?: boolean;
@@ -94,11 +94,10 @@ const REPORT_TYPES = new Set<ShipmentReportType>([
   'one_shipment', 'company_active', 'company_today', 'today_activity',
   'all_active', 'company_overview', 'milestone_board',
 ]);
-const PHASES = new Set<ReportPhase>(['pre', 'declaration', 'customs', 'exit', 'finance']);
+const PHASES = new Set<ReportPhase>(['pre', 'customs', 'exit', 'finance']);
 const STATUSES = new Set<ShipmentReportCategory>(['done', 'progress', 'pending', 'blocker']);
 const PHASE_LABELS: Record<ReportPhase, string> = {
   pre: 'قبل از اظهار',
-  declaration: 'وضعیت اظهار',
   customs: 'تشریفات گمرکی',
   exit: 'درب خروج',
   finance: 'تسویه مالی',
@@ -313,8 +312,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
     ] : []),
   ];
   const milestoneTotals = [
-    ...(selectedPhases.has('declaration') ? ['اظهار شده: ' + digest.totals.declared.toLocaleString('fa-IR')] : []),
-    ...(selectedPhases.has('customs') ? ['پروانه شده: ' + digest.totals.permitIssued.toLocaleString('fa-IR')] : []),
+    ...(selectedPhases.has('customs') ? ['اظهار شده: ' + digest.totals.declared.toLocaleString('fa-IR'), 'پروانه شده: ' + digest.totals.permitIssued.toLocaleString('fa-IR')] : []),
     ...(selectedPhases.has('exit') ? ['درب خروج: ' + digest.totals.shipPassed.toLocaleString('fa-IR')] : []),
     ...(selectedPhases.has('finance') ? ['تسویه مالی: ' + digest.totals.financeClosed.toLocaleString('fa-IR')] : []),
   ];
@@ -341,8 +339,7 @@ export const formatShipmentReportDigest = (digest: ShipmentReportDigest): string
       if (fields.amounts && shipment.totalDutiesIrr != null) meta.push('حقوق ورودی: ' + Number(shipment.totalDutiesIrr).toLocaleString('fa-IR') + ' ریال');
       if (meta.length) lines.push('  ' + meta.join(' · '));
       const milestones = [
-        ...(selectedPhases.has('declaration') ? [report.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار'] : []),
-        ...(selectedPhases.has('customs') ? [report.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
+        ...(selectedPhases.has('customs') ? [report.milestones.declared ? 'اظهار شد' : 'در انتظار اظهار', report.milestones.permitIssued ? 'پروانه شد' : 'پروانه نشده'] : []),
         ...(selectedPhases.has('exit') ? [shipment.shipPassed ? 'درب خروج انجام شد' : 'درب خروج ثبت نشده'] : []),
         ...(selectedPhases.has('finance') ? [shipment.financeStatus === 'closed' ? 'تسویه مالی شد' : 'تسویه مالی باقی است'] : []),
       ];
