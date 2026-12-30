@@ -184,7 +184,10 @@ const SHIPMENT_SQL =
   's.finance_status,s.finance_closed_at,s.final_settlement_status,s.final_settlement_amount_irr,' +
   's.ship_passed,s.updated_at,s.release_status AS shipment_release_status,s.release_invoice_no,' +
   's.release_invoice_date,s.electronic_release_no,s.transport_documents_status,s.release_invoice_payment_status,' +
-  'cl.name AS client_name,c.case_number,c.warehouse_receipt_no AS case_warehouse_receipt_no,' +
+  'cl.name AS client_name,c.case_number,c.registration_order_no AS case_registration_order_no,c.proforma_no AS case_proforma_no,' +
+  'c.vessel_type AS case_vessel_type,c.cargo_description AS case_cargo_description,c.tariff_code AS case_tariff_code,' +
+  'c.origin_country_code AS case_origin_country,c.transaction_country_code AS case_transaction_country,' +
+  'c.warehouse_receipt_no AS case_warehouse_receipt_no,' +
   'c.warehouse_receipt_date AS case_warehouse_receipt_date,c.unloading_date,c.release_status AS case_release_status,' +
   'c.invoice_amount AS case_invoice_amount,c.invoice_currency AS case_invoice_currency,' +
   'd.id AS declaration_id,d.kottaj_number,d.declaration_date,d.workflow_stage AS declaration_workflow_stage,' +
@@ -193,7 +196,7 @@ const SHIPMENT_SQL =
   'sc.vessel_type,sc.registration_order_no AS sc_registration_order_no,' +
   'sc.registration_order_date_shamsi,sc.warehouse_receipt_no AS sc_warehouse_receipt_no,' +
   'sc.warehouse_receipt_date_shamsi,sc.cargo_description,sc.origin_country,sc.transaction_country,' +
-  'sc.tariff_code AS sc_tariff_code,sc.sata_code AS sc_sata_code,sc.invoice_amount AS sc_invoice_amount,' +
+  'sc.tariff_code AS sc_tariff_code,sc.customs_regime AS sc_customs_regime,sc.sata_code AS sc_sata_code,sc.invoice_amount AS sc_invoice_amount,' +
   'sc.invoice_currency AS sc_invoice_currency,sc.proforma_no AS sc_proforma_no,sc.invoice_no AS sc_invoice_no,' +
   'ro.order_number,ro.order_date,ro.status AS registration_order_status,ro.payment_instrument_code,' +
   'w.current_stage,w.evaluation_state,w.expertise_state,w.cashier_state,w.loading_permit_state,' +
@@ -204,8 +207,8 @@ const SHIPMENT_SQL =
   'LEFT JOIN customs_declarations d ON d.id=(' +
     'SELECT d2.id FROM customs_declarations d2 WHERE d2.shipment_id=s.id AND d2.organization_id=s.organization_id ' +
     'ORDER BY d2.created_at DESC,d2.id DESC LIMIT 1) ' +
-  'LEFT JOIN customs_offices co ON co.id=d.customs_office_id ' +
   'LEFT JOIN shipment_customs_data sc ON sc.shipment_id=s.id AND sc.organization_id=s.organization_id ' +
+  'LEFT JOIN customs_offices co ON co.id=COALESCE(d.customs_office_id,s.customs_office_id,sc.customs_office_id) AND co.organization_id=s.organization_id ' +
   'LEFT JOIN registration_orders ro ON ro.id=s.registration_order_id AND ro.organization_id=s.organization_id ' +
   'LEFT JOIN customs_declaration_workflow w ON w.declaration_id=d.id AND w.organization_id=s.organization_id ';
 
@@ -255,7 +258,7 @@ const buildItems = async (
   permitIssued: boolean,
 ): Promise<ShipmentReportItem[]> => {
   const items: ShipmentReportItem[] = [];
-  const registrationNo = text(row.order_number) || text(row.sc_registration_order_no);
+  const registrationNo = text(row.order_number) || text(row.sc_registration_order_no) || text(row.case_registration_order_no);
   const registrationDate = text(row.registration_order_date_shamsi) || text(row.order_date);
   const registrationStatus = text(row.registration_order_status);
 
@@ -301,8 +304,9 @@ const buildItems = async (
   if (text(row.vessel_type)) {
     addItem(items, 'pre:vessel_type', 'نوع کشتی', 'done', 'pre', text(row.vessel_type), undefined, 'اطلاعات محموله');
   }
-  if (text(row.sc_proforma_no)) {
-    addItem(items, 'pre:proforma', 'شماره پروفرما', 'done', 'pre', text(row.sc_proforma_no), undefined, 'اسناد صاحب کالا');
+  const proformaNo = text(row.sc_proforma_no) || text(row.case_proforma_no);
+  if (proformaNo) {
+    addItem(items, 'pre:proforma', 'شماره پروفرما', 'done', 'pre', proformaNo, undefined, 'اسناد صاحب کالا');
   }
   if (text(row.sc_invoice_no)) {
     addItem(items, 'pre:invoice', 'شماره فاکتور تجاری', 'done', 'pre', text(row.sc_invoice_no), undefined, 'اسناد صاحب کالا');
@@ -502,9 +506,9 @@ export const buildShipmentReportData = async (
       kottajNumber: text(row.kottaj_number) || null,
       declarationDate: text(row.declaration_date) || null,
       customsPath: text(row.customs_path) || null,
-      customsRegime: text(row.customs_regime) || null,
-      cargoDescription: text(row.cargo_description) || null,
-      tariffCode: text(row.sc_tariff_code) || text(row.tariff_code) || null,
+      customsRegime: text(row.customs_regime) || text(row.sc_customs_regime) || text(row.case_customs_regime) || null,
+      cargoDescription: text(row.cargo_description) || text(row.case_cargo_description) || null,
+      tariffCode: text(row.sc_tariff_code) || text(row.case_tariff_code) || text(row.tariff_code) || null,
       sataCode: text(row.sc_sata_code) || null,
       totalDutiesIrr: money(row.total_duties_irr),
       financeStatus,
@@ -516,7 +520,7 @@ export const buildShipmentReportData = async (
       registrationOrderDate: registrationDate || null,
       registrationOrderStatus: text(row.registration_order_status) || null,
       paymentInstrumentCode: text(row.payment_instrument_code) || null,
-      vesselType: text(row.vessel_type) || null,
+      vesselType: text(row.vessel_type) || text(row.case_vessel_type) || null,
       unloadingDate: text(row.unloading_date) || null,
       releaseStatus: text(row.shipment_release_status) || text(row.case_release_status) || null,
       releaseInvoiceNo: text(row.release_invoice_no) || null,
@@ -526,8 +530,8 @@ export const buildShipmentReportData = async (
       electronicReleaseNo: text(row.electronic_release_no) || null,
       invoiceAmount: money(row.sc_invoice_amount ?? row.case_invoice_amount),
       invoiceCurrency: text(row.sc_invoice_currency) || text(row.case_invoice_currency) || null,
-      originCountry: text(row.origin_country) || null,
-      transactionCountry: text(row.transaction_country) || null,
+      originCountry: text(row.origin_country) || text(row.case_origin_country) || null,
+      transactionCountry: text(row.transaction_country) || text(row.case_transaction_country) || null,
       inspectorNumber: text(objectValue(row.evaluation_state).evaluator_number) || null,
       currentStatus: text(row.current_status) || null,
       nextAction: next ? next.title : null,
