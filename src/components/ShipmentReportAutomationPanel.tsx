@@ -2,7 +2,7 @@ import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {CheckCircle2,ChevronDown,ChevronUp,Clock3,RefreshCw,Send,Trash2} from 'lucide-react';
 
 type ReportType='one_shipment'|'company_active'|'company_today'|'today_activity'|'all_active'|'company_overview'|'milestone_board';
-type Phase='pre'|'declaration'|'customs'|'exit'|'finance';
+type Phase='pre'|'customs'|'exit'|'finance';
 type Status='done'|'progress'|'pending'|'blocker';
 type Destination={id:string;display_name:string|null;external_chat_id:string;platform:string;connection_name:string};
 type Company={id:string;name:string;shipment_count:number};
@@ -22,7 +22,6 @@ const types:Array<{value:ReportType;label:string;description:string}>=[
 ];
 const phaseOptions:Array<{value:Phase;label:string}>=[
  {value:'pre',label:'قبل از اظهار'},
- {value:'declaration',label:'اظهار'},
  {value:'customs',label:'تشریفات گمرکی'},
  {value:'exit',label:'درب خروج'},
  {value:'finance',label:'تسویه مالی'},
@@ -87,7 +86,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
  const [sendTime,setSendTime]=useState('15:00');
  const [includeChecklist,setIncludeChecklist]=useState(true);
  const [separateCompanies,setSeparateCompanies]=useState(true);
- const [phases,setPhases]=useState<Phase[]>(['pre','declaration','customs','exit','finance']);
+ const [phases,setPhases]=useState<Phase[]>(['pre','customs','exit','finance']);
  const [fields,setFields]=useState<ReportFields>(defaultFields);
  const [companyFields,setCompanyFields]=useState<ReportFields>(defaultCompanyFields);
  const [itemVisibility,setItemVisibility]=useState<Record<string,boolean>>({});
@@ -216,7 +215,7 @@ export const ShipmentReportAutomationPanel:React.FC<{shipmentId:string}>=({shipm
    const saved=JSON.parse(item.options_json||'{}') as Record<string,unknown>;
    setIncludeChecklist(saved.includeChecklist!==false);
    setSeparateCompanies(saved.separateCompanies===true);
-   setPhases(savedList(saved.phases,isPhase) as Phase[] || ['pre','declaration','customs','exit','finance']);
+   setPhases(savedList(saved.phases,isPhase) as Phase[] || ['pre','customs','exit','finance']);
    setFields({...defaultFields,...booleanRecord(saved.fields)});
    setCompanyFields({...defaultCompanyFields,...booleanRecord(saved.companyFields)});
    setItemVisibility(booleanRecord(saved.items));
