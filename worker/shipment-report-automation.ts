@@ -166,7 +166,7 @@ const parseOptions = (value: unknown): Required<ReportOptions> => {
   const raw = value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
   const phases = Array.isArray(raw.phases)
     ? raw.phases.filter((phase): phase is ReportPhase => typeof phase === 'string' && PHASES.has(phase as ReportPhase))
-    : ['pre', 'declaration', 'customs', 'exit', 'finance'] as ReportPhase[];
+    : ['pre', 'customs', 'exit', 'finance'] as ReportPhase[];
   const statuses = Array.isArray(raw.statuses)
     ? raw.statuses.filter((status): status is ShipmentReportCategory => typeof status === 'string' && STATUSES.has(status as ShipmentReportCategory))
     : [];
