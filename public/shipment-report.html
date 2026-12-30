@@ -78,9 +78,11 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
     $('scope').textContent='دامنه: '+(payload.scopeLabel||'—');
     const totals=payload.totals||{};
     const metrics=[['companies','شرکت‌ها'],['shipments','محموله‌ها'],
-      ...(selectedPhases.includes('customs')?[['declared','اظهار شده'],['permitIssued','پروانه شده']]:[]),
-      ...(selectedPhases.includes('exit')?[['shipPassed','درب خروج']]:[]),
-      ...(selectedPhases.includes('finance')?[['financeClosed','تسویه مالی']]:[])];
+      ...(!statusSet||statusSet.has('done')?[
+        ...(selectedPhases.includes('customs')?[['declared','اظهار شده'],['permitIssued','پروانه شده']]:[]),
+        ...(selectedPhases.includes('exit')?[['shipPassed','درب خروج']]:[]),
+        ...(selectedPhases.includes('finance')?[['financeClosed','تسویه مالی']]:[])
+      ]:[])];
     const summary=$('summary');summary.replaceChildren();
     if(enabled(companyFields,'summary'))for(const [key,label] of metrics){
       const metric=el('div','metric');metric.append(el('b','',money(totals[key]||0)),el('small','',label));summary.append(metric);
@@ -106,13 +108,19 @@ body{padding:18px}.sheet{width:min(100%,1040px);margin:0 auto;background:var(--p
         const badges=el('div','badges');
         if(enabled(fields,'status')){
           if(selectedPhases.includes('customs')){
-            badges.append(milestone('اظهار شد',report.milestones?.declared?'ok':'wait'));
-            badges.append(milestone('پروانه شد',report.milestones?.permitIssued?'ok':'wait'));
+            const declaredStatus=report.milestones?.declared?'done':'pending';
+            const permitStatus=report.milestones?.permitIssued?'done':'pending';
+            if(!statusSet||statusSet.has(declaredStatus))badges.append(milestone('اظهار شد',report.milestones?.declared?'ok':'wait'));
+            if(!statusSet||statusSet.has(permitStatus))badges.append(milestone('پروانه شد',report.milestones?.permitIssued?'ok':'wait'));
           }
-          if(selectedPhases.includes('exit'))badges.append(milestone('درب خروج',shipment.shipPassed?'ok':'wait'));
+          if(selectedPhases.includes('exit')){
+            const exitStatus=shipment.shipPassed?'done':'pending';
+            if(!statusSet||statusSet.has(exitStatus))badges.append(milestone('درب خروج',shipment.shipPassed?'ok':'wait'));
+          }
           if(selectedPhases.includes('finance')){
             const financeDone=shipment.financeStatus==='closed'||shipment.finalSettlementStatus==='settled'||shipment.finalSettlementStatus==='closed';
-            badges.append(milestone('تسویه مالی',financeDone?'ok':'wait'));
+            const financeStatus=financeDone?'done':shipment.financeStatus==='ready'?'progress':'pending';
+            if(!statusSet||statusSet.has(financeStatus))badges.append(milestone('تسویه مالی',financeDone?'ok':financeStatus==='progress'?'progress':'wait'));
           }
         }
         if(badges.childNodes.length)card.append(badges);
