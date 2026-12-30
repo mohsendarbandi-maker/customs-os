@@ -156,6 +156,6 @@ describe('shipment report checklist formatter', () => {
     expect(afterPermit?.items.some(item => item.title === 'آیتم چک‌لیست استاندارد')).toBe(false);
     expect(afterPermit?.items.some(item => item.title === 'ارزیابی کالا')).toBe(false);
     expect(afterPermit?.items.some(item => item.title === 'صورت‌حساب انبارداری اولیه')).toBe(true);
-    expect(afterPermit?.items.some(item => item.title === 'تسویه مالی')).toBe(true);
+    expect(afterPermit?.items.some(item => item.title === 'وضعیت تسویه مالی')).toBe(true);
   });
 });
