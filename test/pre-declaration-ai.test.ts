@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const page = readFileSync(new URL('../src/pages/PreDeclarationPage.tsx', import.meta.url), 'utf8');
+const api = readFileSync(new URL('../worker/ai-api.ts', import.meta.url), 'utf8');
 
 describe('Stage 2 warehouse receipt AI extraction', () => {
   it('uses the authenticated Cloudflare AI endpoint and exposes the same providers as Stage 1', () => {
@@ -59,6 +60,39 @@ describe('Stage 2 warehouse receipt AI extraction', () => {
     expect(page).toContain('conflicts.add(key);delete outputData[key]');
     expect(page).toContain("incoming[key]=''");
     expect(page).toContain('مقدار در کادر آزمایشگاه: ');
+  });
+
+  it('maps AI page-and-quote citations back to real PDF/OCR word boxes when no lab map exists', () => {
+    expect(page).toContain('response.evidence?.[key]');
+    expect(page).toContain('findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,pageTextBatch,modelSource.page_number)');
+    expect(page).toContain('const aiQuoteEvidence=modelSource');
+    expect(api).toContain('Original source PDF page number: ');
+  });
+
+  it('runs OCR only for AI-cited PDF pages when the native PDF text layer cannot locate the exact quote', () => {
+    expect(page).toContain('const needsCitationOcr=new Set<number>()');
+    expect(page).toContain('if(!sourcePageImage||documentOcrUnavailable)continue');
+    expect(page).toContain('documentOcrWorker.recognize(sourceCanvas)');
+    expect(page).toContain('pageTextBatch.push(buildPdfPageEvidenceIndexFromPositionedText(citedPageNumber,sourcePositionedItems))');
+    expect(page).toContain('source_scale_x:canvas.width/baseViewport.width');
+    expect(page).toContain('source_scale_y:canvas.height/baseViewport.height');
+  });
+
+  it('shows the source in a field-anchored magnifier rather than a full-screen overlay', () => {
+    expect(page).toContain('type EvidenceSourcePreview={fieldKey:string;');
+    expect(page).toContain('absolute right-0 top-full');
+    expect(page).toContain("role=\"dialog\" aria-label={'ذره‌بین منبع '+fieldLabel}");
+    expect(page).toContain('setEvidenceSourcePreview({');
+    expect(page).toContain('fieldKey:evidence.field_key');
+    expect(page).not.toContain('aria-modal="true" aria-label="منبع فیلد اظهارنامه"');
+  });
+
+  it('uses local OCR to attribute AI values extracted from standalone image documents', () => {
+    expect(page).toContain('let imageEvidencePage:PdfPageEvidenceIndex|null=null');
+    expect(page).toContain('imageOcrText=String(ocrData.text||\'\')');
+    expect(page).toContain('findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,imagePages,modelSource.page_number)');
+    expect(page).toContain('const imageMime=');
+    expect(page).toContain('showCrop(canvas,canvas.width/imageElement.naturalWidth,canvas.height/imageElement.naturalHeight)');
   });
 
   it('saves extraction evidence to D1 but only fills blank form fields without auto-saving the pre-declaration', () => {

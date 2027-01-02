@@ -10,7 +10,7 @@ import { ShipmentShipPassControl } from '../components/ShipmentShipPassControl';
 import {JalaliDateField} from '../components/JalaliDateField';
 import { registrationOrderDateToJalali as gregorianOrderDateToJalali, resolveRegistrationOrderDate } from '../lib/preDeclarationRegistrationDate';
 import { normalizePreDeclarationDate } from '../lib/preDeclarationDate';
-import { buildPdfPageEvidenceIndex, buildPdfPageEvidenceIndexFromPositionedText, findPdfFieldEvidence, mapPdfFieldEvidence, extractMappedPdfFieldEvidence, isPdfFieldValueSupportedBySource, type PdfEvidenceTextItem, type PdfPageEvidenceIndex, type PdfFieldEvidenceMatch, type PositionedPdfText } from '../lib/preDeclarationPdfEvidence';
+import { buildPdfPageEvidenceIndex, buildPdfPageEvidenceIndexFromPositionedText, findPdfFieldEvidence, findPdfFieldEvidenceFromQuote, mapPdfFieldEvidence, extractMappedPdfFieldEvidence, isPdfFieldValueSupportedBySource, type PdfEvidenceTextItem, type PdfPageEvidenceIndex, type PdfFieldEvidenceMatch, type PositionedPdfText } from '../lib/preDeclarationPdfEvidence';
 import { createPdfOcrWorker, type PdfOcrWorker } from '../lib/pdfOcrWorker';
 import { buildDocumentPageFeatures, buildDocumentPageFeaturesFromText, matchRecognitionSamplePage, type RecognitionSample } from '../lib/pdfRecognition';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -23,7 +23,7 @@ type CustomsOffice={id:string;organization_id:string|null;code:string;name:strin
 const customsRegimes=[['import_definitive','واردات قطعی'],['export_definitive','صادرات قطعی'],['temporary_export','صادرات موقت'],['import_temporary','ورود موقت'],['temporary_processing','ورود موقت برای پردازش'],['re_export','مرجوعی / اعاده به خارج'],['external_transit','ترانزیت خارجی'],['internal_transit','ترانزیت داخلی'],['re_import','ورود مجدد'],['cabotage','کابوتاژ'],['customs_warehouse','ورود به انبار گمرکی'],['free_zone','رویه منطقه آزاد'],['other','سایر رویه‌ها']] as const;
 type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;size_bytes?:number;storage_backend?:string;file_asset_id?:string|null;folder_id?:string|null;document_type?:string|null;source:'shipment_documents'|'customs_documents'};
 type DeclarationFieldEvidence={id:string;organization_id:string;shipment_id:string;document_id:string|null;document_source:'shipment_documents'|'customs_documents';field_key:string;extracted_value:string;quoted_text:string;page_number:number|null;bounding_box_json:string|null;source_method:'pdf_text'|'ocr_word_box'|'manual';provider:string|null;verification_status:'pending'|'confirmed'|'edited'|'no_source';confirmed_value:string|null;confirmed_by:string|null;confirmed_at:string|null;created_at:string;updated_at:string};
-type EvidenceSourcePreview={image:string;quote:string;documentName:string;pageNumber:number;fieldLabel:string};
+type EvidenceSourcePreview={fieldKey:string;image:string;quote:string;documentName:string;pageNumber:number;fieldLabel:string};
 const fields:[string,string][]=[['vesselType','نوع کشتی'],['regNumber','شماره ثبت سفارش'],['regDate','تاریخ ثبت سفارش'],['packageCount','تعداد'],['warehouseReceiptNo','شماره قبض انبار'],['warehouseReceiptDate','تاریخ قبض انبار'],['cargoDescription','شرح کالا'],['originCountry','کشور مبدا'],['transactionCountry','کشور طرف معامله'],['deliveryTerm','شرایط تحویل'],['invoiceAmount','مبلغ کل فاکتور'],['invoiceCurrency','ارز'],['bankBranchCode','کد شعبه بانک'],['bankName','نام بانک'],['bankBranch','شعبه بانک'],['lcNumber','شماره اعتبار اسنادی'],['dutyRate','ماخذ حقوق ورودی'],['tariffCode','کد تعرفه کالا'],['netWeight','وزن خالص'],['grossWeight','وزن ناخالص'],['billOfLading','شماره بارنامه'],['sataCode','کد ساتا این محموله'],['insuranceIrr','بیمه (ریال)']];
 const blank:V=Object.fromEntries(fields.map(([k])=>[k,'']));
 const usable=(value:unknown)=>{const text=String(value??'').trim();return !!text&&!/^x{2,}$/i.test(text)&&text!=='—'&&text!=='-'};
@@ -115,7 +115,7 @@ const extractAll=async()=>{
    page_context:'مرحله ۲ Customs OS · ورود اطلاعات قبض انبار. محموله: '+String(shipment?.display_name||shipmentId)+' · صاحب کالا: '+String(clientName||'نامشخص')+' · شماره بارنامه: '+String(shipment?.bill_of_lading_no||'نامشخص')+' · شماره ثبت سفارش: '+String(registrationOrder?.order_number||values.regNumber||'نامشخص')+'. اطلاعات بانکی ثبت سفارش مادر را فقط در صورت مشاهده در سند یا وجود در فرم حفظ کن؛ داده‌های موجود فرم نباید بازنویسی شوند. فایل فقط در همین درخواست پردازش می‌شود و ذخیره خودکار انجام نده.',
    ...payload,
   })});
-  const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;status?:string;provider?:string;model?:string};
+  const result=await response.json().catch(()=>({error:'INVALID_RESPONSE'})) as {error?:string;message?:string;answer?:string;data?:Record<string,string>|null;status?:string;provider?:string;model?:string;evidence?:Record<string,{page_number:number;quote:string}>};
   if(!response.ok){
    const messages:Record<string,string>={
     UNAUTHORIZED:'نشست ورود معتبر نیست؛ دوباره وارد شو.',
@@ -194,7 +194,7 @@ const extractAll=async()=>{
     const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
     try{
      if(pdf.numPages>48)throw new Error('این PDF '+pdf.numPages+' صفحه دارد؛ حداکثر ۴۸ صفحه در هر نوبت تحلیل می‌شود.');
-     const pageBatch:Array<{data:string;mime_type:string;page_number:number}>=[];
+     const pageBatch:Array<{data:string;mime_type:string;page_number:number;source_scale_x:number;source_scale_y:number}>=[];
      const pageTextBatch:PdfPageEvidenceIndex[]=[];
      const mappedEvidenceBatch:PdfFieldEvidenceMatch[]=[];
      for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
@@ -279,19 +279,67 @@ const extractAll=async()=>{
       let encoded=canvas.toDataURL('image/jpeg',0.68).split(',')[1]||'';
       if(encoded.length>2_200_000)encoded=canvas.toDataURL('image/jpeg',0.48).split(',')[1]||'';
       if(!encoded||encoded.length>2_500_000)throw new Error('حجم تصویر صفحه '+pageNumber+' برای ارسال به AI بیش از حد مجاز است.');
-      pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:pageNumber});
+      pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:pageNumber,source_scale_x:canvas.width/baseViewport.width,source_scale_y:canvas.height/baseViewport.height});
       canvas.width=0;canvas.height=0;page.cleanup();
       if(pageBatch.length===6||pageNumber===pdf.numPages){
        setStatus((aiUnavailableMessage?'در حال تکمیل متن/OCR محلی صفحات ':'AI در حال خواندن صفحات ')+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' · '+d.document_name);
        const templateContext=mappedEvidenceBatch.map(item=>(fields.find(([field])=>field===item.key)?.[1]||item.key)+': '+item.quotedText).join(' · ');
        const sourceTextContext=pageTextBatch.map(page=>'صفحه '+page.pageNumber+': '+page.normalizedText).join('\n').slice(0,12000);
-       let response:{data?:Record<string,string>|null;answer?:string}={data:{},answer:''};
+       let response:{data?:Record<string,string>|null;answer?:string;evidence?:Record<string,{page_number:number;quote:string}>}={data:{},answer:''};
        if(!aiUnavailableMessage){
         try{
          response=await requestAi({document_images:pageBatch,page_context:'مرحله ۲ · سند گمرکی مرتبط با قبض انبار · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' صفحه. فقط اطلاعات قابل مشاهده در همین صفحات را استخراج کن. متن منبع استخراج‌شده از PDF/OCR را دقیق‌تر از حدس تصویری در نظر بگیر و اگر خوانا نیست مقدار را خالی بگذار.'+(sourceTextContext?'\nمتن قابل جست‌وجوی همان صفحات (PDF متن‌دار یا OCR محلی):\n'+sourceTextContext:'')+(templateContext?'\nنواحی مشخص‌شده توسط کاربر در آزمایشگاه تشخیص: '+templateContext:'')});
         }catch(error){
          aiUnavailableMessage=error instanceof Error?error.message:'سرویس هوش مصنوعی در دسترس نیست.';
          if(Object.values(parsed).some(usable))summaries.push('هوش مصنوعی در دسترس نبود؛ مقادیر قابل استناد PDF/OCR محلی حفظ شدند.');
+        }
+       }
+       // If the AI can cite a visible page region but the PDF's own text layer
+       // cannot locate it, OCR only those cited page images and resolve the quote
+       // against real local word boxes before enabling the magnifier.
+       const needsCitationOcr=new Set<number>();
+       for(const citation of Object.values(response.evidence||{})){
+        if(!findPdfFieldEvidenceFromQuote('source', '', citation.quote, pageTextBatch, citation.page_number)){
+         needsCitationOcr.add(citation.page_number);
+        }
+       }
+       for(const citedPageNumber of needsCitationOcr){
+        const sourcePageImage=pageBatch.find(item=>item.page_number===citedPageNumber);
+        if(!sourcePageImage||documentOcrUnavailable)continue;
+        try{
+         if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
+         const sourceImage=await new Promise<HTMLImageElement>((resolve,reject)=>{
+          const element=new Image();
+          element.onload=()=>resolve(element);
+          element.onerror=()=>reject(new Error('بازکردن تصویر صفحه برای OCR منبع ناموفق بود.'));
+          element.src='data:image/jpeg;base64,'+sourcePageImage.data;
+         });
+         const sourceCanvas=window.document.createElement('canvas');
+         sourceCanvas.width=sourceImage.naturalWidth;
+         sourceCanvas.height=sourceImage.naturalHeight;
+         const sourceContext=sourceCanvas.getContext('2d');
+         if(!sourceContext)throw new Error('ساخت تصویر OCR منبع ناموفق بود.');
+         sourceContext.drawImage(sourceImage,0,0);
+         const sourceOcr=await documentOcrWorker.recognize(sourceCanvas);
+         const sourceOcrData=sourceOcr.data as any;
+         const sourceOcrWords=(sourceOcrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
+         const sourcePositionedItems:PositionedPdfText[]=sourceOcrWords.map((word:any)=>({
+          text:String(word.text||''),
+          box:word.bbox?{
+           x:Number(word.bbox.x0)/sourcePageImage.source_scale_x,
+           y:Number(word.bbox.y0)/sourcePageImage.source_scale_y,
+           width:(Number(word.bbox.x1)-Number(word.bbox.x0))/sourcePageImage.source_scale_x,
+           height:(Number(word.bbox.y1)-Number(word.bbox.y0))/sourcePageImage.source_scale_y,
+          }:null,
+         }));
+         if(sourcePositionedItems.some(item=>item.box)){
+          pageTextBatch.push(buildPdfPageEvidenceIndexFromPositionedText(citedPageNumber,sourcePositionedItems));
+          localOcrPageCount++;
+         }
+         sourceCanvas.width=0;sourceCanvas.height=0;
+        }catch(error){
+         const detail=error instanceof Error?error.message:'خطای OCR برای یافتن محل منبع AI';
+         templateOcrWarnings.push(d.document_name+' · صفحه '+faDigits(citedPageNumber)+': '+detail);
         }
        }
        const outputData:Record<string,string>={...(response.data||{})};
@@ -325,7 +373,11 @@ const extractAll=async()=>{
          evidenceByKey.set(key,{...mapped,value:String(rawValue).trim(),verificationStatus:'pending'});
          continue;
         }
-        const native=matchedEvidence.get(key);
+        const modelSource=response.evidence?.[key];
+        const aiQuoteEvidence=modelSource
+         ?findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,pageTextBatch,modelSource.page_number)
+         :null;
+        const native=aiQuoteEvidence||matchedEvidence.get(key);
         if(compatibleMapped){
          outputData[key]=String(rawValue).trim();
          evidenceByKey.set(key,{...compatibleMapped,value:String(rawValue).trim(),verificationStatus:'pending'});
@@ -354,11 +406,85 @@ const extractAll=async()=>{
    }else if(['image/jpeg','image/png','image/webp'].includes(mime)){
     if(file.size>12*1024*1024)throw new Error('حجم تصویر برای استخراج مستقیم باید حداکثر ۱۲ مگابایت باشد.');
     const encoded=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>{const value=String(reader.result||'');const comma=value.indexOf(',');resolve(comma>=0?value.slice(comma+1):value)};reader.onerror=()=>reject(new Error('خواندن تصویر سند ناموفق بود.'));reader.readAsDataURL(file)});
-    const response=await requestAi({document_data:encoded,document_mime_type:mime,document_file_name:file.name});
-    for(const [key,raw] of Object.entries(response.data||{})){
-     if(fields.some(([field])=>field===key)&&usable(raw))evidenceByKey.set(key,{key,value:String(raw).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+    let imageEvidencePage:PdfPageEvidenceIndex|null=null;
+    let imageOcrText='';
+    try{
+     if(!documentOcrWorker)documentOcrWorker=await createPdfOcrWorker();
+     const imageElement=await new Promise<HTMLImageElement>((resolve,reject)=>{
+      const element=new Image();
+      element.onload=()=>resolve(element);
+      element.onerror=()=>reject(new Error('بازکردن تصویر برای OCR ناموفق بود.'));
+      element.src='data:'+mime+';base64,'+encoded;
+     });
+     const maxDimension=1800;
+     const imageScale=Math.min(1,maxDimension/Math.max(imageElement.naturalWidth,imageElement.naturalHeight));
+     const imageCanvas=window.document.createElement('canvas');
+     imageCanvas.width=Math.max(1,Math.ceil(imageElement.naturalWidth*imageScale));
+     imageCanvas.height=Math.max(1,Math.ceil(imageElement.naturalHeight*imageScale));
+     const imageContext=imageCanvas.getContext('2d');
+     if(!imageContext)throw new Error('ساخت تصویر OCR ناموفق بود.');
+     imageContext.drawImage(imageElement,0,0,imageCanvas.width,imageCanvas.height);
+     const ocrResult=await documentOcrWorker.recognize(imageCanvas);
+     const ocrData=ocrResult.data as any;
+     imageOcrText=String(ocrData.text||'');
+     const ocrWords=(ocrData.words||[]).filter((word:any)=>typeof word.text==='string'&&word.text.trim()&&(!Number.isFinite(Number(word.confidence))||Number(word.confidence)>=25));
+     const positionedItems:PositionedPdfText[]=ocrWords.map((word:any)=>({
+      text:String(word.text||''),
+      box:word.bbox?{
+       x:Number(word.bbox.x0)/(imageCanvas.width/imageElement.naturalWidth),
+       y:Number(word.bbox.y0)/(imageCanvas.height/imageElement.naturalHeight),
+       width:(Number(word.bbox.x1)-Number(word.bbox.x0))/(imageCanvas.width/imageElement.naturalWidth),
+       height:(Number(word.bbox.y1)-Number(word.bbox.y0))/(imageCanvas.height/imageElement.naturalHeight),
+      }:null,
+     }));
+     imageEvidencePage=buildPdfPageEvidenceIndexFromPositionedText(1,positionedItems);
+     localOcrPageCount++;
+     const localValues=parsePreDeclarationDocumentText(imageOcrText);
+     for(const [key,rawValue] of Object.entries(localValues)){
+      if(!fields.some(([field])=>field===key))continue;
+      let localValue=String(rawValue||'').trim();
+      if(key==='regDate'||key==='warehouseReceiptDate'){
+       const normalized=normalizePreDeclarationDate(localValue);
+       if(!normalized.valid){invalidDateSources[key]=normalized.raw;continue;}
+       localValue=normalized.value;
+      }
+      if(!usable(localValue)||conflicts.has(key))continue;
+      const source=findPdfFieldEvidence(key,localValue,[imageEvidencePage]);
+      if(!source)continue;
+      if(usable(parsed[key])&&String(parsed[key]).localeCompare(localValue,'fa',{sensitivity:'base'})!==0){
+       templateFieldConflicts[key]=[...new Set([...(templateFieldConflicts[key]||[]),String(parsed[key]),localValue])];
+       delete parsed[key];conflicts.add(key);evidenceByKey.delete(key);continue;
+      }
+      parsed[key]=localValue;
+      evidenceByKey.set(key,{...source,verificationStatus:'pending'});
+      localSourceFieldCount++;
+     }
+     imageCanvas.width=0;imageCanvas.height=0;
+    }catch(error){
+     documentOcrUnavailable=true;
+     const detail=error instanceof Error?error.message:'خطای OCR تصویر';
+     templateOcrWarnings.push(d.document_name+': '+detail);
     }
-    mergePage(response.data,response.answer||'');
+    const response=await requestAi({
+     document_data:encoded,
+     document_mime_type:mime,
+     document_file_name:file.name,
+     page_context:'مرحله ۲ · تصویر سند اصلی؛ این تصویر صفحه ۱ سند است.'+(imageOcrText?'\nمتن قابل جست‌وجو از OCR محلی:\n'+imageOcrText.slice(0,10000):'')+'. برای هر مقدار استخراجی، شماره صفحه و نقل‌قول دقیق و قابل‌تطبیق با تصویر را در evidence برگردان.',
+    });
+    const outputData:Record<string,string>={...(response.data||{})};
+    const imagePages=imageEvidencePage?[imageEvidencePage]:[];
+    const matchedImageEvidence=new Map(mapPdfFieldEvidence(outputData,imagePages).map(item=>[item.key,item]));
+    for(const [key,rawValue] of Object.entries(outputData)){
+     if(!fields.some(([field])=>field===key)||!usable(rawValue)||conflicts.has(key))continue;
+     const modelSource=response.evidence?.[key];
+     const aiQuoteEvidence=modelSource
+      ?findPdfFieldEvidenceFromQuote(key,rawValue,modelSource.quote,imagePages,modelSource.page_number)
+      :null;
+     const source=aiQuoteEvidence||matchedImageEvidence.get(key);
+     if(source)evidenceByKey.set(key,{...source,value:String(rawValue).trim(),verificationStatus:'pending'});
+     else if(!evidenceByKey.has(key))evidenceByKey.set(key,{key,value:String(rawValue).trim(),quotedText:'',pageNumber:null,boundingBox:null,sourceMethod:'manual',verificationStatus:'no_source'});
+    }
+    mergePage(outputData,response.answer||'');
    }else throw new Error('فقط PDF، JPEG، PNG و WebP برای استخراج هوشمند پشتیبانی می‌شوند.');
    if(Object.keys(invalidDateSources).length)setDateWarnings(previous=>({...previous,...invalidDateSources}));
    if(!Object.values(parsed).some(usable)){if(Object.keys(invalidDateSources).length)throw new Error('تاریخ خوانده‌شده معتبر نبود؛ فیلد تاریخ خالی ماند و مقدار خام برای بررسی نمایش داده شد.');throw new Error(aiUnavailableMessage||'از متن، OCR یا هوش مصنوعی هیچ فیلد قابل‌استفاده‌ای استخراج نشد. کیفیت تصویر یا نوع سند را بررسی کن.');}
@@ -417,14 +543,65 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
  let box:{x:number;y:number;width:number;height:number};
  try{const parsed=JSON.parse(evidence.bounding_box_json);box={x:Number(parsed.x),y:Number(parsed.y),width:Number(parsed.width),height:Number(parsed.height)};}catch{setStatus('مختصات منبع معتبر نیست.');return;}
  if(![box.x,box.y,box.width,box.height].every(Number.isFinite)||box.x<0||box.y<0||box.width<=0||box.height<=0){setStatus('مختصات منبع معتبر نیست.');return;}
- setEvidenceReviewBusy('source:'+evidence.id);setStatus('در حال آماده‌سازی برش صفحه '+faDigits(evidence.page_number)+' از سند…');
+ setEvidenceReviewBusy('source:'+evidence.id);setStatus('در حال آماده‌سازی ذره‌بین صفحه '+faDigits(evidence.page_number)+' از سند…');
  let pdf:any=null;
  try{
   const response=await fetch('/api/files/'+encodeURIComponent(sourceDocument.file_asset_id)+'/download',{credentials:'same-origin',cache:'no-store'});
   if(!response.ok)throw new Error('دریافت سند از آرشیو ناموفق بود.');
   const bytes=new Uint8Array(await response.arrayBuffer());
   const mime=(response.headers.get('content-type')||sourceDocument.mime_type||'').toLowerCase();
-  if(!mime.includes('pdf')&&!/\.pdf$/i.test(sourceDocument.original_file_name||sourceDocument.document_name))throw new Error('پیش‌نمایش منبع فعلاً برای PDF پشتیبانی می‌شود.');
+  const fieldLabel=fields.find(([key])=>key===evidence.field_key)?.[1]||evidence.field_key;
+  const showCrop=(canvas:HTMLCanvasElement,scaleX:number,scaleY:number)=>{
+   const left=box.x*scaleX,top=box.y*scaleY,width=box.width*scaleX,height=box.height*scaleY;
+   const padding=56;
+   const cropLeft=Math.max(0,Math.floor(left-padding)),cropTop=Math.max(0,Math.floor(top-padding));
+   const cropRight=Math.min(canvas.width,Math.ceil(left+width+padding)),cropBottom=Math.min(canvas.height,Math.ceil(top+height+padding));
+   const cropWidth=Math.max(1,cropRight-cropLeft),cropHeight=Math.max(1,cropBottom-cropTop);
+   const crop=window.document.createElement('canvas');crop.width=cropWidth;crop.height=cropHeight;
+   const cropContext=crop.getContext('2d');
+   if(!cropContext)throw new Error('ساخت برش منبع ممکن نشد.');
+   cropContext.drawImage(canvas,cropLeft,cropTop,cropWidth,cropHeight,0,0,cropWidth,cropHeight);
+   cropContext.strokeStyle='#e11d48';cropContext.lineWidth=4;
+   cropContext.strokeRect(left-cropLeft,top-cropTop,Math.max(3,width),Math.max(3,height));
+   setEvidenceSourcePreview({
+    fieldKey:evidence.field_key,
+    image:crop.toDataURL('image/png'),
+    quote:evidence.quoted_text,
+    documentName:sourceDocument.document_name,
+    pageNumber:evidence.page_number!,
+    fieldLabel,
+   });
+   crop.width=0;crop.height=0;
+  };
+  const isPdf=mime.includes('pdf')||/\.pdf$/i.test(sourceDocument.original_file_name||sourceDocument.document_name);
+  if(!isPdf){
+   const imageMime=/^image\/(?:jpeg|png|webp)$/.test(mime)?mime:
+    /\.png$/i.test(sourceDocument.original_file_name||sourceDocument.document_name)?'image/png':
+    /\.webp$/i.test(sourceDocument.original_file_name||sourceDocument.document_name)?'image/webp':
+    /\.(?:jpe?g)$/i.test(sourceDocument.original_file_name||sourceDocument.document_name)?'image/jpeg':'';
+   if(!imageMime)throw new Error('نمایش منبع برای این نوع فایل هنوز پشتیبانی نمی‌شود.');
+   const imageUrl=URL.createObjectURL(new Blob([bytes],{type:imageMime}));
+   try{
+    const imageElement=await new Promise<HTMLImageElement>((resolve,reject)=>{
+     const element=new Image();
+     element.onload=()=>resolve(element);
+     element.onerror=()=>reject(new Error('بازکردن تصویر اصلی ناموفق بود.'));
+     element.src=imageUrl;
+    });
+    const scale=Math.min(1,2400/Math.max(imageElement.naturalWidth,imageElement.naturalHeight));
+    const canvas=window.document.createElement('canvas');
+    canvas.width=Math.max(1,Math.ceil(imageElement.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.ceil(imageElement.naturalHeight*scale));
+    const context=canvas.getContext('2d',{alpha:false});
+    if(!context)throw new Error('ساخت پیش‌نمایش تصویر ممکن نشد.');
+    context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(imageElement,0,0,canvas.width,canvas.height);
+    showCrop(canvas,canvas.width/imageElement.naturalWidth,canvas.height/imageElement.naturalHeight);
+    canvas.width=0;canvas.height=0;
+   }finally{URL.revokeObjectURL(imageUrl);}
+   setStatus('');
+   return;
+  }
   pdf=await pdfjsLib.getDocument({data:bytes}).promise;
   if(evidence.page_number>pdf.numPages)throw new Error('شماره صفحه منبع از تعداد صفحات PDF بیشتر است.');
   const page=await pdf.getPage(evidence.page_number);
@@ -435,20 +612,8 @@ const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)=>{
   if(!context)throw new Error('ساخت پیش‌نمایش صفحه ممکن نشد.');
   context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
   await page.render({canvasContext:context,viewport}).promise;
-  const left=box.x*viewport.scale,top=box.y*viewport.scale,width=box.width*viewport.scale,height=box.height*viewport.scale;
-  const padding=56;
-  const cropLeft=Math.max(0,Math.floor(left-padding)),cropTop=Math.max(0,Math.floor(top-padding));
-  const cropRight=Math.min(canvas.width,Math.ceil(left+width+padding)),cropBottom=Math.min(canvas.height,Math.ceil(top+height+padding));
-  const cropWidth=Math.max(1,cropRight-cropLeft),cropHeight=Math.max(1,cropBottom-cropTop);
-  const crop=window.document.createElement('canvas');crop.width=cropWidth;crop.height=cropHeight;
-  const cropContext=crop.getContext('2d');
-  if(!cropContext)throw new Error('ساخت برش منبع ممکن نشد.');
-  cropContext.drawImage(canvas,cropLeft,cropTop,cropWidth,cropHeight,0,0,cropWidth,cropHeight);
-  cropContext.strokeStyle='#e11d48';cropContext.lineWidth=4;
-  cropContext.strokeRect(left-cropLeft,top-cropTop,width,height);
-  const fieldLabel=fields.find(([key])=>key===evidence.field_key)?.[1]||evidence.field_key;
-  setEvidenceSourcePreview({image:crop.toDataURL('image/png'),quote:evidence.quoted_text,documentName:sourceDocument.document_name,pageNumber:evidence.page_number,fieldLabel});
-  canvas.width=0;canvas.height=0;crop.width=0;crop.height=0;page.cleanup();
+  showCrop(canvas,viewport.scale,viewport.scale);
+  canvas.width=0;canvas.height=0;page.cleanup();
   setStatus('');
  }catch(error){
   setStatus(error instanceof Error?error.message:'نمایش منبع ناموفق بود.');
@@ -476,9 +641,42 @@ const reviewFieldEvidence=async(evidence:DeclarationFieldEvidence,action:'confir
  }finally{setEvidenceReviewBusy('');}
 };
 const renderFieldSourceIcon=(fieldKey:string,fieldLabel:string)=>{
- const source=fieldEvidence.find(item=>item.field_key===fieldKey&&item.document_id&&item.page_number&&item.bounding_box_json&&item.verification_status!=='no_source');
- const canOpen=!!source?.document_id&&docs.some(document=>document.id===source.document_id&&document.source===source.document_source&&!!document.file_asset_id);
- return <button type="button" aria-label={'پیش‌نمایش منبع '+fieldLabel} title={canOpen?'مشاهده قسمت ثبت‌شده در سند':'برای این فیلد هنوز منبع قابل پیش‌نمایش ثبت نشده است'} disabled={!canOpen||!!evidenceReviewBusy} onClick={()=>source&&void openFieldEvidenceSource(source)} className={'mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border app-border '+(canOpen?'text-blue-600 hover:bg-blue-500/10':'app-muted opacity-40')}><FileSearch size={15}/></button>;
+ const expectedValue=String(values[fieldKey]||extracted[fieldKey]||'').trim();
+ const candidates=fieldEvidence.filter(item=>
+  item.field_key===fieldKey&&item.document_id&&item.page_number&&item.bounding_box_json&&item.verification_status!=='no_source'&&
+  docs.some(document=>document.id===item.document_id&&document.source===item.document_source&&!!document.file_asset_id)
+ ).sort((left,right)=>{
+  const leftValue=String(left.confirmed_value||left.extracted_value||'').trim();
+  const rightValue=String(right.confirmed_value||right.extracted_value||'').trim();
+  const leftMatches=expectedValue&&leftValue===expectedValue?1:0;
+  const rightMatches=expectedValue&&rightValue===expectedValue?1:0;
+  if(leftMatches!==rightMatches)return rightMatches-leftMatches;
+  return String(right.updated_at||right.created_at).localeCompare(String(left.updated_at||left.created_at));
+ });
+ const source=candidates[0];
+ const canOpen=!!source;
+ const activePreview=evidenceSourcePreview?.fieldKey===fieldKey?evidenceSourcePreview:null;
+ const previewOpen=!!activePreview;
+ return <span className="relative inline-flex">
+  <button type="button" aria-label={'پیش‌نمایش منبع '+fieldLabel} aria-expanded={previewOpen} title={canOpen?'نمایش ناحیه منبع '+fieldLabel:'برای این فیلد هنوز ناحیه دقیق و قابل‌تأیید پیدا نشده است'} disabled={!canOpen||!!evidenceReviewBusy} onClick={()=>{
+   if(!source)return;
+   if(previewOpen){setEvidenceSourcePreview(null);return;}
+   void openFieldEvidenceSource(source);
+  }} className={'mr-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border app-border '+(canOpen?'text-blue-600 hover:bg-blue-500/10':'app-muted opacity-40')}>
+   <FileSearch size={15}/>
+  </button>
+  {previewOpen&&<div role="dialog" aria-label={'ذره‌بین منبع '+fieldLabel} className="absolute right-0 top-full z-[130] mt-2 w-[min(23rem,calc(100vw-2rem))] max-h-[62vh] overflow-auto rounded-xl border app-border bg-[var(--surface)] p-3 text-[11px] shadow-2xl">
+   <div className="flex items-start justify-between gap-2">
+    <div className="min-w-0">
+     <b className="block text-xs">{activePreview.fieldLabel}</b>
+     <span className="mt-1 block truncate app-muted">{activePreview.documentName} · صفحه {faDigits(activePreview.pageNumber)}</span>
+    </div>
+    <button type="button" aria-label="بستن ذره‌بین" onClick={()=>setEvidenceSourcePreview(null)} className="shrink-0 rounded-lg border app-border px-2 py-1">بستن</button>
+   </div>
+   <img src={activePreview.image} alt={'ناحیه مشخص‌شده سند برای فیلد '+fieldLabel} className="mt-2 max-h-[42vh] w-full rounded-lg border app-border bg-white object-contain"/>
+   {activePreview.quote&&<blockquote className="mt-2 rounded-lg bg-[var(--surface-2)] p-2 leading-6" dir="auto">«{activePreview.quote}»</blockquote>}
+  </div>}
+ </span>;
 };
 const renderFieldEvidence=(fieldKey:string)=>{
  const rows=fieldEvidence.filter(item=>item.field_key===fieldKey);
@@ -515,7 +713,7 @@ return <main dir="rtl" className="native-workflow-screen min-h-screen p-4 sm:p-6
 <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><div className="flex flex-wrap gap-3 items-end"><div className="flex-1 min-w-[220px]"><div className="text-xs app-muted mb-1">محموله انتخاب‌شده از مرحله ۱</div><div className="rounded-xl bg-[var(--surface-2)] p-3 font-bold">{shipment?.display_name||shipmentId||'—'}</div></div><div className="min-w-[180px] rounded-xl border app-border bg-[var(--surface-2)] p-3 text-xs"><span className="block text-[var(--muted)]">ارائه‌دهنده هوش مصنوعی</span><b className="mt-1 block">Cloudflare AI · پردازش رایگان</b><span className="mt-1 block text-[10px] text-[var(--muted)]">متن و OCR محلی مستقل از سرویس AI اجرا می‌شوند.</span></div><button disabled={busy||!docs.some(d=>Boolean(d.file_asset_id))} onClick={()=>void extractAll()} className="rounded-xl bg-[var(--primary)] text-white px-5 py-3 font-bold disabled:opacity-50"><Sparkles className="inline ml-1" size={17}/>{busy?'در حال تحلیل AI…':'استخراج هوشمند قبض انبار'}</button></div><div className="text-xs app-muted mt-2">تعداد اسناد: {docs.length} · Canonical: {docs.filter(d=>d.source==='shipment_documents').length} · Legacy fallback: {docs.filter(d=>d.source==='customs_documents').length} · فایل‌ها از آرشیو تلگرام خوانده می‌شوند و نتیجه فقط به‌صورت پیش‌نویس وارد فرم می‌شود.</div></section>
 <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><div className="flex items-center gap-2 mb-2"><ClipboardPaste size={18}/><b>Smart Paste</b></div><textarea value={paste} onChange={e=>setPaste(e.target.value)} placeholder="متن اطلاعات گمرکی را اینجا Paste کنید..." className="w-full min-h-48 rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"/><div className="flex justify-end mt-2"><button disabled={!paste.trim()} onClick={applyPaste} className="rounded-xl border app-border px-5 py-2.5 font-bold">اعمال Smart Paste</button></div></section>
 <section className="rounded-2xl border app-border bg-[var(--surface)] p-5"><h2 className="font-black text-lg mb-4">محل اظهار و رویه گمرکی</h2><div className="grid sm:grid-cols-2 gap-3 mb-5"><label className="text-xs app-muted"><span className="block mb-1.5">گمرک محل اظهار *</span><select value={customsOfficeId} onChange={e=>setCustomsOfficeId(e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب گمرک</option>{offices.filter(o=>o.is_active||o.id===customsOfficeId).map(o=><option key={o.id} value={o.id}>{o.code} · {o.name} — {o.city}{!o.is_active?' (غیرفعال؛ فقط برای سابقه)':''}</option>)}</select><span className="block mt-1">گمرکی که اظهارنامه در آن ثبت می‌شود.</span></label><label className="text-xs app-muted"><span className="block mb-1.5">رویه گمرکی *</span><select value={customsRegime} onChange={e=>setCustomsRegime(e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3 text-sm"><option value="">انتخاب رویه</option>{customsRegimes.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select><span className="block mt-1">رویه برای محموله ذخیره می‌شود و به اظهارنامه منتقل خواهد شد.</span></label></div><section className="mb-5 rounded-xl border app-border bg-[var(--surface-2)] p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-black">اتصال ثبت سفارش به این محموله</h3><p className="mt-1 text-xs app-muted">ثبت سفارش را همین‌جا انتخاب کن؛ اتصال بلافاصله در رکورد محموله ذخیره می‌شود و در ورودهای بعدی نیز باقی می‌ماند.</p></div><Link to="/registration-orders" className="rounded-xl border app-border px-3 py-2 text-xs font-bold">مدیریت ثبت سفارش‌ها</Link></div><label className="mt-3 block text-xs app-muted"><span className="mb-1.5 block">ثبت سفارش مادر</span><select value={registrationOrder?.id||''} disabled={linkingRegistrationOrder||busy} onChange={event=>void linkRegistrationOrder(event.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface)] p-3 text-sm disabled:opacity-60"><option value="">بدون ثبت سفارش متصل</option>{registrationOrders.map(order=><option key={order.id||order.order_number} value={order.id||''} disabled={!order.id||!!order.is_closed}>{order.order_number}{order.currency?' · '+order.currency:''}{order.is_closed?' (بسته شده)':''}</option>)}</select></label>{linkingRegistrationOrder&&<div className="mt-2 text-xs app-muted"><Loader2 className="ml-1 inline animate-spin" size={14}/> در حال ذخیره اتصال…</div>}{registrationOrder?<div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-sm"><div>ثبت سفارش: <b dir="ltr">{registrationOrder.order_number}</b></div><div>بانک: <b>{registrationOrder.bank_name||'ثبت نشده'}</b></div><div>شعبه / کد: <b>{registrationOrder.bank_branch||'—'} · {registrationOrder.bank_branch_code||'—'}</b></div><div>کد ابزار پرداخت / LC: <b dir="ltr">{registrationOrder.payment_instrument_code||'ثبت نشده'}</b></div></div>:<div className="mt-3 text-xs text-amber-600">هنوز ثبت سفارش مادر به این محموله متصل نیست. از فهرست بالا یک ثبت سفارش متعلق به همین صاحب کالا را انتخاب کن.</div>}{recognitionSamplesStatus&&<div className="mt-3 border-t app-border pt-2 text-[10px] app-muted">{recognitionSamplesStatus}</div>}</section><h2 className="font-black text-lg mb-4">اطلاعات قبض انبار و پیش‌اظهار</h2><div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">{fields.map(([k,l])=><div key={k} className="text-xs app-muted"><span className="mb-1 flex items-center justify-between gap-2"><span>{l}</span>{renderFieldSourceIcon(k,l)}</span>{k==='vesselType'?<select value={normalizeVesselType(values[k])} onChange={e=>set(k,e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"><option value="">انتخاب کنید</option><option value="ایرانی">ایرانی</option><option value="خارجی">خارجی</option></select>:k==='regDate'||k==='warehouseReceiptDate'?<><JalaliDateField value={values[k]||''} onChange={v=>{set(k,v);setDateWarnings(previous=>{const next={...previous};delete next[k];return next;});}} label={l}/>{dateWarnings[k]&&<span className='mt-1 block rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-[10px] text-amber-700'>تبدیل تاریخ ناموفق بود؛ فیلد خالی ماند. مقدار خام سند: <b dir='ltr'>{dateWarnings[k]}</b></span>}</>:k==='sataCode'?<><input value={values[k]||''} onChange={e=>set(k,e.target.value)} placeholder="در صورت دریافت، کد ساتای همین محموله را وارد کنید" className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/><span className="mt-1 block text-[10px]">تا مراحل پیش از خروج قابل خالی ماندن است؛ کد ساتا برای هر محموله جداگانه ثبت می‌شود.</span></>:k==='insuranceIrr'?<div className="flex gap-2"><input inputMode="numeric" value={faDigits(values[k]||'')} onChange={e=>set(k,digits(e.target.value))} className="w-full min-w-0 rounded-xl border app-border bg-[var(--surface-2)] p-3"/><button type="button" aria-label="ماشین‌حساب مبلغ بیمه" title="ماشین‌حساب مبلغ بیمه" onClick={()=>setInsuranceCalcOpen(true)} className="shrink-0 rounded-xl border app-border bg-[var(--surface-2)] px-3"><Calculator size={18}/></button></div>:<input value={values[k]||''} onChange={e=>set(k,e.target.value)} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/>}{extracted[k]&&extracted[k]!==values[k]&&<span className="block mt-1 text-[10px] text-blue-500">خوانش: {extracted[k]}</span>}{renderFieldEvidence(k)}</div>)}<label className="md:col-span-2 lg:col-span-3 text-xs app-muted"><span className="block mb-1">اطلاعات مورد نیاز</span><input value={needed} onChange={e=>{setRegistered(false);setNeeded(e.target.value)}} className="w-full rounded-xl border app-border bg-[var(--surface-2)] p-3"/></label></div><div className="flex flex-wrap gap-2 mt-5 pt-4 border-t app-border"><button onClick={reset} className="px-4 py-2.5 rounded-xl border app-border"><RotateCcw className="inline ml-1" size={16}/>پاک کردن فرم</button><button disabled={busy||!shipmentId} onClick={()=>void save()} className="px-6 py-3 rounded-xl bg-emerald-600 text-white font-bold"><Save className="inline ml-1" size={17}/>{busy?'در حال ذخیره...':'ذخیره اطلاعات گمرکی'}</button></div></section>
-{evidenceSourcePreview&&<div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true" aria-label="منبع فیلد اظهارنامه"><section className="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-2xl bg-[var(--surface)] p-4"><div className="flex items-center justify-between gap-2"><div><b>منبع فیلد: {evidenceSourcePreview.fieldLabel}</b><p className="mt-1 text-xs app-muted">{evidenceSourcePreview.documentName} · صفحه {faDigits(evidenceSourcePreview.pageNumber)}</p></div><button type="button" onClick={()=>setEvidenceSourcePreview(null)} className="rounded-lg border app-border p-2">بستن</button></div><img src={evidenceSourcePreview.image} alt="برش صفحه PDF با کادر مشخص‌شده" className="mx-auto mt-3 max-h-[65vh] max-w-full rounded-lg border app-border object-contain"/><blockquote className="mt-3 rounded-lg bg-[var(--surface-2)] p-3 text-sm leading-7" dir="auto">«{evidenceSourcePreview.quote}»</blockquote></section></div>}{insuranceCalcOpen&&<InsuranceCalculator initialValue={values.insuranceIrr||''} onApply={v=>set('insuranceIrr',v)} onClose={()=>setInsuranceCalcOpen(false)}/>}{status&&<div className="rounded-xl border app-border bg-[var(--surface)] p-3 text-sm">{busy&&<Loader2 className="inline ml-2 animate-spin" size={16}/>} {status}</div>}
+{insuranceCalcOpen&&<InsuranceCalculator initialValue={values.insuranceIrr||''} onApply={v=>set('insuranceIrr',v)} onClose={()=>setInsuranceCalcOpen(false)}/>}{status&&<div className="rounded-xl border app-border bg-[var(--surface)] p-3 text-sm">{busy&&<Loader2 className="inline ml-2 animate-spin" size={16}/>} {status}</div>}
 {registered&&<section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2 text-emerald-600"><Check size={19}/>نسخه ذخیره‌شده اطلاعات گمرکی</div><div className="flex gap-2"><button onClick={copy} className="px-4 py-2.5 rounded-xl bg-[var(--primary)] text-white font-bold"><Copy className="inline ml-1" size={16}/>{copied?'کپی شد':'کپی متن'}</button><button onClick={()=>window.print()} className="px-4 py-2.5 rounded-xl border app-border"><Printer className="inline ml-1" size={16}/>پرینت</button></div></div><pre id="customs-copy-view" className="mt-4 whitespace-pre-wrap rounded-xl bg-[var(--surface-2)] p-4 text-sm leading-8 font-sans">{output}</pre></section>}
 {shipment&&<ShipmentStageCosts stage="STAGE_2_PRE_DECLARATION" shipmentId={shipment.id} shipment={shipment}/>} 
 <section className="flex justify-end">{registered?<Link to={'/operations?tab=declaration&shipmentId='+encodeURIComponent(shipmentId)} className="rounded-xl bg-[var(--primary)] text-white px-6 py-3 font-bold">مرحله ۳ · ثبت اظهار</Link>:<div className="text-xs app-muted rounded-xl border app-border px-4 py-3">ابتدا اطلاعات گمرکی را ذخیره کنید؛ سپس مرحله ۳ فعال می‌شود.</div>}</section>

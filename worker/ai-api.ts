@@ -12,7 +12,8 @@ export interface AiApiEnvironment {
 }
 type FormField = { key: string; label: string; options?: string[] };
 type DocumentImage = { data: string; mime_type: string; page_number?: number };
-type Parsed = { answer: string; data: Record<string, string> | null };
+type ModelSourceEvidence = { page_number: number; quote: string };
+type Parsed = { answer: string; data: Record<string, string> | null; evidence: Record<string, ModelSourceEvidence> };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
@@ -30,7 +31,17 @@ function parseModelJson(text: string): Parsed | null {
     const data = isRecord(value.data)
       ? Object.fromEntries(Object.entries(value.data).filter((entry): entry is [string, string] => typeof entry[1] === 'string').slice(0, 100))
       : null;
-    return { answer: value.answer.slice(0, 12000), data };
+    const evidence = isRecord(value.evidence)
+      ? Object.fromEntries(Object.entries(value.evidence).flatMap(([key, candidate]) => {
+          if (!isRecord(candidate)) return [];
+          const pageNumber = candidate.page_number;
+          const quote = candidate.quote;
+          if (typeof pageNumber !== 'number' || !Number.isInteger(pageNumber) || pageNumber < 1 ||
+              typeof quote !== 'string' || quote.trim().length < 2) return [];
+          return [[key, { page_number: pageNumber, quote: quote.trim().slice(0, 800) }]];
+        }).slice(0, 100))
+      : {};
+    return { answer: value.answer.slice(0, 12000), data, evidence };
   } catch { return null; }
 }
 function cleanFields(value: Record<string, string> | null, schema: FormField[]): Record<string, string> | null {
@@ -77,12 +88,14 @@ function promptFor(input: Record<string, unknown>, schema: FormField[], extracti
   return [
     'You extract facts from customs and shipping documents for a customs operations system.',
     'Never guess or fabricate identifiers, dates, weights, vessel status, owner identity, or port names. Omit unknown/unreadable values.',
-    'Return only valid JSON with exactly two top-level keys: answer (short Persian review summary) and data (object mapping only supplied form field keys to string values).',
+    'Return only valid JSON with exactly three top-level keys: answer (short Persian review summary), data (object mapping only supplied form field keys to string values), and evidence (object mapping each supported field key to {page_number, quote}).',
+    'Each attached image is preceded by a text label containing its ORIGINAL page_number from the source PDF. Use that exact page_number in the evidence object; never infer or count pages from the order of the current batch.',
     'Preserve source values faithfully. Distinguish cargo owner from consignee, shipper, notify party, carrier and agent.',
     input.shipmentExtraction === true
       ? 'This is initial shipment registration: extract cargo/shipment data, cargo owner, vessel identity and voyage, vessel/cargo status, and document details. Do not assign a party as owner unless the document clearly establishes it.'
       : 'Extract only values relevant to the supplied form schema.',
     'For a field with options, return only one exact option value. Otherwise preserve the source text.',
+    'For every non-empty data field, include evidence with the 1-based page_number and a short quote copied verbatim from that exact page. The quote must visibly support the returned value. Use the actual page_number supplied with the page image/context. Never invent page numbers or quotes. If you cannot identify a precise source area, omit the field from data and evidence rather than guess. Do not cite a laboratory template instruction as document evidence.',
     'If documents conflict, describe the conflict in answer and do not select a value automatically.',
     'Form schema: ' + JSON.stringify(schema),
     'Page context: ' + context,
@@ -110,8 +123,12 @@ async function callCloudflare(env: AiApiEnvironment, model: string, prompt: stri
   if (!env.AI) throw new Error('AI_NOT_CONFIGURED');
   if (data && mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
+  if (data && allowedImageMimeTypes.has(mime)) content.push({ type: 'text', text: 'Original source document page number: 1. The following image is the full source image.' });
   if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
-  for (const image of images) content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  for (const image of images) {
+    if (image.page_number) content.push({ type: 'text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  }
   const result = await env.AI.run(model, {
     messages: [{ role: 'user', content }],
     max_tokens: 4096,
@@ -122,8 +139,12 @@ async function callCloudflare(env: AiApiEnvironment, model: string, prompt: stri
 async function callGemini(env: AiApiEnvironment, model: string, prompt: string, mime: string, data: string, images: DocumentImage[]): Promise<string> {
   if (!env.GEMINI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
   const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  if (data && allowedImageMimeTypes.has(mime)) parts.push({ text: 'Original source document page number: 1. The following image is the full source image.' });
   if (data) parts.push({ inline_data: { mime_type: mime, data } });
-  for (const image of images) parts.push({ inline_data: { mime_type: image.mime_type, data: image.data } });
+  for (const image of images) {
+    if (image.page_number) parts.push({ text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    parts.push({ inline_data: { mime_type: image.mime_type, data: image.data } });
+  }
   const result = await providerFetch(
     'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(env.GEMINI_API_KEY),
     '',
@@ -135,8 +156,14 @@ async function callOpenAi(env: AiApiEnvironment, model: string, prompt: string, 
   if (!env.OPENAI_API_KEY) throw new Error('AI_NOT_CONFIGURED');
   const content: Array<Record<string, unknown>> = [{ type: 'input_text', text: prompt }];
   if (data && mime === 'application/pdf') content.push({ type: 'input_file', filename: fileName || 'document.pdf', file_data: 'data:application/pdf;base64,' + data });
-  else if (data) content.push({ type: 'input_image', image_url: 'data:' + mime + ';base64,' + data });
-  for (const image of images) content.push({ type: 'input_image', image_url: 'data:' + image.mime_type + ';base64,' + image.data });
+  else if (data) {
+    content.push({ type: 'input_text', text: 'Original source document page number: 1. The following image is the full source image.' });
+    content.push({ type: 'input_image', image_url: 'data:' + mime + ';base64,' + data });
+  }
+  for (const image of images) {
+    if (image.page_number) content.push({ type: 'input_text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    content.push({ type: 'input_image', image_url: 'data:' + image.mime_type + ';base64,' + image.data });
+  }
   const result = await providerFetch('https://api.openai.com/v1/responses', env.OPENAI_API_KEY, {
     model, input: [{ role: 'user', content }], temperature: 0, max_output_tokens: 4096,
   });
@@ -147,7 +174,10 @@ async function callGrok(env: AiApiEnvironment, model: string, prompt: string, mi
   if (data && mime === 'application/pdf') throw new Error('AI_DOCUMENT_UNSUPPORTED');
   const content: Array<Record<string, unknown>> = [{ type: 'text', text: prompt }];
   if (data) content.push({ type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + data } });
-  for (const image of images) content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  for (const image of images) {
+    if (image.page_number) content.push({ type: 'text', text: 'Original source PDF page number: ' + image.page_number + '. The following image is this exact page.' });
+    content.push({ type: 'image_url', image_url: { url: 'data:' + image.mime_type + ';base64,' + image.data } });
+  }
   const result = await providerFetch('https://api.x.ai/v1/chat/completions', env.XAI_API_KEY, {
     model, messages: [{ role: 'user', content }], temperature: 0, max_tokens: 4096,
   });
@@ -188,7 +218,12 @@ export async function handleAiApi(request: Request, env: AiApiEnvironment): Prom
     if (extraction) {
       const parsed = parseModelJson(output);
       if (!parsed) return json({ error: 'AI_INVALID_JSON' }, 502);
-      return json({ answer: parsed.answer, data: cleanFields(parsed.data, schema), provider, model, status: 'completed', context_loaded: false, persisted: false });
+      const cleanData = cleanFields(parsed.data, schema);
+      const allowedEvidenceKeys = new Set(schema.map(field => field.key));
+      const cleanEvidence = Object.fromEntries(Object.entries(parsed.evidence)
+        .filter(([key, source]) => allowedEvidenceKeys.has(key) && Boolean(cleanData?.[key]) &&
+          Number.isInteger(source.page_number) && source.page_number > 0 && source.quote.trim().length >= 2));
+      return json({ answer: parsed.answer, data: cleanData, evidence: cleanEvidence, provider, model, status: 'completed', context_loaded: false, persisted: false });
     }
     return json({ answer: output.slice(0, 12000), data: null, provider, model, status: 'completed', context_loaded: false, persisted: false });
   } catch (error) {

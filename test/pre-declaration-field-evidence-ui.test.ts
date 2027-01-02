@@ -36,8 +36,8 @@ describe('pre-declaration field evidence review UI', () => {
     expect(pageSource).toContain('const openFieldEvidenceSource=async(evidence:DeclarationFieldEvidence)');
     expect(pageSource).toContain("'/api/files/'+encodeURIComponent(sourceDocument.file_asset_id)+'/download'");
     expect(pageSource).toContain('page.getViewport({scale:1.75})');
-    expect(pageSource).toContain('cropContext.strokeRect(left-cropLeft,top-cropTop,width,height)');
-    expect(pageSource).toContain('evidenceSourcePreview.quote');
+    expect(pageSource).toContain('cropContext.strokeRect(left-cropLeft,top-cropTop,Math.max(3,width),Math.max(3,height))');
+    expect(pageSource).toContain('activePreview.quote');
   });
 
   it('sends confirm and edit actions to the organization-scoped verification API', () => {

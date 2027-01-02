@@ -170,6 +170,49 @@ export const findPdfFieldEvidence = (
   return null;
 };
 
+/**
+ * Locates an AI-reported verbatim quote on its cited page and returns the
+ * source boxes for that quote. The model never supplies pixel coordinates:
+ * coordinates are resolved against local PDF text/OCR geometry.
+ */
+export const findPdfFieldEvidenceFromQuote = (
+  key: string,
+  value: unknown,
+  quotedText: unknown,
+  pages: readonly PdfPageEvidenceIndex[],
+  pageNumber?: number,
+): PdfFieldEvidenceMatch | null => {
+  const needle = normalizePdfEvidenceText(quotedText);
+  if (needle.length < 3) return null;
+  for (const page of pages) {
+    if (Number.isInteger(pageNumber) && page.pageNumber !== pageNumber) continue;
+    const offset = page.normalizedText.indexOf(needle);
+    if (offset < 0) continue;
+    const end = offset + needle.length;
+    const selected = page.segments.filter(segment => segment.start < end && segment.end > offset);
+    const boxes = selected.map(segment => segment.box).filter((box): box is PdfEvidenceBox => box !== null);
+    if (!selected.length || boxes.length !== selected.length) continue;
+    const x = Math.min(...boxes.map(box => box.x));
+    const y = Math.min(...boxes.map(box => box.y));
+    const right = Math.max(...boxes.map(box => box.x + box.width));
+    const bottom = Math.max(...boxes.map(box => box.y + box.height));
+    return {
+      key,
+      value: String(value ?? '').trim(),
+      quotedText: selected.map(segment => segment.sourceText).join(' ').trim().slice(0, 4000),
+      pageNumber: page.pageNumber,
+      boundingBox: {
+        x: Math.round(x * 100) / 100,
+        y: Math.round(y * 100) / 100,
+        width: Math.round((right - x) * 100) / 100,
+        height: Math.round((bottom - y) * 100) / 100,
+      },
+      sourceMethod: page.sourceMethod || 'pdf_text',
+    };
+  }
+  return null;
+};
+
 export const mapPdfFieldEvidence = (
   values: Record<string, unknown> | null | undefined,
   pages: readonly PdfPageEvidenceIndex[],
@@ -221,10 +264,11 @@ export const extractMappedPdfFieldEvidence = (
   if (![mapping.x, mapping.y, mapping.width, mapping.height, pageWidth, pageHeight].every(Number.isFinite) ||
       mapping.x < 0 || mapping.y < 0 || mapping.width <= 0 || mapping.height <= 0 ||
       pageWidth <= 0 || pageHeight <= 0) return null;
-  const left = mapping.x * pageWidth;
-  const top = mapping.y * pageHeight;
-  const right = (mapping.x + mapping.width) * pageWidth;
-  const bottom = (mapping.y + mapping.height) * pageHeight;
+  const left = Math.max(0, mapping.x * pageWidth);
+  const top = Math.max(0, mapping.y * pageHeight);
+  const right = Math.min(pageWidth, (mapping.x + mapping.width) * pageWidth);
+  const bottom = Math.min(pageHeight, (mapping.y + mapping.height) * pageHeight);
+  if (right <= left || bottom <= top) return null;
   const selected = items.map((item, index) => ({ ...item, index })).filter(item => {
     const box = item.box;
     if (!box || !item.text.trim() || ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
@@ -251,11 +295,13 @@ export const extractMappedPdfFieldEvidence = (
     value: quotedText,
     quotedText,
     pageNumber,
+    // Persist the user's exact normalized Lab rectangle, not only the OCR
+    // word union, so the magnifier displays the precise training selection.
     boundingBox: {
-      x: Math.round(x * 100) / 100,
-      y: Math.round(y * 100) / 100,
-      width: Math.round((rightEdge - x) * 100) / 100,
-      height: Math.round((bottomEdge - y) * 100) / 100,
+      x: Math.round(left * 100) / 100,
+      y: Math.round(top * 100) / 100,
+      width: Math.round((right - left) * 100) / 100,
+      height: Math.round((bottom - top) * 100) / 100,
     },
     sourceMethod,
   };

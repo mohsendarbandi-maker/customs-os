@@ -5,6 +5,7 @@ import {
   buildPdfPageEvidenceIndex,
   buildPdfPageEvidenceIndexFromPositionedText,
   findPdfFieldEvidence,
+  findPdfFieldEvidenceFromQuote,
   mapPdfFieldEvidence,
   normalizePdfEvidenceText,
   extractMappedPdfFieldEvidence,
@@ -71,6 +72,38 @@ describe('PDF text-layer field evidence', () => {
     expect(findPdfFieldEvidence('billOfLading', 'NO-BOX', [page])).toBeNull();
   });
 
+  it('maps an AI page-and-quote citation to real PDF text geometry, not model-supplied coordinates', () => {
+    const first = buildPdfPageEvidenceIndex(1, [item('قبض قدیمی WH-10', 20, 200, 125)], viewportTransform);
+    const second = buildPdfPageEvidenceIndex(4, [
+      item('شماره قبض انبار:', 35, 210, 115),
+      item('WH-81', 155, 210, 48),
+    ], viewportTransform);
+    const match = findPdfFieldEvidenceFromQuote(
+      'warehouseReceiptNo', 'WH-81', 'شماره قبض انبار: WH-81', [first, second], 4,
+    );
+    expect(match?.pageNumber).toBe(4);
+    expect(match?.quotedText).toBe('شماره قبض انبار: WH-81');
+    expect(match?.boundingBox).toEqual({ x: 35, y: 280, width: 168, height: 10 });
+    expect(match?.sourceMethod).toBe('pdf_text');
+    expect(findPdfFieldEvidenceFromQuote(
+      'warehouseReceiptNo', 'WH-81', 'شماره قبض انبار: WH-81', [first, second], 1,
+    )).toBeNull();
+  });
+
+  it('maps AI citations to OCR word boxes and rejects quotes that are absent or have no geometry', () => {
+    const page = buildPdfPageEvidenceIndexFromPositionedText(2, [
+      { text: 'شماره', box: { x: 120, y: 200, width: 45, height: 20 } },
+      { text: 'قبض', box: { x: 170, y: 200, width: 35, height: 20 } },
+      { text: 'WH-81', box: { x: 210, y: 200, width: 70, height: 20 } },
+    ]);
+    const match = findPdfFieldEvidenceFromQuote('warehouseReceiptNo', 'WH-81', 'شماره قبض WH-81', [page], 2);
+    expect(match?.sourceMethod).toBe('ocr_word_box');
+    expect(match?.boundingBox).toEqual({ x: 120, y: 200, width: 160, height: 20 });
+    expect(findPdfFieldEvidenceFromQuote('warehouseReceiptNo', 'WH-81', 'NOT PRESENT', [page], 2)).toBeNull();
+    const noGeometry = buildPdfPageEvidenceIndex(2, [{ str: 'شماره قبض WH-81' }], viewportTransform);
+    expect(findPdfFieldEvidenceFromQuote('warehouseReceiptNo', 'WH-81', 'شماره قبض WH-81', [noGeometry], 2)).toBeNull();
+  });
+
   it('maps every matching extracted field while excluding unsupported or absent values', () => {
     const page = buildPdfPageEvidenceIndex(3, [
       item('Invoice No 8871', 20, 120, 110),
@@ -83,7 +116,7 @@ describe('PDF text-layer field evidence', () => {
 });
 
 describe('laboratory template field mapping', () => {
-  it('extracts OCR words only from a field rectangle and returns real page coordinates', () => {
+  it('extracts OCR words only from a field rectangle and preserves the exact Lab selection for the magnifier', () => {
     const result = extractMappedPdfFieldEvidence(
       { field_key: 'warehouseReceiptNo', x: 0.5, y: 0.25, width: 0.3, height: 0.2 },
       2, 1000, 800,
@@ -96,7 +129,7 @@ describe('laboratory template field mapping', () => {
     );
     expect(result?.quotedText).toBe('WH-81');
     expect(result?.pageNumber).toBe(2);
-    expect(result?.boundingBox).toEqual({ x: 520, y: 230, width: 90, height: 24 });
+    expect(result?.boundingBox).toEqual({ x: 500, y: 200, width: 300, height: 160 });
     expect(result?.sourceMethod).toBe('ocr_word_box');
   });
 
