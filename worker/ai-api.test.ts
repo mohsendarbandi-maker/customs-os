@@ -127,7 +127,7 @@ describe('Cloudflare shipment document extraction', () => {
     expect(await response.json()).toMatchObject({ error: 'TOO_MANY_DOCUMENT_PAGES' });
   });
 
-  it.each(['grok', 'openai', 'gemini'])('requires a server-side credential for %s', async provider => {
+  it.each(['groq', 'openai', 'gemini'])('requires a server-side credential for %s', async provider => {
     const response = await handleAiApi(new Request('https://customs.test/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -136,4 +136,53 @@ describe('Cloudflare shipment document extraction', () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: 'AI_NOT_CONFIGURED' });
   });
+  
+  it('uses the Groq Qwen vision model, JSON response mode, and server-side GROQ_API_KEY', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ answer: 'بارنامه خوانده شد.', data: { billOfLading: 'BL-778' } }) } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    try {
+      const response = await handleAiApi(new Request('https://customs.test/api/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          extraction: true, shipmentExtraction: true, provider: 'groq',
+          document_images: [
+            { data: 'cGFnZTE=', mime_type: 'image/jpeg', page_number: 1 },
+            { data: 'cGFnZTI=', mime_type: 'image/jpeg', page_number: 4 },
+          ],
+          formSchema: [{ key: 'billOfLading', label: 'شماره بارنامه' }],
+        }),
+      }), { GROQ_API_KEY: 'test-secret', AI_GROQ_MODEL: 'qwen/qwen3.8-27b' });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ provider: 'groq', status: 'completed', data: { billOfLading: 'BL-778' } });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const [url, options] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
+      expect((options?.headers as Record<string, string>).Authorization).toBe('Bearer test-secret');
+      const body = JSON.parse(String(options?.body));
+      expect(body.model).toBe('qwen/qwen3.8-27b');
+      expect(body.response_format).toEqual({ type: 'json_object' });
+      expect(body.messages[0].content.filter((part: { type: string }) => part.type === 'image_url')).toHaveLength(2);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('rejects Groq page batches above its three-image limit', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const response = await handleAiApi(new Request('https://customs.test/api/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        extraction: true, provider: 'groq',
+        document_images: Array.from({ length: 4 }, () => ({ data: 'cGFnZQ==', mime_type: 'image/jpeg' })),
+      }),
+    }), { GROQ_API_KEY: 'test-secret' });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: 'TOO_MANY_DOCUMENT_PAGES' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockRestore();
+  });
+
 });

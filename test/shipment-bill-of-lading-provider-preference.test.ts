@@ -9,18 +9,19 @@ describe('bill-of-lading AI provider preference', () => {
     expect(source).toContain("'customs-os:shipment-ai-provider:'+profile.id");
     expect(source).toContain('window.localStorage.getItem(aiProviderPreferenceKey)');
     expect(source).toContain('window.localStorage.setItem(aiProviderPreferenceKey,aiProvider)');
-    expect(source).toContain("saved==='cloudflare'||saved==='grok'||saved==='openai'||saved==='gemini'");
+    expect(source).toContain("saved==='cloudflare'||saved==='groq'||saved==='grok'||saved==='openai'||saved==='gemini'");
   });
 
   it('does not send a document before a provider has been explicitly selected', () => {
     expect(source).toContain("[aiProviderChosen,setAiProviderChosen]=useState(false)");
-    expect(source).toContain('if(autoSelectedDocument&&aiProviderChosen){setMessage(');
-    expect(source).toContain('if(next&&aiProviderChosen){setMessage(');
+    expect(source).toContain('if(shouldSelectAsBillOfLading&&billOfLadingAutoLabelEnabled&&aiProviderChosen){');
+    expect(source).toContain('if(next&&billOfLadingAutoLabelEnabled&&aiProviderChosen){setMessage(');
   });
 
   it('automatically extracts with the saved provider and does not silently fall back', () => {
-    expect(source).toContain('extractBillOfLadingRef.current(autoSelectedDocument)');
+    expect(source).toContain('extractBillOfLadingRef.current(selectedDocument)');
     expect(source).toContain('provider:providerOverride||aiProvider');
+    expect(source).toContain("'groq'?3:6");
     expect(source).toContain('هیچ ارائه‌دهندهٔ دیگری خودکار استفاده نمی‌شود');
   });
 
