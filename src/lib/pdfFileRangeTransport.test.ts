@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FilePdfRangeTransport, LARGE_PDF_NO_AUTO_PREVIEW_BYTES, PDF_RANGE_CHUNK_SIZE } from './pdfFileRangeTransport';
+import { PDFDocument } from 'pdf-lib';
+import { FilePdfRangeTransport, LARGE_PDF_NO_AUTO_PREVIEW_BYTES, PDF_RANGE_CHUNK_SIZE, loadPdfDocumentFromFile } from './pdfFileRangeTransport';
 
 describe('PDF file range transport', () => {
   it('reads only the requested byte interval from a large file', async () => {
@@ -49,4 +50,53 @@ describe('PDF file range transport', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(delivered).toBe(false);
   });
+});
+
+
+describe('PDF.js large-file integration', () => {
+  it('opens a 40 MiB PDF using bounded file slices without reading the whole source', async () => {
+    const source = await PDFDocument.create();
+    source.addPage([612, 792]);
+    const compactPdf = await source.save();
+    const marker = new TextEncoder().encode('startxref');
+    let markerIndex = -1;
+    outer: for (let i = compactPdf.length - marker.length; i >= 0; i -= 1) {
+      for (let j = 0; j < marker.length; j += 1) {
+        if (compactPdf[i + j] !== marker[j]) continue outer;
+      }
+      markerIndex = i;
+      break;
+    }
+    expect(markerIndex).toBeGreaterThan(0);
+
+    // Add legal PDF whitespace before startxref. The xref offsets remain valid,
+    // while the physical file is large enough to reproduce the mobile import path.
+    const padding = new Uint8Array(40 * 1024 * 1024);
+    padding.fill(0x20);
+    const largePdf = new Uint8Array(compactPdf.length + padding.length);
+    largePdf.set(compactPdf.subarray(0, markerIndex), 0);
+    largePdf.set(padding, markerIndex);
+    largePdf.set(compactPdf.subarray(markerIndex), markerIndex + padding.length);
+
+    let bytesRead = 0;
+    const file = {
+      name: 'large-40mb-range-test.pdf',
+      size: largePdf.byteLength,
+      slice(start = 0, end = largePdf.byteLength) {
+        const from = Math.max(0, start);
+        const to = Math.min(largePdf.byteLength, end);
+        bytesRead += Math.max(0, to - from);
+        return new Blob([largePdf.subarray(from, to)]);
+      },
+    } as unknown as File;
+
+    const document = await loadPdfDocumentFromFile(file);
+    try {
+      expect(document.numPages).toBe(1);
+      expect(bytesRead).toBeLessThan(1024 * 1024);
+      expect(bytesRead).toBeLessThan(file.size / 20);
+    } finally {
+      await document.destroy();
+    }
+  }, 30_000);
 });
