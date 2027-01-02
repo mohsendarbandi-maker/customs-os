@@ -5,27 +5,30 @@ import path from 'node:path';
 const source = fs.readFileSync(path.resolve(__dirname, '../src/pages/ShipmentFirstPage.tsx'), 'utf8');
 
 describe('bill-of-lading AI provider preference', () => {
-  it('loads and remembers an explicitly selected provider per signed-in user', () => {
+  it('loads per-user preferences and clears the old xAI/Grok choice because it is not Groq', () => {
     expect(source).toContain("'customs-os:shipment-ai-provider:'+profile.id");
     expect(source).toContain('window.localStorage.getItem(aiProviderPreferenceKey)');
-    expect(source).toContain('window.localStorage.setItem(aiProviderPreferenceKey,aiProvider)');
-    expect(source).toContain("saved==='cloudflare'||saved==='grok'||saved==='openai'||saved==='gemini'");
+    expect(source).toContain("saved==='grok'?'':saved");
+    expect(source).toContain("if(saved==='grok')window.localStorage.removeItem(aiProviderPreferenceKey)");
+    expect(source).toContain('window.localStorage.setItem(aiProviderPreferenceKey,normalized)');
   });
 
-  it('does not send a document before a provider has been explicitly selected', () => {
+  it('requires an explicit provider selection before a file can be sent', () => {
     expect(source).toContain("[aiProviderChosen,setAiProviderChosen]=useState(false)");
-    expect(source).toContain('if(autoSelectedDocument&&aiProviderChosen){setMessage(');
-    expect(source).toContain('if(next&&aiProviderChosen){setMessage(');
+    expect(source).toContain('<option value="">انتخاب ارائه‌دهندهٔ هوش مصنوعی…</option>');
+    expect(source).toContain("setAiProviderChosen(true)");
+    expect(source).toContain("disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId||!aiProviderChosen}");
   });
 
-  it('automatically extracts with the saved provider and does not silently fall back', () => {
-    expect(source).toContain('extractBillOfLadingRef.current(autoSelectedDocument)');
-    expect(source).toContain('provider:providerOverride||aiProvider');
+  it('uses the exact selected provider without silent fallback to another service', () => {
+    expect(source).toContain("provider:providerOverride||aiProvider||'cloudflare'");
     expect(source).toContain('هیچ ارائه‌دهندهٔ دیگری خودکار استفاده نمی‌شود');
+    expect(source).toContain('در حال استخراج با ');
   });
 
-  it('shows extraction progress and provider identity in Persian', () => {
-    expect(source).toContain('در حال آماده‌سازی بارنامه و ارسال فقط به ارائه‌دهندهٔ انتخاب‌شده');
-    expect(source).toContain('در حال استخراج با ');
+  it('clearly explains the owner-only automatic-analysis switch', () => {
+    expect(source).toContain('این کلید فقط برای آزمایش است');
+    expect(source).toContain('روشن باشد، بعد از تأیید صفحات');
+    expect(source).toContain('خاموش باشد، باید دکمهٔ تحلیل را بزنی');
   });
 });

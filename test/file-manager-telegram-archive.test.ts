@@ -132,10 +132,13 @@ describe('Telegram-backed Customs OS file manager', () => {
     expect(shipmentPage).toContain('fileToBase64(selectedDocument.file)');
     expect(shipmentPage).toContain("storage_path:staged.storagePath!,storage_backend:'supabase'");
     expect(shipmentPage).toContain('telegram_archive_requested:true');
-    const pickerStart = shipmentPage.indexOf('const uploadStagedShipmentDocuments=');
+    const pickerStart = shipmentPage.indexOf('const stageShipmentDocument=');
     const pickerEnd = shipmentPage.indexOf('const previewPendingBillOfLading=', pickerStart);
     const pickerCode = shipmentPage.slice(pickerStart,pickerEnd);
     expect(pickerCode).toContain('void storePendingShipmentDocument(pending)');
+    expect(pickerCode).toContain('setSelectedBillOfLadingId(id)');
+    expect(pickerCode).toContain('setPdfPageSelection({sourceFile:file,pageCount,thumbnails,selectedPages:[]})');
+    expect(pickerCode).toContain('createSelectedPdfPages(sourceFile,selectedPages)');
     expect(pickerCode).not.toContain('archiveShipmentDocumentInBackground');
     expect(shipmentPage).toContain('supabase.storage.from(BUCKET).upload(storagePath,file');
     expect(shipmentPage).toContain('update({telegram_archive_requested:true})');

@@ -19,6 +19,7 @@ import { downloadTelegramArchivedFile, FILE_ARCHIVE_MAX_BYTES, getDefaultShipmen
 import { safeStorageFilename } from '../lib/safeStorageFilename';
 import { listCloudflareFileManagerFolders, createCloudflareFileManagerUploadIdempotencyKey, uploadCloudflareFileManagerFile } from '../lib/cloudflareFileManager';
 import { assignBillOfLadingDocument } from '../lib/shipmentBillOfLadingSelection';
+import { createSelectedPdfPages, normalizeSelectedPdfPages, selectedPdfPageLabel } from '../lib/shipmentPdfPageSelection';
 import { readOwnerBillOfLadingFlag, writeOwnerBillOfLadingFlag } from '../lib/ownerBillOfLadingRuntimeFlag';
 
 type Vessel={id:string;name:string;imo_number?:string|null;flag_code?:string|null;shipping_line_id?:string|null};type ShippingLine={id:string;name:string;name_fa?:string|null};type RegistrationOrderOption={id:string;order_number:string;client_id:string|null;is_closed:boolean;currency:string|null;value_amount:number|null;net_weight_kg:number|null;case_id:string|null};type ShipmentCaseRef={id:string;registration_order_no:string|null};
@@ -36,7 +37,7 @@ const SHIPMENT_OPERATION_SECTIONS=[
  ['loading_permit','مجوز بارگیری'],['exit','درب خروج'],['port_charges','عوارض بندری'],
 ] as const;
 type Doc={id:string;document_name:string;original_file_name:string;storage_path:string;mime_type:string;file_size_bytes:number;storage_backend?:'supabase'|'telegram';file_asset_id?:string|null;folder_id?:string|null;telegram_archive_requested?:boolean;created_at:string};
-type ShipmentFieldSourcePreview={image:string;quote:string;documentName:string;pageNumber:number;fieldLabel:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>;billOfLadingAutoAssigned?:boolean;billOfLadingPreviousDocumentType?:string;billOfLadingPreviousDisplayName?:string};
+type ShipmentFieldSourcePreview={image:string;quote:string;documentName:string;pageNumber:number;fieldLabel:string};type PendingShipmentDocument={id:string;name:string;displayName:string;documentType:string;tags:string[];operationSections:string[];mimeType:string;sizeBytes:number;pageCount:number;file:File;previewUrl:string;storagePath?:string;uploadStatus:'uploading'|'ready'|'failed';uploadError?:string;uploadedBy:string;extractedFields?:Record<string,string>;pageNumberMap?:number[];billOfLadingAutoAssigned?:boolean;billOfLadingPreviousDocumentType?:string;billOfLadingPreviousDisplayName?:string};
 const empty:Form={ownerId:'',registrationOrderId:'',shippingLine:'',billOfLading:'',year:String(new Date().getFullYear()),voyage:'',vessel:'',imo:'',flag:'',originPort:'',destinationPort:'',count:'',unit:'رول',net:'',gross:'',status:'draft',location:'',transportDocumentsStatus:'not_ready',releaseInvoicePaymentStatus:'unpaid'};
 const digits=(v:string)=>v.replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 const num=(v:string)=>{const n=Number(digits(v).replace(/[٬,]/g,''));return Number.isFinite(n)?n:null};
@@ -64,11 +65,11 @@ export const ShipmentFirstPage:React.FC=()=>{
  const[clients,setClients]=useState<any[]>([]),[vessels,setVessels]=useState<Vessel[]>([]),[lines,setLines]=useState<ShippingLine[]>([]),[rows,setRows]=useState<Row[]>([]),[registrationOrders,setRegistrationOrders]=useState<RegistrationOrderOption[]>([]),[shipmentCases,setShipmentCases]=useState<ShipmentCaseRef[]>([]),[docs,setDocs]=useState<Doc[]>([]),[customsOffices,setCustomsOffices]=useState<Office[]>([]);const[uploadTagInput,setUploadTagInput]=useState('');const uploadTags=[...new Set(uploadTagInput.split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,20);
  const[selected,setSelected]=useState(''),[form,setForm]=useState<Form>(empty),[busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[message,setMessage]=useState('');
   const[duplicateShipment,setDuplicateShipment]=useState<Row|null>(null);
- const[aiProvider,setAiProvider]=useState<'cloudflare'|'grok'|'openai'|'gemini'>('cloudflare'),[aiProviderChosen,setAiProviderChosen]=useState(false);
+ const[aiProvider,setAiProvider]=useState<'cloudflare'|'groq'|'openai'|'gemini'|''>(''),[aiProviderChosen,setAiProviderChosen]=useState(false);
  const aiProviderPreferenceKey=profile?.id?'customs-os:shipment-ai-provider:'+profile.id:'';
- useEffect(()=>{if(!aiProviderPreferenceKey)return;try{const saved=window.localStorage.getItem(aiProviderPreferenceKey);if(saved==='cloudflare'||saved==='grok'||saved==='openai'||saved==='gemini'){setAiProvider(saved);setAiProviderChosen(true);}else{setAiProvider('cloudflare');setAiProviderChosen(false);}}catch{setAiProvider('cloudflare');setAiProviderChosen(false);}},[aiProviderPreferenceKey]);
+ useEffect(()=>{if(!aiProviderPreferenceKey)return;try{const saved=window.localStorage.getItem(aiProviderPreferenceKey);const normalized=saved==='grok'?'':saved;if(normalized==='cloudflare'||normalized==='groq'||normalized==='openai'||normalized==='gemini'){setAiProvider(normalized);setAiProviderChosen(true);if(saved!==normalized)window.localStorage.setItem(aiProviderPreferenceKey,normalized);}else{setAiProvider('');setAiProviderChosen(false);if(saved==='grok')window.localStorage.removeItem(aiProviderPreferenceKey);}}catch{setAiProvider('');setAiProviderChosen(false);}},[aiProviderPreferenceKey]);
  useEffect(()=>{if(!aiProviderPreferenceKey||!aiProviderChosen)return;try{window.localStorage.setItem(aiProviderPreferenceKey,aiProvider);}catch{setMessage('انتخاب ارائه‌دهنده برای این مرورگر ذخیره نشد؛ برای ادامه، ارائه‌دهنده را دوباره انتخاب کن.');}},[aiProviderPreferenceKey,aiProvider,aiProviderChosen]);
- const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');const[shipmentFieldSourcePreview,setShipmentFieldSourcePreview]=useState<ShipmentFieldSourcePreview|null>(null),[shipmentFieldSourceLoading,setShipmentFieldSourceLoading]=useState(false);
+ const[pendingDocuments,setPendingDocuments]=useState<PendingShipmentDocument[]>([]),[selectedBillOfLadingId,setSelectedBillOfLadingId]=useState(''),[extractingBillOfLadingId,setExtractingBillOfLadingId]=useState(''),[previewBillOfLadingId,setPreviewBillOfLadingId]=useState(''),[previewBillOfLadingUrl,setPreviewBillOfLadingUrl]=useState('');const[pdfPageSelection,setPdfPageSelection]=useState<{sourceFile:File;pageCount:number;thumbnails:Array<{pageNumber:number;url:string}>;selectedPages:number[]}|null>(null),[pdfPageSelectionBusy,setPdfPageSelectionBusy]=useState(false);const[shipmentFieldSourcePreview,setShipmentFieldSourcePreview]=useState<ShipmentFieldSourcePreview|null>(null),[shipmentFieldSourceLoading,setShipmentFieldSourceLoading]=useState(false);
  const hasPendingUploads=pendingDocuments.some(document=>document.uploadStatus==='uploading');
  const shipmentFileInput=React.useRef<HTMLInputElement|null>(null);
  const isBillOfLadingFlagOwner=profile?.role==='owner'&&isCloudflareD1AuthHost();
@@ -92,17 +93,16 @@ export const ShipmentFirstPage:React.FC=()=>{
   writeOwnerBillOfLadingFlag(window.localStorage,profile.id,enabled);
   setOwnerRuntimeBillOfLadingEnabled(enabled);
  };
- const extractBillOfLadingRef=React.useRef<(document:PendingShipmentDocument,provider?:'cloudflare'|'grok'|'openai'|'gemini')=>void>(()=>undefined);
+ const extractBillOfLadingRef=React.useRef<(document:PendingShipmentDocument,provider?:'cloudflare'|'groq'|'openai'|'gemini')=>void>(()=>undefined);
  const selectBillOfLadingDocument=(documentId:string)=>{
   const selectedDocument=pendingDocuments.find(item=>item.id===documentId);
   if(!selectedDocument)return;
-  if(!billOfLadingAutoLabelEnabled){setSelectedBillOfLadingId(documentId);return;}
   const updated=assignBillOfLadingDocument(pendingDocuments,selectedBillOfLadingId,documentId);
   setPendingDocuments(updated);
   setSelectedBillOfLadingId(documentId);
   const next=updated.find(item=>item.id===documentId);
-  if(next&&aiProviderChosen){setMessage('بارنامه انتخاب شد؛ استخراج خودکار با ارائه‌دهندهٔ ذخیره‌شده آغاز شد.');extractBillOfLadingRef.current(next);}
-  else if(next)setMessage('نوع سند و نام نمایشی بارنامه تنظیم شد؛ برای ارسال به هوش مصنوعی، ابتدا ارائه‌دهنده را انتخاب کنید.');
+  if(next&&billOfLadingAutoLabelEnabled&&aiProviderChosen){setMessage('بارنامه انتخاب شد؛ تحلیل خودکار با ارائه‌دهندهٔ انتخاب‌شده آغاز شد.');extractBillOfLadingRef.current(next);}
+  else if(next)setMessage('بارنامه انتخاب شد. برای تحلیل، ارائه‌دهنده را انتخاب و دکمهٔ «تحلیل بارنامه» را بزن.');
  };
   const formDraft=useAutosavedDraft(
   formDraftKey(profile?.id,`shipment-first:${profile?.organization_id||''}`,profile?.organization_id),
@@ -215,43 +215,70 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setMessage('فایل هنوز در مرورگر موجود است؛ ذخیره سایت کامل نشد: '+message);
   }
  };
- const uploadStagedShipmentDocuments=(files:File[])=>{
-  if(!files.length)return;
-  let rejected=0;
-  let hasSelectedBillOfLading=Boolean(selectedBillOfLadingId);
-  for(const file of files){
-   const lowerName=file.name.toLowerCase();
-   const mime=(file.type||(lowerName.endsWith('.pdf')?'application/pdf':lowerName.endsWith('.png')?'image/png':(lowerName.endsWith('.jpg')||lowerName.endsWith('.jpeg'))?'image/jpeg':'')).toLowerCase();
-   if(file.size<=0||file.size>FILE_ARCHIVE_MAX_BYTES||(mime!=='application/pdf'&&!['image/png','image/jpeg'].includes(mime))){rejected++;continue;}
-   const id=crypto.randomUUID(),previewUrl=URL.createObjectURL(file);
-   const pending:PendingShipmentDocument={id,name:file.name,displayName:file.name,documentType:'OTHER',tags:[],operationSections:[],mimeType:mime,sizeBytes:file.size,pageCount:1,file,previewUrl,uploadStatus:'uploading',uploadedBy:profile?.id||''};
-   const autoSelectAsBillOfLading=billOfLadingAutoLabelEnabled&&!hasSelectedBillOfLading;
-   let autoSelectedDocument:PendingShipmentDocument|null=null;
-   if(autoSelectAsBillOfLading){
-    autoSelectedDocument=assignBillOfLadingDocument([pending],'',id)[0];
-    setPendingDocuments(previous=>assignBillOfLadingDocument([...previous,pending],'',id));
-    setSelectedBillOfLadingId(id);
-    hasSelectedBillOfLading=true;
-   }else{
-    setPendingDocuments(previous=>[...previous,pending]);
-    if(!billOfLadingAutoLabelEnabled)setSelectedBillOfLadingId(previous=>previous||id);
-   }
-   setPreviewBillOfLadingId(id);
-   setPreviewBillOfLadingUrl(previewUrl);
-   setMessage('بارنامه فوراً در مرورگر انتخاب شد؛ ذخیره در فضای امن سایت در پس‌زمینه آغاز شده است.');
-   void storePendingShipmentDocument(pending);
-   if(autoSelectedDocument&&aiProviderChosen){setMessage('بارنامه انتخاب شد؛ استخراج خودکار با ارائه‌دهندهٔ ذخیره‌شده آغاز شد.');extractBillOfLadingRef.current(autoSelectedDocument);}
-   if(mime==='application/pdf'){
-    void (async()=>{
-     try{
-      const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
-      const pageCount=pdf.numPages;await pdf.destroy();
-      setPendingDocuments(previous=>previous.map(item=>item.id===id?{...item,pageCount}:item));
-     }catch{/* Page count is informational; keep the local file selectable. */}
-    })();
-   }
+ const stageShipmentDocument=(file:File,options:{documentType?:string;displayName?:string;pageCount?:number;pageNumberMap?:number[]}={})=>{
+  const id=crypto.randomUUID(),previewUrl=URL.createObjectURL(file);
+  const pending:PendingShipmentDocument={
+   id,name:file.name,displayName:options.displayName||file.name,documentType:options.documentType||'BILL_OF_LADING',
+   tags:[],operationSections:[],mimeType:file.type||'application/pdf',sizeBytes:file.size,
+   pageCount:options.pageCount||1,pageNumberMap:options.pageNumberMap,file,previewUrl,
+   uploadStatus:'uploading',uploadedBy:profile?.id||'',
+  };
+  setPendingDocuments(previous=>[...previous,pending]);
+  void storePendingShipmentDocument(pending);
+  if(pending.documentType==='BILL_OF_LADING'){
+   setSelectedBillOfLadingId(id);setPreviewBillOfLadingId(id);setPreviewBillOfLadingUrl(previewUrl);
+   if(billOfLadingAutoLabelEnabled&&aiProviderChosen){setMessage('صفحات بارنامه انتخاب شد؛ تحلیل خودکار با ارائه‌دهندهٔ انتخاب‌شده شروع شد.');extractBillOfLadingRef.current(pending);}
+   else setMessage('بارنامه آماده شد. '+(options.pageNumberMap?.length?'صفحات '+selectedPdfPageLabel(options.pageNumberMap)+' انتخاب شده‌اند. ':'')+'برای تحلیل، ارائه‌دهنده را انتخاب و دکمهٔ تحلیل را بزن. هیچ محموله‌ای خودکار ذخیره نمی‌شود.');
   }
-  if(rejected)setMessage(rejected+' فایل به‌دلیل فرمت پشتیبانی‌نشده یا حجم بیش از ۲۰ مگابایت اضافه نشد. فایل‌های معتبر فوراً در مرورگر نمایش داده شدند.');
+ };
+ const uploadStagedShipmentDocuments=(files:File[])=>{
+  const file=files[0];if(!file)return;
+  const lowerName=file.name.toLowerCase();
+  const mime=(file.type||(lowerName.endsWith('.pdf')?'application/pdf':lowerName.endsWith('.png')?'image/png':(lowerName.endsWith('.jpg')||lowerName.endsWith('.jpeg'))?'image/jpeg':'')).toLowerCase();
+  if(file.size<=0||file.size>FILE_ARCHIVE_MAX_BYTES)return setMessage('حجم فایل باید حداکثر ۲۰ مگابایت باشد.');
+  if(mime!=='application/pdf'&&!['image/png','image/jpeg'].includes(mime))return setMessage('فقط PDF، JPG و PNG پشتیبانی می‌شود.');
+  if(mime!=='application/pdf'){stageShipmentDocument(file,{documentType:'BILL_OF_LADING',displayName:'بارنامه — '+file.name,pageCount:1,pageNumberMap:[1]});return;}
+  setMessage('در حال بررسی تعداد صفحات PDF…');
+  void (async()=>{
+   let pdf:any=null;
+   try{
+    pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+    const pageCount=pdf.numPages;
+    if(pageCount===1){stageShipmentDocument(file,{documentType:'BILL_OF_LADING',displayName:'بارنامه — '+file.name,pageCount:1,pageNumberMap:[1]});return;}
+    if(pageCount>80)throw new Error('این PDF بیش از ۸۰ صفحه دارد. لطفاً ابتدا صفحات موردنیاز را در PDF Studio جدا کن.');
+    const thumbnails:Array<{pageNumber:number;url:string}>=[];
+    for(let pageNumber=1;pageNumber<=pageCount;pageNumber++){
+     const sourcePage=await pdf.getPage(pageNumber);
+     try{
+      const unit=sourcePage.getViewport({scale:1}),scale=Math.min(0.32,240/unit.width,330/unit.height),viewport=sourcePage.getViewport({scale});
+      const canvas=window.document.createElement('canvas');canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+      const context=canvas.getContext('2d',{alpha:false});if(!context)throw new Error('پیش‌نمایش صفحه '+pageNumber+' آماده نشد.');
+      context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+      await sourcePage.render({canvasContext:context,viewport}).promise;
+      thumbnails.push({pageNumber,url:canvas.toDataURL('image/jpeg',0.62)});canvas.width=1;canvas.height=1;
+     }finally{sourcePage.cleanup();}
+    }
+    setPdfPageSelection({sourceFile:file,pageCount,thumbnails,selectedPages:[]});
+    setMessage('PDF چندصفحه‌ای است؛ صفحه یا صفحاتی را که واقعاً بارنامه هستند انتخاب کن.');
+   }catch(error){setMessage(error instanceof Error?error.message:'خواندن صفحات PDF ناموفق بود.');}
+   finally{await pdf?.destroy().catch(()=>undefined);}
+  })();
+ };
+ const confirmPdfPageSelection=async()=>{
+  if(!pdfPageSelection)return;
+  let selectedPages:number[];
+  try{selectedPages=normalizeSelectedPdfPages(pdfPageSelection.pageCount,pdfPageSelection.selectedPages);}
+  catch(error){setMessage(error instanceof Error?error.message:'صفحات انتخاب‌شده معتبر نیستند.');return;}
+  setPdfPageSelectionBusy(true);
+  try{
+   const sourceFile=pdfPageSelection.sourceFile,pageCount=pdfPageSelection.pageCount;
+   const selection=await createSelectedPdfPages(sourceFile,selectedPages);
+   if(selection.file.size>FILE_ARCHIVE_MAX_BYTES)throw new Error('حجم PDF صفحات انتخاب‌شده بیش از ۲۰ مگابایت است؛ تعداد صفحات کمتری انتخاب کن.');
+   stageShipmentDocument(sourceFile,{documentType:'OTHER',displayName:'اصل کامل — '+sourceFile.name,pageCount});
+   stageShipmentDocument(selection.file,{documentType:'BILL_OF_LADING',displayName:'بارنامه — '+sourceFile.name+' (صفحات '+selectedPdfPageLabel(selection.pageNumberMap)+')',pageCount:selection.pageNumberMap.length,pageNumberMap:selection.pageNumberMap});
+   setPdfPageSelection(null);
+  }catch(error){setMessage(error instanceof Error?error.message:'ساخت PDF صفحات انتخاب‌شده ناموفق بود.');}
+  finally{setPdfPageSelectionBusy(false);}
  };
  const retryStagedShipmentDocument=(document:PendingShipmentDocument)=>{
   void storePendingShipmentDocument(document);
@@ -267,7 +294,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      id:item.id,name:item.name,displayName:item.displayName,documentType:item.documentType,
      tags:item.tags,operationSections:item.operationSections,mimeType:item.mimeType,
      sizeBytes:item.sizeBytes,pageCount:item.pageCount,storagePath:item.storagePath,
-     uploadedBy:item.uploadedBy,extractedFields:item.extractedFields,
+     uploadedBy:item.uploadedBy,extractedFields:item.extractedFields,pageNumberMap:item.pageNumberMap,
      billOfLadingAutoAssigned:item.billOfLadingAutoAssigned,
      billOfLadingPreviousDocumentType:item.billOfLadingPreviousDocumentType,
      billOfLadingPreviousDisplayName:item.billOfLadingPreviousDisplayName,
@@ -321,6 +348,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
      uploadStatus:isEdited||!item.storagePath?'uploading':'ready',
      uploadedBy:String(item.uploadedBy||profile.id),
      extractedFields:item.extractedFields&&typeof item.extractedFields==='object'?item.extractedFields as Record<string,string>:undefined,
+     pageNumberMap:Array.isArray(item.pageNumberMap)?item.pageNumberMap.filter((value):value is number=>Number.isInteger(value)&&value>0):undefined,
      billOfLadingAutoAssigned:item.billOfLadingAutoAssigned===true,
      billOfLadingPreviousDocumentType:typeof item.billOfLadingPreviousDocumentType==='string'?item.billOfLadingPreviousDocumentType:undefined,
      billOfLadingPreviousDisplayName:typeof item.billOfLadingPreviousDisplayName==='string'?item.billOfLadingPreviousDisplayName:undefined,
@@ -338,11 +366,11 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
    setSearchParams(current=>{const next=new URLSearchParams(current);next.delete('shipmentFileTransfer');return next;},{replace:true});
   });
  },[incomingShipmentFileTransferId,profile?.id,setSearchParams,storePendingShipmentDocument]);
- const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument,providerOverride?:'cloudflare'|'grok'|'openai'|'gemini')=>{
+ const extractSelectedBillOfLading=async(targetDocument?:PendingShipmentDocument,providerOverride?:'cloudflare'|'groq'|'openai'|'gemini')=>{
    const selectedDocument=targetDocument||pendingDocuments.find(item=>item.id===selectedBillOfLadingId);
    if(!selectedDocument){setMessage('ابتدا فایل بارنامه یا سند حمل را انتخاب کن.');return;}
    setExtractingBillOfLadingId(selectedDocument.id);
-   setMessage('در حال آماده‌سازی بارنامه و ارسال فقط به ارائه‌دهندهٔ انتخاب‌شده ('+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider])+')؛ لطفاً تا پایان استخراج صبر کن.');
+   setMessage('در حال آماده‌سازی صفحات انتخاب‌شده و ارسال فقط به ارائه‌دهندهٔ انتخاب‌شده ('+({cloudflare:'Cloudflare AI',groq:'Groq',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider||'cloudflare'])+')؛ لطفاً تا پایان استخراج صبر کن.');
    try{
     const fields=[
      {key:'ownerName',label:'نام صاحب کالا (فقط در صورت تصریح صریح مالک/صاحب کالا در سند)',options:clients.map(client=>String(client.name||'').trim()).filter(Boolean).slice(0,100)},
@@ -371,7 +399,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       headers:{'Content-Type':'application/json','Accept':'application/json'},
       cache:'no-store',
       body:JSON.stringify({
-       provider:providerOverride||aiProvider,
+       provider:providerOverride||aiProvider||'cloudflare',
        extraction:true,
        shipmentExtraction:true,
        query:'از سند بارگذاری‌شده مشخصات واقعی لازم برای ثبت شروع عملیات را استخراج کن. هیچ مقدار را حدس نزن.',
@@ -385,11 +413,14 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       const messages:Record<string,string>={
        UNAUTHORIZED:'نشست ورود معتبر نیست؛ دوباره وارد شو.',
        AI_AUTH_NOT_CONFIGURED:'اتصال احراز هویت D1 در Worker آماده نیست.',
-       AI_NOT_CONFIGURED:'کلید ارائه‌دهنده انتخاب‌شده در Cloudflare تنظیم نشده است. برای استفاده فوری، Cloudflare AI را انتخاب کن.',
+       AI_NOT_CONFIGURED:(providerOverride||aiProvider||'cloudflare')==='groq'?'کلید GROQ_API_KEY در Worker Secrets تنظیم نشده است.':'کلید ارائه‌دهندهٔ انتخاب‌شده در Worker تنظیم نشده است. برای استفاده فوری، Cloudflare AI را انتخاب کن.',
        AI_RATE_LIMITED:'سهمیه یا محدودیت درخواست ارائه‌دهندهٔ انتخاب‌شده تمام شده است. هیچ ارائه‌دهندهٔ دیگری خودکار استفاده نمی‌شود؛ سهمیه را بررسی کن یا خودت ارائه‌دهنده را تغییر بده.',
        AI_TIMEOUT:'پردازش سند بیش از زمان مجاز طول کشید؛ دوباره تلاش کن.',
        AI_INVALID_JSON:'خروجی مدل ساختار قابل‌خواندن نداشت.',
        AI_INVALID_DOCUMENT_IMAGES:'تصاویر صفحات PDF معتبر نبودند.',
+        AI_TOO_MANY_IMAGES_FOR_GROQ:'برای Groq حداکثر سه تصویر در هر درخواست مجاز است؛ دوباره تلاش کن.',
+        AI_PROVIDER_ERROR:'ارائه‌دهندهٔ انتخاب‌شده درخواست را نپذیرفت. نام مدل، کلید API و دسترسی همان ارائه‌دهنده را بررسی کن؛ سرویس دیگری خودکار جایگزین نمی‌شود.',
+        AI_EMPTY_RESPONSE:'مدل پاسخی برنگرداند؛ دوباره تلاش کن یا خودت ارائه‌دهنده را تغییر بده.',
        DOCUMENT_TOO_LARGE:'حجم داده ارسالی برای پردازش بیش از حد مجاز است.',
        TOO_MANY_DOCUMENT_PAGES:'تعداد صفحات ارسالی از حد مجاز هر درخواست بیشتر است.',
        UNSUPPORTED_DOCUMENT_TYPE:'نوع فایل برای استخراج پشتیبانی نمی‌شود.',
@@ -422,7 +453,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
       for(let pageNumber=1;pageNumber<=pdf.numPages;pageNumber++){
        const page=await pdf.getPage(pageNumber);
        const baseViewport=page.getViewport({scale:1});
-       const scale=Math.min(1.25,1700/baseViewport.width,2200/baseViewport.height);
+       const scale=Math.min(1.05,1400/baseViewport.width,1900/baseViewport.height);
        const viewport=page.getViewport({scale});
        const canvas=window.document.createElement('canvas');
        canvas.width=Math.max(1,Math.ceil(viewport.width));
@@ -431,14 +462,16 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
        if(!context)throw new Error('مرورگر نتوانست تصویر صفحه PDF را آماده کند.');
        await page.render({canvasContext:context,viewport}).promise;
        let encoded=canvas.toDataURL('image/jpeg',0.68).split(',')[1]||'';
-       if(encoded.length>2_200_000)encoded=canvas.toDataURL('image/jpeg',0.48).split(',')[1]||'';
+       if(encoded.length>2_200_000)encoded=canvas.toDataURL('image/jpeg',0.42).split(',')[1]||'';
        if(!encoded)throw new Error('تبدیل صفحه '+pageNumber+' به تصویر ناموفق بود.');
-       pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:pageNumber});
+        if(encoded.length>2_200_000)throw new Error('حجم تصویر صفحه '+pageNumber+' برای ارسال به هوش مصنوعی زیاد است؛ لطفاً نسخه کم‌حجم‌تر PDF را بارگذاری کن.');
+        const sourcePageNumber=selectedDocument.pageNumberMap?.[pageNumber-1]||pageNumber;
+       pageBatch.push({data:encoded,mime_type:'image/jpeg',page_number:sourcePageNumber});
        canvas.width=0;canvas.height=0;page.cleanup();
-       if(pageBatch.length===6||pageNumber===pdf.numPages){
-        setMessage('در حال استخراج با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider])+' · صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+'؛ فایل فقط به همین ارائه‌دهندهٔ انتخاب‌شده ارسال می‌شود.');
-        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۱ ثبت محموله. صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number+' از '+pdf.numPages+' سند PDF. فقط اطلاعاتی را ثبت کن که در همین صفحات دیده می‌شود.'});
-        mergeResult(response,'صفحات '+pageBatch[0].page_number+' تا '+pageBatch[pageBatch.length-1].page_number);
+       if(pageBatch.length===3||pageNumber===pdf.numPages){
+        setMessage('در حال استخراج با '+({cloudflare:'Cloudflare AI',groq:'Groq',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider||'cloudflare'])+' · صفحات اصلی '+pageBatch.map(item=>item.page_number).join('، ')+'؛ فقط همین صفحات به همین ارائه‌دهنده ارسال می‌شوند.');
+        const response=await requestAi({document_images:pageBatch,page_context:'مرحله ۱ ثبت محموله. شماره صفحات اصلی در فایل کاربر: '+pageBatch.map(item=>item.page_number).join('، ')+'. فقط اطلاعاتی را ثبت کن که در همین صفحات دیده می‌شود.'});
+        mergeResult(response,'صفحات '+pageBatch.map(item=>item.page_number).join('، '));
         pageBatch.length=0;
        }
       }
@@ -480,7 +513,7 @@ const edit=React.useCallback((r:Row)=>{const v=vessels.find(x=>x.id===r.vessel_i
     const ownerConflict=!!owner&&owner.id!==form.ownerId;
     const conflictLabel=conflicts.size?' چند فیلد بین صفحات سند اختلاف داشتند و برای جلوگیری از انتخاب حدسی خالی گذاشته شدند: '+Array.from(conflicts).join('، ')+'.':'';
     const summaryText=summaries.join(' · ').slice(0,500);
-    setMessage('استخراج با '+({cloudflare:'Cloudflare AI',grok:'Grok',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider])+' انجام شد؛ '+Object.keys(merged).length+' فیلد به‌صورت پیش‌نویس در فرم قرار گرفت. '+(ownerConflict?'نام صاحب کالا با صاحب کالای انتخاب‌شده تفاوت دارد؛ بررسی دستی لازم است. ':missingOwner?'نام صاحب کالا در فهرست مشتریان دقیقاً پیدا نشد؛ لطفاً دستی انتخاب و بررسی کن. ':'')+conflictLabel+(summaryText?'خلاصه AI: '+summaryText+' ':'')+'هیچ محموله‌ای خودکار ذخیره نشد؛ پس از تطبیق با اصل سند، دکمه ذخیره را بزن.');
+    setMessage('استخراج با '+({cloudflare:'Cloudflare AI',groq:'Groq',openai:'OpenAI',gemini:'Gemini'}[providerOverride||aiProvider||'cloudflare'])+' انجام شد؛ '+Object.keys(merged).length+' فیلد به‌صورت پیش‌نویس در فرم قرار گرفت. '+(ownerConflict?'نام صاحب کالا با صاحب کالای انتخاب‌شده تفاوت دارد؛ بررسی دستی لازم است. ':missingOwner?'نام صاحب کالا در فهرست مشتریان دقیقاً پیدا نشد؛ لطفاً دستی انتخاب و بررسی کن. ':'')+conflictLabel+(summaryText?'خلاصه AI: '+summaryText+' ':'')+'هیچ محموله‌ای خودکار ذخیره نشد؛ پس از تطبیق با اصل سند، دکمه ذخیره را بزن.');
    }catch(error){
     setMessage(error instanceof Error?error.message:'استخراج سند ناموفق بود. فایل انتخاب‌شده و نسخه در حال آرشیو دست‌نخورده باقی مانده‌اند؛ دوباره تلاش کن.');
    }finally{setExtractingBillOfLadingId('');}
@@ -497,11 +530,11 @@ const openShipmentFieldSource=async(fieldKey:string,fieldLabel:string,rawValue:s
  setShipmentFieldSourceLoading(true);setMessage('در حال پیدا کردن منبع دقیق «'+fieldLabel+'» در PDF…');
  let previewPdf:any=null;
  try{
-  const candidates:Array<{name:string;file?:File;assetId?:string}>=[
-   ...pendingSources.map(item=>({name:item.displayName||item.name,file:item.file})),
-   ...storedSources.map(item=>({name:item.document_name||item.original_file_name,assetId:item.file_asset_id||undefined})),
+  const candidates:Array<{name:string;file?:File;assetId?:string;pageNumberMap?:number[]}>=[
+   ...pendingSources.map(item=>({name:item.displayName||item.name,file:item.file,pageNumberMap:item.pageNumberMap})),
+   ...storedSources.map(item=>({name:item.document_name||item.original_file_name,assetId:item.file_asset_id||undefined,pageNumberMap:undefined})),
   ];
-  let matched:{name:string;pageNumber:number;box:{x:number;y:number;width:number;height:number};quote:string;pdf:any}|null=null;
+  let matched:{name:string;pageNumber:number;pdfPageNumber:number;box:{x:number;y:number;width:number;height:number};quote:string;pdf:any}|null=null;
   for(const candidate of candidates.slice(0,8)){
    let bytes:ArrayBuffer;
    if(candidate.file)bytes=await candidate.file.arrayBuffer();
@@ -523,12 +556,12 @@ const openShipmentFieldSource=async(fieldKey:string,fieldLabel:string,rawValue:s
      if(found){currentMatch={pageNumber:found.pageNumber,box:found.boundingBox,quote:found.quotedText};break;}
     }
    }catch(error){await currentPdf.destroy();throw error;}
-   if(currentMatch){matched={name:candidate.name,pageNumber:currentMatch.pageNumber,box:currentMatch.box,quote:currentMatch.quote,pdf:currentPdf};break;}
+   if(currentMatch){matched={name:candidate.name,pageNumber:candidate.pageNumberMap?.[currentMatch.pageNumber-1]||currentMatch.pageNumber,pdfPageNumber:currentMatch.pageNumber,box:currentMatch.box,quote:currentMatch.quote,pdf:currentPdf};break;}
    await currentPdf.destroy();
   }
   if(!matched){setMessage('مقدار این فیلد در لایه متنی PDF پیدا نشد. ممکن است سند اسکن‌شده یا مقدار استخراج‌شده متفاوت باشد؛ محل حدسی نمایش داده نشد.');return;}
   previewPdf=matched.pdf;
-  const page=await previewPdf.getPage(matched.pageNumber);
+  const page=await previewPdf.getPage(matched.pdfPageNumber);
   const viewport=page.getViewport({scale:1.75});
   const canvas=window.document.createElement('canvas');
   canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
@@ -822,12 +855,13 @@ const renderShipmentFieldSourceButton=(fieldKey:string,fieldLabel:string,value:s
    <div className="lg:col-span-2 flex items-end"><Link to="/registration-orders" className="rounded-xl border app-border px-4 py-3 text-sm font-bold">مدیریت ثبت سفارش‌ها</Link></div>
   {!selected&&<div className="lg:col-span-4"><section className="rounded-2xl border-2 border-dashed app-border bg-[var(--surface)] p-4 sm:p-5">
    <div className="flex flex-wrap items-center justify-between gap-3">
-    <div><div className="flex items-center gap-2 font-black"><FileText size={18}/> بارگذاری سند برای ثبت محموله</div><p className="mt-1 text-xs app-muted">مثل PDF Studio فایل فوراً در مرورگر انتخاب و پیش‌نمایش می‌شود؛ هم‌زمان در فضای امن سایت ذخیره می‌شود و پس از ثبت محموله، آرشیو تلگرام از صف سرور و بدون معطل‌کردن صفحه انجام خواهد شد.</p></div>
+    <div><div className="flex items-center gap-2 font-black"><FileText size={18}/> بارگذاری سند برای ثبت محموله</div><p className="mt-1 text-xs app-muted">هر بار یک فایل بارنامه انتخاب کن. اگر PDF چندصفحه‌ای باشد، پیش از ثبت، پیش‌نمایش صفحات باز می‌شود تا فقط صفحات مربوط به بارنامه را انتخاب کنی. فایل اصلی کامل جداگانه حفظ می‌شود.</p></div>
     <div className="flex items-center gap-2">
-     {isBillOfLadingFlagOwner&&<label className="inline-flex items-center gap-2 rounded-xl border app-border px-3 py-2 text-xs font-bold"><input type="checkbox" checked={ownerRuntimeBillOfLadingEnabled} onChange={event=>setOwnerBillOfLadingRuntimeFlag(event.target.checked)}/>آزمایش خودکار بارنامه (فقط مالک)</label>}
+     {isBillOfLadingFlagOwner&&<label className="inline-flex items-center gap-2 rounded-xl border app-border px-3 py-2 text-xs font-bold"><input type="checkbox" checked={ownerRuntimeBillOfLadingEnabled} onChange={event=>{const enabled=event.target.checked;setOwnerBillOfLadingRuntimeFlag(enabled);if(enabled&&aiProviderChosen&&selectedBillOfLadingId){const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);if(selectedDocument)extractBillOfLadingRef.current(selectedDocument);}}}/>حالت آزمایشی: تحلیل خودکار</label>}
      <button type="button" onClick={()=>shipmentFileInput.current?.click()} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white"><Upload size={16}/> انتخاب فایل بارنامه</button>
-     <input ref={shipmentFileInput} type="file" accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png" multiple className="hidden" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';uploadStagedShipmentDocuments(files);}}/>
+     <input ref={shipmentFileInput} type="file" accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png" className="hidden" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';uploadStagedShipmentDocuments(files);}}/>
     </div>
+    {isBillOfLadingFlagOwner&&<p className="mt-2 text-[11px] leading-5 app-muted">این کلید فقط برای آزمایش است: روشن باشد، بعد از تأیید صفحات، تحلیل با ارائه‌دهندهٔ انتخاب‌شده خودکار شروع می‌شود؛ خاموش باشد، باید دکمهٔ تحلیل را بزنی. به‌تنهایی هیچ صفحه‌ای را برای AI نمی‌فرستد و هیچ محموله‌ای را خودکار ذخیره نمی‌کند.</p>}
    </div>
    {pendingDocuments.length>0&&<div className="mt-4 space-y-2">
     {pendingDocuments.map(document=><div key={document.id} className={`rounded-xl border p-3 ${selectedBillOfLadingId===document.id?'border-[var(--primary)] bg-[var(--surface-2)]':'app-border'}`}>
@@ -854,17 +888,17 @@ const renderShipmentFieldSourceButton=(fieldKey:string,fieldLabel:string,value:s
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-2)] p-3">
      <div className="min-w-[220px] flex-1 text-xs app-muted">فایل اصلی در جریان عادی ذخیره محموله به فایل‌منیجر و آرشیو تلگرام متصل می‌شود. AI فقط برای استخراج موقت استفاده می‌شود و چیزی را خودکار ذخیره نمی‌کند.</div>
      <label className="flex min-w-[220px] items-center gap-2 text-xs">
-      <span className="app-muted shrink-0">مدل هوش مصنوعی</span>
-      <select value={aiProvider} onChange={event=>{const provider=event.target.value as 'cloudflare'|'grok'|'openai'|'gemini';setAiProvider(provider);setAiProviderChosen(true);if(billOfLadingAutoLabelEnabled&&selectedBillOfLadingId){const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);if(selectedDocument)extractBillOfLadingRef.current(selectedDocument,provider)}}} disabled={!!extractingBillOfLadingId} className="min-h-10 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2">
-       <option value="cloudflare">Cloudflare AI · Mistral Vision (رایگان)</option>
-       <option value="grok">Grok · xAI (نیازمند کلید API)</option>
+      <span className="app-muted shrink-0">ارائه‌دهندهٔ تحلیل</span>
+      <select value={aiProvider} onChange={event=>{const value=event.target.value as 'cloudflare'|'groq'|'openai'|'gemini'|'';if(!value){setAiProvider('');setAiProviderChosen(false);return;}const provider=value;setAiProvider(provider);setAiProviderChosen(true);if(billOfLadingAutoLabelEnabled&&selectedBillOfLadingId){const selectedDocument=pendingDocuments.find(item=>item.id===selectedBillOfLadingId);if(selectedDocument)extractBillOfLadingRef.current(selectedDocument,provider)}}} disabled={!!extractingBillOfLadingId} className="min-h-10 min-w-0 flex-1 rounded-lg border app-border bg-[var(--surface)] px-2">
+       <option value="">انتخاب ارائه‌دهندهٔ هوش مصنوعی…</option><option value="cloudflare">Cloudflare AI · Mistral Vision (رایگان)</option>
+       <option value="groq">Groq · Qwen 3.8 27B (نیازمند GROQ_API_KEY)</option>
        <option value="openai">OpenAI (نیازمند کلید API)</option>
        <option value="gemini">Google Gemini (نیازمند کلید API)</option>
       </select>
      </label>
-     {billOfLadingAutoLabelEnabled&&!aiProviderChosen&&<div className="w-full text-xs text-amber-600">برای حفظ حریم خصوصی، تا زمانی که خودت ارائه‌دهندهٔ هوش مصنوعی را انتخاب نکنی، هیچ فایلی ارسال نمی‌شود.</div>}
-     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId||(billOfLadingAutoLabelEnabled&&!aiProviderChosen)} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
-      {extractingBillOfLadingId?<><Loader2 className="inline ml-1 animate-spin" size={16}/>در حال تحلیل سند...</>:<><Sparkles className="inline ml-1" size={16}/>استخراج اطلاعات محموله با AI</>}
+     {!aiProviderChosen&&<div className="w-full text-xs text-amber-600">ابتدا ارائه‌دهنده را انتخاب کن. تا آن زمان هیچ صفحه‌ای برای هیچ سرویس هوش مصنوعی ارسال نمی‌شود. انتخاب Cloudflare AI نیاز به کلید API ندارد؛ Groq به Secret با نام GROQ_API_KEY نیاز دارد.</div>}
+     <button type="button" disabled={!selectedBillOfLadingId||!!extractingBillOfLadingId||!aiProviderChosen} onClick={()=>void extractSelectedBillOfLading()} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-black text-white disabled:opacity-50">
+      {extractingBillOfLadingId?<><Loader2 className="inline ml-1 animate-spin" size={16}/>در حال تحلیل سند...</>:<><Sparkles className="inline ml-1" size={16}/>تحلیل بارنامه و استخراج اطلاعات</>}
      </button>
     </div>
    </div>}
@@ -907,5 +941,5 @@ const renderShipmentFieldSourceButton=(fieldKey:string,fieldLabel:string,value:s
   
   <section className="rounded-2xl border app-border bg-[var(--surface)] p-4"><div className="flex items-center justify-between mb-3"><b>محموله‌های ثبت‌شده</b><span className="text-xs app-muted">{rows.length} محموله</span></div>{rows.length===0?<div className="py-10 text-center app-muted">هنوز محموله‌ای ثبت نشده است.</div>:<div className="space-y-2">{rows.map(r=><button key={r.id} onClick={()=>edit(r)} className={'w-full text-right rounded-xl border p-3 '+(selected===r.id?'border-[var(--primary)] bg-[var(--surface-2)]':'app-border bg-[var(--surface)]')}><div className="flex justify-between gap-3"><div><b>{r.display_name||'محموله'}</b><div className="text-xs app-muted mt-1">{r.shipping_line||'—'} · B/L {r.bill_of_lading_no||'—'} · گمرک: {customsOffices.find(o=>o.id===r.customs_office_id)?.name||'تعیین نشده'}</div></div><span className="text-xs app-muted">{statuses.find(x=>x[0]===r.current_status)?.[1]||r.current_status}</span></div></button>)}</div>}</section>
  {selectedRow&&<ShipmentStageCosts stage="STAGE_1_SHIPMENT" shipmentId={selected} shipment={selectedRow}/>} 
-{shipmentFieldSourcePreview&&<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true" aria-label="پیش‌نمایش منبع فیلد مرحله اول"><section className="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-2xl bg-[var(--surface)] p-4"><div className="flex items-center justify-between gap-2"><div><b>منبع فیلد: {shipmentFieldSourcePreview.fieldLabel}</b><p className="mt-1 text-xs app-muted">{shipmentFieldSourcePreview.documentName} · صفحه {shipmentFieldSourcePreview.pageNumber}</p></div><button type="button" onClick={()=>setShipmentFieldSourcePreview(null)} className="rounded-lg border app-border p-2">بستن</button></div><img src={shipmentFieldSourcePreview.image} alt="کادر منبع فیلد در صفحه PDF" className="mx-auto mt-3 max-h-[65vh] max-w-full rounded-lg border app-border object-contain"/><blockquote className="mt-3 rounded-lg bg-[var(--surface-2)] p-3 text-sm leading-7" dir="auto">«{shipmentFieldSourcePreview.quote}»</blockquote></section></div>}</div></main>
+{pdfPageSelection&&<div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true" aria-label="انتخاب صفحات بارنامه"><section className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-[var(--surface)] p-4"><div className="flex items-start justify-between gap-3"><div><h2 className="text-base font-black">انتخاب صفحات بارنامه</h2><p className="mt-1 text-xs app-muted">{pdfPageSelection.sourceFile.name} · {pdfPageSelection.pageCount} صفحه · انتخاب‌شده: {pdfPageSelection.selectedPages.length}</p></div><button type="button" onClick={()=>setPdfPageSelection(null)} disabled={pdfPageSelectionBusy} className="rounded-lg border app-border px-3 py-2 text-xs">بستن</button></div><p className="mt-3 rounded-xl bg-[var(--surface-2)] p-3 text-xs leading-6 app-muted">روی صفحه‌هایی که واقعاً بخشی از بارنامه هستند بزن. صفحات انتخاب‌نشده از فایل اصلی حذف نمی‌شوند؛ اصل کامل PDF جداگانه نگهداری می‌شود و فقط صفحات انتخاب‌شده به‌عنوان بارنامه و برای تحلیل استفاده می‌شوند.</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={()=>setPdfPageSelection(current=>current?{...current,selectedPages:Array.from({length:current.pageCount},(_,index)=>index+1)}:current)} disabled={pdfPageSelectionBusy} className="rounded-lg border app-border px-3 py-2 text-xs font-bold">انتخاب همه صفحات</button><button type="button" onClick={()=>setPdfPageSelection(current=>current?{...current,selectedPages:[]}:current)} disabled={pdfPageSelectionBusy} className="rounded-lg border app-border px-3 py-2 text-xs">پاک‌کردن انتخاب</button></div><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">{pdfPageSelection.thumbnails.map(item=>{const chosen=pdfPageSelection.selectedPages.includes(item.pageNumber);return <button key={item.pageNumber} type="button" aria-pressed={chosen} onClick={()=>setPdfPageSelection(current=>current?{...current,selectedPages:chosen?current.selectedPages.filter(pageNumber=>pageNumber!==item.pageNumber):[...current.selectedPages,item.pageNumber]}:current)} className={"relative rounded-xl border-2 p-2 text-center "+(chosen?"border-[var(--primary)] bg-[var(--surface-2)]":"app-border")}><img src={item.url} alt={"پیش‌نمایش صفحه "+item.pageNumber} className="h-44 w-full rounded-lg bg-white object-contain"/><span className="mt-2 block text-xs font-bold">صفحه {item.pageNumber}</span>{chosen&&<span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600"><CheckCircle2 size={14}/> انتخاب شد</span>}</button>;})}</div><div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t app-border pt-3"><span className="text-xs app-muted">{pdfPageSelection.selectedPages.length?("صفحات "+selectedPdfPageLabel([...pdfPageSelection.selectedPages].sort((a,b)=>a-b))+" انتخاب شده‌اند."):"هنوز صفحه‌ای انتخاب نشده است."}</span><div className="flex gap-2"><button type="button" onClick={()=>setPdfPageSelection(null)} disabled={pdfPageSelectionBusy} className="rounded-xl border app-border px-4 py-2.5 text-xs font-bold">انصراف</button><button type="button" onClick={()=>void confirmPdfPageSelection()} disabled={!pdfPageSelection.selectedPages.length||pdfPageSelectionBusy} className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-xs font-black text-white disabled:opacity-40">{pdfPageSelectionBusy?'در حال ساخت فایل منتخب…':'تأیید صفحات و ساخت بارنامه'}</button></div></div></section></div>}{shipmentFieldSourcePreview&&<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/70 p-3" role="dialog" aria-modal="true" aria-label="پیش‌نمایش منبع فیلد مرحله اول"><section className="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-2xl bg-[var(--surface)] p-4"><div className="flex items-center justify-between gap-2"><div><b>منبع فیلد: {shipmentFieldSourcePreview.fieldLabel}</b><p className="mt-1 text-xs app-muted">{shipmentFieldSourcePreview.documentName} · صفحه {shipmentFieldSourcePreview.pageNumber}</p></div><button type="button" onClick={()=>setShipmentFieldSourcePreview(null)} className="rounded-lg border app-border p-2">بستن</button></div><img src={shipmentFieldSourcePreview.image} alt="کادر منبع فیلد در صفحه PDF" className="mx-auto mt-3 max-h-[65vh] max-w-full rounded-lg border app-border object-contain"/><blockquote className="mt-3 rounded-lg bg-[var(--surface-2)] p-3 text-sm leading-7" dir="auto">«{shipmentFieldSourcePreview.quote}»</blockquote></section></div>}</div></main>
 };
