@@ -565,11 +565,50 @@ async function handleSession(
   url: URL,
 ): Promise<Response> {
   if (request.method !== 'GET') return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET' });
-  if (!isSameOrigin(request, url)) return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
+  const reportBridge = url.searchParams.get('report') === '1';
+  const origin = request.headers.get('origin');
+  const reportBridgeOriginAllowed = reportBridge &&
+    (!origin || origin === url.origin || origin === 'https://reports.darbandicommercial.ir') &&
+    request.headers.get('sec-fetch-site') !== 'cross-site';
+  if (!(reportBridgeOriginAllowed || (!reportBridge && isSameOrigin(request, url)))) {
+    return json({ error: 'ORIGIN_FORBIDDEN' }, 403);
+  }
 
   try {
     const account = await getAuthenticatedAccount(request, database);
-    if (!account) return json({ authenticated: false });
+    if (!account) {
+      if (reportBridge) {
+        return new Response(null, {
+          status: 303,
+          headers: {
+            location: 'https://mobile.darbandicommercial.ir/operations?reportAuth=required',
+            'cache-control': 'no-store',
+          },
+        });
+      }
+      return json({ authenticated: false });
+    }
+
+    // Refresh the shared parent-domain cookie on authenticated session reads.
+    // This upgrades existing mobile-host-only sessions without logging the user out.
+    const token = readAuthSessionToken(request);
+    const responseHeaders = new Headers();
+    if (token) {
+      responseHeaders.set(
+        'set-cookie',
+        buildAuthSessionCookie(token, AUTH_SESSION_LIFETIME_SECONDS, url.hostname),
+      );
+    }
+
+    if (reportBridge) {
+      if (!token || !isProductionAuthCookieHost(url.hostname)) {
+        return json({ error: 'REPORT_SESSION_BRIDGE_UNAVAILABLE' }, 503);
+      }
+      responseHeaders.set('location', 'https://reports.darbandicommercial.ir/?connected=1&ts=' + Date.now());
+      responseHeaders.set('cache-control', 'no-store');
+      return new Response(null, { status: 303, headers: responseHeaders });
+    }
+
     return json({
       authenticated: true,
       user: {
@@ -579,7 +618,7 @@ async function handleSession(
       },
       profile: account.profile,
       session_id: account.session.session_id,
-    });
+    }, 200, responseHeaders);
   } catch {
     return json({ error: 'AUTH_SESSION_UNAVAILABLE' }, 503);
   }

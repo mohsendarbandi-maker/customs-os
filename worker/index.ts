@@ -3,6 +3,7 @@ import { handleAuthApi, resolveD1AuthProfile } from './auth-api';
 import { handleWebRtcIceD1Api } from './webrtc-ice-api';
 import { brokerEnrollmentPage, handleBrokerEnrollmentApi } from './broker-enrollment-api';
 import { handleShipmentsApi } from './shipments-api';
+import { handleReportSyncApi } from './report-sync-api';
 import { handlePreDeclarationApi } from './pre-declaration-api';
 import { handleDeclarationRegistrationApi } from './declaration-registration-api';
 import { handlePdfRecognitionApi } from './pdf-recognition-api';
@@ -399,6 +400,25 @@ export default {
       } catch (error) {
         console.error('[Cloudflare AI] request failed:', error instanceof Error ? error.message : String(error));
         return json({ error: 'AI_API_UNAVAILABLE' }, 503);
+      }
+    }
+
+    // Read-only, organization-scoped snapshot for the separate report app.
+    // The report origin is explicitly allow-listed by this endpoint; the session remains
+    // an existing HttpOnly first-party cookie and no credential is exposed to JavaScript.
+    if (url.pathname === '/api/report-sync/snapshot') {
+      if (request.method === 'OPTIONS') {
+        return await handleReportSyncApi(request, env.CUSTOMS_AUTH_DB || null, url);
+      }
+      if (!env.CUSTOMS_AUTH_DB) {
+        return await handleReportSyncApi(request, null, url, null);
+      }
+      try {
+        const profile = await resolveD1AuthProfile(request, env.CUSTOMS_AUTH_DB);
+        return await handleReportSyncApi(request, env.CUSTOMS_AUTH_DB, url, profile || null);
+      } catch (error) {
+        console.error('[Report sync D1 API] request failed:', error instanceof Error ? error.message : String(error));
+        return await handleReportSyncApi(request, null, url, null);
       }
     }
 
